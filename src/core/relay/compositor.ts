@@ -102,10 +102,10 @@ export class CompositorEngine {
   private sinkVideo: NodeJS.WritableStream | null = null;
   private sinkAudio: NodeJS.WritableStream | null = null;
 
-  private videoScratchA: Buffer;
-  private videoScratchB: Buffer;
+  private freeVideoPool: Buffer[] = [];
   private activeScratch: Buffer;
   private videoFill = 0;
+  private liveVideoQueue: Buffer[] = [];
   private latestFrame: Buffer | null = null;
   private delayedVideo: DelayedVideoFrame[] = [];
 
@@ -152,9 +152,10 @@ export class CompositorEngine {
     this.fps = Math.max(1, Math.round(options.fps));
     this.frameBytes = (this.width * this.height * 3) >> 1;
     this.blackFrame = makeBlackYuv420pFrame(this.width, this.height);
-    this.videoScratchA = Buffer.allocUnsafe(this.frameBytes);
-    this.videoScratchB = Buffer.allocUnsafe(this.frameBytes);
-    this.activeScratch = this.videoScratchA;
+    for (let i = 0; i < 8; i += 1) {
+      this.freeVideoPool.push(Buffer.allocUnsafe(this.frameBytes));
+    }
+    this.activeScratch = this.freeVideoPool.pop()!;
     this.delaySeconds = options.enabled !== false ? Math.max(0, options.delaySeconds ?? 0) : 0;
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
@@ -459,10 +460,13 @@ export class CompositorEngine {
     if (formatChanged) {
       this.frameBytes = (w * h * 3) >> 1;
       this.blackFrame = makeBlackYuv420pFrame(w, h);
-      this.videoScratchA = Buffer.allocUnsafe(this.frameBytes);
-      this.videoScratchB = Buffer.allocUnsafe(this.frameBytes);
-      this.activeScratch = this.videoScratchA;
+      this.freeVideoPool = [];
+      for (let i = 0; i < 8; i += 1) {
+        this.freeVideoPool.push(Buffer.allocUnsafe(this.frameBytes));
+      }
+      this.activeScratch = this.freeVideoPool.pop()!;
       this.videoFill = 0;
+      this.liveVideoQueue.length = 0;
       this.latestFrame = null;
       this.delayedVideo.length = 0;
     }
@@ -482,6 +486,15 @@ export class CompositorEngine {
 
   reset(): void {
     this.videoFill = 0;
+    while (this.liveVideoQueue.length > 0) {
+      const buf = this.liveVideoQueue.pop()!;
+      if (buf.length === this.frameBytes && this.freeVideoPool.length < 10) {
+        this.freeVideoPool.push(buf);
+      }
+    }
+    if (this.latestFrame && this.latestFrame.length === this.frameBytes && this.freeVideoPool.length < 10) {
+      this.freeVideoPool.push(this.latestFrame);
+    }
     this.latestFrame = null;
     this.delayedVideo.length = 0;
     this.audioQueue.length = 0;
@@ -557,9 +570,15 @@ export class CompositorEngine {
             this.delayedVideo.shift();
           }
         } else {
-          this.latestFrame = this.activeScratch;
+          this.liveVideoQueue.push(this.activeScratch);
+          if (this.liveVideoQueue.length > 6) {
+            const dropped = this.liveVideoQueue.shift()!;
+            if (dropped.length === this.frameBytes && this.freeVideoPool.length < 10) {
+              this.freeVideoPool.push(dropped);
+            }
+          }
           this.activeScratch =
-            this.activeScratch === this.videoScratchA ? this.videoScratchB : this.videoScratchA;
+            this.freeVideoPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
         }
       }
     }
@@ -638,6 +657,14 @@ export class CompositorEngine {
       while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
         this.latestFrame = this.delayedVideo.shift()!.frame;
       }
+    } else if (this.liveVideoQueue.length > 0) {
+      const next = this.liveVideoQueue.shift()!;
+      if (this.latestFrame && this.latestFrame.length === this.frameBytes && this.freeVideoPool.length < 10) {
+        this.freeVideoPool.push(this.latestFrame);
+      }
+      this.latestFrame = next;
+    } else if (this.latestFrame) {
+      this.framesHeld += 1;
     }
     const stream = this.sinkVideo;
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return;
