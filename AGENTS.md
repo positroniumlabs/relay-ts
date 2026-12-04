@@ -44,9 +44,11 @@ journalctl -u relay -n 50 --no-pager
 ## Architektur
 
 ```
-TikTok → yt-dlp → TikTokSource (ffmpeg) → Relay/DelayBuffer
-                                            ↓
-                     PauseScreen oder Quelle → YouTubeSink (ffmpeg) → RTMP
+TikTok → yt-dlp → TikTokSource (ffmpeg) ──► CompositorEngine (rawvideo/s16le) ──► YouTubeSink (pipe:0/pipe:6) → RTMP
+                         │                                                                ▲
+                         └──────────────► MpegTsRelay / DelayBuffer (Preview, Fanout)     │
+                                                                                          │
+                     PauseScreen ────────► CompositorEngine + MpegTsRelay ────────────────┘
 ```
 
 Wichtige Pfade:
@@ -62,7 +64,7 @@ Wichtige Pfade:
 - `src/core/supervisor/pause-limit.ts` – Begrenzung automatischer Offline-Pausen
 - `src/core/source/` – TikTok-Auflösung und Quell-ffmpeg
 - `src/core/sink/` – YouTube-Sink
-- `src/core/relay/` – MPEG-TS-Relay und DelayBuffer
+- `src/core/relay/` – OBS-Compositor (`compositor.ts`), MPEG-TS-Relay und DelayBuffer
 - `src/core/media/` – lokale Playlist-Videos (`data/media/`) und ffprobe-Metadaten
 - `src/api/routes/preview.ts` – MPEG-TS-Tap für die Live-Vorschau
 - `src/core/overlays/` – Canvas-Chat, Logo-Engine, drawtext, PauseScreen,
@@ -276,7 +278,27 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
   (zweite rawvideo-Pipe, fd 4) durch den Sink; Position/Breite/Deckkraft werden
   im Overlay-Studio gesetzt. Das Asset ist `web/dist/logo.png` (aus
   `src/web/public`); Änderungen starten den Sink neu.
-- Die Sink-Pipes sind fest verdrahtet: fd 3 für den Chat, fd 4 für das Logo.
+- **OBS-Compositor (`CompositorEngine`, `src/core/relay/compositor.ts`):** Entkoppelt den
+  `YouTubeSink` vollständig von Quellenwechseln und TikTok-Stalls. `TikTokSource` und
+  `PauseScreen` liefern dekodiertes `rawvideo` (`yuv420p` in Zielauflösung/FPS) und
+  `s16le` PCM (`48 kHz`, Stereo) über zwei lokale TCP-Ports an den Compositor;
+  parallel bleibt `MpegTsRelay` für Preview, Recording und SecondarySink aktiv.
+  `CompositorEngine` taktet den `YouTubeSink` driftkompensiert mit `1000/fps` ms (`pipe:0`)
+  und `20` ms (`pipe:6`, `3840` Bytes) und hält bei Quellenwechsel/Stall den letzten
+  Frame bzw. füllt Stille, sodass am Sink keine PTS-Sprünge oder Mid-GOP-Fehler
+  entstehen. Optionales `delay_buffer.size > 0` verzögert Video und Audio gekoppelt
+  im Compositor.
+- **Watchdog & Reconnect-Stabilisierung:** Neu gestartete Quellen ohne Media-Fortschritt
+  (`sourceOutputSeconds <= 0` nach `min(stall_timeout, max(10s, disconnect_stall_seconds * 2))`)
+  werden als Anlauf-Stall beendet; `resetReconnectAttempts()` greift bei Reconnects erst
+  nach ≥ 15 s stabiler Laufzeit (`onSourceStable`), damit 0,3-s-Abbrüche sauber in den
+  Backoff laufen. `FfmpegProgress` aktualisiert `lastUpdate` nur bei echtem Fortschritt
+  (`frame` oder `out_time_us`), und `buildSinkCommand` begrenzt das Encoder-VBV-Fenster
+  auf `1x` `video_bitrate` (`bufsizeKbps`).
+- **RTMP-Monitoring:** `scripts/monitor-sink.mjs` misst sekündlich physische RTMP-Mbit/s
+  (`ss -tinp`), `relayIn`-Rate, `Send-Q`/RTT und `journalctl`-Events nach `logs/sink-monitor.jsonl`.
+- Die Sink-Pipes sind fest verdrahtet: fd 0 für Compositor-Video, fd 3 für den Chat,
+  fd 4 für das Logo, fd 5 für das Soundboard, fd 6 für Compositor-Audio.
   Auch wenn nur eines der Overlays aktiv ist, bleiben beide Deskriptoren
   stabil; sonst liest ffmpeg das Logo von fd 3, während die Engine auf fd 4
   schreibt, und der Sink stallt.

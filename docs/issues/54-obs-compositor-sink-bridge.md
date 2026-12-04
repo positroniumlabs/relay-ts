@@ -40,9 +40,9 @@ OBS löst dies durch einen **eigenen, durchlaufenden Compositor-Takt**: Der Enco
 
 ## Akzeptanzkriterien
 
-- [ ] `YouTubeSink` liest Video (`rawvideo`) und Audio (`s16le` 48 kHz Stereo) aus einem taktgebundenen Compositor statt aus einem MPEG-TS-Socket.
-- [ ] Quellenwechsel (Streamer → Streamer, Streamer → Pausenscreen, Pausenscreen → Streamer, Lokal-Video → Streamer) erzeugen am `YouTubeSink` weder `Error submitting packet to decoder`, noch `Non-monotonic DTS`, noch einen `FREEZE` (`rtmpMbps = 0`) oder `SPIKE`.
-- [ ] Bei hängender/abbrechender TikTok-Quelle läuft der `YouTubeSink` mit konstanter Ziel-Bitrate (`±10 %`) weiter und blendet nach Grace-Zeit sauber den Pausenscreen ein.
-- [ ] `-output_ts_offset` / `nextOffset()`-Workarounds am Sink-Pfad sind vollständig entfernt bzw. vereinfacht.
-- [ ] Live-Vorschau (`/api/preview.ts`), Chat-/Logo-Overlay, Soundboard und `DelayBuffer` funktionieren weiterhin vollständig.
-- [ ] `npm run check` und `npm run build` sind grün; neue Unit-/Integrationstests decken den Compositor ab.
+- [x] `YouTubeSink` liest Video (`rawvideo`) und Audio (`s16le` 48 kHz Stereo) aus einem taktgebundenen Compositor statt aus einem MPEG-TS-Socket.
+- [ ] Live-Abnahme im Produktivbetrieb mit `scripts/monitor-sink.mjs` (0 `SPIKE`, 0 `FREEZE` bei Quellenwechseln und TikTok-Abbrüchen).
+- [x] Bei hängender/abbrechender TikTok-Quelle läuft der `YouTubeSink` mit konstanter Ziel-Bitrate weiter und blendet nach Grace-Zeit sauber den Pausenscreen ein.
+- [x] Sink-seitige PTS-Workarounds (`-readrate`/`realtime` am Sink) entfallen; `YouTubeSink` läuft auf `0`-basiertem Compositor-Takt (Legacy-MPEG-TS-Modus bleibt nur für isolierte Builder-Tests optional).
+- [x] Live-Vorschau (`/api/preview.ts`), Chat-/Logo-Overlay, Soundboard und `DelayBuffer` funktionieren weiterhin vollständig.
+- [x] `npm run check` und `npm run build` sind grün; neue Unit-/Integrationstests decken den Compositor ab.

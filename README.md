@@ -118,31 +118,22 @@ key under **Settings** / **YouTube**.
 TikTok Live / Local Video / Pause & Startup Screen
     │  yt-dlp / ffprobe
     ▼
-ffmpeg Source ──MPEG-TS──► Relay :12345
-                              │
-                              ▼
-                       DelayBuffer (30 s, Pacing)
-                              │
-                              ▼
-                       Playback :12346
-                              │
-    ┌─────────────────────────┼─────────────────────────┐
-    ▼                         ▼                         ▼
-Canvas Overlays (fd 3/4)  ffmpeg Sink (CBR, AAC)  Soundboard (fd 5)
-                              │
-                              ▼
-                         YouTube RTMP
+ffmpeg Source ──rawvideo/s16le──► CompositorEngine (fixed fps + 20ms PCM)
+    │                                    │
+    └─MPEG-TS─► Relay :12345             ▼ (pipe:0 / pipe:6)
+                  │               ┌──────┴──────────────────────┐
+                  ▼               ▼                             ▼
+           Preview / Fanout   Canvas Overlays (fd 3/4)   ffmpeg Sink (CBR, AAC) ◄── Soundboard (fd 5)
+                                                                │
+                                                                ▼
+                                                           YouTube RTMP
 ```
 
-The `DelayBuffer` is a lossless TCP delay line. The source continuously writes
-MPEG-TS packets; the buffer holds them for the configured duration and paces
-output at the measured source bitrate.
-
-When switching sources (streamer, local video, seek, or pause screen), only the
-source process is restarted. The sink, overlays, and YouTube RTMP connection
-remain intact whenever the stream key and overlay signature match. Each new
-source receives a cumulative `-output_ts_offset` so MPEG-TS timestamps stay
-monotonic.
+The `CompositorEngine` decouples the `YouTubeSink` from source switches and TikTok stalls
+like OBS: sources push decoded `yuv420p` frames and `48 kHz` stereo `s16le` PCM into local
+buffers while the compositor ticks at a constant cadence (`1000/fps` ms and `20` ms), holding
+the last valid frame and filling silence during transitions or stalls. `MpegTsRelay` and
+`DelayBuffer` continue to serve live preview, recording, and secondary sinks.
 
 ### Project Structure
 
@@ -159,7 +150,7 @@ src/
 │   ├── overlays/         Canvas chat, broadcast, music, logo, studio preview, scenes
 │   ├── online/           Online status monitor (TokTracker & TikTok API)
 │   ├── recording/        Recording, markers & clip export
-│   ├── relay/            DelayBuffer, MPEG-TS relay
+│   ├── relay/            OBS-Compositor (`compositor.ts`), DelayBuffer, MPEG-TS relay
 │   ├── scheduler/        Schedule runner (data/schedules.json)
 │   ├── sink/             YouTube sink (CBR, audio filters, ducking)
 │   ├── soundboard/       Music & SFX engine (pipe:5, upload cache)
