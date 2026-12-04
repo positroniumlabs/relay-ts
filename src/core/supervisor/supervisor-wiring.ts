@@ -334,6 +334,7 @@ export async function createSupervisorSubsystems(
     onSinkStall: (age) => void sinkWatchdogRef?.handleSinkStall(age),
     onLowBitrate: (kbps) => void sinkWatchdogRef?.handleLowBitrate(kbps),
     onLowSourceRate: (percent) => void sinkWatchdogRef?.handleLowSourceRate(percent),
+    onSourceStable: () => sourceSession.resetReconnectAttempts(),
   });
 
   const autoRefresh = new AutoRefresh({

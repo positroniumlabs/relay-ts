@@ -177,4 +177,51 @@ describe('Watchdog', () => {
     vi.advanceTimersByTime(5000);
     expect(suppressed).not.toHaveBeenCalled();
   });
+
+  it('triggers onRelayStall when a newly started source produces zero media output for 10s', () => {
+    const onRelayStall = vi.fn();
+    const startedAt = new Date(Date.now() - 10_500);
+    watchdog = new Watchdog({
+      settings: settings({ disconnect_stall_seconds: 4 }),
+      logger,
+      snapshot: () =>
+        snapshot({
+          sourceStartedAt: startedAt,
+          relayLastDataAt: new Date(Date.now() - 1000),
+          sourceOutputSeconds: 0,
+        }),
+      onRelayStall,
+      onSinkDown: vi.fn(),
+      onSinkStall: vi.fn(),
+      onLowBitrate: vi.fn(),
+      onLowSourceRate: vi.fn(),
+    });
+    watchdog.start();
+    vi.advanceTimersByTime(1100);
+    expect(onRelayStall).toHaveBeenCalledWith(12);
+  });
+
+  it('calls onSourceStable once a source runs steadily for 15s with media output', () => {
+    const onSourceStable = vi.fn();
+    const startedAt = new Date(Date.now() - 16_000);
+    watchdog = new Watchdog({
+      settings: settings({ disconnect_stall_seconds: 4 }),
+      logger,
+      snapshot: () =>
+        snapshot({
+          sourceStartedAt: startedAt,
+          relayLastDataAt: new Date(Date.now() - 500),
+          sourceOutputSeconds: 15,
+        }),
+      onRelayStall: vi.fn(),
+      onSinkDown: vi.fn(),
+      onSinkStall: vi.fn(),
+      onLowBitrate: vi.fn(),
+      onLowSourceRate: vi.fn(),
+      onSourceStable,
+    });
+    watchdog.start();
+    vi.advanceTimersByTime(1100);
+    expect(onSourceStable).toHaveBeenCalledTimes(1);
+  });
 });

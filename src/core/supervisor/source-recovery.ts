@@ -116,7 +116,6 @@ export class SourceRecoveryController {
         this.deps.pauseController.pauseReason = null;
         this.deps.pauseController.manualScreen = null;
         this.deps.setLastError(null);
-        this.deps.sourceSession.resetReconnectAttempts();
         this.deps.watchdog.clearError();
         this.deps.overlayRuntime.ensureChat(streamer);
         this.deps.transitionTo('live');

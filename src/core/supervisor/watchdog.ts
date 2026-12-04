@@ -27,6 +27,7 @@ export interface WatchdogOptions {
   onSinkStall: (ageSeconds: number) => void;
   onLowBitrate: (kbps: number) => void;
   onLowSourceRate: (percent: number) => void;
+  onSourceStable?: () => void;
 }
 
 /**
@@ -151,25 +152,45 @@ export class Watchdog {
 
       if (relayAge !== null) {
         const disconnectMs = (this.options.settings.watchdog.disconnect_stall_seconds ?? 4) * 1000;
-        const sourceWarm =
-          !snapshot.sourceStartedAt || now - snapshot.sourceStartedAt.getTime() >= disconnectMs;
+        const sourceAgeMs = snapshot.sourceStartedAt
+          ? now - snapshot.sourceStartedAt.getTime()
+          : 0;
+        const sourceWarm = !snapshot.sourceStartedAt || sourceAgeMs >= disconnectMs;
         const effectiveRelayTimeoutMs =
           snapshot.state === 'live' && snapshot.sourceRunning && disconnectMs > 0 && sourceWarm
             ? Math.min(timeoutMs, disconnectMs)
             : timeoutMs;
+        const startupStallMs = Math.min(timeoutMs, Math.max(10_000, disconnectMs * 2));
+        const startupStalled =
+          snapshot.state === 'live' &&
+          snapshot.sourceRunning &&
+          snapshot.sourceStartedAt !== null &&
+          sourceAgeMs >= startupStallMs &&
+          (snapshot.sourceOutputSeconds === null || snapshot.sourceOutputSeconds <= 0);
         if (
-          relayAge >= effectiveRelayTimeoutMs &&
+          (relayAge >= effectiveRelayTimeoutMs || startupStalled) &&
           now - this.lastRelayTrigger >= effectiveRelayTimeoutMs
         ) {
           this.lastRelayTrigger = now;
           this.stallCount += 1;
           this.lastStallAt = new Date();
-          this.lastError = `Seit ${Math.round(relayAge / 1000)}s keine Daten von der Quelle`;
+          const reportedAge = startupStalled ? Math.round(sourceAgeMs / 1000) : Math.round(relayAge / 1000);
+          this.lastError = `Seit ${reportedAge}s keine Daten von der Quelle`;
           this.options.logger.warn(
-            { ageSeconds: Math.round(relayAge / 1000) },
+            { ageSeconds: reportedAge, startupStalled },
             'Watchdog: Quellen-Stall erkannt',
           );
-          this.options.onRelayStall(Math.round(relayAge / 1000));
+          this.options.onRelayStall(reportedAge);
+        } else if (
+          snapshot.state === 'live' &&
+          snapshot.sourceRunning &&
+          snapshot.sourceStartedAt !== null &&
+          sourceAgeMs >= 15_000 &&
+          relayAge < effectiveRelayTimeoutMs &&
+          snapshot.sourceOutputSeconds !== null &&
+          snapshot.sourceOutputSeconds >= 10
+        ) {
+          this.options.onSourceStable?.();
         }
       }
     }

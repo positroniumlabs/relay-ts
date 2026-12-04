@@ -113,7 +113,14 @@ export class SinkWatchdogCoordinator {
       const stallMs = settings.watchdog.stall_timeout * 1000;
       const disconnectMs = (settings.watchdog.disconnect_stall_seconds ?? 4) * 1000;
       const effectiveMs = disconnectMs > 0 ? Math.min(stallMs, disconnectMs) : stallMs;
-      if (last && Date.now() - last.getTime() < effectiveMs) {
+      const startupStallMs = Math.min(stallMs, Math.max(10_000, disconnectMs * 2));
+      const startupStalled =
+        this.deps.sourceSession.running &&
+        this.deps.sourceSession.startedAt !== null &&
+        Date.now() - this.deps.sourceSession.startedAt.getTime() >= startupStallMs &&
+        (this.deps.sourceSession.outputTimeSeconds === null ||
+          this.deps.sourceSession.outputTimeSeconds <= 0);
+      if (!startupStalled && last && Date.now() - last.getTime() < effectiveMs) {
         return;
       }
       this.deps.setLastError(`Quelle liefert seit ${ageSeconds}s keine Daten`);
