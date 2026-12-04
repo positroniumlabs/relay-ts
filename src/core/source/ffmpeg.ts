@@ -13,12 +13,26 @@ export interface RelayEndpoint {
   port: number;
 }
 
+export interface CompositorEndpoint {
+  host: string;
+  videoPort: number;
+  audioPort: number;
+}
+
 export function ingestUrl(relay: RelayEndpoint): string {
   return `tcp://${relay.host}:${relay.port}?tcp_nodelay=1`;
 }
 
 export function playbackUrl(relay: RelayEndpoint): string {
   return `tcp://${relay.host}:${relay.port + 1}?tcp_nodelay=1`;
+}
+
+export function compositorVideoUrl(compositor: CompositorEndpoint): string {
+  return `tcp://${compositor.host}:${compositor.videoPort}?tcp_nodelay=1`;
+}
+
+export function compositorAudioUrl(compositor: CompositorEndpoint): string {
+  return `tcp://${compositor.host}:${compositor.audioPort}?tcp_nodelay=1`;
 }
 
 /**
@@ -62,6 +76,8 @@ export interface SourceCommandOptions {
   seekSeconds?: number;
   /** Overrides the probed encoder (tests, diagnostics). */
   encoder?: VideoEncoder;
+  /** When set, additionally emits decoded rawvideo/s16le to the OBS-style compositor. */
+  compositor?: CompositorEndpoint;
 }
 
 export function buildSourceCommand(options: SourceCommandOptions): string[] {
@@ -164,6 +180,36 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
     args.push('-output_ts_offset', options.timestampOffset.toFixed(3));
   }
   args.push(ingestUrl(relay));
+  if (options.compositor) {
+    const [width, height] = settings.video.resolution.split('x').map(Number) as [number, number];
+    const rawFilters = buildVideoFilters(settings, width, height).filter(
+      (f) => f !== 'setpts=PTS-STARTPTS',
+    );
+    args.push(
+      '-map',
+      '0:v:0?',
+      '-vf',
+      rawFilters.join(','),
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'yuv420p',
+      '-r',
+      String(settings.video.fps),
+      compositorVideoUrl(options.compositor),
+      '-map',
+      '0:a:0?',
+      '-af',
+      'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:osr=48000:osf=s16:ochl=stereo',
+      '-f',
+      's16le',
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
+      compositorAudioUrl(options.compositor),
+    );
+  }
   return args;
 }
 
@@ -195,6 +241,8 @@ export interface SinkCommandOptions {
   soundboardInput?: SinkSoundboardInput;
   /** Overrides the probed encoder (tests, diagnostics). */
   encoder?: VideoEncoder;
+  /** When true, reads rawvideo (pipe:0) and s16le PCM (pipe:6) from CompositorEngine. */
+  compositor?: boolean;
 }
 
 function evenDimension(value: number): number {
@@ -296,20 +344,47 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     '-nostats',
     '-stats_period',
     '1',
-    '-fflags',
-    '+genpts+discardcorrupt',
-    '-err_detect',
-    'ignore_err',
-    '-thread_queue_size',
-    '512',
-    '-probesize',
-    '256000',
-    '-analyzeduration',
-    '500000',
-    '-f',
-    'mpegts',
-    '-i',
-    playbackUrl(relay),
+    ...(options.compositor
+      ? [
+          '-thread_queue_size',
+          '64',
+          '-f',
+          'rawvideo',
+          '-pixel_format',
+          'yuv420p',
+          '-video_size',
+          `${width}x${height}`,
+          '-framerate',
+          String(fps),
+          '-i',
+          'pipe:0',
+          '-thread_queue_size',
+          '256',
+          '-f',
+          's16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          '-i',
+          'pipe:6',
+        ]
+      : [
+          '-fflags',
+          '+genpts+discardcorrupt',
+          '-err_detect',
+          'ignore_err',
+          '-thread_queue_size',
+          '512',
+          '-probesize',
+          '256000',
+          '-analyzeduration',
+          '500000',
+          '-f',
+          'mpegts',
+          '-i',
+          playbackUrl(relay),
+        ]),
   ];
   // The sink always opens two rawvideo pipes: fd 3 for the chat canvas and
   // fd 4 for the logo. Keep those descriptors stable even when only one of
@@ -357,11 +432,21 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
 
   // Overlay inputs are blended in order (chat first, logo second) so the logo
   // stays on top. Each input is a rawvideo RGBA pipe.
+  const compositorMode = Boolean(options.compositor);
+  const videoBaseFilters = compositorMode
+    ? options.overlayFilters?.length
+      ? [...options.overlayFilters]
+      : ['null']
+    : filters;
+  const audioStreamRef = compositorMode ? '1:a' : '0:a:0?';
+  const audioFilterInput = compositorMode ? '1:a' : '0:a';
+  const overlayInputOffset = compositorMode ? 2 : 1;
+
   const graphParts: string[] = [];
   if (overlayInputs.length > 0) {
-    graphParts.push(`[0:v]${filters.join(',')}[base]`);
+    graphParts.push(`[0:v]${videoBaseFilters.join(',')}[base]`);
     overlayInputs.forEach(({ overlay }, index) => {
-      const input = index + 1;
+      const input = index + overlayInputOffset;
       const isLast = index === overlayInputs.length - 1;
       const source = index === 0 ? 'base' : `stage${index - 1}`;
       const target = isLast ? 'vout' : `stage${index}`;
@@ -372,12 +457,12 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       );
     });
   } else if (soundboard) {
-    graphParts.push(`[0:v]${filters.join(',')}[vout]`);
+    graphParts.push(`[0:v]${videoBaseFilters.join(',')}[vout]`);
   }
 
   if (soundboard) {
-    const boardIdx = 1 + overlayInputs.length;
-    graphParts.push(`[0:a]${buildAudioFilter(settings)}[orig]`);
+    const boardIdx = overlayInputOffset + overlayInputs.length;
+    graphParts.push(`[${audioFilterInput}]${buildAudioFilter(settings)}[orig]`);
     graphParts.push(`[${boardIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo[board]`);
     if (soundboard.ducking !== false) {
       const duckDb = soundboard.duckDb ?? -12;
@@ -399,8 +484,16 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     soundboard
       ? ['-map', '[vout]', '-map', '[aout]', '-filter_complex', graphParts.join(';')]
       : overlayInputs.length > 0
-        ? ['-map', '[vout]', '-map', '0:a:0?', '-filter_complex', graphParts.join(';')]
-        : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', filters.join(',')];
+        ? ['-map', '[vout]', '-map', audioStreamRef, '-filter_complex', graphParts.join(';')]
+        : compositorMode
+          ? [
+              '-map',
+              '0:v',
+              '-map',
+              '1:a',
+              ...(options.overlayFilters?.length ? ['-vf', options.overlayFilters.join(',')] : []),
+            ]
+          : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', filters.join(',')];
 
   // Output options must be repeated for every output URL (primary + backup),
   // otherwise ffmpeg cannot infer the FLV muxer for the second output.
@@ -480,6 +573,8 @@ export interface PauseCommandOptions {
   fit?: 'cover' | 'contain' | 'stretch';
   /** Overrides the probed encoder (tests, diagnostics). */
   encoder?: VideoEncoder;
+  /** When set, additionally emits decoded rawvideo/s16le to the OBS-style compositor. */
+  compositor?: CompositorEndpoint;
 }
 
 function escapeDrawtext(value: string): string {
@@ -663,6 +758,29 @@ export function buildPauseCommand(options: PauseCommandOptions): string[] {
     args.push('-output_ts_offset', options.timestampOffset.toFixed(3));
   }
   args.push(ingestUrl(relay));
+  if (options.compositor) {
+    args.push(
+      '-map',
+      '0:v:0',
+      ...(filters.length > 0 ? ['-vf', filters.join(',')] : []),
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'yuv420p',
+      '-r',
+      String(fps),
+      compositorVideoUrl(options.compositor),
+      '-map',
+      '1:a:0',
+      '-f',
+      's16le',
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
+      compositorAudioUrl(options.compositor),
+    );
+  }
   return args;
 }
 

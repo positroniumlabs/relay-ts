@@ -13,10 +13,13 @@ import { ManagedProcess } from '../../utils/process.js';
 import { FfmpegProgress } from '../../utils/ffmpeg-progress.js';
 import { incMetric } from '../metrics.js';
 
+import type { CompositorEngine } from '../relay/compositor.js';
+
 export interface YouTubeSinkOptions {
   media: MediaConfig;
   settings: Settings;
   relay: RelayEndpoint;
+  compositor?: CompositorEngine;
   logger: Logger;
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -129,19 +132,29 @@ export class YouTubeSink {
       overlayInput,
       logoInput,
       soundboardInput,
+      compositor: Boolean(this.options.compositor),
     });
     // Validate URLs early (before spawning) and keep keys out of logs.
     youtubeUrls(this.options.media, key, effectiveYoutubeRtmpUrl(this.options.media, this.options.settings));
+    const useCompositor = Boolean(this.options.compositor);
     const process = new ManagedProcess({
       name: 'youtube-sink',
       command: this.options.media.ffmpegBin,
       args,
       logger: this.options.logger,
       redact: this.options.redact,
+      stdinMode: useCompositor ? 'pipe' : 'ignore',
       // Always reserve fd 3 (chat) and fd 4 (logo) so the overlay engines keep
       // stable pipe descriptors even when only one overlay is active.
       // fd 5 is reserved for the soundboard PCM stream when enabled.
-      extraPipes: soundboardInput ? 3 : (overlayInput || logoInput ? 2 : 0),
+      // fd 6 is reserved for the compositor PCM stream when enabled.
+      extraPipes: useCompositor
+        ? 4
+        : soundboardInput
+          ? 3
+          : overlayInput || logoInput
+            ? 2
+            : 0,
       onLine: (line, stream) => {
         if (stream === 'stdout') {
           this.progress.push(line);
@@ -204,6 +217,7 @@ export class YouTubeSink {
         }
       },
       onExit: (code, signal) => {
+        this.options.compositor?.disconnectSink();
         this.options.logger.warn({ code, signal }, 'YouTube-Sink beendet');
         this.options.onExit?.(code, signal);
       },
@@ -211,6 +225,9 @@ export class YouTubeSink {
     this.process = process;
     this.startCount += 1;
     process.start();
+    if (this.options.compositor) {
+      this.options.compositor.attachSink(process.stdin, process.extraStream(6));
+    }
     this.options.logger.info({
       key: '***',
       urls: youtubeUrls(this.options.media, key, effectiveYoutubeRtmpUrl(this.options.media, this.options.settings)).length,
@@ -218,6 +235,7 @@ export class YouTubeSink {
   }
 
   async stop(): Promise<void> {
+    this.options.compositor?.disconnectSink();
     const process = this.process;
     this.process = undefined;
     this.targetKey = '';

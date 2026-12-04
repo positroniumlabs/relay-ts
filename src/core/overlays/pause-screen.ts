@@ -4,7 +4,11 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import type { MediaConfig } from '../config/loader.js';
 import type { Settings } from '../config/schema.js';
-import { buildPauseCommand, type RelayEndpoint } from '../source/ffmpeg.js';
+import {
+  buildPauseCommand,
+  type CompositorEndpoint,
+  type RelayEndpoint,
+} from '../source/ffmpeg.js';
 import { ensureDir } from '../../utils/fs.js';
 import { resolveFont } from './drawtext.js';
 import { renderSlatePng } from './slate-renderer.js';
@@ -14,6 +18,7 @@ export interface PauseScreenOptions {
   media: MediaConfig;
   settings: Settings;
   relay: RelayEndpoint;
+  compositor?: CompositorEndpoint;
   logger: Logger;
   overlaysDir: string;
   fontFile?: string | null;
@@ -101,6 +106,7 @@ export class PauseScreen {
       media: this.options.media,
       settings: this.options.settings,
       relay: this.options.relay,
+      compositor: this.options.compositor,
       text: slateText,
       subtext: slateSubtext,
       fontFile,

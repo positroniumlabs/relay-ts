@@ -24,10 +24,10 @@ const args = process.argv.slice(2);
 if (args.includes('-version')) { console.log('ffmpeg version fake'); process.exit(0); }
 const tcp = args.find((arg) => String(arg).startsWith('tcp://'));
 const rtmp = args.find((arg) => String(arg).startsWith('rtmp://'));
-if (!tcp) process.exit(0);
-const url = new URL(tcp);
-const socket = net.connect({ host: url.hostname, port: Number(url.port) });
-socket.on('error', () => {});
+if (!tcp && !rtmp) process.exit(0);
+const socket = tcp ? net.connect({ host: new URL(tcp).hostname, port: Number(new URL(tcp).port) }) : null;
+socket?.on('error', () => {});
+if (rtmp) process.stdin.resume();
 let media = 0;
 const chunk = Buffer.alloc(188 * 20, 0x47);
 const progress = () => {
@@ -39,11 +39,11 @@ const progress = () => {
   console.log('progress=continue');
 };
 const timer = setInterval(() => {
-  if (!rtmp && socket.writable) socket.write(chunk);
+  if (!rtmp && socket && socket.writable) socket.write(chunk);
   progress();
 }, 200);
 progress();
-const stop = () => { clearInterval(timer); socket.destroy(); process.exit(0); };
+const stop = () => { clearInterval(timer); socket?.destroy(); process.exit(0); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 `,

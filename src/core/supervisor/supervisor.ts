@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
+import type { CompositorEngine } from '../relay/compositor.js';
 import type { LoadedConfig } from '../config/loader.js';
 import {
   resolveStreamKey,
@@ -108,6 +109,7 @@ export class Supervisor {
   private readonly lock = new AsyncLock();
   private settings: Settings;
 
+  private compositor!: CompositorEngine;
   private buffer!: DelayBuffer;
   private relay!: MpegTsRelay;
   private sourceSession!: SourceSession;
@@ -261,6 +263,7 @@ export class Supervisor {
   async init(): Promise<void> {
     const { config, logger } = this.deps;
     const subsystems = await createSupervisorSubsystems(this as unknown as SupervisorWiringHost);
+    this.compositor = subsystems.compositor;
     this.buffer = subsystems.buffer;
     this.relay = subsystems.relay;
     this.sourceSession = subsystems.sourceSession;
@@ -365,6 +368,9 @@ export class Supervisor {
   }
 
   private applyConfiguredDelay(): void {
+    const [w, h] = this.settings.video.resolution.split('x').map(Number) as [number, number];
+    this.compositor.updateFormat(w, h, this.settings.video.fps);
+    this.compositor.setDelay(this.settings.delay_buffer.size, this.settings.delay_buffer.enabled);
     this.buffer.setDelay(this.settings.delay_buffer.size, this.settings.delay_buffer.enabled);
     this.buffer.setCatchupRate(this.settings.delay_buffer.catchup_rate);
   }
@@ -1172,6 +1178,7 @@ export class Supervisor {
     await this.lock.run(async () => {
       await this.stopInternalLocked();
     });
+    await this.compositor.stop();
     await this.buffer.stop();
     await this.relay.stop();
   }

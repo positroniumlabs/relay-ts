@@ -3,13 +3,18 @@ import type { MediaConfig } from '../config/loader.js';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import { ManagedProcess } from '../../utils/process.js';
 import { FfmpegProgress } from '../../utils/ffmpeg-progress.js';
-import { buildSourceCommand, type RelayEndpoint } from './ffmpeg.js';
+import {
+  buildSourceCommand,
+  type CompositorEndpoint,
+  type RelayEndpoint,
+} from './ffmpeg.js';
 import type { ResolvedStream } from './tiktok.js';
 
 export interface TikTokSourceOptions {
   media: MediaConfig;
   settings: Settings;
   relay: RelayEndpoint;
+  compositor?: CompositorEndpoint;
   logger: Logger;
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -107,6 +112,7 @@ export class TikTokSource {
       streamer,
       stream,
       relay: this.options.relay,
+      compositor: this.options.compositor,
       forceReencode,
       timestampOffset,
       seekSeconds,

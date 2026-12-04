@@ -144,6 +144,51 @@ describe('ffmpeg command builders', () => {
     expect(line).toContain('-output_ts_offset 42.500');
   });
 
+  it('emits rawvideo and s16le PCM to the compositor alongside relay MPEG-TS', () => {
+    const compositor = { host: '127.0.0.1', videoPort: 19352, audioPort: 19353 };
+    const srcArgs = buildSourceCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      streamer,
+      stream,
+      relay,
+      compositor,
+    }).join(' ');
+    expect(srcArgs).toContain('tcp://127.0.0.1:19352?tcp_nodelay=1');
+    expect(srcArgs).toContain('tcp://127.0.0.1:19353?tcp_nodelay=1');
+    expect(srcArgs).toContain('-f rawvideo -pix_fmt yuv420p');
+    expect(srcArgs).toContain('-f s16le -ar 48000 -ac 2');
+
+    const pauseArgs = buildPauseCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      relay,
+      text: 'Pause',
+      subtext: 'Gleich zurück',
+      compositor,
+    }).join(' ');
+    expect(pauseArgs).toContain('tcp://127.0.0.1:19352?tcp_nodelay=1');
+    expect(pauseArgs).toContain('tcp://127.0.0.1:19353?tcp_nodelay=1');
+  });
+
+  it('reads rawvideo (pipe:0) and s16le PCM (pipe:6) in compositor sink mode', () => {
+    const line = buildSinkCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      key: 'stream-key',
+      relay,
+      compositor: true,
+      overlayInput: { width: 320, height: 180, x: 10, y: 20, fps: 10, fd: 3 },
+      soundboardInput: { fd: 5, ducking: true, duckDb: -12 },
+    }).join(' ');
+    expect(line).toContain('-f rawvideo -pixel_format yuv420p -video_size 720x1280 -framerate 25 -i pipe:0');
+    expect(line).toContain('-f s16le -ar 48000 -ac 2 -i pipe:6');
+    expect(line).toContain('[base][2:v]overlay=10:20');
+    expect(line).toContain('[1:a]asetpts=PTS-STARTPTS');
+    expect(line).toContain('[3:a]aformat=sample_rates=48000:channel_layouts=stereo[board]');
+    expect(line).not.toContain('tcp://127.0.0.1:12346');
+  });
+
   it('blends chat and logo rawvideo overlays in order', () => {
     const args = buildSinkCommand({
       media,

@@ -4,6 +4,7 @@ import { incMetric } from '../metrics.js';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
+import { CompositorEngine } from '../relay/compositor.js';
 import { DelayBuffer } from '../relay/delay-buffer.js';
 import { MpegTsRelay } from '../relay/relay-server.js';
 import { TikTokResolver } from '../source/resolver.js';
@@ -83,6 +84,7 @@ export interface SupervisorWiringHost {
 }
 
 export interface SupervisorSubsystems {
+  compositor: CompositorEngine;
   buffer: DelayBuffer;
   relay: MpegTsRelay;
   sourceSession: SourceSession;
@@ -155,6 +157,35 @@ export async function createSupervisorSubsystems(
     );
   }
 
+  const [compW, compH] = host.settings.video.resolution.split('x').map(Number) as [number, number];
+  const compositor = new CompositorEngine({
+    host: relayEndpoint.host,
+    videoPort: 0,
+    audioPort: 0,
+    width: compW,
+    height: compH,
+    fps: host.settings.video.fps,
+    delaySeconds: host.settings.delay_buffer.size,
+    enabled: host.settings.delay_buffer.enabled,
+    logger,
+  });
+  try {
+    await compositor.start();
+  } catch (error) {
+    await relay.stop();
+    await buffer.stop();
+    throw new AppError(
+      'relay_bind_failed',
+      `OBS-Compositor konnte nicht starten: ${toErrorMessage(error)}`,
+      500,
+    );
+  }
+  const compositorEndpoint = {
+    host: relayEndpoint.host,
+    videoPort: compositor.videoPort,
+    audioPort: compositor.audioPort,
+  };
+
   const resolver =
     host.deps.resolver ??
     new TikTokResolver({
@@ -168,6 +199,7 @@ export async function createSupervisorSubsystems(
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,
+    compositor: compositorEndpoint,
     logger,
     redact: host.deps.redact,
     onExit: (code, signal) => host.handleSourceExit(code, signal),
@@ -189,6 +221,7 @@ export async function createSupervisorSubsystems(
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,
+    compositor,
     logger,
     redact: host.deps.redact,
     onExit: () => sinkWatchdogRef?.handleSinkExit(),
@@ -258,6 +291,7 @@ export async function createSupervisorSubsystems(
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,
+    compositor: compositorEndpoint,
     logger,
     overlaysDir: config.paths.overlaysDir,
     fontFile: overlays.font,
@@ -274,6 +308,7 @@ export async function createSupervisorSubsystems(
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,
+    compositor: compositorEndpoint,
     logger,
     overlaysDir: config.paths.overlaysDir,
     fontFile: overlays.font,
@@ -316,7 +351,7 @@ export async function createSupervisorSubsystems(
     logger,
     snapshot: () => ({
       state: host.state,
-      relayLastDataAt: relay.lastData,
+      relayLastDataAt: compositor.lastDataAt ?? relay.lastData,
       sinkRunning: sinkController.running,
       sinkStarting: sinkController.starting,
       sinkStopping: sinkController.stopping,
@@ -541,6 +576,7 @@ export async function createSupervisorSubsystems(
   });
 
   return {
+    compositor,
     buffer,
     relay,
     sourceSession,
