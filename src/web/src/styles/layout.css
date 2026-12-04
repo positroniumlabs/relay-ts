@@ -80,6 +80,16 @@
     display: none;
   }
 
+  .content.content-flush {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 961px) {
   .app-main.is-workbench {
     height: 100dvh;
     min-height: 100dvh;
@@ -87,11 +97,6 @@
   }
 
   .content.content-flush {
-    flex: 1;
-    min-height: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
     overflow: hidden;
   }
 }

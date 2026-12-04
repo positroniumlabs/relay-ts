@@ -276,7 +276,7 @@ function nudgeSeek(delta: number): void {
   bottom: 0;
   z-index: 45;
   display: grid;
-  grid-template-columns: minmax(290px, 360px) minmax(0, 1fr) 250px;
+  grid-template-columns: minmax(240px, clamp(260px, 24vw, 360px)) minmax(0, 1fr) clamp(210px, 18vw, 260px);
   gap: 1px;
   background: var(--border);
   border-top: 1px solid var(--border);
@@ -404,7 +404,7 @@ function nudgeSeek(delta: number): void {
   background: var(--tally-amber-soft);
 }
 .wb-nle-clip.is-empty-slot {
-  min-width: 240px;
+  min-width: min(240px, 100%);
   max-width: none;
   border-style: dashed;
   opacity: 0.72;
@@ -467,7 +467,9 @@ function nudgeSeek(delta: number): void {
 
 .wb-oled-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 2px 6px;
   font-size: 10px;
   color: var(--text-dim);
   background: var(--oled, #07080a);
@@ -478,7 +480,7 @@ function nudgeSeek(delta: number): void {
 
 @media (max-width: 1024px) {
   .wb-bottom-dock {
-    grid-template-columns: 1fr 240px;
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 250px);
   }
   .wb-dock-timeline {
     grid-column: 1 / -1;

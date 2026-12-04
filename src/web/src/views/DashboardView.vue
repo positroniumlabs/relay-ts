@@ -1020,7 +1020,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr) 310px;
+  grid-template-columns: clamp(220px, 19vw, 320px) minmax(0, 1fr) clamp(250px, 22vw, 360px);
   gap: 1px;
   background: var(--border);
   overflow: hidden;
@@ -1060,6 +1060,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: thin;
 }
 
@@ -1333,14 +1334,14 @@ onBeforeUnmount(() => {
 /* Dual Monitors */
 .dual-monitors {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 8px;
 }
 
 .mon-box {
   position: relative;
   aspect-ratio: 16 / 9;
-  min-height: 195px;
+  min-height: 135px;
   background: var(--oled, #050608);
   border: 1px solid var(--border);
   border-radius: 2px;
@@ -1438,7 +1439,7 @@ onBeforeUnmount(() => {
 }
 .bus-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 5px;
 }
 .bus-key {
@@ -1506,7 +1507,7 @@ onBeforeUnmount(() => {
 /* Right Pane Telemetry & Chat */
 .telem-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
   gap: 5px;
 }
 .telem-cell {
@@ -1551,7 +1552,7 @@ onBeforeUnmount(() => {
 
 .wb-period-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
   gap: 3px;
   margin-bottom: 5px;
 }
@@ -1605,6 +1606,7 @@ onBeforeUnmount(() => {
 
 .wb-maint-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 6px;
 }
@@ -1637,10 +1639,7 @@ onBeforeUnmount(() => {
 /* Responsive Breakpoints */
 @media (max-width: 1220px) {
   .ws-f1 {
-    grid-template-columns: 235px minmax(0, 1fr) 265px;
-  }
-  .bus-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: clamp(205px, 21vw, 250px) minmax(0, 1fr) clamp(235px, 24vw, 280px);
   }
 }
 
@@ -1649,14 +1648,14 @@ onBeforeUnmount(() => {
     height: auto;
   }
   .ws-f1 {
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: minmax(210px, 34%) minmax(0, 1fr);
     overflow: visible;
   }
   .ws-f1 > aside:last-child {
     grid-column: 1 / -1;
   }
-  .dual-monitors {
-    grid-template-columns: 1fr;
+  .pane-scroll {
+    overflow-y: visible;
   }
 }
 

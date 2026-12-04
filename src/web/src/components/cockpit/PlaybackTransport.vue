@@ -336,6 +336,7 @@ function nudgeSeek(delta: number): void {
 .pb-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -352,7 +353,7 @@ function nudgeSeek(delta: number): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 240px;
+  flex: 1 1 180px;
   min-width: 0;
 }
 

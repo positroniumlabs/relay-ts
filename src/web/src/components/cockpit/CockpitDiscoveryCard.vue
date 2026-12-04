@@ -230,7 +230,7 @@ onBeforeUnmount(() => {
 .disc-inline-stage { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius-control); overflow: hidden; }
 .disc-inline-video { width: 100%; height: 100%; object-fit: contain; }
 .disc-inline-overlay { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--text-muted); background: rgba(0,0,0,0.55); }
-.disc-inline-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.disc-inline-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; }
 .disc-search-row { display: flex; gap: 6px; }
 .disc-search-row input { flex: 1; min-width: 0; }
 .disc-topics { display: flex; flex-wrap: wrap; gap: 4px; }
