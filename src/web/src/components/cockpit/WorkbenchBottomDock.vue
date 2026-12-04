@@ -38,6 +38,31 @@ const remainingText = computed(() => {
 
 const hasDuration = computed(() => (playback.value?.duration_seconds ?? 0) > 0);
 
+const loopMode = computed<'off' | 'all' | 'one'>(
+  () => queue.value?.loop_mode ?? (queue.value?.loop ? 'all' : 'off'),
+);
+const loopLabel = computed(() => {
+  switch (loopMode.value) {
+    case 'all':
+      return '🔁 ALLE';
+    case 'one':
+      return '🔂 EINS';
+    default:
+      return '🔁 AUS';
+  }
+});
+
+function cycleLoop(): void {
+  const next = loopMode.value === 'off' ? 'all' : loopMode.value === 'all' ? 'one' : 'off';
+  const msg =
+    next === 'all'
+      ? 'Queue-Loop: Alle Einträge.'
+      : next === 'one'
+        ? 'Queue-Loop: Aktueller Eintrag.'
+        : 'Queue-Loop deaktiviert.';
+  void runDockAction(() => api.playback.loop(next), msg);
+}
+
 const clipProgressPct = computed(() => {
   const dur = playback.value?.duration_seconds ?? 0;
   const pos = playback.value?.position_seconds ?? 0;
@@ -140,6 +165,16 @@ function nudgeSeek(delta: number): void {
           @click="runDockAction(() => api.playback.stop(), 'Wiedergabe gestoppt.')"
         >
           ⏹ STOP
+        </button>
+        <button
+          type="button"
+          class="hw-btn sm hw-loop"
+          :class="{ 'is-active': loopMode !== 'off' }"
+          title="Regie-Queue Loop-Modus wechseln (Aus → Alle → Eins)"
+          :disabled="busy"
+          @click="cycleLoop"
+        >
+          {{ loopLabel }}
         </button>
         <button
           v-if="hasDuration"
@@ -352,6 +387,11 @@ function nudgeSeek(delta: number): void {
   border-color: var(--tally-amber);
   color: #1a1000;
   font-weight: 700;
+}
+.hw-btn.hw-loop.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .wb-tl-head {

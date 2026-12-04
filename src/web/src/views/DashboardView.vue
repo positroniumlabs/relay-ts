@@ -55,6 +55,19 @@ const streamerFilter = ref<'live' | 'all'>('live');
 const streamerSearch = ref('');
 const selectedPvwId = ref<string | null>(null);
 const queueOpen = ref(false);
+const queueLoopMode = computed<'off' | 'all' | 'one'>(
+  () => store.queue?.loop_mode ?? (store.queue?.loop ? 'all' : 'off'),
+);
+const queueLoopLabel = computed(() => {
+  switch (queueLoopMode.value) {
+    case 'all':
+      return '🔁 LOOP: ALLE';
+    case 'one':
+      return '🔂 LOOP: EINS';
+    default:
+      return '🔁 LOOP: AUS';
+  }
+});
 
 const busy = ref<string | null>(null);
 const refreshingEarnings = ref(false);
@@ -322,6 +335,18 @@ async function restartSink(): Promise<void> {
 
 async function reloadYaml(): Promise<void> {
   await run('reload', () => api.system.reload(), 'Konfiguration neu geladen.');
+}
+
+async function cycleQueueLoop(): Promise<void> {
+  const next =
+    queueLoopMode.value === 'off' ? 'all' : queueLoopMode.value === 'all' ? 'one' : 'off';
+  const msg =
+    next === 'all'
+      ? 'Regie-Queue: Loop über alle Einträge.'
+      : next === 'one'
+        ? 'Regie-Queue: Aktueller Eintrag wird wiederholt.'
+        : 'Regie-Queue: Loop deaktiviert.';
+  await run('queue-loop', () => api.playback.loop(next), msg);
 }
 
 async function toggleManualScreen(kind: 'pause' | 'startup'): Promise<void> {
@@ -824,6 +849,16 @@ onBeforeUnmount(() => {
             <div class="rack-label">
               <span>REGIE-QUEUE ({{ store.queue?.entries.length ?? 0 }} EINTRÄGE)</span>
               <div class="wb-queue-rack-tools">
+                <button
+                  type="button"
+                  class="hw-btn sm"
+                  :class="{ 'is-loop-active': queueLoopMode !== 'off' }"
+                  :disabled="busy !== null"
+                  title="Regie-Queue Loop-Modus wechseln (Aus → Alle → Eins)"
+                  @click="cycleQueueLoop"
+                >
+                  {{ queueLoopLabel }}
+                </button>
                 <button
                   v-if="soundboardPads.length > 0"
                   type="button"
@@ -1492,7 +1527,13 @@ onBeforeUnmount(() => {
 }
 .wb-queue-rack-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+}
+.hw-btn.is-loop-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 .wb-queue-embed {
   margin-top: 8px;

@@ -78,10 +78,10 @@ defineEmits<{
             v-model.number="chat.bubble_opacity"
             type="range"
             min="0"
-            max="100"
-            step="5"
+            max="1"
+            step="0.05"
           />
-          <p class="field-hint mono">{{ chat.bubble_opacity }} %</p>
+          <p class="field-hint mono">{{ Math.round((chat.bubble_opacity ?? 1) * 100) }} %</p>
         </div>
         <div v-if="chat.layout_mode === 'glass_minimal' || chat.layout_mode === 'ultra_clean'" class="checkbox-grid studio-checks" style="grid-column: 1 / -1; margin-top: 0.5rem;">
           <label class="checkbox">

@@ -35,7 +35,34 @@ const listScrollable = ref(false);
 const queue = computed(() => store.queue);
 const entries = computed(() => queue.value?.entries ?? []);
 const activeIndex = computed(() => queue.value?.index ?? null);
-const loopEnabled = computed(() => Boolean(queue.value?.loop));
+const loopMode = computed<'off' | 'all' | 'one'>(
+  () => queue.value?.loop_mode ?? (queue.value?.loop ? 'all' : 'off'),
+);
+const loopLabel = computed(() => {
+  switch (loopMode.value) {
+    case 'all':
+      return '🔁 Loop alle';
+    case 'one':
+      return '🔂 Loop eins';
+    default:
+      return '🔁 Loop aus';
+  }
+});
+
+function cycleLoop(): void {
+  const next = loopMode.value === 'off' ? 'all' : loopMode.value === 'all' ? 'one' : 'off';
+  const msg =
+    next === 'all'
+      ? 'Loop über alle Einträge.'
+      : next === 'one'
+        ? 'Aktueller Eintrag wird wiederholt.'
+        : 'Loop deaktiviert.';
+  void run(async () => {
+    const res = await api.playback.loop(next);
+    pushToast(msg, 'success');
+    return res;
+  });
+}
 const enabledStreamers = computed(() => store.streamers.filter((streamer) => streamer.enabled));
 
 /** Streamer state for a queue entry (#94). */
@@ -387,7 +414,16 @@ watch(
         </p>
       </div>
       <div class="card-badges">
-        <span v-if="loopEnabled" class="badge tone-info badge-xs">Loop an</span>
+        <button
+          type="button"
+          class="btn btn-xs"
+          :class="loopMode !== 'off' ? 'btn-primary' : 'btn-ghost'"
+          :disabled="busy"
+          title="Loop-Modus wechseln (Aus → Alle → Eins)"
+          @click="cycleLoop"
+        >
+          {{ loopLabel }}
+        </button>
         <span v-if="queue?.playing" class="badge tone-success">Läuft</span>
         <span v-else class="badge tone-muted">Gestoppt</span>
         <span v-if="entries.length > 0" class="badge tone-neutral mono">

@@ -48,10 +48,10 @@ defineProps<{
           v-model.number="logo.opacity"
           type="range"
           min="0"
-          max="100"
-          step="5"
+          max="1"
+          step="0.05"
         />
-        <p class="field-hint mono">{{ logo.opacity }} %</p>
+        <p class="field-hint mono">{{ Math.round((logo.opacity ?? 1) * 100) }} %</p>
       </div>
       <div class="field">
         <label for="studio-logo-margin">Randabstand (px)</label>
