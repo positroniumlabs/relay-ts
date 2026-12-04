@@ -51,3 +51,4 @@
 {"title":"UI: Design-QA-Pass nach Workbench-Token-Migration (Dark & Light)","file":"51-ui-workbench-design-qa-pass.md","labels":["ui","ux","frontend","P2"]}
 {"title":"UI: Automations-Node-Farben semantisch schärfen","file":"52-ui-automations-node-color-semantics.md","labels":["ui","frontend","automations","P3"]}
 {"title":"Docs: ROADMAP.md neu aufsetzen (0.37–0.44 nachtragen)","file":"53-roadmap-rewrite.md","labels":["tech-debt","docs","P4"]}
+{"title":"Architektur: Taktgebundener OBS-Compositor statt MPEG-TS-Sink-Reuse","file":"54-obs-compositor-sink-bridge.md","labels":["architecture","streaming","stability","P1"]}
