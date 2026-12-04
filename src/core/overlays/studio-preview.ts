@@ -11,6 +11,7 @@ import {
 } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
+import { drawCrtOverlay } from './crt-renderer.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
 
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -173,6 +174,9 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
   const ctx = canvas.getContext('2d');
   drawBackground(ctx, width, height);
   drawVideoArea(ctx, width, height, settings.video.layout, options.videoAspect ?? '9:16');
+  if (overlays.crt?.enabled) {
+    drawCrtOverlay(ctx, width, height, overlays.crt, { previewTint: true });
+  }
 
   const unifiedCanvas = isBroadcastCanvasMode(settings);
   const clock = overlays.clock;

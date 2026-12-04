@@ -4015,6 +4015,68 @@
                             "maximum": 1080
                           }
                         }
+                      },
+                      "crt": {
+                        "default": {
+                          "enabled": false,
+                          "preset": "nvg_green",
+                          "gain": 1.6,
+                          "gamma": 0.7,
+                          "scanlines": 0.35,
+                          "vignette": 0.45,
+                          "grain": 0.1,
+                          "osd": true
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "preset": {
+                            "default": "nvg_green",
+                            "type": "string",
+                            "enum": [
+                              "nvg_green",
+                              "amber_crt",
+                              "bw_ir"
+                            ]
+                          },
+                          "gain": {
+                            "default": 1.6,
+                            "type": "number",
+                            "minimum": 0.5,
+                            "maximum": 3
+                          },
+                          "gamma": {
+                            "default": 0.7,
+                            "type": "number",
+                            "minimum": 0.4,
+                            "maximum": 1.5
+                          },
+                          "scanlines": {
+                            "default": 0.35,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "vignette": {
+                            "default": 0.45,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "grain": {
+                            "default": 0.1,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 0.4
+                          },
+                          "osd": {
+                            "default": true,
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -5810,6 +5872,68 @@
                             "maximum": 1080
                           }
                         }
+                      },
+                      "crt": {
+                        "default": {
+                          "enabled": false,
+                          "preset": "nvg_green",
+                          "gain": 1.6,
+                          "gamma": 0.7,
+                          "scanlines": 0.35,
+                          "vignette": 0.45,
+                          "grain": 0.1,
+                          "osd": true
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "preset": {
+                            "default": "nvg_green",
+                            "type": "string",
+                            "enum": [
+                              "nvg_green",
+                              "amber_crt",
+                              "bw_ir"
+                            ]
+                          },
+                          "gain": {
+                            "default": 1.6,
+                            "type": "number",
+                            "minimum": 0.5,
+                            "maximum": 3
+                          },
+                          "gamma": {
+                            "default": 0.7,
+                            "type": "number",
+                            "minimum": 0.4,
+                            "maximum": 1.5
+                          },
+                          "scanlines": {
+                            "default": 0.35,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "vignette": {
+                            "default": 0.45,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "grain": {
+                            "default": 0.1,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 0.4
+                          },
+                          "osd": {
+                            "default": true,
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -6548,6 +6672,68 @@
                             "type": "integer",
                             "minimum": -1080,
                             "maximum": 1080
+                          }
+                        }
+                      },
+                      "crt": {
+                        "default": {
+                          "enabled": false,
+                          "preset": "nvg_green",
+                          "gain": 1.6,
+                          "gamma": 0.7,
+                          "scanlines": 0.35,
+                          "vignette": 0.45,
+                          "grain": 0.1,
+                          "osd": true
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "preset": {
+                            "default": "nvg_green",
+                            "type": "string",
+                            "enum": [
+                              "nvg_green",
+                              "amber_crt",
+                              "bw_ir"
+                            ]
+                          },
+                          "gain": {
+                            "default": 1.6,
+                            "type": "number",
+                            "minimum": 0.5,
+                            "maximum": 3
+                          },
+                          "gamma": {
+                            "default": 0.7,
+                            "type": "number",
+                            "minimum": 0.4,
+                            "maximum": 1.5
+                          },
+                          "scanlines": {
+                            "default": 0.35,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "vignette": {
+                            "default": 0.45,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "grain": {
+                            "default": 0.1,
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 0.4
+                          },
+                          "osd": {
+                            "default": true,
+                            "type": "boolean"
                           }
                         }
                       }
@@ -12874,6 +13060,68 @@
                     "maximum": 1080
                   }
                 }
+              },
+              "crt": {
+                "default": {
+                  "enabled": false,
+                  "preset": "nvg_green",
+                  "gain": 1.6,
+                  "gamma": 0.7,
+                  "scanlines": 0.35,
+                  "vignette": 0.45,
+                  "grain": 0.1,
+                  "osd": true
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "default": "nvg_green",
+                    "type": "string",
+                    "enum": [
+                      "nvg_green",
+                      "amber_crt",
+                      "bw_ir"
+                    ]
+                  },
+                  "gain": {
+                    "default": 1.6,
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 3
+                  },
+                  "gamma": {
+                    "default": 0.7,
+                    "type": "number",
+                    "minimum": 0.4,
+                    "maximum": 1.5
+                  },
+                  "scanlines": {
+                    "default": 0.35,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "vignette": {
+                    "default": 0.45,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "grain": {
+                    "default": 0.1,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.4
+                  },
+                  "osd": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -14596,6 +14844,68 @@
                     "type": "integer",
                     "minimum": -1080,
                     "maximum": 1080
+                  }
+                }
+              },
+              "crt": {
+                "default": {
+                  "enabled": false,
+                  "preset": "nvg_green",
+                  "gain": 1.6,
+                  "gamma": 0.7,
+                  "scanlines": 0.35,
+                  "vignette": 0.45,
+                  "grain": 0.1,
+                  "osd": true
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "default": "nvg_green",
+                    "type": "string",
+                    "enum": [
+                      "nvg_green",
+                      "amber_crt",
+                      "bw_ir"
+                    ]
+                  },
+                  "gain": {
+                    "default": 1.6,
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 3
+                  },
+                  "gamma": {
+                    "default": 0.7,
+                    "type": "number",
+                    "minimum": 0.4,
+                    "maximum": 1.5
+                  },
+                  "scanlines": {
+                    "default": 0.35,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "vignette": {
+                    "default": 0.45,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "grain": {
+                    "default": 0.1,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.4
+                  },
+                  "osd": {
+                    "default": true,
+                    "type": "boolean"
                   }
                 }
               }

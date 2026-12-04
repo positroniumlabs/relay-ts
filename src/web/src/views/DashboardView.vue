@@ -190,6 +190,43 @@ const activeOverlayMediaIds = computed(() => {
   return ids;
 });
 
+const crtEnabled = ref(false);
+
+async function syncCrtState(): Promise<void> {
+  try {
+    const s = await api.settings.get();
+    crtEnabled.value = Boolean(s.overlays.crt?.enabled);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function toggleCrtNightVision(): Promise<void> {
+  try {
+    const current = await api.settings.get();
+    const prevCrt = current.overlays.crt ?? {
+      enabled: false,
+      preset: 'nvg_green' as const,
+      gain: 1.6,
+      gamma: 0.7,
+      scanlines: 0.35,
+      vignette: 0.45,
+      grain: 0.1,
+      osd: true,
+    };
+    const nextEnabled = !prevCrt.enabled;
+    await api.settings.update({
+      overlays: { ...current.overlays, crt: { ...prevCrt, enabled: nextEnabled } },
+    });
+    crtEnabled.value = nextEnabled;
+    pushToast(nextEnabled ? 'CRT-Nachtsichtfilter aktiviert.' : 'CRT-Nachtsichtfilter deaktiviert.', 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
+
+void syncCrtState();
+
 async function triggerOverlayMediaPad(id: string): Promise<void> {
   const entry = overlayMediaPads.value.find((e) => e.id === id);
   if (!entry) return;
@@ -836,6 +873,16 @@ onBeforeUnmount(() => {
               >
                 <span class="bus-k-idx mono">SLATE 02</span>
                 <span class="bus-k-name">Startbildschirm</span>
+              </button>
+
+              <button
+                type="button"
+                class="bus-key"
+                :class="{ 'active-pvw': crtEnabled }"
+                @click="toggleCrtNightVision"
+              >
+                <span class="bus-k-idx mono">FX · {{ crtEnabled ? 'EIN' : 'AUS' }}</span>
+                <span class="bus-k-name">CRT Nachtsicht</span>
               </button>
 
               <RouterLink to="/studio/overlays" class="bus-key">

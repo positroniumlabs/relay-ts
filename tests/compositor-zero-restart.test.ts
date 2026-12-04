@@ -88,4 +88,41 @@ describe('CompositorEngine zero-restart transforms', () => {
     expect(audioChunks[1]!.readInt16LE(0)).toBe(1000);
     expect(audioChunks[1]!.readInt16LE(2)).toBe(25000);
   });
+
+  it('applies YUV420p night-vision LUT and chroma tint live without restarting sink', () => {
+    const width = 16;
+    const height = 16;
+    const comp = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 30,
+      logger,
+      autoTick: false,
+    });
+
+    const outChunks: Buffer[] = [];
+    const videoSink = new PassThrough();
+    videoSink.on('data', (chunk: Buffer) => outChunks.push(chunk));
+    comp.attachSink(videoSink, new PassThrough());
+
+    const ySize = width * height;
+    const uvPlane = ySize >> 2;
+    const darkFrame = Buffer.alloc(ySize + uvPlane * 2, 128);
+    darkFrame.fill(50, 0, ySize); // dark gray
+    comp.pushVideoBytes(darkFrame);
+
+    comp.setNightVision({ enabled: true, preset: 'nvg_green', gain: 1.8, gamma: 0.65 });
+    comp.tickVideo();
+    expect(outChunks[0]![0]!).toBeGreaterThan(50); // luminance boosted
+    expect(outChunks[0]![ySize]).toBe(82); // green U
+    expect(outChunks[0]![ySize + uvPlane]).toBe(72); // green V
+
+    comp.setNightVision({ enabled: false, preset: 'nvg_green', gain: 1.8, gamma: 0.65 });
+    comp.tickVideo();
+    expect(outChunks[1]![0]).toBe(50);
+    expect(outChunks[1]![ySize]).toBe(128);
+  });
 });

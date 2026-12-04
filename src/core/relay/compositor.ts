@@ -8,6 +8,13 @@ export interface CompositorVideoLayout {
   position_y: number;
 }
 
+export interface CompositorNightVision {
+  enabled: boolean;
+  preset: 'nvg_green' | 'amber_crt' | 'bw_ir';
+  gain: number;
+  gamma: number;
+}
+
 export interface CompositorOptions {
   host: string;
   videoPort: number;
@@ -18,6 +25,7 @@ export interface CompositorOptions {
   delaySeconds?: number;
   enabled?: boolean;
   layout?: CompositorVideoLayout;
+  nightVision?: CompositorNightVision;
   audioGainDb?: number;
   logger: Logger;
   autoTick?: boolean;
@@ -127,6 +135,13 @@ export class CompositorEngine {
   private gainLinear = 1;
   private readonly gainOutFrame = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
 
+  private nvPlan: { yLut: Uint8Array; uVal: number; vVal: number } | null = null;
+  private nvVersion = 0;
+  private nvOutFrame?: Buffer;
+  private lastNvSrc: Buffer | null = null;
+  private lastNvVersion = -1;
+  private lastNvOut: Buffer | null = null;
+
   constructor(options: CompositorOptions) {
     this.options = options;
     this.width = Math.max(2, Math.round(options.width / 2) * 2);
@@ -139,7 +154,59 @@ export class CompositorEngine {
     this.activeVideoPort = options.videoPort;
     this.activeAudioPort = options.audioPort;
     if (options.layout) this.setVideoLayout(options.layout);
+    if (options.nightVision) this.setNightVision(options.nightVision);
     if (options.audioGainDb !== undefined) this.setAudioGainDb(options.audioGainDb);
+  }
+
+  setNightVision(cfg: CompositorNightVision): void {
+    this.nvVersion += 1;
+    this.lastNvSrc = null;
+    this.lastNvOut = null;
+    if (!cfg.enabled) {
+      this.nvPlan = null;
+      return;
+    }
+    const gain = Math.max(0.5, Math.min(3, cfg.gain || 1.6));
+    const gamma = Math.max(0.4, Math.min(1.5, cfg.gamma || 0.7));
+    const yLut = new Uint8Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      const norm = Math.max(0, (i - 16) / 219);
+      const boosted = Math.pow(norm, gamma) * gain;
+      const y = Math.round(16 + Math.min(1, boosted) * 219);
+      yLut[i] = y < 16 ? 16 : y > 235 ? 235 : y;
+    }
+    const chroma =
+      cfg.preset === 'amber_crt'
+        ? { uVal: 84, vVal: 166 }
+        : cfg.preset === 'bw_ir'
+          ? { uVal: 128, vVal: 128 }
+          : { uVal: 82, vVal: 72 }; // nvg_green
+    this.nvPlan = { yLut, ...chroma };
+    if (!this.nvOutFrame) {
+      this.nvOutFrame = Buffer.allocUnsafe(this.frameBytes);
+    }
+  }
+
+  private applyNightVision(src: Buffer): Buffer {
+    const plan = this.nvPlan;
+    if (!plan) return src;
+    if (this.lastNvSrc === src && this.lastNvVersion === this.nvVersion && this.lastNvOut) {
+      return this.lastNvOut;
+    }
+    const out = this.nvOutFrame ?? Buffer.allocUnsafe(this.frameBytes);
+    this.nvOutFrame = out;
+    const ySize = this.width * this.height;
+    const uvPlane = ySize >> 2;
+    const { yLut, uVal, vVal } = plan;
+    for (let i = 0; i < ySize; i += 1) {
+      out[i] = yLut[src[i]!]!;
+    }
+    out.fill(uVal, ySize, ySize + uvPlane);
+    out.fill(vVal, ySize + uvPlane, ySize + uvPlane * 2);
+    this.lastNvSrc = src;
+    this.lastNvVersion = this.nvVersion;
+    this.lastNvOut = out;
+    return out;
   }
 
   setAudioGainDb(gainDb: number): void {
@@ -566,7 +633,8 @@ export class CompositorEngine {
     if (!this.latestFrame) {
       this.framesHeld += 1;
     }
-    const frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
+    const layoutFrame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
+    const frame = this.nvPlan ? this.applyNightVision(layoutFrame) : layoutFrame;
     try {
       stream.write(frame);
       this.framesOut += 1;

@@ -18,6 +18,7 @@ import {
   rgba,
 } from './canvas-utils.js';
 import { drawBoxedText } from './studio-preview.js';
+import { createCrtCache, drawCrtOverlay, type CrtRenderCache } from './crt-renderer.js';
 import {
   decodeOverlayMediaFrames,
   type DecodedOverlayAnimation,
@@ -89,6 +90,7 @@ export class UnifiedOverlayEngine {
   private readonly decodingInFlight = new Set<string>();
   private activeTrigger: ActiveTrigger | null = null;
   private triggerQueue: OverlayMediaEntry[] = [];
+  private crtCache?: CrtRenderCache;
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
@@ -428,6 +430,7 @@ export class UnifiedOverlayEngine {
   }
 
   private hasContinuousAnimation(pinnedEntries: OverlayMediaEntry[]): boolean {
+    if (this.overlays.crt?.enabled && this.overlays.crt.grain > 0) return true;
     if (this.activeTrigger) return true;
     if (pinnedEntries.some((entry) => entry.animated)) return true;
     const text = this.overlays.text;
@@ -446,6 +449,7 @@ export class UnifiedOverlayEngine {
 
     const timeSensitiveVisible =
       this.overlays.clock.enabled ||
+      this.overlays.crt?.enabled ||
       this.mediaCountdownEndMs !== null ||
       (this.overlays.chat.enabled && this.overlays.chat.layout_mode !== 'standard');
 
@@ -463,6 +467,16 @@ export class UnifiedOverlayEngine {
 
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
+
+    // Z0: CRT scanlines, vignette, grain & NVG OSD over video feed
+    const crt = this.overlays.crt;
+    if (crt?.enabled) {
+      const cacheKey = `${this.width}x${this.height}:${crt.scanlines}:${crt.vignette}:${crt.grain}`;
+      if (!this.crtCache || this.crtCache.key !== cacheKey) {
+        this.crtCache = createCrtCache(this.width, this.height, crt);
+      }
+      drawCrtOverlay(ctx, this.width, this.height, crt, { nowMs, cache: this.crtCache });
+    }
 
     // Z1: Pinned media overlays (underneath UI panels or ordered by z_index)
     for (const entry of pinnedEntries) {

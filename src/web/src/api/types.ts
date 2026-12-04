@@ -120,12 +120,26 @@ export interface VersionOverlay {
   offset_y: number;
 }
 
+export type CrtPreset = 'nvg_green' | 'amber_crt' | 'bw_ir';
+
+export interface CrtOverlay {
+  enabled: boolean;
+  preset: CrtPreset;
+  gain: number;
+  gamma: number;
+  scanlines: number;
+  vignette: number;
+  grain: number;
+  osd: boolean;
+}
+
 export interface StreamerOverlays {
   chat: ChatOverlay;
   clock: ClockOverlay;
   text: TextOverlay;
   logo: LogoOverlay;
   version?: VersionOverlay;
+  crt?: CrtOverlay;
 }
 
 export interface LogoOverlay {
@@ -1235,6 +1249,7 @@ export interface StreamerOverlaysInput {
   text: TextOverlay;
   logo: LogoOverlay;
   version?: VersionOverlay;
+  crt?: CrtOverlay;
 }
 
 export interface StreamerInput {

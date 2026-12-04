@@ -139,12 +139,26 @@ export const VersionOverlaySchema = z.object({
   offset_y: z.number().int().min(-1080).max(1080).default(0),
 });
 
+export const CrtPresetSchema = z.enum(['nvg_green', 'amber_crt', 'bw_ir']);
+
+export const CrtOverlaySchema = z.object({
+  enabled: z.boolean().default(false),
+  preset: CrtPresetSchema.default('nvg_green'),
+  gain: z.number().min(0.5).max(3).default(1.6),
+  gamma: z.number().min(0.4).max(1.5).default(0.7),
+  scanlines: z.number().min(0).max(1).default(0.35),
+  vignette: z.number().min(0).max(1).default(0.45),
+  grain: z.number().min(0).max(0.4).default(0.1),
+  osd: z.boolean().default(true),
+});
+
 export const OverlaysSchema = z.object({
   chat: ChatOverlaySchema.optional(),
   clock: ClockOverlaySchema.optional(),
   text: TextOverlaySchema.optional(),
   logo: LogoOverlaySchema.optional(),
   version: VersionOverlaySchema.optional(),
+  crt: CrtOverlaySchema.optional(),
 });
 
 export const OverlaysSettingsSchema = z.object({
@@ -153,6 +167,7 @@ export const OverlaysSettingsSchema = z.object({
   text: TextOverlaySchema.default(TextOverlaySchema.parse({})),
   logo: LogoOverlaySchema.default(LogoOverlaySchema.parse({})),
   version: VersionOverlaySchema.default(VersionOverlaySchema.parse({})),
+  crt: CrtOverlaySchema.default(CrtOverlaySchema.parse({})),
 });
 
 export const StreamerFieldsSchema = z

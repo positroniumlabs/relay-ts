@@ -23,6 +23,7 @@ import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
 import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
 import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
 import StudioVersionTab from '@/src/components/studio/StudioVersionTab.vue';
+import StudioCrtTab from '@/src/components/studio/StudioCrtTab.vue';
 import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
 import { confirmAction } from '@/src/composables/useConfirm';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
@@ -100,6 +101,7 @@ const clock = computed(() => draft.value?.clock ?? null);
 const text = computed(() => draft.value?.text ?? null);
 const logo = computed(() => draft.value?.logo ?? null);
 const versionOverlay = computed(() => draft.value?.version ?? null);
+const crtOverlay = computed(() => draft.value?.crt ?? null);
 const earnings = computed(() => settings.value?.earnings ?? null);
 const videoLayout = computed<VideoLayout | null>(() => settings.value?.video.layout ?? null);
 const resolution = computed(() => settings.value?.video.resolution ?? '720x1280');
@@ -631,10 +633,26 @@ function defaultVersion(): NonNullable<StreamerOverlays['version']> {
   );
 }
 
+function defaultCrt(): NonNullable<StreamerOverlays['crt']> {
+  return (
+    settings.value?.overlays.crt ?? {
+      enabled: false,
+      preset: 'nvg_green',
+      gain: 1.6,
+      gamma: 0.7,
+      scanlines: 0.35,
+      vignette: 0.45,
+      grain: 0.1,
+      osd: true,
+    }
+  );
+}
+
 function normalizeOverlays(value: StreamerOverlays): StreamerOverlays {
   const result = clone(value);
   result.logo ??= clone(defaultLogo());
   result.version ??= clone(defaultVersion());
+  result.crt ??= clone(defaultCrt());
   for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
     result[key]!.offset_x ??= 0;
     result[key]!.offset_y ??= 0;
@@ -652,6 +670,7 @@ function overlaysInput(): StreamerOverlaysInput {
     text: clone(current.text),
     logo: clone(current.logo),
     version: clone(current.version ?? defaultVersion()),
+    crt: clone(current.crt ?? defaultCrt()),
   };
 }
 
@@ -1108,6 +1127,7 @@ onBeforeUnmount(() => {
                 (section.id === 'media' &&
                   ((store.overlayMedia?.active_pinned_ids.length ?? 0) > 0 ||
                     Boolean(store.overlayMedia?.active_trigger))) ||
+                (section.id === 'crt' && crtOverlay?.enabled) ||
                 (section.id === 'earnings' && earnings?.overlay_enabled) ||
                 (section.id === 'version' && versionOverlay?.enabled)
               "
@@ -1191,6 +1211,13 @@ onBeforeUnmount(() => {
           v-model:selected-id="selectedMediaId"
           :panel-id="studioPanelId('media')"
           :tab-id="studioTabId('media')"
+        />
+
+        <StudioCrtTab
+          v-else-if="activeSection === 'crt' && crtOverlay"
+          :crt="crtOverlay"
+          :panel-id="studioPanelId('crt')"
+          :tab-id="studioTabId('crt')"
         />
 
         <StudioEarningsTab
