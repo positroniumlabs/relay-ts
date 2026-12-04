@@ -213,7 +213,7 @@ describe('ffmpeg command builders', () => {
     expect(line).toContain('-force_key_frames expr:gte(t,n_forced*2)');
     expect(line).toContain('setpts=PTS-STARTPTS');
     expect(line).toContain(
-      'asetpts=PTS-STARTPTS,aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:osr=48000:osf=fltp:ochl=stereo',
+      'asetpts=PTS-STARTPTS,aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
     );
     expect(line).toContain('-avoid_negative_ts make_zero');
     expect(line).toContain('-bufsize 4000k');
@@ -735,7 +735,7 @@ describe('runCommand', () => {
 describe('buildAudioFilter', () => {
   it('uses async resampling only when normalization, gain, and silence detection are off', () => {
     expect(buildAudioFilter(DEFAULT_SETTINGS)).toBe(
-      'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
+      'asetpts=PTS-STARTPTS,aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
     );
   });
 

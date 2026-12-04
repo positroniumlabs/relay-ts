@@ -252,7 +252,7 @@ export function buildAudioFilter(settings: Settings): string {
   const audio = settings.audio;
   const filters = [
     'asetpts=PTS-STARTPTS',
-    'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:osr=48000:osf=fltp:ochl=stereo',
+    'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
   ];
   if (audio.gain_db !== 0) {
     filters.push(`volume=${audio.gain_db.toFixed(1)}dB`);
