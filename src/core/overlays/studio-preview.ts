@@ -10,7 +10,7 @@ import {
   type ChatQueueInput,
 } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
-import { formatClockText, isBroadcastCanvasMode } from './canvas-utils.js';
+import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
 
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -38,7 +38,7 @@ export function splitTextLines(text: string): string[] {
   return lines.length > 0 ? lines : [''];
 }
 
-function drawBoxedText(
+export function drawBoxedText(
   ctx: SKRSContext2D,
   text: string,
   target: OverlayPosition,
@@ -76,9 +76,8 @@ function drawBoxedText(
     ctx.fillStyle = `rgba(${box.r},${box.g},${box.b},${box.a})`;
     ctx.fillRect(x - 8, y - 6, blockWidth + 16, blockHeight + 8);
   }
-  ctx.fillStyle = opts.fontColor.startsWith('#') || opts.fontColor.startsWith('0x')
-    ? opts.fontColor.replace(/^0x/, '#')
-    : opts.fontColor;
+  const fontRgba = parseColor(opts.fontColor, { r: 255, g: 255, b: 255, a: 1 });
+  ctx.fillStyle = rgba(fontRgba);
   lines.forEach((line, index) => {
     const lineX = target.endsWith('left') ? x : x + (blockWidth - (lineWidths[index] ?? 0));
     ctx.fillText(line, lineX, y + index * lineHeight, availableWidth);

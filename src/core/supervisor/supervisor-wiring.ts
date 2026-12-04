@@ -34,6 +34,7 @@ import type { PlaylistController } from './playlist-controller.js';
 import type { AutoSwitchController } from './auto-switch-controller.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { QueueController } from './queue-controller.js';
+import type { OverlayMediaStore } from '../overlays/media-store.js';
 
 export interface SupervisorWiringHost {
   deps: SupervisorDeps;
@@ -51,6 +52,7 @@ export interface SupervisorWiringHost {
   autoSwitch: AutoSwitchController;
   media: MediaPlaybackController;
   queue: QueueController;
+  overlayMediaStore: OverlayMediaStore;
 
   bufferMaxBytes(settings: Settings): number;
   handleSourceExit(code: number | null, signal: NodeJS.Signals | null): void;
@@ -423,6 +425,14 @@ export async function createSupervisorSubsystems(
     cookiesFile: config.paths.cookiesFile,
     sessionFor: (streamer) => ({ cookieFile: sessionFor(streamer).cookieFile }),
     queue: () => host.buildQueueSnapshot(),
+    mediaStore: host.overlayMediaStore,
+    ffmpegBin: config.media.ffmpegBin,
+    ffprobeBin: config.media.ffmpegBin.replace(/ffmpeg([^/]*)$/, 'ffprobe$1'),
+    onMediaStateChange: () => {
+      if (overlayRuntimeRef) {
+        host.deps.bus.emit({ type: 'overlay_media', data: overlayRuntimeRef.getMediaLiveState() });
+      }
+    },
   });
   overlayRuntimeRef = overlayRuntime;
   await overlayRuntime.loadLogo();

@@ -1543,3 +1543,58 @@ export interface ApiErrorDetail {
 export interface ApiErrorBody {
   error: ApiErrorDetail;
 }
+
+export type OverlayMediaMode = 'pinned' | 'alert';
+
+export interface OverlayMediaEntry {
+  id: string;
+  name: string;
+  filename: string;
+  mime: string;
+  size: number;
+  width: number;
+  height: number;
+  animated: boolean;
+  frame_count: number;
+  duration_ms: number;
+  mode: OverlayMediaMode;
+  visible: boolean;
+  position_x: number;
+  position_y: number;
+  render_width: number;
+  opacity: number;
+  loop_count: number;
+  fade_ms: number;
+  z_index: number;
+  soundboard_pad_id: string | null;
+  created_at: string;
+}
+
+export interface OverlayMediaPatch {
+  name?: string;
+  mode?: OverlayMediaMode;
+  visible?: boolean;
+  position_x?: number;
+  position_y?: number;
+  render_width?: number;
+  opacity?: number;
+  duration_ms?: number;
+  loop_count?: number;
+  fade_ms?: number;
+  z_index?: number;
+  soundboard_pad_id?: string | null;
+}
+
+export interface OverlayMediaTriggerState {
+  id: string;
+  name: string;
+  started_at: string;
+  ends_at: string;
+}
+
+export interface OverlayMediaLiveState {
+  entries: OverlayMediaEntry[];
+  active_pinned_ids: string[];
+  active_trigger: OverlayMediaTriggerState | null;
+  queued_count: number;
+}

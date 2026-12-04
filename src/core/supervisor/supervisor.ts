@@ -77,6 +77,7 @@ import { probeMediaFile } from '../media/media-files.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
 import { SoundboardStore } from '../soundboard/store.js';
 import { SoundboardEngine } from '../soundboard/engine.js';
+import { OverlayMediaStore } from '../overlays/media-store.js';
 import type { SoundboardState } from '../soundboard/types.js';
 import { QueueController, QUEUE_PLAYLIST_ID, type QueuePlayback } from './queue-controller.js';
 import type { QueueSnapshot } from '../events.js';
@@ -152,11 +153,16 @@ export class Supervisor {
   private lastDiskWarning: string | null = null;
   private readonly soundboardStore: SoundboardStore;
   private readonly soundboardEngine: SoundboardEngine;
+  readonly overlayMediaStore: OverlayMediaStore;
 
   constructor(deps: SupervisorDeps) {
     this.deps = deps;
     this.settings = deps.settingsService.get();
     this.scenes = deps.scenes ?? new SceneStore(join(deps.config.paths.dataDir, 'scenes.json'));
+    this.overlayMediaStore = new OverlayMediaStore(
+      join(deps.config.paths.dataDir, 'overlay-media'),
+      deps.logger,
+    );
     this.soundboardStore = new SoundboardStore({
       dataDir: deps.config.paths.dataDir,
       ffmpegBin: deps.config.media.ffmpegBin,
@@ -294,14 +300,16 @@ export class Supervisor {
         const resolved = resolveStreamKey({});
         const key = resolved.key;
         if (key) {
-          const prepared = this.overlays.prepare();
-          const logoEngine = this.overlayRuntime.createLogoEngine();
-          const signature = this.overlayRuntime.signature(prepared.filters, undefined, logoEngine);
+          const filters: string[] = [];
+          const candidateEngine = this.overlayRuntime.createEngine();
+          this.overlayRuntime.replaceEngine(candidateEngine);
+          this.overlayRuntime.setMediaCountdown(null);
+          const signature = this.overlayRuntime.signature(filters, candidateEngine);
           this.sinkController.key = key;
-          this.sinkController.filters = prepared.filters;
-          this.sinkController.logoInput = logoEngine?.panel;
+          this.sinkController.filters = filters;
+          this.sinkController.logoInput = undefined;
           this.sinkController.signature = signature;
-          this.startSinkOrPrefillLocked(key, prepared.filters, signature, undefined, logoEngine?.panel);
+          this.startSinkOrPrefillLocked(key, filters, signature, candidateEngine.panel, undefined);
           this.transitionTo('live', 'rtmp_ingest_takeover');
         }
       }
@@ -621,19 +629,11 @@ export class Supervisor {
     this.overlayRuntime.setStreamer(synthetic);
 
     const previousKey = this.sinkController.key;
-    const prepared = this.overlays.prepare();
     const candidateEngine = this.overlayRuntime.createEngine();
     const logoEngine = this.overlayRuntime.createLogoEngine();
-    const filters = [...prepared.filters];
+    const filters: string[] = [];
     this.media.start(file, seekSeconds, probe.duration);
-    if (!candidateEngine && !this.sinkController.running) {
-      const countdown = this.media.prepareCountdownFilter(
-        this.settings,
-        prepared.fontFile,
-        seekSeconds,
-      );
-      if (countdown) filters.push(countdown);
-    }
+    this.overlayRuntime.setMediaCountdown(probe.duration ?? null, seekSeconds);
     const overlayInput = candidateEngine?.panel;
     const logoInput = logoEngine?.panel;
     const signature = this.overlayRuntime.signature(filters, candidateEngine, logoEngine);
@@ -1243,6 +1243,22 @@ export class Supervisor {
 
   chatStatus(): StatusSnapshot['chat'] {
     return this.overlayRuntime.chatStatus();
+  }
+
+  getOverlayMediaState() {
+    return this.overlayRuntime.getMediaLiveState();
+  }
+
+  async triggerOverlayMedia(id: string) {
+    return this.overlayRuntime.triggerMedia(id);
+  }
+
+  stopOverlayMediaTriggers(): void {
+    this.overlayRuntime.stopMediaTriggers();
+  }
+
+  invalidateOverlayMedia(id?: string): void {
+    this.overlayRuntime.invalidateMedia(id);
   }
 
   notifyStreamersChanged(): void {

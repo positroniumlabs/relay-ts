@@ -143,15 +143,19 @@ export class ScreenPlaybackController {
       if (!this.deps.sinkController.running || this.deps.sinkController.key !== target.key) {
         if (this.deps.sinkController.running) await this.deps.stopSink();
         this.deps.overlayRuntime.stopEngine();
+        this.deps.overlayRuntime.setMediaCountdown(null);
         this.deps.sinkController.logoInput = undefined;
         this.deps.overlayRuntime.resetMessages(false, false);
         this.deps.buffer.reset();
         this.deps.sourceSession.resetTimeline();
-        const prepared = this.deps.overlays.prepare();
+        const candidateEngine = this.deps.overlayRuntime.createEngine();
+        this.deps.overlayRuntime.replaceEngine(candidateEngine);
+        const filters: string[] = [];
         pendingSink = {
           key: target.key,
-          filters: prepared.filters,
-          signature: this.deps.overlayRuntime.signature(prepared.filters, undefined),
+          filters,
+          input: candidateEngine.panel,
+          signature: this.deps.overlayRuntime.signature(filters, candidateEngine),
         };
       }
     }

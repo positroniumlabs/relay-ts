@@ -183,6 +183,28 @@ const switchActionEnabled = computed(() => {
 const busStreamers = computed(() => streamers.value.slice(0, 2));
 const soundboardPads = computed(() => (store.soundboard?.sounds ?? []).slice(0, 3));
 const activeSoundboardIds = computed(() => new Set((store.soundboard?.playing ?? []).map((p) => p.id)));
+const overlayMediaPads = computed(() => (store.overlayMedia?.entries ?? []).slice(0, 4));
+const activeOverlayMediaIds = computed(() => {
+  const ids = new Set(store.overlayMedia?.active_pinned_ids ?? []);
+  if (store.overlayMedia?.active_trigger?.id) ids.add(store.overlayMedia.active_trigger.id);
+  return ids;
+});
+
+async function triggerOverlayMediaPad(id: string): Promise<void> {
+  const entry = overlayMediaPads.value.find((e) => e.id === id);
+  if (!entry) return;
+  try {
+    const res =
+      entry.mode === 'pinned'
+        ? entry.visible
+          ? await api.overlayMedia.hide(entry.id)
+          : await api.overlayMedia.show(entry.id)
+        : await api.overlayMedia.trigger(entry.id);
+    store.overlayMedia = res.state;
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
 
 const EARNINGS_PERIODS: { value: EarningsPeriod; label: string }[] = [
   { value: 'today', label: 'HEUTE' },
@@ -837,6 +859,18 @@ onBeforeUnmount(() => {
                 <span class="bus-k-idx mono">SOUNDBOARD</span>
                 <span class="bus-k-name">Pads konfigurieren →</span>
               </RouterLink>
+
+              <button
+                v-for="(mediaItem, idx) in overlayMediaPads"
+                :key="`om-${mediaItem.id}`"
+                type="button"
+                class="bus-key"
+                :class="{ 'active-pvw': activeOverlayMediaIds.has(mediaItem.id) }"
+                @click="triggerOverlayMediaPad(mediaItem.id)"
+              >
+                <span class="bus-k-idx mono">GFX 0{{ idx + 1 }} · {{ mediaItem.mode === 'pinned' ? 'PIN' : 'ALERT' }}</span>
+                <span class="bus-k-name">{{ mediaItem.name }}</span>
+              </button>
             </div>
           </section>
 

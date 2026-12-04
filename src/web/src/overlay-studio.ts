@@ -11,6 +11,7 @@ export type Section =
   | 'clock'
   | 'text'
   | 'logo'
+  | 'media'
   | 'earnings'
   | 'version';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -42,6 +43,7 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'clock', label: 'Uhrzeit' },
   { id: 'text', label: 'Text' },
   { id: 'logo', label: 'Logo' },
+  { id: 'media', label: 'GIFs & Medien' },
   { id: 'earnings', label: 'Einnahmen-Text' },
   { id: 'version', label: 'Version' },
 ];

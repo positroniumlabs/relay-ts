@@ -10,6 +10,7 @@ import type {
   PlaybackState,
   QueueSnapshot,
   SoundboardState,
+  OverlayMediaLiveState,
   StatusPayload,
   Streamer,
 } from '@/src/api/types';
@@ -30,6 +31,7 @@ export interface StoreState {
   playback: PlaybackState | null;
   discovery: DiscoveryResponse | null;
   soundboard: SoundboardState | null;
+  overlayMedia: OverlayMediaLiveState | null;
   logs: LogEntry[];
   sseConnected: boolean;
   connectionMode: ConnectionMode;
@@ -55,6 +57,7 @@ export const store = reactive<StoreState>({
   playback: null,
   discovery: null,
   soundboard: null,
+  overlayMedia: null,
   logs: [],
   sseConnected: false,
   connectionMode: 'connecting',
@@ -195,6 +198,7 @@ export async function refreshPlayback(): Promise<void> {
 
 export async function refreshSoundboard(): Promise<void> {
   store.soundboard = markRaw(await api.soundboard.get());
+  store.overlayMedia = markRaw(await api.overlayMedia.list());
 }
 
 /** Applies a queue snapshot returned by a mutation without an extra round-trip. */
@@ -338,6 +342,17 @@ function connectEvents(): void {
     }
   });
 
+  source.addEventListener('overlay_media', (event) => {
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as OverlayMediaLiveState;
+      if (payload && Array.isArray(payload.entries)) {
+        store.overlayMedia = markRaw(payload);
+      }
+    } catch {
+      /* ignore malformed events */
+    }
+  });
+
   source.addEventListener('error', () => {
     store.sseConnected = false;
     store.connectionMode = 'offline';
@@ -375,6 +390,7 @@ export function resetSession(): void {
   store.earnings = null;
   store.queue = null;
   store.soundboard = null;
+  store.overlayMedia = null;
   store.logs = [];
   store.loading.status = false;
   store.loading.streamers = false;
@@ -420,6 +436,14 @@ export async function logout(): Promise<void> {
   store.authChecked = true;
 }
 
+export async function refreshOverlayMedia(): Promise<void> {
+  store.overlayMedia = markRaw(await api.overlayMedia.list());
+}
+
+export function applyOverlayMedia(state: OverlayMediaLiveState): void {
+  store.overlayMedia = markRaw(state);
+}
+
 export function useStore() {
   return {
     store,
@@ -431,6 +455,8 @@ export function useStore() {
     refreshQueue,
     refreshPlayback,
     applyQueue,
+    refreshOverlayMedia,
+    applyOverlayMedia,
     refreshLogs,
     connectEvents,
     stopEvents,

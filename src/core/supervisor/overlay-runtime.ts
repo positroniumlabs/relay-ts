@@ -10,7 +10,10 @@ import {
   type ChatEarningsCard,
   type ChatQueueInput,
 } from '../overlays/chat-engine.js';
-import { LogoOverlayEngine } from '../overlays/logo-engine.js';
+import type { LogoOverlayEngine } from '../overlays/logo-engine.js';
+import { UnifiedOverlayEngine } from '../overlays/unified-overlay-engine.js';
+import type { OverlayMediaStore } from '../overlays/media-store.js';
+import type { OverlayMediaLiveState, OverlayMediaTriggerState } from '../overlays/media-types.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
 import { renderStudioPreview, type PreviewAspect } from '../overlays/studio-preview.js';
 import {
@@ -30,12 +33,16 @@ export interface OverlayRuntimeDeps {
   sessionFor?: (streamer: StreamerConfig) => { cookieFile: string | null };
   /** Current regie queue for the `{queue}` earnings placeholder (#95). */
   queue?: () => QueueSnapshot;
+  mediaStore?: OverlayMediaStore;
+  ffmpegBin?: string;
+  ffprobeBin?: string;
+  onMediaStateChange?: () => void;
 }
 
 export interface RebuiltOverlayEngine {
-  engine?: ChatOverlayEngine;
+  engine?: UnifiedOverlayEngine;
   logo?: LogoOverlayEngine;
-  panel?: ChatOverlayEngine['panel'];
+  panel?: UnifiedOverlayEngine['panel'];
   logoPanel?: LogoOverlayEngine['panel'];
   signature: string;
 }
@@ -50,9 +57,13 @@ export class OverlayRuntime {
   private readonly cookiesFile?: string;
   private readonly sessionFor?: (streamer: StreamerConfig) => { cookieFile: string | null };
   private readonly queue?: () => QueueSnapshot;
+  private readonly mediaStore?: OverlayMediaStore;
+  private readonly ffmpegBin?: string;
+  private readonly ffprobeBin?: string;
+  private readonly onMediaStateChange?: () => void;
 
   private chat?: ChatService;
-  private chatEngine?: ChatOverlayEngine;
+  private chatEngine?: UnifiedOverlayEngine;
   private logoEngine?: LogoOverlayEngine;
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
@@ -73,12 +84,17 @@ export class OverlayRuntime {
     this.cookiesFile = deps.cookiesFile;
     this.sessionFor = deps.sessionFor;
     this.queue = deps.queue;
+    this.mediaStore = deps.mediaStore;
+    this.ffmpegBin = deps.ffmpegBin;
+    this.ffprobeBin = deps.ffprobeBin;
+    this.onMediaStateChange = deps.onMediaStateChange;
   }
 
   /** Loads the built-in RELAY logo once; failures simply disable the overlay. */
   async loadLogo(): Promise<void> {
     try {
       this.logoImage = await loadImage(this.logoPath);
+      this.chatEngine?.setLogoImage(this.logoImage);
     } catch {
       this.logoImage = undefined;
     }
@@ -111,7 +127,7 @@ export class OverlayRuntime {
     );
   }
 
-  get engine(): ChatOverlayEngine | undefined {
+  get engine(): UnifiedOverlayEngine | undefined {
     return this.chatEngine;
   }
 
@@ -130,13 +146,60 @@ export class OverlayRuntime {
     this.previewEngine?.setStreamer(info);
   }
 
-  createEngine(): ChatOverlayEngine | undefined {
-    const chat = this.settings.overlays.chat;
-    if (!chat.enabled || chat.engine !== 'canvas') return undefined;
-    const engine = new ChatOverlayEngine({
+  setMediaCountdown(durationSeconds: number | null, offsetSeconds = 0): void {
+    this.chatEngine?.setMediaCountdown(durationSeconds, offsetSeconds);
+  }
+
+  invalidateMedia(id?: string): void {
+    this.chatEngine?.invalidateMedia(id);
+    this.onMediaStateChange?.();
+  }
+
+  async triggerMedia(id: string): Promise<OverlayMediaTriggerState | null> {
+    const entry = this.mediaStore?.get(id);
+    if (!entry) return null;
+    if (!this.chatEngine) {
+      return {
+        id: entry.id,
+        name: entry.name,
+        started_at: new Date().toISOString(),
+        ends_at: new Date(Date.now() + entry.duration_ms).toISOString(),
+      };
+    }
+    return this.chatEngine.triggerMedia(entry);
+  }
+
+  stopMediaTriggers(): void {
+    this.chatEngine?.stopTriggers();
+  }
+
+  getMediaLiveState(): OverlayMediaLiveState {
+    const entries = this.mediaStore?.list() ?? [];
+    const active_pinned_ids = entries
+      .filter((entry) => entry.mode === 'pinned' && entry.visible)
+      .map((entry) => entry.id);
+    const triggerState = this.chatEngine?.getActiveTriggerState() ?? {
+      active: null,
+      queuedCount: 0,
+    };
+    return {
+      entries,
+      active_pinned_ids,
+      active_trigger: triggerState.active,
+      queued_count: triggerState.queuedCount,
+    };
+  }
+
+  createEngine(): UnifiedOverlayEngine {
+    const engine = new UnifiedOverlayEngine({
       settings: this.settings,
       overlays: this.settings.overlays,
       logger: this.logger,
+      mediaStore: this.mediaStore,
+      ffmpegBin: this.ffmpegBin,
+      ffprobeBin: this.ffprobeBin,
+      logoImage: this.logoImage,
+      onMediaStateChange: this.onMediaStateChange,
     });
     engine.setEarningsCard(this.currentEarningsCard());
     engine.setEarningsText(this.earningsOverlayText());
@@ -186,26 +249,21 @@ export class OverlayRuntime {
   }
 
   createLogoEngine(): LogoOverlayEngine | undefined {
-    if (!this.settings.overlays.logo.enabled || !this.logoImage) return undefined;
-    return new LogoOverlayEngine({
-      settings: this.settings,
-      image: this.logoImage,
-      logger: this.logger,
-    });
+    // Logo is rendered directly inside UnifiedOverlayEngine (#55) so logo edits
+    // apply live without restarting YouTubeSink.
+    return undefined;
   }
 
   signature(
     filters: string[],
-    engine: ChatOverlayEngine | undefined,
-    logoEngine?: LogoOverlayEngine,
+    engine: UnifiedOverlayEngine | undefined,
+    _logoEngine?: LogoOverlayEngine,
   ): string {
-    const chat = this.settings.overlays.chat;
     const engineSpec = engine ? JSON.stringify(engine.panel) : 'off';
-    const logoSpec = logoEngine ? JSON.stringify(logoEngine.panel) : 'off';
-    return `${filters.join('|')}|chat:${chat.enabled ? chat.engine : 'off'}:${engineSpec}|logo:${logoSpec}|style:${chat.style}`;
+    return `${filters.join('|')}|unified:${engineSpec}`;
   }
 
-  replaceEngine(engine?: ChatOverlayEngine, logoEngine?: LogoOverlayEngine): void {
+  replaceEngine(engine?: UnifiedOverlayEngine, logoEngine?: LogoOverlayEngine): void {
     this.chatEngine?.stop();
     this.chatEngine = engine;
     this.logoEngine?.stop();
@@ -213,7 +271,7 @@ export class OverlayRuntime {
   }
 
   adoptEngine(
-    engine: ChatOverlayEngine | undefined,
+    engine: UnifiedOverlayEngine | undefined,
     logoEngine: LogoOverlayEngine | undefined,
     stream: NodeJS.WritableStream | null,
     logoStream: NodeJS.WritableStream | null,

@@ -186,7 +186,7 @@ function queryParams(schema: z.ZodObject<z.ZodRawShape>): Schema[] {
 }
 
 interface RouteDoc {
-  method: 'get' | 'post' | 'put' | 'delete';
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete';
   path: string;
   tag: string;
   summary: string;
@@ -775,6 +775,70 @@ const routes: RouteDoc[] = [
     body: schemaOf(StudioPreviewBody),
     responseType: 'image/png',
     response: { type: 'string' },
+  },
+  {
+    method: 'get',
+    path: '/api/overlays/media',
+    tag: 'overlays',
+    summary: 'Dynamische Overlay-Medien und Live-Status abrufen',
+    response: { type: 'object' },
+  },
+  {
+    method: 'post',
+    path: '/api/overlays/media',
+    tag: 'overlays',
+    summary: 'GIF oder Bild als dynamisches Overlay hochladen',
+    response: { type: 'object' },
+  },
+  {
+    method: 'get',
+    path: '/api/overlays/media/:id/file',
+    tag: 'overlays',
+    summary: 'Hochgeladenes Overlay-Medium ausliefern',
+    responseType: 'application/octet-stream',
+    response: { type: 'string' },
+  },
+  {
+    method: 'patch',
+    path: '/api/overlays/media/:id',
+    tag: 'overlays',
+    summary: 'Platzierung, Deckkraft oder Modus eines Overlay-Mediums ändern',
+    response: { type: 'object' },
+  },
+  {
+    method: 'delete',
+    path: '/api/overlays/media/:id',
+    tag: 'overlays',
+    summary: 'Overlay-Medium löschen',
+    response: { type: 'object' },
+  },
+  {
+    method: 'post',
+    path: '/api/overlays/media/:id/show',
+    tag: 'overlays',
+    summary: 'Pinned Overlay-Medium live einblenden (ohne Sink-Neustart)',
+    response: { type: 'object' },
+  },
+  {
+    method: 'post',
+    path: '/api/overlays/media/:id/hide',
+    tag: 'overlays',
+    summary: 'Pinned Overlay-Medium live ausblenden',
+    response: { type: 'object' },
+  },
+  {
+    method: 'post',
+    path: '/api/overlays/media/:id/trigger',
+    tag: 'overlays',
+    summary: 'Overlay-Medium als zeitlich begrenzten Alert abspielen',
+    response: { type: 'object' },
+  },
+  {
+    method: 'post',
+    path: '/api/overlays/media/stop',
+    tag: 'overlays',
+    summary: 'Alle aktiven Overlay-Medien und Alerts sofort ausblenden',
+    response: { type: 'object' },
   },
   {
     method: 'post',

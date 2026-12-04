@@ -20,6 +20,7 @@ import StudioClockTab from '@/src/components/studio/StudioClockTab.vue';
 import StudioEarningsTab from '@/src/components/studio/StudioEarningsTab.vue';
 import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
 import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
+import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
 import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
 import StudioVersionTab from '@/src/components/studio/StudioVersionTab.vue';
 import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
@@ -1152,6 +1153,12 @@ onBeforeUnmount(() => {
           :positions="POSITIONS"
           :panel-id="studioPanelId('logo')"
           :tab-id="studioTabId('logo')"
+        />
+
+        <StudioMediaTab
+          v-else-if="activeSection === 'media'"
+          :panel-id="studioPanelId('media')"
+          :tab-id="studioTabId('media')"
         />
 
         <StudioEarningsTab

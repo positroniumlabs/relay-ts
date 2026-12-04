@@ -142,14 +142,15 @@ export class StreamerLauncher {
     this.deps.sourceSession.endResolve();
 
     this.deps.overlayRuntime.setStreamer(streamer);
+    this.deps.overlayRuntime.setMediaCountdown(null);
     const previousKey = this.deps.sinkController.key;
-    const prepared = this.deps.overlays.prepare();
+    const filters: string[] = [];
     const candidateEngine = this.deps.overlayRuntime.createEngine();
     const candidateLogo = this.deps.overlayRuntime.createLogoEngine();
     const overlayInput = candidateEngine?.panel;
     const logoInput = candidateLogo?.panel;
     const signature = this.deps.overlayRuntime.signature(
-      prepared.filters,
+      filters,
       candidateEngine,
       candidateLogo,
     );
@@ -185,7 +186,7 @@ export class StreamerLauncher {
     this.deps.media.stop();
     this.deps.queue.clearPlayback();
     this.deps.sinkController.key = key;
-    this.deps.sinkController.filters = prepared.filters;
+    this.deps.sinkController.filters = filters;
     this.deps.sinkController.overlayInput = overlayInput;
     this.deps.sinkController.logoInput = logoInput;
     this.deps.sinkController.signature = signature;
@@ -235,7 +236,7 @@ export class StreamerLauncher {
       this.deps.transitionTo('live');
     }
     if (!reusable) {
-      this.deps.startSinkOrPrefill(key, prepared.filters, signature, overlayInput, logoInput);
+      this.deps.startSinkOrPrefill(key, filters, signature, overlayInput, logoInput);
     }
     this.deps.playlistController.activate(options.playlist ?? null);
     this.deps.emitAll();
@@ -289,13 +290,14 @@ export class StreamerLauncher {
     this.deps.sourceSession.clearReconnectTimer();
     this.deps.pauseController.clearOfflinePauseTimer();
     this.deps.overlayRuntime.setStreamer(streamer);
-    const prepared = this.deps.overlays.prepare();
+    this.deps.overlayRuntime.setMediaCountdown(null);
+    const filters: string[] = [];
     const candidateEngine = this.deps.overlayRuntime.createEngine();
     const candidateLogo = this.deps.overlayRuntime.createLogoEngine();
     const overlayInput = candidateEngine?.panel;
     const logoInput = candidateLogo?.panel;
     const signature = this.deps.overlayRuntime.signature(
-      prepared.filters,
+      filters,
       candidateEngine,
       candidateLogo,
     );
@@ -325,7 +327,7 @@ export class StreamerLauncher {
     this.deps.setActiveStreamer(streamer);
     this.deps.setStartingStreamerId(null);
     this.deps.sinkController.key = key;
-    this.deps.sinkController.filters = prepared.filters;
+    this.deps.sinkController.filters = filters;
     this.deps.sinkController.overlayInput = overlayInput;
     this.deps.sinkController.logoInput = logoInput;
     this.deps.sinkController.signature = signature;

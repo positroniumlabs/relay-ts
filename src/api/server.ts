@@ -37,6 +37,7 @@ import { registerAutomationRoutes } from './routes/automations.js';
 import { registerMcpRoutes } from './routes/mcp.js';
 import { registerApiKeyRoutes } from './routes/api-keys.js';
 import { registerSoundboardRoutes } from './routes/soundboard.js';
+import { registerOverlayMediaRoutes } from './routes/overlay-media.js';
 
 /**
  * Scope an API key needs for read-only (GET) access. Control-plane surfaces
@@ -240,6 +241,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerMcpRoutes(app, ctx);
   await registerApiKeyRoutes(app, ctx);
   await registerSoundboardRoutes(app, ctx);
+  await registerOverlayMediaRoutes(app, ctx);
   await registerOpenApiRoutes(app);
 
   const webRoot = ctx.config.paths.webDir;

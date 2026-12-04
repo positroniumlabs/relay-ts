@@ -44,6 +44,10 @@ import type {
   PlaybackState,
   QueueSnapshot,
   SoundboardState,
+  OverlayMediaEntry,
+  OverlayMediaLiveState,
+  OverlayMediaMode,
+  OverlayMediaPatch,
   SoundEntry,
   SoundKind,
   MusicLoopMode,
@@ -1061,6 +1065,51 @@ export const api = {
         method: 'POST',
         body: patch,
       }),
+  },
+  overlayMedia: {
+    list: () => request<OverlayMediaLiveState>('/api/overlays/media'),
+    upload: (file: File, options: { name?: string; mode?: OverlayMediaMode } = {}) => {
+      const form = new FormData();
+      form.append('file', file);
+      const params = new URLSearchParams();
+      if (options.name) params.set('name', options.name);
+      if (options.mode) params.set('mode', options.mode);
+      const query = params.toString();
+      return request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
+        `/api/overlays/media${query ? `?${query}` : ''}`,
+        { method: 'POST', body: form },
+      );
+    },
+    update: (id: string, patch: OverlayMediaPatch) =>
+      request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
+        `/api/overlays/media/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: patch },
+      ),
+    remove: (id: string) =>
+      request<{ ok: true; state: OverlayMediaLiveState }>(
+        `/api/overlays/media/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+      ),
+    show: (id: string) =>
+      request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
+        `/api/overlays/media/${encodeURIComponent(id)}/show`,
+        { method: 'POST' },
+      ),
+    hide: (id: string) =>
+      request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
+        `/api/overlays/media/${encodeURIComponent(id)}/hide`,
+        { method: 'POST' },
+      ),
+    trigger: (id: string) =>
+      request<{ ok: true; state: OverlayMediaLiveState }>(
+        `/api/overlays/media/${encodeURIComponent(id)}/trigger`,
+        { method: 'POST' },
+      ),
+    stop: () =>
+      request<{ ok: true; state: OverlayMediaLiveState }>('/api/overlays/media/stop', {
+        method: 'POST',
+      }),
+    fileUrl: (id: string) => `/api/overlays/media/${encodeURIComponent(id)}/file`,
   },
 };
 

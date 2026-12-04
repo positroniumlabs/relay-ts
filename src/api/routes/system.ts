@@ -502,6 +502,7 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
     send('queue', ctx.supervisor.buildQueueSnapshot());
     send('playback', ctx.supervisor.buildPlaybackState());
     send('soundboard', ctx.supervisor.getSoundboardState());
+    send('overlay_media', ctx.supervisor.getOverlayMediaState());
 
     sseClients.add(response);
     ensureSseSubscription();
