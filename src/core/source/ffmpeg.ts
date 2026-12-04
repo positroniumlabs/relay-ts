@@ -182,7 +182,15 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   args.push(ingestUrl(relay));
   if (options.compositor) {
     const [width, height] = settings.video.resolution.split('x').map(Number) as [number, number];
-    const rawFilters = buildVideoFilters(settings, width, height).filter(
+    // Normalize source frames to neutral 100% canvas framing; YouTubeSink applies
+    // `settings.video.layout` so layout edits only restart the sink, not sources.
+    const neutralSettings: Settings = settings.video.layout.enabled
+      ? {
+          ...settings,
+          video: { ...settings.video, layout: { ...settings.video.layout, enabled: false } },
+        }
+      : settings;
+    const rawFilters = buildVideoFilters(neutralSettings, width, height).filter(
       (f) => f !== 'setpts=PTS-STARTPTS',
     );
     args.push(
@@ -433,9 +441,12 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
   // Overlay inputs are blended in order (chat first, logo second) so the logo
   // stays on top. Each input is a rawvideo RGBA pipe.
   const compositorMode = Boolean(options.compositor);
+  const compositorVideoFilters = settings.video.layout.enabled
+    ? filters.filter((f) => f !== 'setpts=PTS-STARTPTS')
+    : [...(options.overlayFilters ?? [])];
   const videoBaseFilters = compositorMode
-    ? options.overlayFilters?.length
-      ? [...options.overlayFilters]
+    ? compositorVideoFilters.length > 0
+      ? compositorVideoFilters
       : ['null']
     : filters;
   const audioStreamRef = compositorMode ? '1:a' : '0:a:0?';
@@ -491,7 +502,9 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
               '0:v',
               '-map',
               '1:a',
-              ...(options.overlayFilters?.length ? ['-vf', options.overlayFilters.join(',')] : []),
+              ...(compositorVideoFilters.length > 0
+                ? ['-vf', compositorVideoFilters.join(',')]
+                : []),
             ]
           : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', filters.join(',')];
 

@@ -848,4 +848,37 @@ describe('buildAudioFilter', () => {
     expect(sinkArgs).toContain('-ac');
     expect(sinkArgs).toContain('2');
   });
+
+  it('applies video.layout scaling in compositor sink rather than source', () => {
+    const layoutSettings = {
+      ...DEFAULT_SETTINGS,
+      video: {
+        ...DEFAULT_SETTINGS.video,
+        resolution: '1920x1080' as const,
+        layout: { enabled: true, scale: 70, position_x: 25, position_y: 80 },
+      },
+    };
+    const srcArgs = buildSourceCommand({
+      streamer,
+      stream,
+      media,
+      settings: layoutSettings,
+      relay,
+      compositor: { host: '127.0.0.1', videoPort: 5001, audioPort: 5002 },
+    });
+    const srcVf = srcArgs[srcArgs.indexOf('-vf') + 1];
+    expect(srcVf).toContain('scale=1920:1080');
+    expect(srcVf).not.toContain('scale=1344:756');
+
+    const sinkArgs = buildSinkCommand({
+      media,
+      settings: layoutSettings,
+      key: 'abc-def',
+      relay,
+      compositor: true,
+    });
+    const sinkVf = sinkArgs[sinkArgs.indexOf('-vf') + 1];
+    expect(sinkVf).toContain('scale=1344:756');
+    expect(sinkVf).toContain('pad=1920:1080:(ow-iw)*25/100:(oh-ih)*80/100:color=black');
+  });
 });
