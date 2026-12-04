@@ -1,48 +1,62 @@
 ## Ziel
 
-GIFs, Bilder (PNG/JPEG/WebP/SVG), Sticker und kurze Animationen **dynamisch und ohne YouTubeSink-Neustart** in das laufende Stream-Overlay einfügen, positionieren, skalieren und live ein-/ausblenden bzw. als zeitlich begrenzte Alerts triggern können.
+Die komplette Overlay-Pipeline zu **einer einzigen, persistenten, taktgebundenen Canvas-Overlay-Engine** neu aufsetzen, damit **sämtliche Overlay-Änderungen** (Chat, Status, Uhr, Text, Einnahmen, Version, Logo sowie dynamische GIFs, Bilder und Animationen) **live und ohne `YouTubeSink`-Neustart** im laufenden Stream wirksam werden – der RTMP-Output zu YouTube bleibt damit auch bei Szenenwechseln, Design-Anpassungen und Einblendungen komplett unterbrechungs- und ruckelfrei.
 
 ## Hintergrund
 
-Aktuell unterstützt RELAY im Overlay-System nur:
-- das gerenderte Chat-/Status-/Einnahmen-Canvas (`OverlayEngine`, `pipe:3`),
-- ein einzelnes statisches Logo (`LogoOverlayEngine`, `pipe:4`, schreibt beim Sink-Start 3 statische RGBA-Frames und beendet die Pipe mit `eof_action=repeat`),
-- sowie `drawtext`-Overlays (Uhr, Text, Einnahmen, Version).
+Mit dem `CompositorEngine` (`#54`) bleibt der YouTube-Stream bei Quellenwechseln, Stalls und Pausen bereits konstant. Der **einzige verbleibende Grund für Sink-Neustarts und kurze Ruckler** im Live-Betrieb sind Änderungen an Overlays und Szenen:
 
-Jeder Bildwechsel und jede Positions-/Größenänderung beim Logo erfordert derzeit einen `YouTubeSink`-Neustart. Animierte GIFs/WebPs oder spontane On-Air-Einblendungen (Memes, Reaktionen, Alerts, wechselnde Sponsoren-Banner) sind damit im laufenden Betrieb nicht dynamisch möglich.
+- Bisher sind Overlays auf drei Mechanismen verteilt:
+  1. `OverlayEngine` (`pipe:3`) für Chat-/Status-/Einnahmen-Canvas,
+  2. `LogoOverlayEngine` (`pipe:4`, statische 3-Frame-Pipe mit `eof_action=repeat`),
+  3. `ffmpeg` `drawtext`-Filter im `YouTubeSink` (Uhr, Text, Einnahmen, Version, Media-Countdown).
+- Jede Änderung im Overlay-Studio, jeder Szenenwechsel (`/api/scenes/:id/activate`) und jeder Logo-Wechsel erzwingt in `settings-applier.ts` einen `YouTubeSink`-Neustart (`needsSinkRestart = true`), weil sich `ffmpeg`-Filtergraph-Parameter oder Pipe-Geometrien ändern.
+- Dynamische Medien (animierte GIFs, WebPs, Sticker, Alerts) sind in dieser starren Architektur nicht ohne Sink-Neustart steuerbar.
 
-Mit dem taktgebundenen `CompositorEngine` und den bestehenden RGBA-Overlay-Pipes lässt sich eine dynamische Media-Overlay-Schicht nahtlos in den Live-Stream integrieren, ohne den RTMP-Output zu unterbrechen.
+Durch ein Rewrite in **eine einheitliche RGBA-Overlay-Engine** (feste Ausgabegröße = Stream-Auflösung, fester Takt = Stream-FPS bzw. 1-Pipe-Komposition) sieht der `YouTubeSink` einen unveränderlichen Input – egal was im Overlay passiert.
 
 ## Umfang & Umsetzung
 
-### 1. Asset-Store & API (`data/overlay-media/`, `src/api/routes/`)
+### 1. Einheitliche Overlay-Engine (`UnifiedOverlayEngine` / `src/core/overlays/`)
+- **Ein Canvas / eine Pipe (`pipe:3` in voller Zielauflösung, z. B. `1920x1080`):**
+  - Rendert alle Overlay-Ebenen in definierter Z-Reihenfolge in einem gemeinsamen Skia-Canvas (oder direkt im Compositor-Pfad):
+    1. Gepinnte Medien-Overlays / Rahmen / Banner (GIFs, Bilder, SVGs)
+    2. Chat-Panel / Statusleiste / Queue-Leiste / Einnahmen-Banner
+    3. Uhr, freier Text, Version-Badge, Media-Countdown (bisher `drawtext`)
+    4. Logo-Layer (bisher separate `pipe:4`)
+    5. Temporäre One-Shot-Alerts / Reaktionen (animierte GIFs/WebPs mit Fade-In/Out)
+- **Live-Hot-Reload ohne Sink-Neustart:**
+  - `updateSettings(overlays)` und `activateScene(...)` aktualisieren Konfiguration, Assets und Positionen direkt im laufenden Renderer – `needsSinkRestart` für `overlaysChanged` in `settings-applier.ts` entfällt vollständig.
+  - Dirty-Frame-/Layer-Caching: Statische Layer (Logo, Text, Rahmen, Hintergrundboxen) werden nur bei Änderung neu gerastert; bei identischem Gesamtbild wird der vorbereitete RGBA-Frame ohne Neu-Rendering wiederverwendet (geringe CPU-Last).
+- **Wegfall alter Sonderpfade:**
+  - `LogoOverlayEngine` (`pipe:4`) und die fragile `ffmpeg` `drawtext`-Filterkette im `YouTubeSink` werden vollständig abgelöst (inkl. Font-Escaping- und `reload`-Sonderfällen).
+  - Optionaler Folge-/Mitnahmeschritt: `video.layout` (Zoom/Position) perspektivisch ebenfalls im `CompositorEngine` statt im Sink anwenden, sodass auch komplette Szenenwechsel (`overlays` + `video.layout`) zu **100 % ohne Sink-Neustart** laufen.
+
+### 2. Dynamische GIFs, Bilder & Animationen (`data/overlay-media/`, `src/api/routes/`)
 - Persistenter Media-Store unter `data/overlay-media/` (`index.json` mit Modus `0600`), analog zu `data/sounds/` bzw. `data/pause/`.
 - Unterstützte Formate: **PNG, JPEG, WebP (statisch & animiert), GIF (animiert), SVG** (Rasterisierung über Skia).
 - Magic-Byte-Prüfung, Dateigrößenlimit und Metadaten-Erkennung (`width`, `height`, `animated`, `frame_count`, `duration_ms`).
+- Frame-Dekodierung & Caching beim Upload/Start in vorbereitete RGBA-Frames, damit animierte GIFs/WebPs flüssig und CPU-schonend im Live-Takt laufen.
+- **Zwei Modi:**
+  - **Pinned / Toggle-Layer:** Dauerhaft eingeblendete Grafiken (Banner, Rahmen, Badges), live ein-/ausschaltbar, verschiebbar und skalierbar.
+  - **Timed Trigger / Alert:** Zeitlich begrenzte Einblendung (`duration_ms` oder `N` Loops) mit optionalem Fade-In/Fade-Out und Trigger-Queue.
 - API-Endpunkte:
-  - `GET /api/overlays/media` – Liste aller hochgeladenen Overlay-Medien + aktueller Live-Status (aktive Ebenen / laufende Trigger).
-  - `POST /api/overlays/media` – Upload eines neuen Bildes/GIFs.
-  - `PATCH /api/overlays/media/:id` – Standard-Position, Breite/Skalierung, Deckkraft, Anzeigedauer/Loop-Verhalten anpassen.
+  - `GET /api/overlays/media` – Liste aller Assets + Live-Status.
+  - `POST /api/overlays/media` – Upload eines Bildes/GIFs.
+  - `PATCH /api/overlays/media/:id` – Position, Größe, Deckkraft, Dauer/Loop-Modus.
   - `DELETE /api/overlays/media/:id` – Asset löschen.
-  - `POST /api/overlays/media/:id/show` / `hide` / `trigger` – Einblendung live schalten, ausblenden oder als One-Shot-Alert abspielen (ohne Sink-Neustart).
-
-### 2. Dynamische Media-Overlay-Engine (`src/core/overlays/`)
-- **Kein Sink-Neustart bei Live-Änderungen:** Änderungen an aktiven Medien, Position (`x`/`y`), Skalierung oder Deckkraft werden direkt im laufenden RGBA-Overlay-Stream wirksam.
-- **Frame-Dekodierung & Caching:** Animierte GIFs/WebPs werden beim Upload oder ersten Start in RGBA-Frames (Zielgröße) dekodiert und gecacht, sodass der Live-Renderer mit minimaler CPU-Last im Stream-Takt (`fps`) arbeitet.
-- **Zwei Anzeigemodi:**
-  - **Pinned / Toggle-Layer:** Dauerhaft eingeblendete Grafiken (z. B. Banner, Rahmen, Badges), einzeln ein-/ausschaltbar.
-  - **Timed Trigger / Alert:** Zeitlich begrenzte Einblendung (z. B. `duration_ms` oder `N` GIF-Durchläufe, optional mit Fade-In/Fade-Out und einfacher Warteschlange bei Mehrfach-Triggern).
-- **Pipe-Integration:** Entweder als gemeinsame RGBA-Komposition mit dem bestehenden Overlay-Canvas oder über einen dedizierten persistenten RGBA-Deskriptor im `YouTubeSink` (transparente Frames im Leerlauf).
+  - `POST /api/overlays/media/:id/show` / `hide` / `trigger` – Live steuern ohne Sink-Neustart.
 
 ### 3. UI-Integration (Overlay-Studio, Cockpit & Automationen)
-- **Overlay-Studio (`OverlaysView.vue`):** Neuer Bereich/Tab zum Verwalten und Platzieren der Medien-Overlays inklusive Live-Vorschau in `studio-preview.ts` (Position, Größe, Deckkraft, Modus).
-- **Cockpit (`DashboardView.vue`):** Kompakte Schnell-Trigger-Tasten (analog zu den Soundboard-SFX-Pads), um GIFs/Bilder direkt während der Sendung abzufeuern oder auszublenden.
-- **Kopplung & Szenen:** Optionale Verknüpfung mit Soundboard-Pads (SFX + GIF gleichzeitig auslösen), Szenen-Snapshots (`data/scenes.json`) für gepinnte Medien sowie Trigger-Aktion für Automationen/Telegram.
+- **Overlay-Studio (`OverlaysView.vue`):** Verwaltung und Platzierung der Medien-Overlays inkl. Live-Vorschau in `studio-preview.ts` (Position, Größe, Deckkraft, Z-Reihenfolge, Modus). Änderungen werden im laufenden Stream sofort ohne Sink-Restart sichtbar.
+- **Cockpit (`DashboardView.vue`):** Kompakte Schnell-Trigger-Tasten (analog Soundboard-SFX-Pads) zum Live-Abfeuern/Ausblenden von GIFs und Bildern.
+- **Kopplung & Szenen:** Optionale Verknüpfung mit Soundboard-Pads (SFX + GIF gleichzeitig), Szenen-Snapshots (`data/scenes.json`) sowie Trigger-Aktionen für Automationen/Telegram.
 
 ## Akzeptanzkriterien
 
+- [ ] Einheitliche, taktgebundene Overlay-Engine ersetzt `OverlayEngine`, `LogoOverlayEngine` (`pipe:4`) und `drawtext`-Filter im `YouTubeSink`.
+- [ ] Änderungen an beliebigen Overlays (Chat, Text, Uhr, Version, Logo, GIFs/Bilder) sowie Szenenwechsel werden **live ohne `YouTubeSink`-Neustart** übernommen (0 RTMP-Ruckler).
 - [ ] Upload, Validierung (Magic-Bytes) und Verwaltung von PNG, JPEG, WebP, GIF (animiert) und SVG unter `data/overlay-media/`.
-- [ ] Animierte GIFs/WebPs werden flüssig und taktgenau im Stream abgespielt.
-- [ ] Ein-/Ausblenden, Verschieben, Skalieren und One-Shot-Trigger funktionieren im laufenden Stream **ohne `YouTubeSink`-Neustart**.
+- [ ] Animierte GIFs/WebPs laufen flüssig als Pinned-Layer oder One-Shot-Trigger (mit Dauer/Loop/Fade).
 - [ ] Overlay-Studio (inkl. Vorschau) und Cockpit-Schnellzugriff sind integriert.
-- [ ] `npm run check` und `npm run build` sind grün; Unit-/API-Tests decken Dekodierung, Trigger-Timing und Validierung ab.
+- [ ] `npm run check` und `npm run build` sind grün; Unit-/Integrationstests decken Live-Update ohne Sink-Neustart, Frame-Caching, Trigger-Timing und API-Validierung ab.
