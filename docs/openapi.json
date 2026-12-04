@@ -5839,6 +5839,12 @@
                         "maximum": 100
                       }
                     }
+                  },
+                  "pinned_media_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -6572,6 +6578,12 @@
                         "minimum": 0,
                         "maximum": 100
                       }
+                    }
+                  },
+                  "pinned_media_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
                     }
                   }
                 }

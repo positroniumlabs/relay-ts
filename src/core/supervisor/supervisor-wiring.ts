@@ -169,6 +169,8 @@ export async function createSupervisorSubsystems(
     fps: host.settings.video.fps,
     delaySeconds: host.settings.delay_buffer.size,
     enabled: host.settings.delay_buffer.enabled,
+    layout: host.settings.video.layout,
+    audioGainDb: host.settings.audio.gain_db,
     logger,
   });
   try {

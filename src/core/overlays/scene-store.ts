@@ -19,6 +19,7 @@ export const OverlaySceneSchema = z.object({
   name: z.string().trim().min(1).max(80),
   overlays: OverlaysSettingsSchema,
   video_layout: VideoLayoutSchema,
+  pinned_media_ids: z.array(z.string()).optional(),
   updated_at: z.string(),
 });
 
@@ -32,6 +33,7 @@ export const OverlaySceneCreateSchema = z.object({
   name: z.string().trim().min(1).max(80),
   overlays: OverlaysSettingsSchema.optional(),
   video_layout: VideoLayoutSchema.optional(),
+  pinned_media_ids: z.array(z.string()).optional(),
 });
 
 export const OverlaySceneUpdateSchema = z.object({
@@ -39,6 +41,7 @@ export const OverlaySceneUpdateSchema = z.object({
   capture_current: z.boolean().optional(),
   overlays: OverlaysSettingsSchema.optional(),
   video_layout: VideoLayoutSchema.optional(),
+  pinned_media_ids: z.array(z.string()).optional(),
 });
 
 export type OverlayScene = z.infer<typeof OverlaySceneSchema>;
@@ -141,7 +144,11 @@ export class SceneStore {
 
   create(
     rawInput: unknown,
-    fallback: { overlays: Settings['overlays']; video_layout: Settings['video']['layout'] },
+    fallback: {
+      overlays: Settings['overlays'];
+      video_layout: Settings['video']['layout'];
+      pinned_media_ids?: string[];
+    },
   ): OverlayScene {
     if (this.data.scenes.length >= MAX_SCENES) {
       throw new ValidationError(`Maximal ${MAX_SCENES} Szenen erlaubt`);
@@ -160,6 +167,9 @@ export class SceneStore {
       name: parsed.data.name,
       overlays: sanitizeOverlays(parsed.data.overlays ?? fallback.overlays),
       video_layout: structuredClone(parsed.data.video_layout ?? fallback.video_layout),
+      ...(parsed.data.pinned_media_ids ?? fallback.pinned_media_ids
+        ? { pinned_media_ids: [...(parsed.data.pinned_media_ids ?? fallback.pinned_media_ids ?? [])] }
+        : {}),
       updated_at: new Date().toISOString(),
     };
     this.data.scenes.push(scene);
@@ -170,7 +180,11 @@ export class SceneStore {
   update(
     id: string,
     rawPatch: unknown,
-    currentFallback?: { overlays: Settings['overlays']; video_layout: Settings['video']['layout'] },
+    currentFallback?: {
+      overlays: Settings['overlays'];
+      video_layout: Settings['video']['layout'];
+      pinned_media_ids?: string[];
+    },
   ): OverlayScene {
     const index = this.data.scenes.findIndex((scene) => scene.id === id);
     if (index < 0) throw new NotFoundError(`Szene „${id}“ nicht gefunden`);
@@ -190,11 +204,19 @@ export class SceneStore {
         ? structuredClone(parsed.data.video_layout)
         : existing.video_layout;
 
+    const nextPinnedMedia =
+      parsed.data.capture_current && currentFallback?.pinned_media_ids
+        ? [...currentFallback.pinned_media_ids]
+        : parsed.data.pinned_media_ids
+          ? [...parsed.data.pinned_media_ids]
+          : existing.pinned_media_ids;
+
     const updated: OverlayScene = {
       ...existing,
       name: parsed.data.name ?? existing.name,
       overlays: nextOverlays,
       video_layout: nextLayout,
+      ...(nextPinnedMedia ? { pinned_media_ids: nextPinnedMedia } : {}),
       updated_at: new Date().toISOString(),
     };
     this.data.scenes[index] = updated;

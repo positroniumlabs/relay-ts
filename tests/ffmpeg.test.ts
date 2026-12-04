@@ -849,7 +849,7 @@ describe('buildAudioFilter', () => {
     expect(sinkArgs).toContain('2');
   });
 
-  it('applies video.layout scaling in compositor sink rather than source', () => {
+  it('delegates video.layout scaling to CompositorEngine in compositor mode', () => {
     const layoutSettings = {
       ...DEFAULT_SETTINGS,
       video: {
@@ -877,8 +877,6 @@ describe('buildAudioFilter', () => {
       relay,
       compositor: true,
     });
-    const sinkVf = sinkArgs[sinkArgs.indexOf('-vf') + 1];
-    expect(sinkVf).toContain('scale=1344:756');
-    expect(sinkVf).toContain('pad=1920:1080:(ow-iw)*25/100:(oh-ih)*80/100:color=black');
+    expect(sinkArgs).not.toContain('-vf');
   });
 });

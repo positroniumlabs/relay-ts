@@ -1,6 +1,13 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { Logger } from 'pino';
 
+export interface CompositorVideoLayout {
+  enabled: boolean;
+  scale: number;
+  position_x: number;
+  position_y: number;
+}
+
 export interface CompositorOptions {
   host: string;
   videoPort: number;
@@ -10,8 +17,21 @@ export interface CompositorOptions {
   fps: number;
   delaySeconds?: number;
   enabled?: boolean;
+  layout?: CompositorVideoLayout;
+  audioGainDb?: number;
   logger: Logger;
   autoTick?: boolean;
+}
+
+interface VideoLayoutPlan {
+  dstStartX: number;
+  dstStartY: number;
+  copyW: number;
+  copyH: number;
+  ySrcX: Int32Array;
+  ySrcY: Int32Array;
+  uvSrcX: Int32Array;
+  uvSrcY: Int32Array;
 }
 
 interface DelayedVideoFrame {
@@ -97,6 +117,16 @@ export class CompositorEngine {
   private framesHeld = 0;
   private audioUnderruns = 0;
 
+  private layoutPlan: VideoLayoutPlan | null = null;
+  private layoutVersion = 0;
+  private layoutOutFrame?: Buffer;
+  private lastTransformedSrc: Buffer | null = null;
+  private lastTransformedVersion = -1;
+  private lastTransformedOut: Buffer | null = null;
+
+  private gainLinear = 1;
+  private readonly gainOutFrame = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+
   constructor(options: CompositorOptions) {
     this.options = options;
     this.width = Math.max(2, Math.round(options.width / 2) * 2);
@@ -108,6 +138,135 @@ export class CompositorEngine {
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
     this.activeAudioPort = options.audioPort;
+    if (options.layout) this.setVideoLayout(options.layout);
+    if (options.audioGainDb !== undefined) this.setAudioGainDb(options.audioGainDb);
+  }
+
+  setAudioGainDb(gainDb: number): void {
+    const clamped = Math.max(-40, Math.min(24, gainDb || 0));
+    this.gainLinear = clamped === 0 ? 1 : Math.pow(10, clamped / 20);
+  }
+
+  setVideoLayout(layout: CompositorVideoLayout): void {
+    this.layoutVersion += 1;
+    this.lastTransformedSrc = null;
+    this.lastTransformedOut = null;
+    if (
+      !layout.enabled ||
+      (layout.scale === 100 && layout.position_x === 50 && layout.position_y === 50)
+    ) {
+      this.layoutPlan = null;
+      return;
+    }
+
+    const scale = Math.max(0.25, Math.min(3, layout.scale / 100));
+    const posX = Math.max(0, Math.min(100, layout.position_x));
+    const posY = Math.max(0, Math.min(100, layout.position_y));
+    const scaledW = Math.max(2, Math.round((this.width * scale) / 2) * 2);
+    const scaledH = Math.max(2, Math.round((this.height * scale) / 2) * 2);
+
+    const srcStartX = scaledW > this.width ? Math.round(((scaledW - this.width) * posX) / 100) : 0;
+    const dstStartX = scaledW < this.width ? Math.round(((this.width - scaledW) * posX) / 100) : 0;
+    const copyW = Math.min(this.width, scaledW) & ~1;
+
+    const srcStartY = scaledH > this.height ? Math.round(((scaledH - this.height) * posY) / 100) : 0;
+    const dstStartY = scaledH < this.height ? Math.round(((this.height - scaledH) * posY) / 100) : 0;
+    const copyH = Math.min(this.height, scaledH) & ~1;
+
+    const ySrcX = new Int32Array(copyW);
+    for (let dx = 0; dx < copyW; dx += 1) {
+      ySrcX[dx] = Math.min(this.width - 1, Math.floor(((srcStartX + dx) * this.width) / scaledW));
+    }
+    const ySrcY = new Int32Array(copyH);
+    for (let dy = 0; dy < copyH; dy += 1) {
+      ySrcY[dy] = Math.min(this.height - 1, Math.floor(((srcStartY + dy) * this.height) / scaledH));
+    }
+
+    const halfSrcW = this.width >> 1;
+    const halfSrcH = this.height >> 1;
+    const halfScaledW = Math.max(1, scaledW >> 1);
+    const halfScaledH = Math.max(1, scaledH >> 1);
+    const halfCopyW = copyW >> 1;
+    const halfCopyH = copyH >> 1;
+    const halfSrcStartX = srcStartX >> 1;
+    const halfSrcStartY = srcStartY >> 1;
+
+    const uvSrcX = new Int32Array(halfCopyW);
+    for (let dx = 0; dx < halfCopyW; dx += 1) {
+      uvSrcX[dx] = Math.min(halfSrcW - 1, Math.floor(((halfSrcStartX + dx) * halfSrcW) / halfScaledW));
+    }
+    const uvSrcY = new Int32Array(halfCopyH);
+    for (let dy = 0; dy < halfCopyH; dy += 1) {
+      uvSrcY[dy] = Math.min(halfSrcH - 1, Math.floor(((halfSrcStartY + dy) * halfSrcH) / halfScaledH));
+    }
+
+    this.layoutPlan = {
+      dstStartX: dstStartX & ~1,
+      dstStartY: dstStartY & ~1,
+      copyW,
+      copyH,
+      ySrcX,
+      ySrcY,
+      uvSrcX,
+      uvSrcY,
+    };
+    if (!this.layoutOutFrame) {
+      this.layoutOutFrame = Buffer.allocUnsafe(this.frameBytes);
+    }
+  }
+
+  private applyVideoLayout(src: Buffer): Buffer {
+    const plan = this.layoutPlan;
+    if (!plan) return src;
+    if (
+      this.lastTransformedSrc === src &&
+      this.lastTransformedVersion === this.layoutVersion &&
+      this.lastTransformedOut
+    ) {
+      return this.lastTransformedOut;
+    }
+
+    const out = this.layoutOutFrame ?? Buffer.allocUnsafe(this.frameBytes);
+    this.layoutOutFrame = out;
+    this.blackFrame.copy(out);
+
+    const srcW = this.width;
+    const srcH = this.height;
+    const { dstStartX, dstStartY, copyW, copyH, ySrcX, ySrcY, uvSrcX, uvSrcY } = plan;
+
+    for (let dy = 0; dy < copyH; dy += 1) {
+      const syOffset = ySrcY[dy]! * srcW;
+      const dyOffset = (dstStartY + dy) * srcW + dstStartX;
+      for (let dx = 0; dx < copyW; dx += 1) {
+        out[dyOffset + dx] = src[syOffset + ySrcX[dx]!]!;
+      }
+    }
+
+    const srcYSize = srcW * srcH;
+    const halfW = srcW >> 1;
+    const halfH = srcH >> 1;
+    const uvPlaneSize = halfW * halfH;
+    const srcUOffset = srcYSize;
+    const srcVOffset = srcYSize + uvPlaneSize;
+    const halfDstX = dstStartX >> 1;
+    const halfDstY = dstStartY >> 1;
+    const halfCopyW = uvSrcX.length;
+    const halfCopyH = uvSrcY.length;
+
+    for (let dy = 0; dy < halfCopyH; dy += 1) {
+      const sRow = uvSrcY[dy]! * halfW;
+      const dRow = (halfDstY + dy) * halfW + halfDstX;
+      for (let dx = 0; dx < halfCopyW; dx += 1) {
+        const sx = uvSrcX[dx]!;
+        out[srcUOffset + dRow + dx] = src[srcUOffset + sRow + sx]!;
+        out[srcVOffset + dRow + dx] = src[srcVOffset + sRow + sx]!;
+      }
+    }
+
+    this.lastTransformedSrc = src;
+    this.lastTransformedVersion = this.layoutVersion;
+    this.lastTransformedOut = out;
+    return out;
   }
 
   get videoPort(): number {
@@ -403,10 +562,11 @@ export class CompositorEngine {
     const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
     if (writableLen > this.frameBytes * MAX_VIDEO_BACKPRESSURE_FRAMES) return;
 
-    const frame = this.latestFrame ?? this.blackFrame;
+    const rawFrame = this.latestFrame ?? this.blackFrame;
     if (!this.latestFrame) {
       this.framesHeld += 1;
     }
+    const frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
     try {
       stream.write(frame);
       this.framesOut += 1;
@@ -428,7 +588,16 @@ export class CompositorEngine {
     const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
     if (writableLen > COMPOSITOR_AUDIO_FRAME_BYTES * MAX_AUDIO_BACKPRESSURE_FRAMES) return;
 
-    const out = this.popAudioFrame();
+    let out = this.popAudioFrame();
+    if (this.gainLinear !== 1 && out !== this.silenceFrame) {
+      const g = this.gainLinear;
+      for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
+        const scaled = Math.round(out.readInt16LE(i) * g);
+        const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
+        this.gainOutFrame.writeInt16LE(clamped, i);
+      }
+      out = this.gainOutFrame;
+    }
     try {
       stream.write(out);
     } catch {

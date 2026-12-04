@@ -304,13 +304,13 @@ export function buildVideoFilters(
 }
 
 /** Builds the sink audio filter chain (smooth resample, optional gain/loudnorm/silence detect). */
-export function buildAudioFilter(settings: Settings): string {
+export function buildAudioFilter(settings: Settings, options?: { compositor?: boolean }): string {
   const audio = settings.audio;
   const filters = [
     'asetpts=PTS-STARTPTS',
     'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
   ];
-  if (audio.gain_db !== 0) {
+  if (audio.gain_db !== 0 && !options?.compositor) {
     filters.push(`volume=${audio.gain_db.toFixed(1)}dB`);
   }
   if (audio.normalize === 'loudnorm') {
@@ -440,10 +440,10 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
 
   // Overlay inputs are blended in order (chat first, logo second) so the logo
   // stays on top. Each input is a rawvideo RGBA pipe.
+  // In compositor mode, CompositorEngine applies video.layout and audio.gain_db
+  // in memory so neither layout nor gain changes require a sink restart.
   const compositorMode = Boolean(options.compositor);
-  const compositorVideoFilters = settings.video.layout.enabled
-    ? filters.filter((f) => f !== 'setpts=PTS-STARTPTS')
-    : [...(options.overlayFilters ?? [])];
+  const compositorVideoFilters = [...(options.overlayFilters ?? [])];
   const videoBaseFilters = compositorMode
     ? compositorVideoFilters.length > 0
       ? compositorVideoFilters
@@ -473,7 +473,7 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
 
   if (soundboard) {
     const boardIdx = overlayInputOffset + overlayInputs.length;
-    graphParts.push(`[${audioFilterInput}]${buildAudioFilter(settings)}[orig]`);
+    graphParts.push(`[${audioFilterInput}]${buildAudioFilter(settings, { compositor: compositorMode })}[orig]`);
     graphParts.push(`[${boardIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo[board]`);
     if (soundboard.ducking !== false) {
       const duckDb = soundboard.duckDb ?? -12;
@@ -527,7 +527,7 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     }),
     '-force_key_frames',
     'expr:gte(t,n_forced*2)',
-    ...(soundboard ? [] : ['-af', buildAudioFilter(settings)]),
+    ...(soundboard ? [] : ['-af', buildAudioFilter(settings, { compositor: compositorMode })]),
     '-c:a',
     'aac',
     '-profile:a',

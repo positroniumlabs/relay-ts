@@ -46,6 +46,7 @@ export class SoundboardEngine {
   private readonly logger: Logger;
   private settings: SoundboardSettings;
   private readonly onStateChange?: (state: SoundboardState) => void;
+  private readonly onPadPlay?: (id: string) => void;
 
   private sfxSlots: ActiveSlot[] = [];
   private musicSlot: ActiveSlot | null = null;
@@ -64,11 +65,13 @@ export class SoundboardEngine {
     settings: SoundboardSettings;
     logger: Logger;
     onStateChange?: (state: SoundboardState) => void;
+    onPadPlay?: (id: string) => void;
   }) {
     this.store = options.store;
     this.settings = { ...options.settings };
     this.logger = options.logger;
     this.onStateChange = options.onStateChange;
+    this.onPadPlay = options.onPadPlay;
   }
 
   updateSettings(settings: SoundboardSettings): void {
@@ -160,6 +163,7 @@ export class SoundboardEngine {
       });
     }
     this.emitState();
+    this.onPadPlay?.(id);
     return entry;
   }
 

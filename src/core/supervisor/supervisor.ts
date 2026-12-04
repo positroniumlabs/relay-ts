@@ -180,6 +180,15 @@ export class Supervisor {
           state.music ? { name: state.music.name, paused: state.music.paused } : null,
         );
       },
+      onPadPlay: (padId) => {
+        for (const entry of this.overlayMediaStore.list()) {
+          if (entry.soundboard_pad_id === padId) {
+            void this.triggerOverlayMedia(entry.id).catch((error) => {
+              this.deps.logger.warn({ error, id: entry.id }, 'Verknüpftes Overlay-Medium fehlgeschlagen');
+            });
+          }
+        }
+      },
     });
     this.stateMachine = new SupervisorStateMachine('idle', deps.logger);
     this.queue = new QueueController({
@@ -1130,6 +1139,18 @@ export class Supervisor {
       let status: StatusSnapshot;
       try {
         this.scenes.setActiveId(scene.id);
+        if (scene.pinned_media_ids) {
+          const pinnedSet = new Set(scene.pinned_media_ids);
+          for (const entry of this.overlayMediaStore.list()) {
+            if (entry.mode === 'pinned') {
+              const shouldShow = pinnedSet.has(entry.id);
+              if (entry.visible !== shouldShow) {
+                this.overlayMediaStore.update(entry.id, { visible: shouldShow });
+              }
+            }
+          }
+          this.invalidateOverlayMedia();
+        }
         status = await this.applySettingsLocked(next, previous);
       } finally {
         this.applyingScene = false;

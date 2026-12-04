@@ -19,9 +19,14 @@ export async function registerSceneRoutes(app: FastifyInstance, ctx: ApiContext)
   app.post('/api/scenes', async (request, reply) => {
     const store = requireScenes();
     const current = ctx.settingsService.get();
+    const pinnedIds = ctx.supervisor.overlayMediaStore
+      .list()
+      .filter((entry) => entry.mode === 'pinned' && entry.visible)
+      .map((entry) => entry.id);
     const scene = store.create(request.body, {
       overlays: current.overlays,
       video_layout: current.video.layout,
+      pinned_media_ids: pinnedIds,
     });
     return reply.code(201).send({
       scene,
@@ -33,9 +38,14 @@ export async function registerSceneRoutes(app: FastifyInstance, ctx: ApiContext)
     const store = requireScenes();
     const { id } = request.params as { id: string };
     const current = ctx.settingsService.get();
+    const pinnedIds = ctx.supervisor.overlayMediaStore
+      .list()
+      .filter((entry) => entry.mode === 'pinned' && entry.visible)
+      .map((entry) => entry.id);
     const scene = store.update(id, request.body, {
       overlays: current.overlays,
       video_layout: current.video.layout,
+      pinned_media_ids: pinnedIds,
     });
     return {
       scene,

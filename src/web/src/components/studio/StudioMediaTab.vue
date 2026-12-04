@@ -34,6 +34,7 @@ function selectItem(id: string | null): void {
 }
 
 const entries = computed(() => store.overlayMedia?.entries ?? []);
+const soundboardPads = computed(() => store.soundboard?.sounds ?? []);
 const activeTriggerId = computed(() => store.overlayMedia?.active_trigger?.id ?? null);
 const selectedEntry = computed<OverlayMediaEntry | null>(
   () => entries.value.find((e) => e.id === effectiveSelectedId.value) ?? entries.value[0] ?? null,
@@ -276,6 +277,19 @@ async function stopAll(): Promise<void> {
             step="250"
             @change="patchEntry(selectedEntry.id, { duration_ms: Number(($event.target as HTMLInputElement).value) })"
           />
+        </div>
+        <div class="field">
+          <label for="om-pad">Soundboard-Pad Kopplung</label>
+          <select
+            id="om-pad"
+            :value="selectedEntry.soundboard_pad_id ?? ''"
+            @change="patchEntry(selectedEntry.id, { soundboard_pad_id: ($event.target as HTMLSelectElement).value || null })"
+          >
+            <option value="">Keine Verknüpfung</option>
+            <option v-for="pad in soundboardPads" :key="pad.id" :value="pad.id">
+              {{ pad.name }} ({{ pad.kind.toUpperCase() }})
+            </option>
+          </select>
         </div>
         <div class="field" style="align-self: end">
           <button

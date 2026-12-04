@@ -13,6 +13,7 @@ import {
   setAvailableVideoEncoders,
 } from '../media/encoders.js';
 import type { DelayBuffer } from '../relay/delay-buffer.js';
+import type { CompositorEngine } from '../relay/compositor.js';
 import type { SourceSession } from './source-session.js';
 import type { SinkController } from './sink-controller.js';
 import type { OutputFanout } from './output-fanout.js';
@@ -34,7 +35,8 @@ export interface SettingsDiff {
   overlaysChanged: boolean;
   earningsOverlayChanged: boolean;
   videoLayoutChanged: boolean;
-  audioChanged: boolean;
+  audioGainChanged: boolean;
+  audioFilterChanged: boolean;
   soundboardPipeChanged: boolean;
   chatChanged: boolean;
   sinkTimeoutChanged: boolean;
@@ -66,7 +68,13 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
 
   const videoLayoutChanged =
     JSON.stringify(previous.video.layout) !== JSON.stringify(next.video.layout);
-  const audioChanged = JSON.stringify(previous.audio) !== JSON.stringify(next.audio);
+  const audioGainChanged = previous.audio.gain_db !== next.audio.gain_db;
+  const audioFilterChanged =
+    previous.audio.normalize !== next.audio.normalize ||
+    previous.audio.target_lufs !== next.audio.target_lufs ||
+    previous.audio.silence_detect !== next.audio.silence_detect ||
+    previous.audio.silence_threshold_db !== next.audio.silence_threshold_db ||
+    previous.audio.silence_seconds !== next.audio.silence_seconds;
   const soundboardPipeChanged =
     previous.soundboard.enabled !== next.soundboard.enabled ||
     (next.soundboard.enabled &&
@@ -83,7 +91,8 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
     overlaysChanged,
     earningsOverlayChanged,
     videoLayoutChanged,
-    audioChanged,
+    audioGainChanged,
+    audioFilterChanged,
     soundboardPipeChanged,
     chatChanged,
     sinkTimeoutChanged,
@@ -99,6 +108,7 @@ export interface SettingsApplyHost {
     registerSecret?: (secret: string) => void;
   };
   buffer: DelayBuffer;
+  compositor?: CompositorEngine;
   sourceSession: SourceSession;
   sinkController: SinkController;
   outputFanout: OutputFanout;
@@ -212,8 +222,13 @@ export async function applySupervisorSettings(
     }
   }
 
-  if (diff.videoLayoutChanged) needsSinkRestart = true;
-  if (diff.audioChanged) needsSinkRestart = true;
+  if (diff.videoLayoutChanged) {
+    host.compositor?.setVideoLayout(next.video.layout);
+  }
+  if (diff.audioGainChanged) {
+    host.compositor?.setAudioGainDb(next.audio.gain_db);
+  }
+  if (diff.audioFilterChanged) needsSinkRestart = true;
   if (diff.soundboardPipeChanged) needsSinkRestart = true;
   if (diff.sinkTimeoutChanged) needsSinkRestart = true;
   if (diff.youtubeRtmpChanged) needsSinkRestart = true;
