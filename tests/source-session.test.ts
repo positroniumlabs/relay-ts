@@ -95,4 +95,30 @@ describe('source session', () => {
     await session.stop();
     expect(session.nextOffset()).toBe(12.6);
   });
+
+  it('uses sink outputTimeSeconds + bufferSeconds to avoid PTS gaps after pause screens', () => {
+    vi.useFakeTimers({ now: 0 });
+    const source = {
+      running: false,
+      currentStreamer: null,
+      startedAt: null,
+      outputTimeSeconds: null,
+      bitrateKbps: null,
+      resolved: null,
+      start: vi.fn(),
+      stop: vi.fn(async () => undefined),
+      stats: vi.fn(() => ({ pid: null })),
+    };
+    const session = new SourceSession({
+      source: source as unknown as TikTokSource,
+      resolver: { resolve: vi.fn(async () => stream) },
+      settings: DEFAULT_SETTINGS,
+      sinkOutTimeSeconds: () => 40,
+      bufferSeconds: () => 5,
+    });
+    session.markProducerStarted(0);
+    // 60s wall clock elapsed while sink+buffer only reached 45s.
+    vi.advanceTimersByTime(60_000);
+    expect(session.nextOffset()).toBe(45.5);
+  });
 });

@@ -173,10 +173,13 @@ export async function createSupervisorSubsystems(
     onExit: (code, signal) => host.handleSourceExit(code, signal),
     onCodecProblem: (line) => host.handleCodecProblem(line),
   });
+  let sinkRef: YouTubeSink | null = null;
   const sourceSession = new SourceSession({
     source,
     resolver,
     settings: host.settings,
+    sinkOutTimeSeconds: () => (sinkRef?.running ? sinkRef.outputTimeSeconds : null),
+    bufferSeconds: () => buffer.stats().bufferSeconds,
   });
 
   let overlayRuntimeRef: OverlayRuntime | null = null;
@@ -202,6 +205,7 @@ export async function createSupervisorSubsystems(
       }
     },
   });
+  sinkRef = sink;
 
   let pauseControllerRef: PauseController | null = null;
 
@@ -265,6 +269,7 @@ export async function createSupervisorSubsystems(
       }
     },
   });
+
   const startupScreen = new PauseScreen({
     media: config.media,
     settings: host.settings,

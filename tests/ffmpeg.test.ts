@@ -215,9 +215,9 @@ describe('ffmpeg command builders', () => {
       'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=fltp:ochl=stereo',
     );
     expect(line).toContain('-avoid_negative_ts make_zero');
-    expect(line).toContain('-readrate 1.02 -readrate_catchup 1.08');
-    expect(line).toContain('realtime=speed=1.05:limit=2');
-    expect(line).toContain('arealtime=speed=1.05:limit=2');
+    expect(line).toContain('-bufsize 4000k');
+    expect(line).not.toContain('-readrate');
+    expect(line).not.toContain('realtime=');
     expect(line).toContain('-max_interleave_delta 0');
     expect(line).toContain('-flush_packets 1');
     expect(line).toContain('-tcp_nodelay 1 -rw_timeout 15000000 rtmp://a.rtmp.youtube.com/live2/abc-def');

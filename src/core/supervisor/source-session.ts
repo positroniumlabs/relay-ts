@@ -11,6 +11,8 @@ export interface SourceSessionDeps {
   source: TikTokSource;
   resolver: SourceResolver;
   settings: Settings;
+  sinkOutTimeSeconds?: () => number | null;
+  bufferSeconds?: () => number;
 }
 
 export interface ReconnectSchedule {
@@ -22,6 +24,8 @@ export interface ReconnectSchedule {
 export class SourceSession {
   private readonly source: TikTokSource;
   private readonly resolver: SourceResolver;
+  private readonly sinkOutTimeSeconds?: () => number | null;
+  private readonly bufferSeconds?: () => number;
   private settings: Settings;
   private reconnectsValue = 0;
   private reconnectAttemptsValue = 0;
@@ -35,6 +39,8 @@ export class SourceSession {
   constructor(deps: SourceSessionDeps) {
     this.source = deps.source;
     this.resolver = deps.resolver;
+    this.sinkOutTimeSeconds = deps.sinkOutTimeSeconds;
+    this.bufferSeconds = deps.bufferSeconds;
     this.settings = deps.settings;
   }
 
@@ -155,6 +161,16 @@ export class SourceSession {
   nextOffset(): number {
     if (this.producerStartedAt === null) return this.producerOffset;
     const elapsed = Math.max(0, (Date.now() - this.producerStartedAt) / 1000);
+    const sinkOut = this.sinkOutTimeSeconds?.();
+    if (sinkOut !== null && sinkOut !== undefined && Number.isFinite(sinkOut) && sinkOut >= 0) {
+      const buffered = Math.max(0, this.bufferSeconds?.() ?? 0);
+      const sinkTimeline = sinkOut + buffered;
+      const sourceTimeline =
+        this.lastOutputTimeSeconds !== null ? this.producerOffset + this.lastOutputTimeSeconds : 0;
+      const base = Math.max(sinkTimeline, sourceTimeline);
+      const wallCap = this.producerOffset + elapsed + 1;
+      return Math.round(Math.min(wallCap, base + 0.5) * 1000) / 1000;
+    }
     // Cap the offset using actual produced media time when available so a
     // stalled/buffering source does not cause a multi-second PTS jump on switch.
     if (this.lastOutputTimeSeconds !== null) {

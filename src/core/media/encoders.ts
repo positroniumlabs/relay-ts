@@ -258,6 +258,8 @@ export interface VideoEncoderArgsOptions {
   level?: string;
   /** Adds -keyint_min/-sc_threshold next to -g (closed GOP). */
   keyframeLimits?: boolean;
+  /** Optional VBV buffer size override in kbps (defaults to 2x bitrateKbps). */
+  bufsizeKbps?: number;
 }
 
 /**
@@ -270,6 +272,7 @@ export function buildVideoEncoderArgs(
   options: VideoEncoderArgsOptions,
 ): string[] {
   const bitrate = Math.max(1, Math.round(options.bitrateKbps));
+  const bufsize = Math.max(bitrate, Math.round(options.bufsizeKbps ?? bitrate * 2));
   const fps = Math.max(1, Math.round(options.fps));
   const gop = Math.max(1, fps * 2);
   const common = [
@@ -286,7 +289,7 @@ export function buildVideoEncoderArgs(
     '-maxrate',
     `${bitrate}k`,
     '-bufsize',
-    `${bitrate * 2}k`,
+    `${bufsize}k`,
     '-g',
     String(gop),
   ];

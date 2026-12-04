@@ -291,11 +291,7 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     'pipe:1',
     '-nostats',
     '-stats_period',
-    '5',
-    '-readrate',
-    '1.02',
-    '-readrate_catchup',
-    '1.08',
+    '1',
     '-fflags',
     '+genpts+discardcorrupt',
     '-err_detect',
@@ -365,14 +361,14 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       const isLast = index === overlayInputs.length - 1;
       const source = index === 0 ? 'base' : `stage${index - 1}`;
       const target = isLast ? 'vout' : `stage${index}`;
-      const tail = isLast ? ',realtime=speed=1.05:limit=2,format=yuv420p[vout]' : `[${target}]`;
+      const tail = isLast ? ',format=yuv420p[vout]' : `[${target}]`;
       graphParts.push(
         `[${source}][${input}:v]overlay=${overlay.x}:${overlay.y}:` +
           `format=auto:eof_action=repeat:repeatlast=1${tail}`,
       );
     });
   } else if (soundboard) {
-    graphParts.push(`[0:v]${filters.join(',')},realtime=speed=1.05:limit=2[vout]`);
+    graphParts.push(`[0:v]${filters.join(',')}[vout]`);
   }
 
   if (soundboard) {
@@ -386,11 +382,11 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       graphParts.push('[board]asplit[key][mix]');
       graphParts.push(`[orig][key]sidechaincompress=threshold=0.015:ratio=${ratio}:attack=5:release=300[ducked]`);
       graphParts.push(
-        '[ducked][mix]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:attack=5:release=50,arealtime=speed=1.05:limit=2[aout]',
+        '[ducked][mix]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:attack=5:release=50[aout]',
       );
     } else {
       graphParts.push(
-        '[orig][board]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:attack=5:release=50,arealtime=speed=1.05:limit=2[aout]',
+        '[orig][board]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:attack=5:release=50[aout]',
       );
     }
   }
@@ -400,7 +396,7 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       ? ['-map', '[vout]', '-map', '[aout]', '-filter_complex', graphParts.join(';')]
       : overlayInputs.length > 0
         ? ['-map', '[vout]', '-map', '0:a:0?', '-filter_complex', graphParts.join(';')]
-        : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', [...filters, 'realtime=speed=1.05:limit=2'].join(',')];
+        : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', filters.join(',')];
 
   // Output options must be repeated for every output URL (primary + backup),
   // otherwise ffmpeg cannot infer the FLV muxer for the second output.
@@ -417,10 +413,11 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       profile: 'high',
       level: '4.0',
       keyframeLimits: true,
+      bufsizeKbps: bitrate,
     }),
     '-force_key_frames',
     'expr:gte(t,n_forced*2)',
-    ...(soundboard ? [] : ['-af', `${buildAudioFilter(settings)},arealtime=speed=1.05:limit=2`]),
+    ...(soundboard ? [] : ['-af', buildAudioFilter(settings)]),
     '-c:a',
     'aac',
     '-profile:a',

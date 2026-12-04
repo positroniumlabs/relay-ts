@@ -82,6 +82,10 @@ export class YouTubeSink {
     return this.progress.bitrateKbps;
   }
 
+  get outputTimeSeconds(): number | null {
+    return this.progress.outTimeUs === null ? null : this.progress.outTimeUs / 1_000_000;
+  }
+
   get lastProgressAt(): Date | null {
     return this.progress.lastUpdate;
   }
