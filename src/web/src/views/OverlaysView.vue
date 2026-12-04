@@ -33,7 +33,7 @@ import { POSITIONS, PREVIEW_ASPECTS, SECTIONS } from '@/src/overlay-studio';
 import type { OverlayGeometry, PreviewAspect, Section, StudioPreviewItem } from '@/src/overlay-studio';
 
 
-const { store, refreshStatus } = useStore();
+const { store, refreshStatus, applyOverlayMedia } = useStore();
 const { pushToast } = useToast();
 
 const loading = ref(true);
@@ -56,6 +56,30 @@ const sendingTest = ref(false);
 const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
+const selectedMediaId = ref<string | null>(null);
+
+async function onMediaPatch(
+  id: string,
+  patch: { position_x?: number; position_y?: number; render_width?: number },
+  commit: boolean,
+): Promise<void> {
+  const state = store.overlayMedia;
+  if (state) {
+    const idx = state.entries.findIndex((e) => e.id === id);
+    if (idx >= 0) {
+      const updatedEntries = [...state.entries];
+      updatedEntries[idx] = { ...updatedEntries[idx]!, ...patch };
+      applyOverlayMedia({ ...state, entries: updatedEntries });
+    }
+  }
+  if (!commit) return;
+  try {
+    const res = await api.overlayMedia.update(id, patch);
+    applyOverlayMedia(res.state);
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
 const history = ref<string[]>([]);
 const historyIndex = ref(-1);
 const canUndo = computed(() => historyIndex.value > 0);
@@ -1024,6 +1048,8 @@ onBeforeUnmount(() => {
         :items="previewItems"
         :video-layout="videoLayout"
         :preview-aspect="previewAspect"
+        :media-entries="store.overlayMedia?.entries ?? []"
+        :selected-media-id="selectedMediaId"
         :messages="chatStatus?.messages ?? 0"
         :canvas-active="chatStatus?.canvas_active ?? false"
         :can-undo="canUndo"
@@ -1036,6 +1062,8 @@ onBeforeUnmount(() => {
         @select-section="selectSection($event, { focus: false, announce: true })"
         @overlay-patch="setGeometry"
         @video-patch="setVideoLayout"
+        @media-patch="onMediaPatch"
+        @select-media="selectedMediaId = $event"
         @position="setPosition"
         @undo="undo"
         @redo="redo"
@@ -1077,6 +1105,9 @@ onBeforeUnmount(() => {
                 (section.id === 'clock' && clock?.enabled) ||
                 (section.id === 'text' && text?.enabled) ||
                 (section.id === 'logo' && logo?.enabled) ||
+                (section.id === 'media' &&
+                  ((store.overlayMedia?.active_pinned_ids.length ?? 0) > 0 ||
+                    Boolean(store.overlayMedia?.active_trigger))) ||
                 (section.id === 'earnings' && earnings?.overlay_enabled) ||
                 (section.id === 'version' && versionOverlay?.enabled)
               "
@@ -1157,6 +1188,7 @@ onBeforeUnmount(() => {
 
         <StudioMediaTab
           v-else-if="activeSection === 'media'"
+          v-model:selected-id="selectedMediaId"
           :panel-id="studioPanelId('media')"
           :tab-id="studioTabId('media')"
         />

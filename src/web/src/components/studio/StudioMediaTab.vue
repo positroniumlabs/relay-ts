@@ -5,9 +5,14 @@ import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import type { OverlayMediaEntry, OverlayMediaPatch } from '@/src/api/types';
 
-defineProps<{
+const props = defineProps<{
   panelId: string;
   tabId: string;
+  selectedId?: string | null;
+}>();
+
+const emit = defineEmits<{
+  'update:selectedId': [id: string | null];
 }>();
 
 const { store, applyOverlayMedia, refreshOverlayMedia } = useStore();
@@ -15,14 +20,23 @@ const { pushToast } = useToast();
 
 const uploading = ref(false);
 const busyId = ref<string | null>(null);
-const selectedId = ref<string | null>(null);
+const localSelectedId = ref<string | null>(null);
 const uploadMode = ref<'alert' | 'pinned'>('alert');
 const fileInput = ref<HTMLInputElement | null>(null);
+
+const effectiveSelectedId = computed(() =>
+  props.selectedId !== undefined ? props.selectedId : localSelectedId.value,
+);
+
+function selectItem(id: string | null): void {
+  localSelectedId.value = id;
+  emit('update:selectedId', id);
+}
 
 const entries = computed(() => store.overlayMedia?.entries ?? []);
 const activeTriggerId = computed(() => store.overlayMedia?.active_trigger?.id ?? null);
 const selectedEntry = computed<OverlayMediaEntry | null>(
-  () => entries.value.find((e) => e.id === selectedId.value) ?? entries.value[0] ?? null,
+  () => entries.value.find((e) => e.id === effectiveSelectedId.value) ?? entries.value[0] ?? null,
 );
 
 async function onFileSelected(event: Event): Promise<void> {
@@ -34,7 +48,7 @@ async function onFileSelected(event: Event): Promise<void> {
   try {
     const res = await api.overlayMedia.upload(file, { mode: uploadMode.value });
     applyOverlayMedia(res.state);
-    selectedId.value = res.entry.id;
+    selectItem(res.entry.id);
     pushToast(`„${res.entry.name}“ hochgeladen.`, 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
@@ -80,7 +94,7 @@ async function removeEntry(entry: OverlayMediaEntry): Promise<void> {
   try {
     const res = await api.overlayMedia.remove(entry.id);
     applyOverlayMedia(res.state);
-    if (selectedId.value === entry.id) selectedId.value = null;
+    if (effectiveSelectedId.value === entry.id) selectItem(null);
     pushToast(`„${entry.name}“ gelöscht.`, 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
@@ -153,7 +167,7 @@ async function stopAll(): Promise<void> {
             live: entry.visible || activeTriggerId === entry.id,
           }"
           role="listitem"
-          @click="selectedId = entry.id"
+          @click="selectItem(entry.id)"
         >
           <img
             :src="api.overlayMedia.fileUrl(entry.id)"

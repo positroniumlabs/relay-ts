@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { VideoLayout } from '@/src/api/types';
+import type { OverlayMediaEntry, OverlayMediaPatch, VideoLayout } from '@/src/api/types';
+import { api } from '@/src/api/client';
 import { POSITIONS } from '@/src/overlay-studio';
 import type {
   OverlayGeometry,
@@ -22,6 +23,8 @@ const props = defineProps<{
   items?: StudioPreviewItem[];
   videoLayout: VideoLayout | null;
   previewAspect: PreviewAspect;
+  mediaEntries?: OverlayMediaEntry[];
+  selectedMediaId?: string | null;
   sample: boolean;
   messages: number;
   canvasActive: boolean;
@@ -39,6 +42,8 @@ const emit = defineEmits<{
   'select-section': [section: Section];
   'overlay-patch': [patch: Partial<OverlayGeometry>];
   'video-patch': [patch: Partial<VideoLayout>];
+  'media-patch': [id: string, patch: OverlayMediaPatch, commit: boolean];
+  'select-media': [id: string];
   position: [position: OverlayPosition];
   undo: [];
   redo: [];
@@ -58,7 +63,7 @@ const coarsePointer = useMediaQuery('(pointer: coarse)');
 let observer: ResizeObserver | null = null;
 
 interface DragState {
-  target: 'overlay' | 'video';
+  target: 'overlay' | 'video' | 'media';
   mode: 'move' | 'resize';
   pointerId: number;
   startX: number;
@@ -70,6 +75,76 @@ interface DragState {
   baseHeight: number;
   canvasWidth: number;
   canvasHeight: number;
+  mediaId?: string;
+}
+
+const mediaLivePos = ref<Record<string, { x: number; y: number; width: number }>>({});
+
+const visibleMediaEntries = computed(() => {
+  const list = props.mediaEntries ?? [];
+  if (props.section === 'media') return list;
+  return list.filter((e) => e.visible || e.id === props.selectedMediaId);
+});
+
+function mediaBoxStyle(entry: OverlayMediaEntry): Record<string, string> {
+  const [resW, resH] = resolutionSize();
+  const override = mediaLivePos.value[entry.id];
+  const x = override ? override.x : entry.position_x;
+  const y = override ? override.y : entry.position_y;
+  const rw = override ? override.width : entry.render_width;
+  const aspect = entry.width > 0 ? entry.height / entry.width : 1;
+  const rh = Math.max(24, Math.round(rw * aspect));
+  return {
+    left: `${x}%`,
+    top: `${y}%`,
+    width: `${(rw / (resW || 1920)) * 100}%`,
+    height: `${(rh / (resH || 1080)) * 100}%`,
+    transform: 'translate(-50%, -50%)',
+  };
+}
+
+function startMediaDrag(
+  event: PointerEvent,
+  mode: 'move' | 'resize',
+  entry: OverlayMediaEntry,
+): void {
+  const canvas = canvasRef.value;
+  if (!canvas || canvasWidth.value === 0) return;
+  emit('select-media', entry.id);
+  if (props.section !== 'media') emit('select-section', 'media');
+  event.preventDefault();
+  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+
+  drag = {
+    target: 'media',
+    mode,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    baseX: entry.position_x,
+    baseY: entry.position_y,
+    baseSize: entry.render_width,
+    baseWidth: entry.render_width,
+    baseHeight: 0,
+    canvasWidth: canvasWidth.value,
+    canvasHeight: canvasHeight.value,
+    mediaId: entry.id,
+  };
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+}
+
+function nudgeMedia(entry: OverlayMediaEntry, dxPct: number, dyPct: number): void {
+  emit(
+    'media-patch',
+    entry.id,
+    {
+      position_x: Math.round(clamp(entry.position_x + dxPct, 0, 100)),
+      position_y: Math.round(clamp(entry.position_y + dyPct, 0, 100)),
+    },
+    true,
+  );
 }
 
 let drag: DragState | null = null;
@@ -146,6 +221,30 @@ function onDragMove(event: PointerEvent): void {
   const dx = ((event.clientX - drag.startX) / drag.canvasWidth) * resolutionSize()[0];
   const dy = ((event.clientY - drag.startY) / drag.canvasHeight) * resolutionSize()[1];
 
+  if (drag.target === 'media' && drag.mediaId) {
+    if (drag.mode === 'move') {
+      let nextX = Math.round(clamp(drag.baseX + ((event.clientX - drag.startX) / drag.canvasWidth) * 100, 0, 100));
+      let nextY = Math.round(clamp(drag.baseY + ((event.clientY - drag.startY) / drag.canvasHeight) * 100, 0, 100));
+      if (showGuides.value) {
+        if (Math.abs(nextX - 50) <= 2) nextX = 50;
+        if (Math.abs(nextY - 50) <= 2) nextY = 50;
+      }
+      mediaLivePos.value = {
+        ...mediaLivePos.value,
+        [drag.mediaId]: { x: nextX, y: nextY, width: drag.baseWidth },
+      };
+      emit('media-patch', drag.mediaId, { position_x: nextX, position_y: nextY }, false);
+    } else {
+      const nextWidth = Math.round(clamp(drag.baseWidth + dx, 48, 1280));
+      mediaLivePos.value = {
+        ...mediaLivePos.value,
+        [drag.mediaId]: { x: drag.baseX, y: drag.baseY, width: nextWidth },
+      };
+      emit('media-patch', drag.mediaId, { render_width: nextWidth }, false);
+    }
+    return;
+  }
+
   if (drag.target === 'video') {
     if (drag.mode === 'resize') {
       emit('video-patch', {
@@ -213,11 +312,28 @@ function onDragMove(event: PointerEvent): void {
 function endDrag(event: PointerEvent): void {
   if (!drag || event.pointerId !== drag.pointerId) return;
   const wasOverlay = drag.target === 'overlay';
+  const wasMediaId = drag.target === 'media' ? drag.mediaId : undefined;
+  const mediaSnap = wasMediaId ? mediaLivePos.value[wasMediaId] : undefined;
   drag = null;
   window.removeEventListener('pointermove', onDragMove);
   window.removeEventListener('pointerup', endDrag);
   window.removeEventListener('pointercancel', endDrag);
   if (wasOverlay) emit('commit');
+  if (wasMediaId && mediaSnap) {
+    const copy = { ...mediaLivePos.value };
+    delete copy[wasMediaId];
+    mediaLivePos.value = copy;
+    emit(
+      'media-patch',
+      wasMediaId,
+      {
+        position_x: mediaSnap.x,
+        position_y: mediaSnap.y,
+        render_width: mediaSnap.width,
+      },
+      true,
+    );
+  }
 }
 
 function startDrag(
@@ -479,6 +595,37 @@ onBeforeUnmount(() => {
           ></button>
         </div>
 
+        <div
+          v-for="entry in visibleMediaEntries"
+          :key="`media-${entry.id}`"
+          class="studio-drag-box studio-media-box"
+          :class="{ 'is-inactive-layer': section !== 'media' || (selectedMediaId && selectedMediaId !== entry.id) }"
+          :style="mediaBoxStyle(entry)"
+          role="group"
+          tabindex="0"
+          :aria-label="`${entry.name} positionieren`"
+          @pointerdown="startMediaDrag($event, 'move', entry)"
+          @keydown.left.prevent="nudgeMedia(entry, -1, 0)"
+          @keydown.right.prevent="nudgeMedia(entry, 1, 0)"
+          @keydown.up.prevent="nudgeMedia(entry, 0, -1)"
+          @keydown.down.prevent="nudgeMedia(entry, 0, 1)"
+        >
+          <img
+            :src="api.overlayMedia.fileUrl(entry.id)"
+            :alt="entry.name"
+            class="studio-media-img"
+            :style="{ opacity: entry.opacity }"
+            draggable="false"
+          />
+          <span class="studio-drag-label">{{ entry.name }}</span>
+          <button
+            type="button"
+            class="studio-resize-handle"
+            aria-label="Medium skalieren"
+            @pointerdown.stop="startMediaDrag($event, 'resize', entry)"
+          ></button>
+        </div>
+
         <template v-if="items && items.length > 0">
           <div
             v-for="item in items"
@@ -573,3 +720,16 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.studio-media-box {
+  border-style: dashed;
+}
+.studio-media-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  display: block;
+}
+</style>

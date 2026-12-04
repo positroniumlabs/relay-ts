@@ -2964,6 +2964,7 @@ select {
 
 .studio-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
@@ -2972,8 +2973,10 @@ select {
 .studio-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
   gap: 6px;
-  padding: 10px 13px;
+  padding: 8px 12px;
   border: 0;
   border-right: 1px solid var(--border-subtle);
   border-bottom: 2px solid transparent;
@@ -2983,6 +2986,7 @@ select {
   font-size: 10px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -5168,6 +5172,7 @@ body.studio-positioning {
   }
 
   .studio-tabs {
+    flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
   }
