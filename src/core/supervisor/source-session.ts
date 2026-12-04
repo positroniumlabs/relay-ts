@@ -165,11 +165,14 @@ export class SourceSession {
     if (sinkOut !== null && sinkOut !== undefined && Number.isFinite(sinkOut) && sinkOut >= 0) {
       const buffered = Math.max(0, this.bufferSeconds?.() ?? 0);
       const sinkTimeline = sinkOut + buffered;
-      const sourceTimeline =
-        this.lastOutputTimeSeconds !== null ? this.producerOffset + this.lastOutputTimeSeconds : 0;
-      const base = Math.max(sinkTimeline, sourceTimeline);
+      const sourceTimeline = this.producerOffset + (this.lastOutputTimeSeconds ?? 0);
+      const base = Math.max(sinkTimeline, sourceTimeline, this.producerOffset);
       const wallCap = this.producerOffset + elapsed + 1;
-      return Math.round(Math.min(wallCap, base + 0.5) * 1000) / 1000;
+      return (
+        Math.round(
+          Math.max(this.producerOffset + 0.2, Math.min(wallCap, base + 0.5)) * 1000,
+        ) / 1000
+      );
     }
     // Cap the offset using actual produced media time when available so a
     // stalled/buffering source does not cause a multi-second PTS jump on switch.

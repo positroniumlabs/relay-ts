@@ -121,4 +121,29 @@ describe('source session', () => {
     vi.advanceTimersByTime(60_000);
     expect(session.nextOffset()).toBe(45.5);
   });
+
+  it('never returns an offset below producerOffset when sinkOutTimeSeconds lags behind', () => {
+    vi.useFakeTimers({ now: 0 });
+    const source = {
+      running: false,
+      currentStreamer: null,
+      startedAt: null,
+      outputTimeSeconds: null,
+      bitrateKbps: null,
+      resolved: null,
+      start: vi.fn(),
+      stop: vi.fn(async () => undefined),
+      stats: vi.fn(() => ({ pid: null })),
+    };
+    const session = new SourceSession({
+      source: source as unknown as TikTokSource,
+      resolver: { resolve: vi.fn(async () => stream) },
+      settings: DEFAULT_SETTINGS,
+      sinkOutTimeSeconds: () => 18.2,
+      bufferSeconds: () => 0,
+    });
+    session.markProducerStarted(26.6);
+    vi.advanceTimersByTime(2_000);
+    expect(session.nextOffset()).toBeGreaterThanOrEqual(26.8);
+  });
 });
