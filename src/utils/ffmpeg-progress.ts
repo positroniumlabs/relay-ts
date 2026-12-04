@@ -25,26 +25,36 @@ export class FfmpegProgress {
     const key = line.slice(0, separator).trim();
     const value = line.slice(separator + 1).trim();
     switch (key) {
-      case 'frame':
-        this.frame = Number(value) || 0;
+      case 'frame': {
+        const next = Number(value) || 0;
+        if (this.frame === null || next > this.frame) {
+          this.lastUpdate = new Date();
+        }
+        this.frame = next;
         break;
+      }
       case 'fps':
         this.fps = parseFloat(value) || 0;
-        this.lastUpdate = new Date();
+        if (this.frame === null && this.outTimeUs === null) this.lastUpdate = new Date();
         break;
       case 'bitrate': {
         const match = /^([\d.]+)\s*kbits\/s$/i.exec(value);
         this.bitrateKbps = match ? Number(match[1]) : null;
-        this.lastUpdate = new Date();
+        if (this.frame === null && this.outTimeUs === null) this.lastUpdate = new Date();
         break;
       }
       case 'total_size':
         this.totalSize = Number(value) || 0;
         break;
       case 'out_time_us':
-      case 'out_time_ms':
-        this.outTimeUs = Number(value) || 0;
+      case 'out_time_ms': {
+        const next = Number(value) || 0;
+        if (this.outTimeUs === null || next > this.outTimeUs) {
+          this.lastUpdate = new Date();
+        }
+        this.outTimeUs = next;
         break;
+      }
       case 'speed':
         this.speed = value === 'N/A' ? null : value;
         break;
@@ -52,7 +62,9 @@ export class FfmpegProgress {
         this.droppedFrames = Number(value) || 0;
         break;
       case 'progress':
-        if (value === 'continue' || value === 'end') this.lastUpdate = new Date();
+        if ((value === 'continue' || value === 'end') && this.frame === null && this.outTimeUs === null) {
+          this.lastUpdate = new Date();
+        }
         break;
       default:
         break;

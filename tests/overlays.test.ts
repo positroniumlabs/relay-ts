@@ -253,4 +253,24 @@ describe('ffmpeg progress parser', () => {
     expect(progress.speed).toBe('1.01x');
     expect(progress.lastUpdate).toBeInstanceOf(Date);
   });
+
+  it('does not advance lastUpdate when frame and out_time_us freeze', async () => {
+    const progress = new FfmpegProgress();
+    progress.push('frame=100');
+    progress.push('out_time_us=4000000');
+    progress.push('progress=continue');
+    const first = progress.lastUpdate!.getTime();
+
+    await new Promise((r) => setTimeout(r, 15));
+    progress.push('frame=100');
+    progress.push('out_time_us=4000000');
+    progress.push('fps=0.0');
+    progress.push('bitrate=0.0kbits/s');
+    progress.push('progress=continue');
+    expect(progress.lastUpdate!.getTime()).toBe(first);
+
+    await new Promise((r) => setTimeout(r, 15));
+    progress.push('frame=101');
+    expect(progress.lastUpdate!.getTime()).toBeGreaterThan(first);
+  });
 });
