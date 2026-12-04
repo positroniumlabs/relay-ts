@@ -102,7 +102,10 @@ export class CompositorEngine {
   private sinkVideo: NodeJS.WritableStream | null = null;
   private sinkAudio: NodeJS.WritableStream | null = null;
 
-  private videoAccum: Buffer = Buffer.alloc(0);
+  private videoScratchA: Buffer;
+  private videoScratchB: Buffer;
+  private activeScratch: Buffer;
+  private videoFill = 0;
   private latestFrame: Buffer | null = null;
   private delayedVideo: DelayedVideoFrame[] = [];
 
@@ -149,6 +152,9 @@ export class CompositorEngine {
     this.fps = Math.max(1, Math.round(options.fps));
     this.frameBytes = (this.width * this.height * 3) >> 1;
     this.blackFrame = makeBlackYuv420pFrame(this.width, this.height);
+    this.videoScratchA = Buffer.allocUnsafe(this.frameBytes);
+    this.videoScratchB = Buffer.allocUnsafe(this.frameBytes);
+    this.activeScratch = this.videoScratchA;
     this.delaySeconds = options.enabled !== false ? Math.max(0, options.delaySeconds ?? 0) : 0;
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
@@ -453,7 +459,10 @@ export class CompositorEngine {
     if (formatChanged) {
       this.frameBytes = (w * h * 3) >> 1;
       this.blackFrame = makeBlackYuv420pFrame(w, h);
-      this.videoAccum = Buffer.alloc(0);
+      this.videoScratchA = Buffer.allocUnsafe(this.frameBytes);
+      this.videoScratchB = Buffer.allocUnsafe(this.frameBytes);
+      this.activeScratch = this.videoScratchA;
+      this.videoFill = 0;
       this.latestFrame = null;
       this.delayedVideo.length = 0;
     }
@@ -472,7 +481,7 @@ export class CompositorEngine {
   }
 
   reset(): void {
-    this.videoAccum = Buffer.alloc(0);
+    this.videoFill = 0;
     this.latestFrame = null;
     this.delayedVideo.length = 0;
     this.audioQueue.length = 0;
@@ -497,7 +506,7 @@ export class CompositorEngine {
       this.videoSource.destroy();
     }
     this.videoSource = socket;
-    this.videoAccum = Buffer.alloc(0);
+    this.videoFill = 0;
     socket.on('data', (chunk: Buffer) => this.pushVideoBytes(chunk));
     socket.on('error', () => {
       /* source disconnects are handled cleanly by frame-hold */
@@ -505,7 +514,7 @@ export class CompositorEngine {
     socket.on('close', () => {
       if (this.videoSource === socket) {
         this.videoSource = undefined;
-        this.videoAccum = Buffer.alloc(0);
+        this.videoFill = 0;
       }
     });
   }
@@ -531,23 +540,29 @@ export class CompositorEngine {
   pushVideoBytes(chunk: Buffer, now = Date.now()): void {
     if (chunk.length === 0) return;
     this.lastVideoDataAt = new Date(now);
-    const combined = this.videoAccum.length > 0 ? Buffer.concat([this.videoAccum, chunk]) : chunk;
-    let offset = 0;
-    while (offset + this.frameBytes <= combined.length) {
-      const frame = Buffer.from(combined.subarray(offset, offset + this.frameBytes));
-      offset += this.frameBytes;
-      this.framesIn += 1;
-      if (this.delaySeconds > 0) {
-        this.delayedVideo.push({ at: now, frame });
-        const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 5) * this.fps));
-        if (this.delayedVideo.length > maxFrames) {
-          this.delayedVideo.shift();
+    let srcOffset = 0;
+    while (srcOffset < chunk.length) {
+      const remainingInFrame = this.frameBytes - this.videoFill;
+      const take = Math.min(remainingInFrame, chunk.length - srcOffset);
+      chunk.copy(this.activeScratch, this.videoFill, srcOffset, srcOffset + take);
+      this.videoFill += take;
+      srcOffset += take;
+      if (this.videoFill === this.frameBytes) {
+        this.videoFill = 0;
+        this.framesIn += 1;
+        if (this.delaySeconds > 0) {
+          this.delayedVideo.push({ at: now, frame: Buffer.from(this.activeScratch) });
+          const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 5) * this.fps));
+          if (this.delayedVideo.length > maxFrames) {
+            this.delayedVideo.shift();
+          }
+        } else {
+          this.latestFrame = this.activeScratch;
+          this.activeScratch =
+            this.activeScratch === this.videoScratchA ? this.videoScratchB : this.videoScratchA;
         }
-      } else {
-        this.latestFrame = frame;
       }
     }
-    this.videoAccum = offset < combined.length ? Buffer.from(combined.subarray(offset)) : Buffer.alloc(0);
   }
 
   /** Exposed for deterministic unit tests. */

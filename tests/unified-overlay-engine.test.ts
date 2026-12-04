@@ -93,11 +93,12 @@ describe('UnifiedOverlayEngine (#55)', () => {
 
     const frame1 = engine.renderFrame(1000);
     expect(frame1.length).toBe(1280 * 720 * 4);
+    const snapshot1 = Buffer.from(frame1);
     const frame2 = engine.renderFrame(1050);
     // Dirty-frame cache returns the exact same Buffer when nothing changed.
     expect(frame2).toBe(frame1);
 
-    // Updating text/logo config keeps the pipe open and marks frame dirty.
+    // Updating text/logo config keeps the pipe open and re-renders updated pixels.
     const nextSettings = {
       ...settings,
       overlays: {
@@ -107,7 +108,7 @@ describe('UnifiedOverlayEngine (#55)', () => {
     };
     engine.updateConfig(nextSettings, nextSettings.overlays);
     const frame3 = engine.renderFrame(1100);
-    expect(frame3).not.toBe(frame1);
+    expect(frame3.equals(snapshot1)).toBe(false);
     expect(ended).toBe(false);
 
     // Triggering a media alert activates and expires cleanly.

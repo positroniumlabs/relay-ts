@@ -631,7 +631,11 @@ export class UnifiedOverlayEngine {
       this.drawMediaItem(entry, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
     }
 
-    this.cachedFrame = Buffer.from(ctx.getImageData(0, 0, this.width, this.height).data);
+    const raw = this.canvas.data();
+    if (!this.cachedFrame || this.cachedFrame.length !== raw.length) {
+      this.cachedFrame = Buffer.allocUnsafe(raw.length);
+    }
+    raw.copy(this.cachedFrame);
     this.dirty = false;
     return this.cachedFrame;
   }
