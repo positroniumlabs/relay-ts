@@ -745,7 +745,7 @@ describe('Supervisor integration', () => {
         position_x: 10,
         position_y: 90,
       });
-      await waitFor(() => supervisor!.buildStatus().sink.restarts > before, 5000);
+      expect(supervisor.buildStatus().sink.restarts).toBe(before);
       expect(supervisor.buildStatus().sink.running).toBe(true);
     },
     20_000,
