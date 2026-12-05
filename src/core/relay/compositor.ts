@@ -60,6 +60,9 @@ export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
 const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
+const MAX_PREROLL_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 150; // 3s max A/V source startup skew buffer
+const SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS = 1_000;
+const SYNC_GATE_STREAM_TIMEOUT_MS = 2_500;
 const MAX_VIDEO_BACKPRESSURE_FRAMES = 120; // ~8s @ 15fps (absorbs loudnorm/RTMP startup without frame drops)
 const MAX_AUDIO_BACKPRESSURE_FRAMES = 400; // 8s @ 20ms (matches video backpressure headroom)
 
@@ -109,6 +112,9 @@ export class CompositorEngine {
   private latestFrame: Buffer | null = null;
   private delayedVideo: DelayedVideoFrame[] = [];
   private awaitingFirstVideoFrame = false;
+  private awaitingFirstAudioChunk = false;
+  private syncGateStartedAt = 0;
+  private prerollAudioOffsetBytes = 0;
 
   private audioQueue: Buffer[] = [];
   private audioQueueBytes = 0;
@@ -131,17 +137,14 @@ export class CompositorEngine {
 
   private layoutPlan: VideoLayoutPlan | null = null;
   private layoutVersion = 0;
-  private layoutOutFrame?: Buffer;
   private lastTransformedSrc: Buffer | null = null;
   private lastTransformedVersion = -1;
   private lastTransformedOut: Buffer | null = null;
 
   private gainLinear = 1;
-  private readonly gainOutFrame = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
 
   private nvPlan: { yLut: Uint8Array; uVal: number; vVal: number } | null = null;
   private nvVersion = 0;
-  private nvOutFrame?: Buffer;
   private lastNvSrc: Buffer | null = null;
   private lastNvVersion = -1;
   private lastNvOut: Buffer | null = null;
@@ -190,9 +193,6 @@ export class CompositorEngine {
           ? { uVal: 128, vVal: 128 }
           : { uVal: 82, vVal: 72 }; // nvg_green
     this.nvPlan = { yLut, ...chroma };
-    if (!this.nvOutFrame) {
-      this.nvOutFrame = Buffer.allocUnsafe(this.frameBytes);
-    }
   }
 
   private applyNightVision(src: Buffer): Buffer {
@@ -201,8 +201,7 @@ export class CompositorEngine {
     if (this.lastNvSrc === src && this.lastNvVersion === this.nvVersion && this.lastNvOut) {
       return this.lastNvOut;
     }
-    const out = this.nvOutFrame ?? Buffer.allocUnsafe(this.frameBytes);
-    this.nvOutFrame = out;
+    const out = Buffer.allocUnsafe(this.frameBytes);
     const ySize = this.width * this.height;
     const uvPlane = ySize >> 2;
     const { yLut, uVal, vVal } = plan;
@@ -285,9 +284,6 @@ export class CompositorEngine {
       uvSrcX,
       uvSrcY,
     };
-    if (!this.layoutOutFrame) {
-      this.layoutOutFrame = Buffer.allocUnsafe(this.frameBytes);
-    }
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
@@ -301,8 +297,7 @@ export class CompositorEngine {
       return this.lastTransformedOut;
     }
 
-    const out = this.layoutOutFrame ?? Buffer.allocUnsafe(this.frameBytes);
-    this.layoutOutFrame = out;
+    const out = Buffer.allocUnsafe(this.frameBytes);
     this.blackFrame.copy(out);
 
     const srcW = this.width;
@@ -500,10 +495,11 @@ export class CompositorEngine {
         this.freeVideoPool.push(buf);
       }
     }
-    if (this.latestFrame && this.latestFrame.length === this.frameBytes && this.freeVideoPool.length < 10) {
-      this.freeVideoPool.push(this.latestFrame);
-    }
     this.latestFrame = null;
+    this.awaitingFirstVideoFrame = false;
+    this.awaitingFirstAudioChunk = false;
+    this.syncGateStartedAt = 0;
+    this.prerollAudioOffsetBytes = 0;
     this.delayedVideo.length = 0;
     this.audioQueue.length = 0;
     this.audioQueueBytes = 0;
@@ -539,6 +535,11 @@ export class CompositorEngine {
     this.videoFill = 0;
     this.clearLiveVideoQueue();
     this.awaitingFirstVideoFrame = true;
+    this.awaitingFirstAudioChunk = this.audioQueueBytes === 0;
+    if (this.syncGateStartedAt === 0 || !this.audioSource) {
+      this.syncGateStartedAt = Date.now();
+    }
+    this.prerollAudioOffsetBytes = 0;
     socket.on('data', (chunk: Buffer) => this.pushVideoBytes(chunk));
     socket.on('error', () => {
       /* source disconnects are handled cleanly by frame-hold */
@@ -561,6 +562,14 @@ export class CompositorEngine {
     if (this.delaySeconds === 0) {
       this.audioQueue.length = 0;
       this.audioQueueBytes = 0;
+      this.prerollAudioOffsetBytes = 0;
+      this.awaitingFirstAudioChunk = true;
+      if (!this.videoSource) {
+        this.awaitingFirstVideoFrame = true;
+      }
+      if (this.syncGateStartedAt === 0 || !this.videoSource) {
+        this.syncGateStartedAt = Date.now();
+      }
     }
     socket.on('data', (chunk: Buffer) => this.ingestAudio(chunk));
     socket.on('error', () => {
@@ -569,6 +578,7 @@ export class CompositorEngine {
     socket.on('close', () => {
       if (this.audioSource === socket) {
         this.audioSource = undefined;
+        this.awaitingFirstAudioChunk = false;
       }
     });
   }
@@ -587,7 +597,10 @@ export class CompositorEngine {
       if (this.videoFill === this.frameBytes) {
         this.videoFill = 0;
         this.framesIn += 1;
-        this.awaitingFirstVideoFrame = false;
+        if (this.awaitingFirstVideoFrame) {
+          this.awaitingFirstVideoFrame = false;
+          this.prerollAudioOffsetBytes = Math.min(this.audioQueueBytes, MAX_PREROLL_AUDIO_BYTES);
+        }
         if (this.delaySeconds > 0) {
           this.delayedVideo.push({ at: now, frame: Buffer.from(this.activeScratch) });
           const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 5) * this.fps));
@@ -596,7 +609,9 @@ export class CompositorEngine {
           }
         } else {
           this.liveVideoQueue.push(this.activeScratch);
-          const maxLiveFrames = Math.max(4, Math.round(this.fps * 0.25));
+          const maxLiveFrames = this.awaitingFirstAudioChunk
+            ? Math.max(8, this.fps * 3)
+            : Math.max(4, Math.round(this.fps * 0.25));
           if (this.liveVideoQueue.length > maxLiveFrames) {
             const dropped = this.liveVideoQueue.shift()!;
             if (dropped.length === this.frameBytes && this.freeVideoPool.length < 10) {
@@ -614,6 +629,7 @@ export class CompositorEngine {
   ingestAudio(chunk: Buffer, now = Date.now()): void {
     if (chunk.length === 0) return;
     this.lastAudioDataAt = new Date(now);
+    this.awaitingFirstAudioChunk = false;
     if (this.delaySeconds > 0) {
       this.delayedAudio.push({ at: now, data: Buffer.from(chunk) });
       const maxDelayMs = (this.delaySeconds + 5) * 1000;
@@ -625,6 +641,26 @@ export class CompositorEngine {
     this.pushAudioBytes(chunk);
   }
 
+  private isSourceSyncGated(now: number): boolean {
+    if (this.delaySeconds > 0) return false;
+    if (!this.awaitingFirstVideoFrame && !this.awaitingFirstAudioChunk) return false;
+    if (this.syncGateStartedAt > 0 && now - this.syncGateStartedAt >= SYNC_GATE_STREAM_TIMEOUT_MS) {
+      this.awaitingFirstVideoFrame = false;
+      this.awaitingFirstAudioChunk = false;
+      return false;
+    }
+    if (
+      !this.awaitingFirstVideoFrame &&
+      !this.audioSource &&
+      this.syncGateStartedAt > 0 &&
+      now - this.syncGateStartedAt >= SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS
+    ) {
+      this.awaitingFirstAudioChunk = false;
+      return false;
+    }
+    return true;
+  }
+
   private pushAudioBytes(chunk: Buffer): void {
     this.audioQueue.push(chunk);
     this.audioQueueBytes += chunk.length;
@@ -632,8 +668,8 @@ export class CompositorEngine {
       this.delaySeconds > 0
         ? Math.max(MAX_LIVE_AUDIO_BYTES, COMPOSITOR_AUDIO_FRAME_BYTES * 100)
         : this.awaitingFirstVideoFrame
-          ? COMPOSITOR_AUDIO_FRAME_BYTES * 2
-          : MAX_LIVE_AUDIO_BYTES;
+          ? MAX_PREROLL_AUDIO_BYTES
+          : MAX_LIVE_AUDIO_BYTES + this.prerollAudioOffsetBytes;
     while (this.audioQueueBytes > maxBytes && this.audioQueue.length > 1) {
       const dropped = this.audioQueue.shift()!;
       this.audioQueueBytes -= dropped.length;
@@ -712,17 +748,17 @@ export class CompositorEngine {
 
   /** Exposed for deterministic unit tests. */
   tickVideo(now = Date.now()): void {
+    const syncGated = this.isSourceSyncGated(now);
     if (this.delaySeconds > 0) {
       const delayMs = this.delaySeconds * 1000;
       while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
         this.latestFrame = this.delayedVideo.shift()!.frame;
       }
-    } else if (this.liveVideoQueue.length > 0) {
-      const next = this.liveVideoQueue.shift()!;
-      if (this.latestFrame && this.latestFrame.length === this.frameBytes && this.freeVideoPool.length < 10) {
-        this.freeVideoPool.push(this.latestFrame);
-      }
-      this.latestFrame = next;
+    } else if (!syncGated && this.liveVideoQueue.length > 0) {
+      // Never return latestFrame to freeVideoPool: stream.write() retains a
+      // reference while queued in Node's Writable buffer (e.g. during loudnorm
+      // prime), so recycling it would overwrite queued frames in place.
+      this.latestFrame = this.liveVideoQueue.shift()!;
     } else if (this.latestFrame) {
       this.framesHeld += 1;
     }
@@ -759,15 +795,16 @@ export class CompositorEngine {
     const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
     if (writableLen > COMPOSITOR_AUDIO_FRAME_BYTES * MAX_AUDIO_BACKPRESSURE_FRAMES) return;
 
-    let out = this.popAudioFrame();
+    let out = this.popAudioFrame(now);
     if (this.gainLinear !== 1 && out !== this.silenceFrame) {
       const g = this.gainLinear;
+      const gained = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
       for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
         const scaled = Math.round(out.readInt16LE(i) * g);
         const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
-        this.gainOutFrame.writeInt16LE(clamped, i);
+        gained.writeInt16LE(clamped, i);
       }
-      out = this.gainOutFrame;
+      out = gained;
     }
     try {
       stream.write(out);
@@ -776,7 +813,11 @@ export class CompositorEngine {
     }
   }
 
-  private popAudioFrame(): Buffer {
+  private popAudioFrame(now = Date.now()): Buffer {
+    if (this.isSourceSyncGated(now)) {
+      this.audioUnderruns += 1;
+      return this.silenceFrame;
+    }
     if (this.audioQueueBytes < COMPOSITOR_AUDIO_FRAME_BYTES) {
       this.audioUnderruns += 1;
       if (this.audioQueueBytes === 0) return this.silenceFrame;

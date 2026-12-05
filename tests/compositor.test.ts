@@ -184,4 +184,93 @@ describe('CompositorEngine', () => {
     }
     expect(compositor.stats().framesOut).toBe(45);
   });
+
+  it('never overwrites queued stream.write buffers while backpressured', () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 15,
+      logger,
+      autoTick: false,
+    });
+    const frameBytes = 24;
+    const vs = new PassThrough({ highWaterMark: 1 });
+    const as = new PassThrough({ highWaterMark: 1 });
+    const writtenRefs: Buffer[] = [];
+    const origWrite = vs.write.bind(vs);
+    vs.write = ((chunk: Buffer, ...rest: unknown[]) => {
+      writtenRefs.push(chunk);
+      return (origWrite as (...a: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof vs.write;
+    vs.pause();
+    compositor.attachSink(vs, as);
+
+    // Push 20 distinct frames while sink is paused/backpressured (pool size is 8)
+    for (let i = 1; i <= 20; i += 1) {
+      compositor.pushVideoBytes(Buffer.alloc(frameBytes, i), 1000 + i * 67);
+      compositor.tickVideo(1000 + i * 67);
+    }
+    expect(writtenRefs).toHaveLength(20);
+    for (let i = 0; i < 20; i += 1) {
+      expect(writtenRefs[i]![0]).toBe(i + 1);
+    }
+  });
+
+  it('gates early audio behind silence until first video frame arrives so A/V start in sync', async () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 15,
+      logger,
+      autoTick: false,
+    });
+    await compositor.start();
+    try {
+      const videoOut: Buffer[] = [];
+      const audioOut: Buffer[] = [];
+      const vs = new PassThrough();
+      const as = new PassThrough();
+      vs.on('data', (c: Buffer) => videoOut.push(c));
+      as.on('data', (c: Buffer) => audioOut.push(c));
+      compositor.attachSink(vs, as);
+
+      // Simulate ffmpeg opening audio socket 300ms before video socket & sending Audio PTS=0
+      const aSock = createConnection(compositor.audioPort, '127.0.0.1');
+      await new Promise<void>((r) => aSock.once('connect', () => r()));
+      const pcmFirst = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0x44);
+      const pcmSecond = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0x55);
+      aSock.write(pcmFirst);
+      aSock.write(pcmSecond);
+      await new Promise((r) => setTimeout(r, 40));
+
+      // Before video connects, ticks must emit black/silence without draining audio PTS=0
+      compositor.tickVideo();
+      compositor.tickAudio();
+      expect(videoOut[0]![0]).toBe(16);
+      expect(audioOut[0]!.every((b) => b === 0)).toBe(true);
+
+      // Video connects and emits Video PTS=0 -> both Video PTS=0 and Audio PTS=0 release together
+      const vSock = createConnection(compositor.videoPort, '127.0.0.1');
+      await new Promise<void>((r) => vSock.once('connect', () => r()));
+      const frame0 = Buffer.alloc(24, 0xaa);
+      vSock.write(frame0);
+      await new Promise((r) => setTimeout(r, 40));
+
+      compositor.tickVideo();
+      compositor.tickAudio();
+      expect(videoOut[1]!.equals(frame0)).toBe(true);
+      expect(audioOut[1]!.equals(pcmFirst)).toBe(true);
+
+      vSock.destroy();
+      aSock.destroy();
+    } finally {
+      await compositor.stop();
+    }
+  });
 });
