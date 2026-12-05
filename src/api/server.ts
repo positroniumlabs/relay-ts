@@ -222,6 +222,53 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
     });
   });
 
+  app.setErrorHandler((error, request, reply) => {
+    const err = error as Error & { statusCode?: number; code?: string };
+    if (error instanceof AppError) {
+      if (error.statusCode >= 500) {
+        ctx.logger.error({ err: error.message, code: error.code, path: request.url }, 'API-Fehler');
+      }
+      return reply.code(error.statusCode).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details !== undefined ? { details: error.details } : {}),
+        },
+      });
+    }
+    if (error instanceof z.ZodError) {
+      return reply.code(400).send({
+        error: {
+          code: 'validation_failed',
+          message: 'Ungültige Eingaben',
+          details: error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+      });
+    }
+    const statusCode = typeof err.statusCode === 'number' ? err.statusCode : 500;
+    if (statusCode >= 400 && statusCode < 500) {
+      return reply.code(statusCode).send({
+        error: {
+          code: err.code ?? 'request_failed',
+          message: err.message,
+        },
+      });
+    }
+    ctx.logger.error(
+      { err: err.stack ?? err.message, path: request.url, method: request.method },
+      'Unbehandelter Fehler',
+    );
+    return reply.code(500).send({
+      error: {
+        code: 'internal_error',
+        message: 'Interner Serverfehler',
+      },
+    });
+  });
+
   await registerAuthRoutes(app, ctx);
   await registerStreamerRoutes(app, ctx);
   await registerSettingsRoutes(app, ctx);
@@ -309,53 +356,6 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
         );
     });
   }
-
-  app.setErrorHandler((error, request, reply) => {
-    const err = error as Error & { statusCode?: number; code?: string };
-    if (error instanceof AppError) {
-      if (error.statusCode >= 500) {
-        ctx.logger.error({ err: error.message, code: error.code, path: request.url }, 'API-Fehler');
-      }
-      return reply.code(error.statusCode).send({
-        error: {
-          code: error.code,
-          message: error.message,
-          ...(error.details !== undefined ? { details: error.details } : {}),
-        },
-      });
-    }
-    if (error instanceof z.ZodError) {
-      return reply.code(400).send({
-        error: {
-          code: 'validation_failed',
-          message: 'Ungültige Eingaben',
-          details: error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          })),
-        },
-      });
-    }
-    const statusCode = typeof err.statusCode === 'number' ? err.statusCode : 500;
-    if (statusCode >= 400 && statusCode < 500) {
-      return reply.code(statusCode).send({
-        error: {
-          code: err.code ?? 'request_failed',
-          message: err.message,
-        },
-      });
-    }
-    ctx.logger.error(
-      { err: err.stack ?? err.message, path: request.url, method: request.method },
-      'Unbehandelter Fehler',
-    );
-    return reply.code(500).send({
-      error: {
-        code: 'internal_error',
-        message: 'Interner Serverfehler',
-      },
-    });
-  });
 
   return app;
 }
