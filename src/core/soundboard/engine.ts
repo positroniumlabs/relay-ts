@@ -92,7 +92,9 @@ export class SoundboardEngine {
     this.nextTickAt = Date.now();
 
     const onDrain = () => {
+      if (this.stream !== stream) return;
       this.backpressured = false;
+      this.tick();
     };
     const onClose = () => {
       if (this.stream === stream) this.detach();
@@ -395,15 +397,15 @@ export class SoundboardEngine {
 
     const now = Date.now();
     if (this.backpressured) {
-      if (now - this.backpressureSince < 200) return;
+      if (now - this.backpressureSince < 4_000) return;
       // Resync after prolonged backpressure instead of blocking the event loop.
       this.backpressured = false;
       this.nextTickAt = now;
     }
 
-    // Catch up at most 2 frames per tick so transient timer jitter stays smooth.
+    // Catch up smoothly (bounded) so transient timer jitter or drain pauses stay sample-aligned.
     let frames = 0;
-    while (this.nextTickAt <= now && frames < 2) {
+    while (this.nextTickAt <= now && frames < 5) {
       const frame = this.mixFrame();
       const ok = stream.write(frame);
       this.nextTickAt += SOUNDBOARD_FRAME_MS;
@@ -414,7 +416,7 @@ export class SoundboardEngine {
         break;
       }
     }
-    if (now - this.nextTickAt > 200) {
+    if (now - this.nextTickAt > 2_000) {
       this.nextTickAt = now;
     }
   }

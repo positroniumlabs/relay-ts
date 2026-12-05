@@ -60,8 +60,8 @@ export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
 const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
-const MAX_VIDEO_BACKPRESSURE_FRAMES = 4;
-const MAX_AUDIO_BACKPRESSURE_FRAMES = 10;
+const MAX_VIDEO_BACKPRESSURE_FRAMES = 120; // ~8s @ 15fps (absorbs loudnorm/RTMP startup without frame drops)
+const MAX_AUDIO_BACKPRESSURE_FRAMES = 400; // 8s @ 20ms (matches video backpressure headroom)
 
 function makeBlackYuv420pFrame(width: number, height: number): Buffer {
   const ySize = width * height;
@@ -442,6 +442,13 @@ export class CompositorEngine {
     audioStream?.on('error', () => {
       if (this.sinkAudio === audioStream) this.sinkAudio = null;
     });
+    if (this.options.autoTick !== false && (videoStream || audioStream)) {
+      // Align A/V ticker cadence cleanly to sink start and emit frame 0 immediately.
+      this.stopTickers();
+      this.tickVideo();
+      this.tickAudio();
+      this.startTickers();
+    }
   }
 
   disconnectSink(): void {
@@ -638,10 +645,26 @@ export class CompositorEngine {
     this.videoTickOrigin = Date.now();
     this.videoTickCount = 0;
     const scheduleVideo = () => {
-      this.videoTickCount += 1;
-      const target = this.videoTickOrigin + this.videoTickCount * videoIntervalMs;
-      const delay = Math.max(1, Math.round(target - Date.now()));
+      const now = Date.now();
+      let steps = 0;
+      while (steps < 3) {
+        const nextTarget = this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs;
+        if (nextTarget > now) break;
+        this.videoTickCount += 1;
+        this.tickVideo(now);
+        steps += 1;
+      }
+      const nextTarget = this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs;
+      if (now - nextTarget > 2_000) {
+        this.videoTickOrigin = now;
+        this.videoTickCount = 0;
+      }
+      const delay = Math.max(
+        1,
+        Math.round(this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs - Date.now()),
+      );
       this.videoTimer = setTimeout(() => {
+        this.videoTickCount += 1;
         this.tickVideo();
         scheduleVideo();
       }, delay);
@@ -652,10 +675,26 @@ export class CompositorEngine {
     this.audioTickOrigin = Date.now();
     this.audioTickCount = 0;
     const scheduleAudio = () => {
-      this.audioTickCount += 1;
-      const target = this.audioTickOrigin + this.audioTickCount * AUDIO_TICK_MS;
-      const delay = Math.max(1, Math.round(target - Date.now()));
+      const now = Date.now();
+      let steps = 0;
+      while (steps < 5) {
+        const nextTarget = this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS;
+        if (nextTarget > now) break;
+        this.audioTickCount += 1;
+        this.tickAudio(now);
+        steps += 1;
+      }
+      const nextTarget = this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS;
+      if (now - nextTarget > 2_000) {
+        this.audioTickOrigin = now;
+        this.audioTickCount = 0;
+      }
+      const delay = Math.max(
+        1,
+        Math.round(this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS - Date.now()),
+      );
       this.audioTimer = setTimeout(() => {
+        this.audioTickCount += 1;
         this.tickAudio();
         scheduleAudio();
       }, delay);
@@ -690,7 +729,8 @@ export class CompositorEngine {
     const stream = this.sinkVideo;
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return;
     const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
-    if (writableLen > this.frameBytes * MAX_VIDEO_BACKPRESSURE_FRAMES) return;
+    const maxBackpressureBytes = this.frameBytes * Math.max(MAX_VIDEO_BACKPRESSURE_FRAMES, this.fps * 8);
+    if (writableLen > maxBackpressureBytes) return;
 
     const rawFrame = this.latestFrame ?? this.blackFrame;
     if (!this.latestFrame) {

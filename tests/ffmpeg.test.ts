@@ -879,4 +879,21 @@ describe('buildAudioFilter', () => {
     });
     expect(sinkArgs).not.toContain('-vf');
   });
+
+  it('sets minimal probe limits and deep thread queue on raw compositor/overlay/soundboard pipes', () => {
+    const sinkArgs = buildSinkCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      key: 'abc-def',
+      relay,
+      compositor: true,
+      overlayInput: { width: 1280, height: 720, x: 0, y: 0, fps: 10, fd: 3 },
+      soundboardInput: { fd: 5, ducking: true, duckDb: -12 },
+    });
+    const joined = sinkArgs.join(' ');
+    expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 256 -f rawvideo');
+    expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 256 -f s16le');
+    expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 512 -f rawvideo');
+    expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 512 -f s16le');
+  });
 });

@@ -124,4 +124,36 @@ describe('UnifiedOverlayEngine (#55)', () => {
 
     engine.stop();
   });
+
+  it('resumes frame pumping on drain without losing scheduled overlay frames', async () => {
+    const store = new OverlayMediaStore(makeTempDir(), logger);
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
+      overlays: {
+        ...DEFAULT_SETTINGS.overlays,
+        chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false, render_fps: 10 },
+        clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: false },
+        text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'SYNC' },
+      },
+    };
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      mediaStore: store,
+    });
+
+    // Small highWaterMark forces write() -> false on every RGBA frame (3.68MB > 64 bytes).
+    const pipe = new PassThrough({ highWaterMark: 64 });
+    const received: number[] = [];
+    pipe.on('data', (chunk: Buffer) => received.push(chunk.length));
+    engine.attach(pipe);
+
+    await new Promise((r) => setTimeout(r, 260));
+    engine.stop();
+    const totalBytes = received.reduce((sum, n) => sum + n, 0);
+    // At 10 fps over 260ms, initial + 2 ticks = at least 3 frames (3 * 1280 * 720 * 4 bytes).
+    expect(totalBytes).toBeGreaterThanOrEqual(3 * 1280 * 720 * 4);
+  });
 });

@@ -354,8 +354,12 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     '1',
     ...(options.compositor
       ? [
+          '-probesize',
+          '32768',
+          '-analyzeduration',
+          '0',
           '-thread_queue_size',
-          '64',
+          '256',
           '-f',
           'rawvideo',
           '-pixel_format',
@@ -366,6 +370,10 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
           String(fps),
           '-i',
           'pipe:0',
+          '-probesize',
+          '32768',
+          '-analyzeduration',
+          '0',
           '-thread_queue_size',
           '256',
           '-f',
@@ -407,6 +415,10 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
   }
   for (const { overlay, fd } of overlayInputs) {
     inputArgs.push(
+      '-probesize',
+      '32768',
+      '-analyzeduration',
+      '0',
       '-thread_queue_size',
       '512',
       '-f',
@@ -425,6 +437,10 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
   const soundboard = options.soundboardInput;
   if (soundboard) {
     inputArgs.push(
+      '-probesize',
+      '32768',
+      '-analyzeduration',
+      '0',
       '-thread_queue_size',
       '512',
       '-f',

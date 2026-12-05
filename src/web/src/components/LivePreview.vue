@@ -17,6 +17,16 @@ const status = ref<PlayerStatus>('idle');
 const muted = ref(true);
 const error = ref('');
 const broadcasts = ref<YouTubeBroadcast[]>([]);
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let autoRetries = 0;
+const MAX_AUTO_RETRIES = 5;
+
+function clearRetryTimer(): void {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
 
 const liveBroadcast = computed<YouTubeBroadcast | null>(
   () =>
@@ -69,6 +79,7 @@ async function loadMpegts(): Promise<Mpegts> {
 }
 
 async function start(): Promise<void> {
+  clearRetryTimer();
   if (!canPlay.value || !video.value || isRunning.value) return;
   const lib = await loadMpegts();
   if (!lib.isSupported()) {
@@ -94,9 +105,18 @@ async function start(): Promise<void> {
     if (player.value !== instance) return;
     status.value = 'error';
     error.value = `Vorschau nicht verfügbar (${detail}).`;
+    if (canPlay.value && autoRetries < MAX_AUTO_RETRIES) {
+      autoRetries += 1;
+      clearRetryTimer();
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (canPlay.value) void start();
+      }, 1500);
+    }
   });
   instance.on(lib.Events.MEDIA_INFO, () => {
     if (player.value !== instance) return;
+    autoRetries = 0;
     status.value = 'playing';
   });
   instance.attachMediaElement(video.value);
@@ -111,6 +131,8 @@ async function start(): Promise<void> {
 }
 
 function stop(): void {
+  clearRetryTimer();
+  autoRetries = 0;
   destroyPlayer();
   status.value = 'idle';
   error.value = '';

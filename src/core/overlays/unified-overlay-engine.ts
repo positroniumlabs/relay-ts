@@ -94,6 +94,8 @@ export class UnifiedOverlayEngine {
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
+  private tickOriginMs = 0;
+  private tickCount = 0;
   private blocked = false;
   private stopped = false;
   private dirty = true;
@@ -647,6 +649,8 @@ export class UnifiedOverlayEngine {
     this.stopped = false;
     this.outputStream = stream;
     this.dirty = true;
+    this.tickOriginMs = Date.now();
+    this.tickCount = 0;
     const guarded = stream as NodeJS.WritableStream & {
       destroyed?: boolean;
       writable?: boolean;
@@ -661,24 +665,25 @@ export class UnifiedOverlayEngine {
       );
       this.outputStream = undefined;
       this.blocked = false;
-      if (this.timer) clearInterval(this.timer);
+      if (this.timer) clearTimeout(this.timer);
       this.timer = undefined;
     });
     guarded.once?.('close', () => {
       if (this.outputStream !== stream) return;
       this.outputStream = undefined;
       this.blocked = false;
-      if (this.timer) clearInterval(this.timer);
+      if (this.timer) clearTimeout(this.timer);
       this.timer = undefined;
     });
     if (guarded.destroyed) return;
-    const intervalMs = Math.max(20, Math.floor(1000 / (this.fps * 1.05)));
-    this.timer = setInterval(() => this.tick(), intervalMs);
-    this.timer.unref?.();
-    this.tick();
+    this.pump();
   }
 
-  private tick(): void {
+  private pump(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
     const stream = this.outputStream;
     if (!stream || this.stopped || this.blocked) return;
     const writable = stream as NodeJS.WritableStream & {
@@ -689,23 +694,48 @@ export class UnifiedOverlayEngine {
       this.detach();
       return;
     }
-    try {
-      const frame = this.renderFrame();
-      const ok = stream.write(frame);
-      if (!ok) {
-        this.blocked = true;
-        stream.once('drain', () => {
-          this.blocked = false;
-        });
-      }
-    } catch (error) {
-      this.logger.warn({ error }, 'UnifiedOverlayEngine Frame-Fehler');
+
+    const frameIntervalMs = 1000 / this.fps;
+    const now = Date.now();
+    // Resync only after prolonged (> 2s) stalls so transient CPU/drain jitter never drops PTS slots.
+    const nextDue = this.tickOriginMs + this.tickCount * frameIntervalMs;
+    if (now - nextDue > 2_000) {
+      this.tickOriginMs = now;
+      this.tickCount = 0;
     }
+
+    let emitted = 0;
+    while (emitted < 3) {
+      const targetAt = this.tickOriginMs + this.tickCount * frameIntervalMs;
+      if (targetAt > Date.now()) break;
+      try {
+        const frame = this.renderFrame(Date.now());
+        this.tickCount += 1;
+        emitted += 1;
+        const ok = stream.write(frame);
+        if (!ok) {
+          this.blocked = true;
+          stream.once('drain', () => {
+            if (this.outputStream !== stream) return;
+            this.blocked = false;
+            this.pump();
+          });
+          return;
+        }
+      } catch (error) {
+        this.logger.warn({ error }, 'UnifiedOverlayEngine Frame-Fehler');
+        break;
+      }
+    }
+
+    const delayMs = Math.max(1, Math.round(this.tickOriginMs + this.tickCount * frameIntervalMs - Date.now()));
+    this.timer = setTimeout(() => this.pump(), delayMs);
+    this.timer.unref?.();
   }
 
   detach(): void {
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = undefined;
     }
     const stream = this.outputStream;

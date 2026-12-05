@@ -156,4 +156,32 @@ describe('CompositorEngine', () => {
       await compositor.stop();
     }
   });
+
+  it('keeps feeding frames across >3s startup backpressure without dropping video/audio desync', () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 15,
+      logger,
+      autoTick: false,
+    });
+    const frameBytes = 24;
+    // Pause reading so writableLength fills cleanly (> 4 frames, < 75 frames).
+    const vs = new PassThrough({ highWaterMark: 1 });
+    const as = new PassThrough({ highWaterMark: 1 });
+    vs.pause();
+    as.pause();
+    compositor.attachSink(vs, as);
+
+    const frame = Buffer.alloc(frameBytes, 0x33);
+    compositor.pushVideoBytes(frame, 1000);
+    for (let i = 0; i < 45; i += 1) {
+      compositor.tickVideo(1000 + i * 67);
+      compositor.tickAudio(1000 + i * 20);
+    }
+    expect(compositor.stats().framesOut).toBe(45);
+  });
 });
