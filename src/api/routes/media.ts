@@ -142,7 +142,7 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
   });
 
   app.post('/api/media', writeLimit, async (request, reply) => {
-    request.raw.setTimeout(0);
+    request.raw.setTimeout?.(0);
     let upload;
     try {
       upload = await request.file({ limits: { fileSize: MAX_MEDIA_BYTES } });
@@ -256,12 +256,12 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
     });
   });
 
-  await app.register(async (chunkApp) => {
-    chunkApp.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+  await app.register(async (subapp) => {
+    subapp.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
       done(null, payload);
     });
 
-    chunkApp.put(
+    subapp.put(
       '/api/media/upload/:id/chunk',
       { bodyLimit: MAX_CHUNK_BYTES, ...chunkLimit },
       async (request, reply) => {
