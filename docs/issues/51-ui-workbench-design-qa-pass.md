@@ -21,7 +21,7 @@ Die Migration war rein mechanisch: undefinierte Fremd-Tokens mit Cyan-Fallbacks,
 
 ## Akzeptanzkriterien
 
-- [ ] Jede View wurde in beiden Themes gesichtet; Auffälligkeiten sind dokumentiert oder gefixt.
-- [ ] Kein unleserlicher Text (Scrim/Kontrast) in irgendeinem Theme.
-- [ ] Neue Tokens statt neuer Hardcodes, wo die Palette Lücken zeigt.
-- [ ] `npm run check`, `npm run build` und `npm run test:e2e` laufen fehlerfrei durch.
+- [x] Jede View wurde in beiden Themes gesichtet; Auffälligkeiten sind dokumentiert oder gefixt.
+- [x] Kein unleserlicher Text (Scrim/Kontrast) in irgendeinem Theme.
+- [x] Neue Tokens statt neuer Hardcodes, wo die Palette Lücken zeigt.
+- [x] `npm run check`, `npm run build` und `npm run test:e2e` laufen fehlerfrei durch.

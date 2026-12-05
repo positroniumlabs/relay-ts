@@ -5,6 +5,7 @@ import type { SoundEntry, SoundKind } from '@/src/api/types';
 import { refreshSoundboard, store } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { confirmAction } from '@/src/composables/useConfirm';
+import ModalDialog from '@/src/components/ModalDialog.vue';
 
 const { pushToast } = useToast();
 
@@ -580,9 +581,8 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <div v-if="editing" class="modal-backdrop" @click.self="editing = null">
-      <div class="card modal-card">
-        <h3>Sound bearbeiten</h3>
+    <ModalDialog :open="Boolean(editing)" title="Sound bearbeiten" size="sm" @close="editing = null">
+      <div class="sb-edit-form">
         <label class="field">
           <span>Name</span>
           <input v-model="editName" type="text" maxlength="80" />
@@ -606,12 +606,12 @@ onUnmounted(() => {
           <span>Hotkey (1–9, Q–P)</span>
           <input v-model="editHotkey" type="text" maxlength="1" />
         </label>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" @click="editing = null">Abbrechen</button>
-          <button type="button" class="btn btn-primary" @click="saveEdit">Speichern</button>
-        </div>
       </div>
-    </div>
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="editing = null">Abbrechen</button>
+        <button type="button" class="btn btn-primary" @click="saveEdit">Speichern</button>
+      </template>
+    </ModalDialog>
   </div>
 </template>
 
@@ -688,8 +688,5 @@ onUnmounted(() => {
 .sb-upload-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
 .sb-upload-item { display: flex; align-items: center; gap: 0.65rem; padding: 0.35rem 0.6rem; border-radius: var(--radius-control); background: var(--surface-2); }
 .sb-upload-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.88rem; }
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: grid; place-items: center; z-index: 60; padding: 1rem; }
-.modal-card { width: min(420px, 100%); display: grid; gap: 0.75rem; }
-.field { display: grid; gap: 0.25rem; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.sb-edit-form { display: grid; gap: 0.75rem; }
 </style>

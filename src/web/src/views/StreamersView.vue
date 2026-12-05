@@ -301,8 +301,8 @@ onMounted(() => {
       <div v-if="existingGroups.length > 0" class="group-chips" role="tablist" aria-label="Streamer-Gruppen">
         <button
           type="button"
-          class="group-chip"
-          :class="{ active: selectedGroup === 'all' }"
+          class="chip group-chip"
+          :class="{ 'is-active': selectedGroup === 'all' }"
           role="tab"
           :aria-selected="selectedGroup === 'all'"
           @click="selectedGroup = 'all'"
@@ -314,8 +314,8 @@ onMounted(() => {
           v-for="grp in existingGroups"
           :key="grp"
           type="button"
-          class="group-chip"
-          :class="{ active: selectedGroup === grp }"
+          class="chip group-chip"
+          :class="{ 'is-active': selectedGroup === grp }"
           role="tab"
           :aria-selected="selectedGroup === grp"
           @click="selectedGroup = grp"
@@ -326,8 +326,8 @@ onMounted(() => {
         <button
           v-if="(groupCounts.ungrouped ?? 0) > 0"
           type="button"
-          class="group-chip"
-          :class="{ active: selectedGroup === 'ungrouped' }"
+          class="chip group-chip"
+          :class="{ 'is-active': selectedGroup === 'ungrouped' }"
           role="tab"
           :aria-selected="selectedGroup === 'ungrouped'"
           @click="selectedGroup = 'ungrouped'"
@@ -587,27 +587,6 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: var(--radius-pill);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.group-chip:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.group-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
 }
 
 .chip-count {
@@ -620,11 +599,6 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: rgba(0, 0, 0, 0.2);
   font-size: 0.75rem;
-}
-
-.group-chip.active .chip-count {
-  background: rgba(0, 0, 0, 0.25);
-  color: var(--on-accent);
 }
 
 .badge-clickable {

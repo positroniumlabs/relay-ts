@@ -54,9 +54,9 @@ Durch ein Rewrite in **eine einheitliche RGBA-Overlay-Engine** (feste Ausgabegr�
 
 ## Akzeptanzkriterien
 
-- [ ] Einheitliche, taktgebundene Overlay-Engine ersetzt `OverlayEngine`, `LogoOverlayEngine` (`pipe:4`) und `drawtext`-Filter im `YouTubeSink`.
-- [ ] Änderungen an beliebigen Overlays (Chat, Text, Uhr, Version, Logo, GIFs/Bilder) sowie Szenenwechsel werden **live ohne `YouTubeSink`-Neustart** übernommen (0 RTMP-Ruckler).
-- [ ] Upload, Validierung (Magic-Bytes) und Verwaltung von PNG, JPEG, WebP, GIF (animiert) und SVG unter `data/overlay-media/`.
-- [ ] Animierte GIFs/WebPs laufen flüssig als Pinned-Layer oder One-Shot-Trigger (mit Dauer/Loop/Fade).
-- [ ] Overlay-Studio (inkl. Vorschau) und Cockpit-Schnellzugriff sind integriert.
-- [ ] `npm run check` und `npm run build` sind grün; Unit-/Integrationstests decken Live-Update ohne Sink-Neustart, Frame-Caching, Trigger-Timing und API-Validierung ab.
+- [x] Einheitliche, taktgebundene Overlay-Engine ersetzt `OverlayEngine`, `LogoOverlayEngine` (`pipe:4`) und `drawtext`-Filter im `YouTubeSink`.
+- [x] Änderungen an beliebigen Overlays (Chat, Text, Uhr, Version, Logo, GIFs/Bilder) sowie Szenenwechsel werden **live ohne `YouTubeSink`-Neustart** übernommen (0 RTMP-Ruckler).
+- [x] Upload, Validierung (Magic-Bytes) und Verwaltung von PNG, JPEG, WebP, GIF (animiert) und SVG unter `data/overlay-media/`.
+- [x] Animierte GIFs/WebPs laufen flüssig als Pinned-Layer oder One-Shot-Trigger (mit Dauer/Loop/Fade).
+- [x] Overlay-Studio (inkl. Vorschau) und Cockpit-Schnellzugriff sind integriert.
+- [x] `npm run check` und `npm run build` sind grün; Unit-/Integrationstests decken Live-Update ohne Sink-Neustart, Frame-Caching, Trigger-Timing und API-Validierung ab.

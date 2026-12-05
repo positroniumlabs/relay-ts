@@ -117,10 +117,10 @@ onMounted(() => {
 
 <template>
   <div class="page discovery-view">
-    <header class="page-header">
+    <header class="page-head">
       <div>
-        <h1 class="page-title">Discovery</h1>
-        <p class="page-description">
+        <h1>Discovery</h1>
+        <p class="muted small">
           Neue TikTok-Live-Streamer nach Themen, Begriffen oder @Handle durchsuchen, im Live-Zapper vorhören und per Klick übernehmen.
         </p>
       </div>
@@ -130,7 +130,7 @@ onMounted(() => {
         <span
           v-for="p in providers"
           :key="p.name"
-          class="provider-pill"
+          class="badge tone-neutral mono provider-pill"
           :class="providerClass(p)"
           :title="p.last_error ? `${p.name}: ${p.last_error}` : `${p.name}: OK`"
         >
@@ -203,8 +203,8 @@ onMounted(() => {
             v-for="topic in quickTopics"
             :key="topic.keyword"
             type="button"
-            class="btn btn-sm btn-ghost topic-chip"
-            :class="{ active: query.toLowerCase() === topic.keyword }"
+            class="chip topic-chip"
+            :class="{ 'is-active': query.toLowerCase() === topic.keyword }"
             @click="selectTopic(topic.keyword)"
           >
             {{ topic.label }}
@@ -391,14 +391,6 @@ onMounted(() => {
   gap: var(--space-4, 1rem);
 }
 
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--space-3, 0.75rem);
-}
-
 .providers-bar {
   display: flex;
   flex-wrap: wrap;
@@ -410,13 +402,6 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-muted, #a4adbc);
 }
 
 .provider-dot {
@@ -521,8 +506,7 @@ onMounted(() => {
 }
 
 .topic-chip {
-  border: 1px solid var(--border);
-  font-size: 0.78rem;
+  border-color: var(--border);
 }
 
 .toggle-label {

@@ -1999,23 +1999,6 @@ onMounted(() => {
 .drawer-body .field {
   margin-bottom: 16px;
 }
-.drawer-body label {
-  display: block;
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-.drawer-body input,
-.drawer-body select,
-.drawer-body textarea {
-  width: 100%;
-  background: var(--surface-3);
-  border: 1px solid var(--border-input);
-  color: var(--text);
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  font-size: 13px;
-}
 .drawer-actions {
   margin-top: 24px;
   border-top: 1px solid var(--border);

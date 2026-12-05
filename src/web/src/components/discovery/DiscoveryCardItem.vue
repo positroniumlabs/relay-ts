@@ -331,7 +331,7 @@ function isFallbackAvatar(): boolean {
 }
 
 .btn-preview-inline:hover {
-  background: var(--accent-border);
+  background: var(--accent-soft-strong);
 }
 
 .hit-actions {

@@ -21,6 +21,6 @@ Bei der Design-Migration wurden folgende Duplikate bewusst nicht angefasst (nur 
 
 ## Akzeptanzkriterien
 
-- [ ] Die vier genannten Dateien nutzen die globalen Klassen/Komponenten; die aufgelisteten lokalen Duplikate sind entfernt.
-- [ ] Kein visueller Unterschied (Dark- und Light-Theme) in den vier Views.
-- [ ] `npm run check`, `npm run build` und `npm run test:e2e` laufen fehlerfrei durch.
+- [x] Die vier genannten Dateien nutzen die globalen Klassen/Komponenten; die aufgelisteten lokalen Duplikate sind entfernt.
+- [x] Kein visueller Unterschied (Dark- und Light-Theme) in den vier Views.
+- [x] `npm run check`, `npm run build` und `npm run test:e2e` laufen fehlerfrei durch.
