@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RELAY Restreamer API",
-    "version": "0.49.3",
+    "version": "0.49.4",
     "description": "HTTP-API des RELAY-Restreamers. Authentifizierung per Session-Cookie, Bearer-API-Token oder Basic Auth. Secrets werden in Antworten durch *_set-Flags ersetzt."
   },
   "servers": [
@@ -10987,7 +10987,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.49.3"
+            "example": "0.49.4"
           }
         }
       },
@@ -11099,7 +11099,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.49.3"
+            "example": "0.49.4"
           },
           "uptime_seconds": {
             "type": "number"
