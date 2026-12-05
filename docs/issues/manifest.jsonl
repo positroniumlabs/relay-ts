@@ -53,3 +53,4 @@
 {"title":"Docs: ROADMAP.md neu aufsetzen (0.37–0.44 nachtragen)","file":"53-roadmap-rewrite.md","labels":["tech-debt","docs","P4"]}
 {"title":"Architektur: Taktgebundener OBS-Compositor statt MPEG-TS-Sink-Reuse","file":"54-obs-compositor-sink-bridge.md","labels":["architecture","streaming","stability","P1"]}
 {"title":"Overlays: Komplett-Rewrite der Overlay-Engine ohne Sink-Neustart + dynamische GIFs & Bilder","file":"55-dynamic-overlay-media-gifs.md","labels":["architecture","overlays","streaming","ui","api","P1"]}
+{"title":"Docs: Dokumentation in Wiki spiegeln und langfristig ablösen","file":"56-docs-wiki-mirror-and-migration.md","labels":["docs","tech-debt","P3"]}

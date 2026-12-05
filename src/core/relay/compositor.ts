@@ -59,7 +59,7 @@ const AUDIO_TICK_MS = 20;
 export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
-const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 25; // 500 ms max jitter buffer
+const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
 const MAX_VIDEO_BACKPRESSURE_FRAMES = 4;
 const MAX_AUDIO_BACKPRESSURE_FRAMES = 10;
 
@@ -108,6 +108,7 @@ export class CompositorEngine {
   private liveVideoQueue: Buffer[] = [];
   private latestFrame: Buffer | null = null;
   private delayedVideo: DelayedVideoFrame[] = [];
+  private awaitingFirstVideoFrame = false;
 
   private audioQueue: Buffer[] = [];
   private audioQueueBytes = 0;
@@ -513,6 +514,15 @@ export class CompositorEngine {
     }
   }
 
+  private clearLiveVideoQueue(): void {
+    while (this.liveVideoQueue.length > 0) {
+      const buf = this.liveVideoQueue.pop()!;
+      if (buf.length === this.frameBytes && this.freeVideoPool.length < 10) {
+        this.freeVideoPool.push(buf);
+      }
+    }
+  }
+
   private handleVideoSource(socket: Socket): void {
     socket.setNoDelay(true);
     if (this.videoSource && this.videoSource !== socket) {
@@ -520,6 +530,8 @@ export class CompositorEngine {
     }
     this.videoSource = socket;
     this.videoFill = 0;
+    this.clearLiveVideoQueue();
+    this.awaitingFirstVideoFrame = true;
     socket.on('data', (chunk: Buffer) => this.pushVideoBytes(chunk));
     socket.on('error', () => {
       /* source disconnects are handled cleanly by frame-hold */
@@ -528,6 +540,7 @@ export class CompositorEngine {
       if (this.videoSource === socket) {
         this.videoSource = undefined;
         this.videoFill = 0;
+        this.awaitingFirstVideoFrame = false;
       }
     });
   }
@@ -538,6 +551,10 @@ export class CompositorEngine {
       this.audioSource.destroy();
     }
     this.audioSource = socket;
+    if (this.delaySeconds === 0) {
+      this.audioQueue.length = 0;
+      this.audioQueueBytes = 0;
+    }
     socket.on('data', (chunk: Buffer) => this.ingestAudio(chunk));
     socket.on('error', () => {
       /* source disconnects are handled cleanly by silence-fill */
@@ -563,6 +580,7 @@ export class CompositorEngine {
       if (this.videoFill === this.frameBytes) {
         this.videoFill = 0;
         this.framesIn += 1;
+        this.awaitingFirstVideoFrame = false;
         if (this.delaySeconds > 0) {
           this.delayedVideo.push({ at: now, frame: Buffer.from(this.activeScratch) });
           const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 5) * this.fps));
@@ -571,7 +589,8 @@ export class CompositorEngine {
           }
         } else {
           this.liveVideoQueue.push(this.activeScratch);
-          if (this.liveVideoQueue.length > 6) {
+          const maxLiveFrames = Math.max(4, Math.round(this.fps * 0.25));
+          if (this.liveVideoQueue.length > maxLiveFrames) {
             const dropped = this.liveVideoQueue.shift()!;
             if (dropped.length === this.frameBytes && this.freeVideoPool.length < 10) {
               this.freeVideoPool.push(dropped);
@@ -605,7 +624,9 @@ export class CompositorEngine {
     const maxBytes =
       this.delaySeconds > 0
         ? Math.max(MAX_LIVE_AUDIO_BYTES, COMPOSITOR_AUDIO_FRAME_BYTES * 100)
-        : MAX_LIVE_AUDIO_BYTES;
+        : this.awaitingFirstVideoFrame
+          ? COMPOSITOR_AUDIO_FRAME_BYTES * 2
+          : MAX_LIVE_AUDIO_BYTES;
     while (this.audioQueueBytes > maxBytes && this.audioQueue.length > 1) {
       const dropped = this.audioQueue.shift()!;
       this.audioQueueBytes -= dropped.length;

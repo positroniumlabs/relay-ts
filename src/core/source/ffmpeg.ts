@@ -208,7 +208,7 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       '-map',
       '0:a:0?',
       '-af',
-      'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:osr=48000:osf=s16:ochl=stereo',
+      'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=s16:ochl=stereo',
       '-f',
       's16le',
       '-ar',

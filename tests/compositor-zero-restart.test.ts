@@ -125,4 +125,36 @@ describe('CompositorEngine zero-restart transforms', () => {
     expect(outChunks[1]![0]).toBe(50);
     expect(outChunks[1]![ySize]).toBe(128);
   });
+
+  it('caps pre-keyframe audio while waiting for first video frame on source switch', () => {
+    const width = 16;
+    const height = 16;
+    const comp = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 30,
+      logger,
+      autoTick: false,
+    });
+
+    const audioChunks: Buffer[] = [];
+    const audioSink = new PassThrough();
+    audioSink.on('data', (chunk: Buffer) => audioChunks.push(chunk));
+    comp.attachSink(new PassThrough(), audioSink);
+
+    // Simulate new source connect waiting for first video frame
+    (comp as unknown as { awaitingFirstVideoFrame: boolean }).awaitingFirstVideoFrame = true;
+    // Push 10 audio frames (200 ms) before any video frame arrives
+    for (let i = 0; i < 10; i += 1) {
+      comp.ingestAudio(Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, i + 1));
+    }
+
+    // Drain audio: at most 2 frames (40 ms) should have been kept, then silence
+    for (let i = 0; i < 4; i += 1) comp.tickAudio();
+    const nonZeroFrames = audioChunks.filter((b) => b[0] !== 0).length;
+    expect(nonZeroFrames).toBeLessThanOrEqual(2);
+  });
 });
