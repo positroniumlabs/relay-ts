@@ -1,6 +1,9 @@
-import { createReadStream, createWriteStream, existsSync, statSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../context.js';
 import { ensureDir } from '../../utils/fs.js';
@@ -17,7 +20,70 @@ import {
 } from '../../core/media/media-files.js';
 import { filesystemUsage } from '../../core/diagnostics.js';
 
-const MAX_MEDIA_BYTES = 2 * 1024 * 1024 * 1024;
+const DEFAULT_MAX_MEDIA_GB = 10;
+const parsedMaxGb = Number(process.env.MEDIA_MAX_GB);
+const MAX_MEDIA_GB = Number.isFinite(parsedMaxGb) && parsedMaxGb >= 1 ? parsedMaxGb : DEFAULT_MAX_MEDIA_GB;
+const MAX_MEDIA_BYTES = MAX_MEDIA_GB * 1024 * 1024 * 1024;
+const CHUNK_SIZE_BYTES = 16 * 1024 * 1024;
+const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
+const STREAM_HIGH_WATER_MARK = 4 * 1024 * 1024;
+const UPLOAD_SESSION_TTL_MS = 60 * 60 * 1000;
+
+const initUploadSchema = z.object({
+  filename: z.string().trim().min(1).max(255),
+  size: z.number().int().positive(),
+});
+
+interface UploadSession {
+  id: string;
+  filename: string;
+  size: number;
+  tempPath: string;
+  lastActivity: number;
+}
+
+function fileTooLargeMessage(): string {
+  return `Datei ist größer als ${MAX_MEDIA_GB} GB`;
+}
+
+async function finalizeUploadedMedia(
+  ctx: ApiContext,
+  filename: string,
+  filePath: string,
+): Promise<{
+  filename: string;
+  size: number;
+  modified_at: string;
+  is_h264: boolean;
+  codec: string | null;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+}> {
+  const stat = statSync(filePath);
+  let probe: MediaProbe = { isH264: false, codec: null, width: null, height: null, duration: null };
+  try {
+    probe = await probeMediaFile(ctx.config.media.ffmpegBin, filePath);
+  } catch {
+    /* probe is best-effort; playback re-probes as needed */
+  }
+  cleanupMediaThumbnails(ctx.config.paths.dataDir, filename);
+
+  ctx.logger.info(
+    { filename, size: stat.size, isH264: probe.isH264, height: probe.height },
+    'Video hochgeladen',
+  );
+  return {
+    filename,
+    size: stat.size,
+    modified_at: new Date(stat.mtimeMs).toISOString(),
+    is_h264: probe.isH264,
+    codec: probe.codec,
+    width: probe.width,
+    height: probe.height,
+    duration: probe.duration,
+  };
+}
 
 function contentType(filename: string): string {
   const lower = filename.toLowerCase();
@@ -32,6 +98,34 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
   const dir = mediaDirectory(ctx.config.paths.dataDir);
   ensureDir(dir);
   const writeLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+  const chunkLimit = { config: { rateLimit: { max: 2000, timeWindow: '1 minute' } } };
+  const uploadSessions = new Map<string, UploadSession>();
+
+  const removeSession = (session: UploadSession): void => {
+    uploadSessions.delete(session.id);
+    if (existsSync(session.tempPath)) {
+      try {
+        unlinkSync(session.tempPath);
+      } catch {
+        /* ignore cleanup errors */
+      }
+    }
+  };
+
+  const cleanupTimer = setInterval(() => {
+    const cutoff = Date.now() - UPLOAD_SESSION_TTL_MS;
+    for (const session of uploadSessions.values()) {
+      if (session.lastActivity < cutoff) removeSession(session);
+    }
+  }, 5 * 60 * 1000);
+  cleanupTimer.unref();
+
+  app.addHook('onClose', async () => {
+    clearInterval(cleanupTimer);
+    for (const session of [...uploadSessions.values()]) {
+      removeSession(session);
+    }
+  });
 
   app.get('/api/media', async () => {
     const files = await listMediaFilesWithMeta(ctx.config.paths.dataDir, ctx.config.media.ffmpegBin);
@@ -41,12 +135,14 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
       storage: {
         total_bytes: totalBytes,
         file_count: files.length,
+        max_upload_bytes: MAX_MEDIA_BYTES,
         filesystem: filesystemUsage(dir),
       },
     };
   });
 
   app.post('/api/media', writeLimit, async (request, reply) => {
+    request.raw.setTimeout(0);
     let upload;
     try {
       upload = await request.file({ limits: { fileSize: MAX_MEDIA_BYTES } });
@@ -54,7 +150,7 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
       const code = (error as { code?: string }).code;
       if (code === 'FST_REQ_FILE_TOO_LARGE') {
         return reply.code(413).send({
-          error: { code: 'file_too_large', message: 'Datei ist größer als 2 GB' },
+          error: { code: 'file_too_large', message: fileTooLargeMessage() },
         });
       }
       throw error;
@@ -79,7 +175,14 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
 
     const filePath = join(dir, filename);
     try {
-      await pipeline(upload.file, createWriteStream(filePath, { mode: 0o600, flags: 'w' }));
+      await pipeline(
+        upload.file,
+        createWriteStream(filePath, {
+          mode: 0o600,
+          flags: 'w',
+          highWaterMark: STREAM_HIGH_WATER_MARK,
+        }),
+      );
     } catch (error) {
       upload.file.destroy();
       if (existsSync(filePath)) unlinkSync(filePath);
@@ -88,35 +191,153 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
     if (upload.file.truncated) {
       if (existsSync(filePath)) unlinkSync(filePath);
       return reply.code(413).send({
-        error: { code: 'file_too_large', message: 'Datei ist größer als 2 GB' },
+        error: { code: 'file_too_large', message: fileTooLargeMessage() },
       });
     }
 
-    const stat = statSync(filePath);
-    let probe: MediaProbe = { isH264: false, codec: null, width: null, height: null, duration: null };
-    try {
-      probe = await probeMediaFile(ctx.config.media.ffmpegBin, filePath);
-    } catch {
-      /* probe is best-effort; playback re-probes as needed */
-    }
-    cleanupMediaThumbnails(ctx.config.paths.dataDir, filename);
+    const file = await finalizeUploadedMedia(ctx, filename, filePath);
+    return reply.code(201).send({ file });
+  });
 
-    ctx.logger.info(
-      { filename, size: stat.size, isH264: probe.isH264, height: probe.height },
-      'Video hochgeladen',
-    );
-    return reply.code(201).send({
-      file: {
-        filename,
-        size: stat.size,
-        modified_at: new Date(stat.mtimeMs).toISOString(),
-        is_h264: probe.isH264,
-        codec: probe.codec,
-        width: probe.width,
-        height: probe.height,
-        duration: probe.duration,
-      },
+  app.post('/api/media/upload/init', writeLimit, async (request, reply) => {
+    const parsed = initUploadSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: { code: 'validation_failed', message: 'Ungültige Upload-Parameter' },
+      });
+    }
+    const { size } = parsed.data;
+    if (size > MAX_MEDIA_BYTES) {
+      return reply.code(413).send({
+        error: { code: 'file_too_large', message: fileTooLargeMessage() },
+      });
+    }
+    const filename = safeMediaNameFromOriginal(parsed.data.filename);
+    if (!filename) {
+      return reply.code(400).send({
+        error: {
+          code: 'validation_failed',
+          message: 'Ungültiges Dateiformat. Erlaubt: .mp4 .webm .mov .mkv .m4v',
+        },
+      });
+    }
+    const fsUsage = filesystemUsage(dir);
+    if (fsUsage && fsUsage.available_bytes < size) {
+      return reply.code(400).send({
+        error: {
+          code: 'insufficient_storage',
+          message: 'Nicht genügend freier Speicherplatz für diese Datei',
+        },
+      });
+    }
+
+    const id = randomUUID();
+    const tempPath = join(dir, `.upload-${id}-${filename}`);
+    const fh = await open(tempPath, 'w', 0o600);
+    try {
+      await fh.truncate(size);
+    } finally {
+      await fh.close();
+    }
+
+    uploadSessions.set(id, {
+      id,
+      filename,
+      size,
+      tempPath,
+      lastActivity: Date.now(),
     });
+
+    return reply.code(201).send({
+      upload_id: id,
+      filename,
+      chunk_size: CHUNK_SIZE_BYTES,
+      max_bytes: MAX_MEDIA_BYTES,
+    });
+  });
+
+  await app.register(async (chunkApp) => {
+    chunkApp.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+      done(null, payload);
+    });
+
+    chunkApp.put(
+      '/api/media/upload/:id/chunk',
+      { bodyLimit: MAX_CHUNK_BYTES, ...chunkLimit },
+      async (request, reply) => {
+        const { id } = request.params as { id: string };
+        const session = uploadSessions.get(id);
+        if (!session) throw new NotFoundError('Upload-Session nicht gefunden oder abgelaufen');
+
+        const rawOffset = Number((request.query as { offset?: string }).offset);
+        if (!Number.isInteger(rawOffset) || rawOffset < 0 || rawOffset >= session.size) {
+          throw new ValidationError('Ungültiger Chunk-Offset');
+        }
+
+        const contentLengthHeader = request.headers['content-length'];
+        if (contentLengthHeader !== undefined) {
+          const contentLength = Number(contentLengthHeader);
+          if (
+            !Number.isFinite(contentLength) ||
+            contentLength < 0 ||
+            contentLength > MAX_CHUNK_BYTES ||
+            rawOffset + contentLength > session.size
+          ) {
+            throw new ValidationError('Chunk überschreitet Dateigröße oder Chunk-Limit');
+          }
+        }
+
+        const stream = request.body as NodeJS.ReadableStream | undefined;
+        if (!stream || typeof stream.pipe !== 'function') {
+          throw new ValidationError('Erwartet application/octet-stream Chunk-Body');
+        }
+
+        session.lastActivity = Date.now();
+        const ws = createWriteStream(session.tempPath, {
+          flags: 'r+',
+          start: rawOffset,
+          highWaterMark: STREAM_HIGH_WATER_MARK,
+        });
+        await pipeline(stream, ws);
+        if (rawOffset + ws.bytesWritten > session.size) {
+          throw new ValidationError('Chunk überschreitet die vereinbarte Dateigröße');
+        }
+        session.lastActivity = Date.now();
+
+        return reply.send({ ok: true, offset: rawOffset, bytes: ws.bytesWritten });
+      },
+    );
+  });
+
+  app.post('/api/media/upload/:id/complete', writeLimit, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const session = uploadSessions.get(id);
+    if (!session) throw new NotFoundError('Upload-Session nicht gefunden oder abgelaufen');
+    uploadSessions.delete(id);
+
+    if (!existsSync(session.tempPath)) {
+      throw new NotFoundError('Temporäre Upload-Datei fehlt');
+    }
+
+    const finalPath = join(dir, session.filename);
+    try {
+      renameSync(session.tempPath, finalPath);
+    } catch (error) {
+      if (existsSync(session.tempPath)) unlinkSync(session.tempPath);
+      throw error;
+    }
+
+    const file = await finalizeUploadedMedia(ctx, session.filename, finalPath);
+    return reply.code(201).send({ file });
+  });
+
+  app.delete('/api/media/upload/:id', writeLimit, async (request) => {
+    const { id } = request.params as { id: string };
+    const session = uploadSessions.get(id);
+    if (session) {
+      removeSession(session);
+    }
+    return { ok: true };
   });
 
   app.get('/api/media/:filename/thumbnail', async (request, reply) => {

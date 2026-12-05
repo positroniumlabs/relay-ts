@@ -189,6 +189,9 @@ export function mapHttpAuditAction(method: string, url: string): MappedAuditActi
 
   // Media & recordings
   if (path === '/api/media' && method === 'POST') return { action: 'media.upload', target: null };
+  if (/^\/api\/media\/upload\/[^/]+\/complete$/.test(path) && method === 'POST') {
+    return { action: 'media.upload', target: null };
+  }
   match = /^\/api\/media\/([^/]+)$/.exec(path);
   if (match && method === 'DELETE') {
     return { action: 'media.delete', target: decodeURIComponent(match[1]!) };

@@ -1027,7 +1027,7 @@ const routes: RouteDoc[] = [
     method: 'post',
     path: '/api/media',
     tag: 'media',
-    summary: 'Lokales Video hochladen (max. 2 GB)',
+    summary: 'Lokales Video hochladen (Standard max. 10 GB)',
     body: {
       type: 'object',
       required: ['file'],
@@ -1036,6 +1036,43 @@ const routes: RouteDoc[] = [
     bodyContentType: 'multipart/form-data',
     status: 201,
     responseDescription: 'Metadaten des hochgeladenen Videos',
+  },
+  {
+    method: 'post',
+    path: '/api/media/upload/init',
+    tag: 'media',
+    summary: 'Parallelen Chunk-Upload für große Videos starten',
+    body: {
+      type: 'object',
+      required: ['filename', 'size'],
+      properties: {
+        filename: { type: 'string' },
+        size: { type: 'integer' },
+      },
+    },
+    status: 201,
+  },
+  {
+    method: 'put',
+    path: '/api/media/upload/:id/chunk',
+    tag: 'media',
+    summary: 'Einen binären Video-Chunk an den Ziel-Offset schreiben',
+    query: [{ name: 'offset', in: 'query', required: true, schema: { type: 'integer' } }],
+    bodyContentType: 'application/octet-stream',
+    body: { type: 'string', format: 'binary' },
+  },
+  {
+    method: 'post',
+    path: '/api/media/upload/:id/complete',
+    tag: 'media',
+    summary: 'Chunk-Upload abschließen und Video finalisieren',
+    status: 201,
+  },
+  {
+    method: 'delete',
+    path: '/api/media/upload/:id',
+    tag: 'media',
+    summary: 'Laufenden Chunk-Upload abbrechen und aufräumen',
   },
   {
     method: 'get',

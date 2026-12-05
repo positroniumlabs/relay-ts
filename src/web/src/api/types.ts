@@ -1111,6 +1111,7 @@ export interface MediaFile {
 export interface MediaStorageSummary {
   total_bytes: number;
   file_count: number;
+  max_upload_bytes?: number;
   filesystem: {
     total_bytes: number;
     free_bytes: number;

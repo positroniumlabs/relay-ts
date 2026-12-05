@@ -17,10 +17,18 @@ const storage = ref<MediaStorageSummary | null>(null);
 const loading = ref(false);
 const uploading = ref(false);
 const progress = ref(0);
+const uploadSpeedBps = ref(0);
 const dragging = ref(false);
 const deleting = ref<string | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const failedThumbs = reactive<Record<string, boolean>>({});
+
+const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024;
+const maxUploadLabel = computed(() => {
+  const bytes = storage.value?.max_upload_bytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  const gb = bytes / (1024 * 1024 * 1024);
+  return Number.isInteger(gb) ? `${gb} GB` : formatBytes(bytes);
+});
 
 const hasFiles = computed(() => files.value.length > 0);
 const totalBytes = computed(
@@ -91,9 +99,13 @@ async function upload(file: File): Promise<void> {
   if (uploading.value) return;
   uploading.value = true;
   progress.value = 0;
+  uploadSpeedBps.value = 0;
   try {
-    const result = await api.media.upload(file, (percent) => {
+    const result = await api.media.upload(file, (percent, speedBps) => {
       progress.value = percent;
+      if (speedBps !== undefined && Number.isFinite(speedBps)) {
+        uploadSpeedBps.value = speedBps;
+      }
     });
     const meta = result.file;
     const detail = meta.is_h264
@@ -106,6 +118,7 @@ async function upload(file: File): Promise<void> {
   } finally {
     uploading.value = false;
     progress.value = 0;
+    uploadSpeedBps.value = 0;
   }
 }
 
@@ -173,7 +186,7 @@ onMounted(load);
       <div class="card-head">
         <div>
           <h2 id="media-upload-title" class="card-title">Video hochladen</h2>
-          <p class="card-sub">Max. 2 GB · .mp4 .webm .mov .mkv .m4v</p>
+          <p class="card-sub">Max. {{ maxUploadLabel }} · .mp4 .webm .mov .mkv .m4v</p>
         </div>
         <span v-if="uploading" class="badge tone-info">Lädt hoch…</span>
       </div>
@@ -202,7 +215,9 @@ onMounted(load);
         <p v-if="!uploading">
           Video hierher ziehen oder <span class="link">klicken zum Auswählen</span>.
         </p>
-        <p v-else>„{{ progress }} %“ hochgeladen…</p>
+        <p v-else>
+          „{{ progress }} %“ hochgeladen…<template v-if="uploadSpeedBps > 0"> ({{ formatBytes(uploadSpeedBps) }}/s)</template>
+        </p>
         <div v-if="uploading" class="progress-track" aria-hidden="true">
           <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
         </div>

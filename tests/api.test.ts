@@ -583,12 +583,90 @@ describe('API', () => {
       headers: { cookie: cookieHeader },
     });
     expect(list.statusCode).toBe(200);
-    const files = (list.json() as { files: { filename: string }[] }).files;
-    expect(files.some((entry) => entry.filename === file.filename)).toBe(true);
+    const listBody = list.json() as {
+      files: { filename: string }[];
+      storage: { max_upload_bytes: number };
+    };
+    expect(listBody.storage.max_upload_bytes).toBeGreaterThan(2 * 1024 * 1024 * 1024);
+    expect(listBody.files.some((entry) => entry.filename === file.filename)).toBe(true);
 
     const remove = await app.inject({
       method: 'DELETE',
       url: `/api/media/${file.filename}`,
+      headers: { cookie: cookieHeader, origin: 'http://localhost' },
+    });
+    expect(remove.statusCode).toBe(200);
+  });
+
+  it('supports parallel chunked media uploads and rejects files above max_upload_bytes', async () => {
+    const tooLarge = await app.inject({
+      method: 'POST',
+      url: '/api/media/upload/init',
+      headers: { cookie: cookieHeader, origin: 'http://localhost' },
+      payload: { filename: 'huge.mp4', size: 100 * 1024 * 1024 * 1024 },
+    });
+    expect(tooLarge.statusCode).toBe(413);
+
+    const chunk1 = Buffer.from('aaaa-chunk-one-');
+    const chunk2 = Buffer.from('bbbb-chunk-two!');
+    const totalSize = chunk1.length + chunk2.length;
+
+    const init = await app.inject({
+      method: 'POST',
+      url: '/api/media/upload/init',
+      headers: { cookie: cookieHeader, origin: 'http://localhost' },
+      payload: { filename: 'Chunked Video.mp4', size: totalSize },
+    });
+    expect(init.statusCode).toBe(201);
+    const { upload_id, filename } = init.json() as { upload_id: string; filename: string };
+    expect(filename).toBe('chunked-video.mp4');
+
+    const [res2, res1] = await Promise.all([
+      app.inject({
+        method: 'PUT',
+        url: `/api/media/upload/${upload_id}/chunk?offset=${chunk1.length}`,
+        headers: {
+          cookie: cookieHeader,
+          origin: 'http://localhost',
+          'content-type': 'application/octet-stream',
+        },
+        payload: chunk2,
+      }),
+      app.inject({
+        method: 'PUT',
+        url: `/api/media/upload/${upload_id}/chunk?offset=0`,
+        headers: {
+          cookie: cookieHeader,
+          origin: 'http://localhost',
+          'content-type': 'application/octet-stream',
+        },
+        payload: chunk1,
+      }),
+    ]);
+    expect(res1.statusCode).toBe(200);
+    expect(res2.statusCode).toBe(200);
+
+    const complete = await app.inject({
+      method: 'POST',
+      url: `/api/media/upload/${upload_id}/complete`,
+      headers: { cookie: cookieHeader, origin: 'http://localhost' },
+    });
+    expect(complete.statusCode).toBe(201);
+    const completed = complete.json() as { file: { filename: string; size: number } };
+    expect(completed.file.filename).toBe('chunked-video.mp4');
+    expect(completed.file.size).toBe(totalSize);
+
+    const downloaded = await app.inject({
+      method: 'GET',
+      url: `/api/media/${completed.file.filename}`,
+      headers: { cookie: cookieHeader },
+    });
+    expect(downloaded.statusCode).toBe(200);
+    expect(downloaded.rawPayload.equals(Buffer.concat([chunk1, chunk2]))).toBe(true);
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: `/api/media/${completed.file.filename}`,
       headers: { cookie: cookieHeader, origin: 'http://localhost' },
     });
     expect(remove.statusCode).toBe(200);
