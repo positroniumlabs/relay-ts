@@ -4935,7 +4935,7 @@ select {
 /* ------------------------------------------------------------------ Overlay studio · compact editor */
 
 .studio-stage {
-  height: var(--studio-stage-h, 620px);
+  height: var(--studio-stage-h, clamp(300px, calc(100dvh - 480px), 620px));
   min-height: 0;
   background-color: var(--oled, #07080a);
   background-image:
