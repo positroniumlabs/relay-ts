@@ -4077,6 +4077,322 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "layers": {
+                        "default": [],
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[a-zA-Z0-9_-]+$"
+                            },
+                            "name": {
+                              "default": "Ebene",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "kind": {
+                              "default": "text",
+                              "type": "string",
+                              "enum": [
+                                "card",
+                                "text",
+                                "ticker",
+                                "progress_bar",
+                                "countdown"
+                              ]
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "locked": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "visible_when": {
+                              "default": "always",
+                              "type": "string",
+                              "enum": [
+                                "always",
+                                "live",
+                                "paused",
+                                "disconnect",
+                                "offline",
+                                "manual_pause",
+                                "media_playing"
+                              ]
+                            },
+                            "z_index": {
+                              "default": 10,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 500
+                            },
+                            "x": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "y": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "width": {
+                              "default": 36,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "height": {
+                              "default": 10,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "opacity": {
+                              "default": 1,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "text": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "subtext": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "speed": {
+                              "default": 90,
+                              "type": "number",
+                              "minimum": 10,
+                              "maximum": 800
+                            },
+                            "separator": {
+                              "default": "   •   ",
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "goal_source": {
+                              "default": "coins",
+                              "type": "string",
+                              "enum": [
+                                "manual",
+                                "coins",
+                                "viewers"
+                              ]
+                            },
+                            "goal_target": {
+                              "default": 10000,
+                              "type": "number",
+                              "minimum": 1,
+                              "maximum": 1000000000
+                            },
+                            "goal_value": {
+                              "default": 0,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "goal_unit": {
+                              "default": "Coins",
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "show_percent": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "countdown_mode": {
+                              "default": "duration",
+                              "type": "string",
+                              "enum": [
+                                "duration",
+                                "until",
+                                "session_uptime"
+                              ]
+                            },
+                            "countdown_seconds": {
+                              "default": 300,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 86400
+                            },
+                            "countdown_started_at": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "countdown_until": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "style": {
+                              "default": {
+                                "bg_color": "rgba(15,23,42,0.82)",
+                                "bg_gradient_end": "",
+                                "border_color": "rgba(59,130,246,0.45)",
+                                "border_width": 1,
+                                "border_radius": 8,
+                                "glow_color": "",
+                                "text_color": "#ffffff",
+                                "subtext_color": "rgba(226,232,240,0.78)",
+                                "accent_color": "#3b82f6",
+                                "track_color": "rgba(255,255,255,0.14)",
+                                "font_size": 24,
+                                "subtext_size": 16,
+                                "font_weight": "bold",
+                                "align": "left",
+                                "padding": 14
+                              },
+                              "type": "object",
+                              "properties": {
+                                "bg_color": {
+                                  "default": "rgba(15,23,42,0.82)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "bg_gradient_end": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_color": {
+                                  "default": "rgba(59,130,246,0.45)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_width": {
+                                  "default": 1,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "border_radius": {
+                                  "default": 8,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 200
+                                },
+                                "glow_color": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "text_color": {
+                                  "default": "#ffffff",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "subtext_color": {
+                                  "default": "rgba(226,232,240,0.78)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "accent_color": {
+                                  "default": "#3b82f6",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "track_color": {
+                                  "default": "rgba(255,255,255,0.14)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "font_size": {
+                                  "default": 24,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 160
+                                },
+                                "subtext_size": {
+                                  "default": 16,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 120
+                                },
+                                "font_weight": {
+                                  "default": "bold",
+                                  "type": "string",
+                                  "enum": [
+                                    "normal",
+                                    "bold"
+                                  ]
+                                },
+                                "align": {
+                                  "default": "left",
+                                  "type": "string",
+                                  "enum": [
+                                    "left",
+                                    "center",
+                                    "right"
+                                  ]
+                                },
+                                "padding": {
+                                  "default": 14,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 80
+                                }
+                              }
+                            },
+                            "animation": {
+                              "default": {
+                                "enter": "fade",
+                                "enter_ms": 250,
+                                "loop": "none"
+                              },
+                              "type": "object",
+                              "properties": {
+                                "enter": {
+                                  "default": "fade",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "fade",
+                                    "slide_left",
+                                    "slide_right",
+                                    "slide_up",
+                                    "slide_down",
+                                    "scale"
+                                  ]
+                                },
+                                "enter_ms": {
+                                  "default": 250,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 3000
+                                },
+                                "loop": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "pulse",
+                                    "glow"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ]
+                        }
                       }
                     }
                   }
@@ -4541,6 +4857,206 @@
           "overlays"
         ],
         "summary": "Alle aktiven Overlay-Medien und Alerts sofort ausblenden",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/layers": {
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Benutzerdefinierte Multi-Layer-Ebenen und Render-Statistiken abrufen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Neue Multi-Layer-Ebene anlegen (ohne Sink-Neustart)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/layers/:id": {
+      "patch": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Multi-Layer-Ebene live bearbeiten",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Multi-Layer-Ebene löschen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/layers/reorder": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Z-Reihenfolge der Multi-Layer-Ebenen aktualisieren",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/layers/import": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Multi-Layer-Paket oder Vorlagen importieren",
         "parameters": [],
         "responses": {
           "200": {
@@ -5943,6 +6459,322 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "layers": {
+                        "default": [],
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[a-zA-Z0-9_-]+$"
+                            },
+                            "name": {
+                              "default": "Ebene",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "kind": {
+                              "default": "text",
+                              "type": "string",
+                              "enum": [
+                                "card",
+                                "text",
+                                "ticker",
+                                "progress_bar",
+                                "countdown"
+                              ]
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "locked": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "visible_when": {
+                              "default": "always",
+                              "type": "string",
+                              "enum": [
+                                "always",
+                                "live",
+                                "paused",
+                                "disconnect",
+                                "offline",
+                                "manual_pause",
+                                "media_playing"
+                              ]
+                            },
+                            "z_index": {
+                              "default": 10,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 500
+                            },
+                            "x": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "y": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "width": {
+                              "default": 36,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "height": {
+                              "default": 10,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "opacity": {
+                              "default": 1,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "text": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "subtext": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "speed": {
+                              "default": 90,
+                              "type": "number",
+                              "minimum": 10,
+                              "maximum": 800
+                            },
+                            "separator": {
+                              "default": "   •   ",
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "goal_source": {
+                              "default": "coins",
+                              "type": "string",
+                              "enum": [
+                                "manual",
+                                "coins",
+                                "viewers"
+                              ]
+                            },
+                            "goal_target": {
+                              "default": 10000,
+                              "type": "number",
+                              "minimum": 1,
+                              "maximum": 1000000000
+                            },
+                            "goal_value": {
+                              "default": 0,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "goal_unit": {
+                              "default": "Coins",
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "show_percent": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "countdown_mode": {
+                              "default": "duration",
+                              "type": "string",
+                              "enum": [
+                                "duration",
+                                "until",
+                                "session_uptime"
+                              ]
+                            },
+                            "countdown_seconds": {
+                              "default": 300,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 86400
+                            },
+                            "countdown_started_at": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "countdown_until": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "style": {
+                              "default": {
+                                "bg_color": "rgba(15,23,42,0.82)",
+                                "bg_gradient_end": "",
+                                "border_color": "rgba(59,130,246,0.45)",
+                                "border_width": 1,
+                                "border_radius": 8,
+                                "glow_color": "",
+                                "text_color": "#ffffff",
+                                "subtext_color": "rgba(226,232,240,0.78)",
+                                "accent_color": "#3b82f6",
+                                "track_color": "rgba(255,255,255,0.14)",
+                                "font_size": 24,
+                                "subtext_size": 16,
+                                "font_weight": "bold",
+                                "align": "left",
+                                "padding": 14
+                              },
+                              "type": "object",
+                              "properties": {
+                                "bg_color": {
+                                  "default": "rgba(15,23,42,0.82)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "bg_gradient_end": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_color": {
+                                  "default": "rgba(59,130,246,0.45)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_width": {
+                                  "default": 1,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "border_radius": {
+                                  "default": 8,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 200
+                                },
+                                "glow_color": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "text_color": {
+                                  "default": "#ffffff",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "subtext_color": {
+                                  "default": "rgba(226,232,240,0.78)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "accent_color": {
+                                  "default": "#3b82f6",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "track_color": {
+                                  "default": "rgba(255,255,255,0.14)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "font_size": {
+                                  "default": 24,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 160
+                                },
+                                "subtext_size": {
+                                  "default": 16,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 120
+                                },
+                                "font_weight": {
+                                  "default": "bold",
+                                  "type": "string",
+                                  "enum": [
+                                    "normal",
+                                    "bold"
+                                  ]
+                                },
+                                "align": {
+                                  "default": "left",
+                                  "type": "string",
+                                  "enum": [
+                                    "left",
+                                    "center",
+                                    "right"
+                                  ]
+                                },
+                                "padding": {
+                                  "default": 14,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 80
+                                }
+                              }
+                            },
+                            "animation": {
+                              "default": {
+                                "enter": "fade",
+                                "enter_ms": 250,
+                                "loop": "none"
+                              },
+                              "type": "object",
+                              "properties": {
+                                "enter": {
+                                  "default": "fade",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "fade",
+                                    "slide_left",
+                                    "slide_right",
+                                    "slide_up",
+                                    "slide_down",
+                                    "scale"
+                                  ]
+                                },
+                                "enter_ms": {
+                                  "default": 250,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 3000
+                                },
+                                "loop": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "pulse",
+                                    "glow"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ]
+                        }
                       }
                     }
                   },
@@ -6744,6 +7576,322 @@
                             "default": true,
                             "type": "boolean"
                           }
+                        }
+                      },
+                      "layers": {
+                        "default": [],
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[a-zA-Z0-9_-]+$"
+                            },
+                            "name": {
+                              "default": "Ebene",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "kind": {
+                              "default": "text",
+                              "type": "string",
+                              "enum": [
+                                "card",
+                                "text",
+                                "ticker",
+                                "progress_bar",
+                                "countdown"
+                              ]
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "locked": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "visible_when": {
+                              "default": "always",
+                              "type": "string",
+                              "enum": [
+                                "always",
+                                "live",
+                                "paused",
+                                "disconnect",
+                                "offline",
+                                "manual_pause",
+                                "media_playing"
+                              ]
+                            },
+                            "z_index": {
+                              "default": 10,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 500
+                            },
+                            "x": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "y": {
+                              "default": 4,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "width": {
+                              "default": 36,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "height": {
+                              "default": 10,
+                              "type": "number",
+                              "minimum": 2,
+                              "maximum": 100
+                            },
+                            "opacity": {
+                              "default": 1,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "text": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "subtext": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "speed": {
+                              "default": 90,
+                              "type": "number",
+                              "minimum": 10,
+                              "maximum": 800
+                            },
+                            "separator": {
+                              "default": "   •   ",
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "goal_source": {
+                              "default": "coins",
+                              "type": "string",
+                              "enum": [
+                                "manual",
+                                "coins",
+                                "viewers"
+                              ]
+                            },
+                            "goal_target": {
+                              "default": 10000,
+                              "type": "number",
+                              "minimum": 1,
+                              "maximum": 1000000000
+                            },
+                            "goal_value": {
+                              "default": 0,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "goal_unit": {
+                              "default": "Coins",
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "show_percent": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "countdown_mode": {
+                              "default": "duration",
+                              "type": "string",
+                              "enum": [
+                                "duration",
+                                "until",
+                                "session_uptime"
+                              ]
+                            },
+                            "countdown_seconds": {
+                              "default": 300,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 86400
+                            },
+                            "countdown_started_at": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "countdown_until": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "style": {
+                              "default": {
+                                "bg_color": "rgba(15,23,42,0.82)",
+                                "bg_gradient_end": "",
+                                "border_color": "rgba(59,130,246,0.45)",
+                                "border_width": 1,
+                                "border_radius": 8,
+                                "glow_color": "",
+                                "text_color": "#ffffff",
+                                "subtext_color": "rgba(226,232,240,0.78)",
+                                "accent_color": "#3b82f6",
+                                "track_color": "rgba(255,255,255,0.14)",
+                                "font_size": 24,
+                                "subtext_size": 16,
+                                "font_weight": "bold",
+                                "align": "left",
+                                "padding": 14
+                              },
+                              "type": "object",
+                              "properties": {
+                                "bg_color": {
+                                  "default": "rgba(15,23,42,0.82)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "bg_gradient_end": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_color": {
+                                  "default": "rgba(59,130,246,0.45)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "border_width": {
+                                  "default": 1,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "border_radius": {
+                                  "default": 8,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 200
+                                },
+                                "glow_color": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "text_color": {
+                                  "default": "#ffffff",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "subtext_color": {
+                                  "default": "rgba(226,232,240,0.78)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "accent_color": {
+                                  "default": "#3b82f6",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "track_color": {
+                                  "default": "rgba(255,255,255,0.14)",
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "font_size": {
+                                  "default": 24,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 160
+                                },
+                                "subtext_size": {
+                                  "default": 16,
+                                  "type": "integer",
+                                  "minimum": 8,
+                                  "maximum": 120
+                                },
+                                "font_weight": {
+                                  "default": "bold",
+                                  "type": "string",
+                                  "enum": [
+                                    "normal",
+                                    "bold"
+                                  ]
+                                },
+                                "align": {
+                                  "default": "left",
+                                  "type": "string",
+                                  "enum": [
+                                    "left",
+                                    "center",
+                                    "right"
+                                  ]
+                                },
+                                "padding": {
+                                  "default": 14,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 80
+                                }
+                              }
+                            },
+                            "animation": {
+                              "default": {
+                                "enter": "fade",
+                                "enter_ms": 250,
+                                "loop": "none"
+                              },
+                              "type": "object",
+                              "properties": {
+                                "enter": {
+                                  "default": "fade",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "fade",
+                                    "slide_left",
+                                    "slide_right",
+                                    "slide_up",
+                                    "slide_down",
+                                    "scale"
+                                  ]
+                                },
+                                "enter_ms": {
+                                  "default": 250,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 3000
+                                },
+                                "loop": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "pulse",
+                                    "glow"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ]
                         }
                       }
                     }
@@ -13525,6 +14673,322 @@
                     "type": "boolean"
                   }
                 }
+              },
+              "layers": {
+                "default": [],
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[a-zA-Z0-9_-]+$"
+                    },
+                    "name": {
+                      "default": "Ebene",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "kind": {
+                      "default": "text",
+                      "type": "string",
+                      "enum": [
+                        "card",
+                        "text",
+                        "ticker",
+                        "progress_bar",
+                        "countdown"
+                      ]
+                    },
+                    "enabled": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "visible_when": {
+                      "default": "always",
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "live",
+                        "paused",
+                        "disconnect",
+                        "offline",
+                        "manual_pause",
+                        "media_playing"
+                      ]
+                    },
+                    "z_index": {
+                      "default": 10,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "x": {
+                      "default": 4,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "y": {
+                      "default": 4,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "width": {
+                      "default": 36,
+                      "type": "number",
+                      "minimum": 2,
+                      "maximum": 100
+                    },
+                    "height": {
+                      "default": 10,
+                      "type": "number",
+                      "minimum": 2,
+                      "maximum": 100
+                    },
+                    "opacity": {
+                      "default": 1,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "text": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "subtext": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "speed": {
+                      "default": 90,
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 800
+                    },
+                    "separator": {
+                      "default": "   •   ",
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "goal_source": {
+                      "default": "coins",
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "coins",
+                        "viewers"
+                      ]
+                    },
+                    "goal_target": {
+                      "default": 10000,
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 1000000000
+                    },
+                    "goal_value": {
+                      "default": 0,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "goal_unit": {
+                      "default": "Coins",
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "show_percent": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "countdown_mode": {
+                      "default": "duration",
+                      "type": "string",
+                      "enum": [
+                        "duration",
+                        "until",
+                        "session_uptime"
+                      ]
+                    },
+                    "countdown_seconds": {
+                      "default": 300,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400
+                    },
+                    "countdown_started_at": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "countdown_until": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "style": {
+                      "default": {
+                        "bg_color": "rgba(15,23,42,0.82)",
+                        "bg_gradient_end": "",
+                        "border_color": "rgba(59,130,246,0.45)",
+                        "border_width": 1,
+                        "border_radius": 8,
+                        "glow_color": "",
+                        "text_color": "#ffffff",
+                        "subtext_color": "rgba(226,232,240,0.78)",
+                        "accent_color": "#3b82f6",
+                        "track_color": "rgba(255,255,255,0.14)",
+                        "font_size": 24,
+                        "subtext_size": 16,
+                        "font_weight": "bold",
+                        "align": "left",
+                        "padding": 14
+                      },
+                      "type": "object",
+                      "properties": {
+                        "bg_color": {
+                          "default": "rgba(15,23,42,0.82)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "bg_gradient_end": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "border_color": {
+                          "default": "rgba(59,130,246,0.45)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "border_width": {
+                          "default": 1,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "border_radius": {
+                          "default": 8,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 200
+                        },
+                        "glow_color": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "text_color": {
+                          "default": "#ffffff",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "subtext_color": {
+                          "default": "rgba(226,232,240,0.78)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "accent_color": {
+                          "default": "#3b82f6",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "track_color": {
+                          "default": "rgba(255,255,255,0.14)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "font_size": {
+                          "default": 24,
+                          "type": "integer",
+                          "minimum": 8,
+                          "maximum": 160
+                        },
+                        "subtext_size": {
+                          "default": 16,
+                          "type": "integer",
+                          "minimum": 8,
+                          "maximum": 120
+                        },
+                        "font_weight": {
+                          "default": "bold",
+                          "type": "string",
+                          "enum": [
+                            "normal",
+                            "bold"
+                          ]
+                        },
+                        "align": {
+                          "default": "left",
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "padding": {
+                          "default": 14,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 80
+                        }
+                      }
+                    },
+                    "animation": {
+                      "default": {
+                        "enter": "fade",
+                        "enter_ms": 250,
+                        "loop": "none"
+                      },
+                      "type": "object",
+                      "properties": {
+                        "enter": {
+                          "default": "fade",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "fade",
+                            "slide_left",
+                            "slide_right",
+                            "slide_up",
+                            "slide_down",
+                            "scale"
+                          ]
+                        },
+                        "enter_ms": {
+                          "default": 250,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3000
+                        },
+                        "loop": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "pulse",
+                            "glow"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
               }
             }
           },
@@ -15520,6 +16984,322 @@
                     "default": true,
                     "type": "boolean"
                   }
+                }
+              },
+              "layers": {
+                "default": [],
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[a-zA-Z0-9_-]+$"
+                    },
+                    "name": {
+                      "default": "Ebene",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "kind": {
+                      "default": "text",
+                      "type": "string",
+                      "enum": [
+                        "card",
+                        "text",
+                        "ticker",
+                        "progress_bar",
+                        "countdown"
+                      ]
+                    },
+                    "enabled": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "visible_when": {
+                      "default": "always",
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "live",
+                        "paused",
+                        "disconnect",
+                        "offline",
+                        "manual_pause",
+                        "media_playing"
+                      ]
+                    },
+                    "z_index": {
+                      "default": 10,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "x": {
+                      "default": 4,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "y": {
+                      "default": 4,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "width": {
+                      "default": 36,
+                      "type": "number",
+                      "minimum": 2,
+                      "maximum": 100
+                    },
+                    "height": {
+                      "default": 10,
+                      "type": "number",
+                      "minimum": 2,
+                      "maximum": 100
+                    },
+                    "opacity": {
+                      "default": 1,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "text": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "subtext": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "speed": {
+                      "default": 90,
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 800
+                    },
+                    "separator": {
+                      "default": "   •   ",
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "goal_source": {
+                      "default": "coins",
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "coins",
+                        "viewers"
+                      ]
+                    },
+                    "goal_target": {
+                      "default": 10000,
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 1000000000
+                    },
+                    "goal_value": {
+                      "default": 0,
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "goal_unit": {
+                      "default": "Coins",
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "show_percent": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "countdown_mode": {
+                      "default": "duration",
+                      "type": "string",
+                      "enum": [
+                        "duration",
+                        "until",
+                        "session_uptime"
+                      ]
+                    },
+                    "countdown_seconds": {
+                      "default": 300,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400
+                    },
+                    "countdown_started_at": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "countdown_until": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "style": {
+                      "default": {
+                        "bg_color": "rgba(15,23,42,0.82)",
+                        "bg_gradient_end": "",
+                        "border_color": "rgba(59,130,246,0.45)",
+                        "border_width": 1,
+                        "border_radius": 8,
+                        "glow_color": "",
+                        "text_color": "#ffffff",
+                        "subtext_color": "rgba(226,232,240,0.78)",
+                        "accent_color": "#3b82f6",
+                        "track_color": "rgba(255,255,255,0.14)",
+                        "font_size": 24,
+                        "subtext_size": 16,
+                        "font_weight": "bold",
+                        "align": "left",
+                        "padding": 14
+                      },
+                      "type": "object",
+                      "properties": {
+                        "bg_color": {
+                          "default": "rgba(15,23,42,0.82)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "bg_gradient_end": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "border_color": {
+                          "default": "rgba(59,130,246,0.45)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "border_width": {
+                          "default": 1,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "border_radius": {
+                          "default": 8,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 200
+                        },
+                        "glow_color": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "text_color": {
+                          "default": "#ffffff",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "subtext_color": {
+                          "default": "rgba(226,232,240,0.78)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "accent_color": {
+                          "default": "#3b82f6",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "track_color": {
+                          "default": "rgba(255,255,255,0.14)",
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "font_size": {
+                          "default": 24,
+                          "type": "integer",
+                          "minimum": 8,
+                          "maximum": 160
+                        },
+                        "subtext_size": {
+                          "default": 16,
+                          "type": "integer",
+                          "minimum": 8,
+                          "maximum": 120
+                        },
+                        "font_weight": {
+                          "default": "bold",
+                          "type": "string",
+                          "enum": [
+                            "normal",
+                            "bold"
+                          ]
+                        },
+                        "align": {
+                          "default": "left",
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "padding": {
+                          "default": 14,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 80
+                        }
+                      }
+                    },
+                    "animation": {
+                      "default": {
+                        "enter": "fade",
+                        "enter_ms": 250,
+                        "loop": "none"
+                      },
+                      "type": "object",
+                      "properties": {
+                        "enter": {
+                          "default": "fade",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "fade",
+                            "slide_left",
+                            "slide_right",
+                            "slide_up",
+                            "slide_down",
+                            "scale"
+                          ]
+                        },
+                        "enter_ms": {
+                          "default": 250,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3000
+                        },
+                        "loop": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "pulse",
+                            "glow"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
                 }
               }
             }

@@ -51,6 +51,25 @@ const STREAM_STATES: readonly StreamState[] = [
 
 const counters = new Map<MetricName, number>();
 const startedAt = new Date();
+let overlayPerfStats: {
+  activeLayers: number;
+  cachedLayers: number;
+  renderedLayers: number;
+  lastRenderMs: number;
+} | null = null;
+
+export function setOverlayPerfStats(stats: {
+  activeLayers: number;
+  cachedLayers: number;
+  renderedLayers: number;
+  lastRenderMs: number;
+} | null): void {
+  overlayPerfStats = stats ? { ...stats } : null;
+}
+
+export function getOverlayPerfStats() {
+  return overlayPerfStats ? { ...overlayPerfStats } : null;
+}
 
 export function incMetric(name: MetricName, value = 1): void {
   counters.set(name, (counters.get(name) ?? 0) + value);
@@ -146,10 +165,23 @@ export function formatPrometheusMetrics(
     lines.push(`relay_queue_entries ${queueLength}`);
   }
 
+  if (overlayPerfStats) {
+    lines.push('# HELP relay_overlay_active_layers Number of currently rendered custom overlay layers');
+    lines.push('# TYPE relay_overlay_active_layers gauge');
+    lines.push(`relay_overlay_active_layers ${overlayPerfStats.activeLayers}`);
+    lines.push('# HELP relay_overlay_cached_layers Number of cached custom overlay layers on last frame');
+    lines.push('# TYPE relay_overlay_cached_layers gauge');
+    lines.push(`relay_overlay_cached_layers ${overlayPerfStats.cachedLayers}`);
+    lines.push('# HELP relay_overlay_render_ms Last overlay frame render duration in milliseconds');
+    lines.push('# TYPE relay_overlay_render_ms gauge');
+    lines.push(`relay_overlay_render_ms ${overlayPerfStats.lastRenderMs.toFixed(2)}`);
+  }
+
   return `${lines.join('\n')}\n`;
 }
 
 /** Test helper to keep counter assertions isolated. */
 export function resetMetrics(): void {
   counters.clear();
+  overlayPerfStats = null;
 }

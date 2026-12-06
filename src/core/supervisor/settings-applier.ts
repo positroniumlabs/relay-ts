@@ -210,14 +210,16 @@ export async function applySupervisorSettings(
   }
 
   if (diff.overlaysChanged && overlayCarrier) {
+    const chatOverlayChanged =
+      JSON.stringify(previous.overlays.chat) !== JSON.stringify(next.overlays.chat);
     if (!liveCanvasOnly) {
       host.sinkController.filters = [];
       host.rebuildChatEngineLocked();
-      if (host.state === 'live' && host.activeStreamer) {
+      if (host.state === 'live' && host.activeStreamer && chatOverlayChanged) {
         host.overlayRuntime.startChat(host.activeStreamer, { preserveMessages: true });
       }
       needsSinkRestart = true;
-    } else if (host.state === 'live' && host.activeStreamer) {
+    } else if (host.state === 'live' && host.activeStreamer && chatOverlayChanged) {
       host.overlayRuntime.startChat(host.activeStreamer, { preserveMessages: true });
     }
   }

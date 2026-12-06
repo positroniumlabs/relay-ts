@@ -48,6 +48,8 @@ import type {
   OverlayMediaLiveState,
   OverlayMediaMode,
   OverlayMediaPatch,
+  OverlayLayer,
+  OverlayLayerStats,
   SoundEntry,
   SoundKind,
   MusicLoopMode,
@@ -594,6 +596,35 @@ export const api = {
         throw new ApiError(response.status, code, message);
       }
       return response.blob();
+    },
+    layers: {
+      list: () =>
+        request<{ layers: OverlayLayer[]; stats: OverlayLayerStats | null }>('/api/overlays/layers'),
+      create: (input: Partial<OverlayLayer>) =>
+        request<{ layer: OverlayLayer; layers: OverlayLayer[] }>('/api/overlays/layers', {
+          method: 'POST',
+          body: input,
+        }),
+      patch: (id: string, patch: Partial<OverlayLayer>) =>
+        request<{ layer: OverlayLayer; layers: OverlayLayer[] }>(
+          `/api/overlays/layers/${encodeURIComponent(id)}`,
+          { method: 'PATCH', body: patch },
+        ),
+      remove: (id: string) =>
+        request<{ ok: boolean; layers: OverlayLayer[] }>(
+          `/api/overlays/layers/${encodeURIComponent(id)}`,
+          { method: 'DELETE' },
+        ),
+      reorder: (ids: string[]) =>
+        request<{ layers: OverlayLayer[] }>('/api/overlays/layers/reorder', {
+          method: 'POST',
+          body: { ids },
+        }),
+      importPack: (layers: unknown[], mode: 'replace' | 'merge' = 'merge') =>
+        request<{ layers: OverlayLayer[] }>('/api/overlays/layers/import', {
+          method: 'POST',
+          body: { layers, mode },
+        }),
     },
   },
 

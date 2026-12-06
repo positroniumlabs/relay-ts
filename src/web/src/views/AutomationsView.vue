@@ -168,6 +168,14 @@ const NODE_CATALOG: NodeTypeDef[] = [
     outputs: ['out'],
   },
   {
+    type: 'action_overlay_layer',
+    label: 'Overlay-Ebene',
+    category: 'action',
+    icon: '🧩',
+    color: 'var(--module-media)',
+    outputs: ['out'],
+  },
+  {
     type: 'action_send_chat',
     label: 'Chat-Nachricht',
     category: 'action',
@@ -1290,6 +1298,36 @@ onMounted(() => {
                   {{ sc.name }}
                 </option>
               </select>
+            </div>
+          </template>
+
+          <template v-else-if="selectedNode.type === 'action_overlay_layer'">
+            <div class="field">
+              <label>Ebenen-ID</label>
+              <input
+                v-model="selectedNode.parameters.layer_id"
+                type="text"
+                placeholder="z. B. coin-goal"
+                @blur="saveCurrentWorkflow"
+              />
+            </div>
+            <div class="field">
+              <label>Text (optional)</label>
+              <input
+                v-model="selectedNode.parameters.text"
+                type="text"
+                placeholder="Neuer Text oder {{coins}}"
+                @blur="saveCurrentWorkflow"
+              />
+            </div>
+            <div class="field">
+              <label>Goal-Delta (optional)</label>
+              <input
+                v-model.number="selectedNode.parameters.goal_delta"
+                type="number"
+                placeholder="z. B. 100"
+                @blur="saveCurrentWorkflow"
+              />
             </div>
           </template>
 

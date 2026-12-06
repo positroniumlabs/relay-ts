@@ -13,6 +13,9 @@ import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
 import { drawCrtOverlay } from './crt-renderer.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
+import { MultiLayerRenderer } from './layer-renderer.js';
+import type { PauseSituation } from './pause-screen.js';
+import type { StreamState } from '../events.js';
 
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
 
@@ -27,6 +30,12 @@ export interface StudioPreviewOptions {
   queue?: ChatQueueInput | null;
   viewers?: number | null;
   music?: { name: string; paused: boolean } | null;
+  streamer?: { name: string; tiktok: string; status: string } | null;
+  title?: string;
+  streamState?: StreamState;
+  pauseSituation?: PauseSituation | null;
+  mediaPlaying?: boolean;
+  sessionStartedAtMs?: number | null;
   logoImage?: Image;
   maxDimension?: number;
   videoAspect?: PreviewAspect;
@@ -299,6 +308,26 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         offsetY: version.offset_y,
       },
     );
+  }
+
+  if (overlays.layers && overlays.layers.length > 0) {
+    new MultiLayerRenderer().render(ctx, overlays.layers, {
+      width,
+      height,
+      nowMs: Date.now(),
+      sample,
+      forceVisibleInStudio: true,
+      streamState: options.streamState,
+      pauseSituation: options.pauseSituation,
+      mediaPlaying: options.mediaPlaying,
+      sessionStartedAtMs: options.sessionStartedAtMs,
+      streamer: options.streamer,
+      title: options.title,
+      viewers: options.viewers,
+      earningsCard: options.earningsCard,
+      queue: options.queue,
+      music: options.music,
+    });
   }
 
   const maxDimension = options.maxDimension ?? 720;

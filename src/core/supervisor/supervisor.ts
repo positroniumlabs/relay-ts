@@ -4,6 +4,7 @@ import type { CompositorEngine } from '../relay/compositor.js';
 import type { LoadedConfig } from '../config/loader.js';
 import {
   resolveStreamKey,
+  type OverlayLayer,
   type PlaylistConfig,
   type Settings,
   type StreamerConfig,
@@ -16,6 +17,14 @@ import {
   toErrorMessage,
 } from '../../utils/errors.js';
 import { VERSION } from '../../version.js';
+import { getOverlayPerfStats } from '../metrics.js';
+import {
+  createOverlayLayer,
+  deleteOverlayLayer,
+  importOverlayLayers,
+  mergeOverlayLayerPatch,
+  reorderOverlayLayers,
+} from '../overlays/layer-ops.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
   EventBus,
@@ -268,8 +277,19 @@ export class Supervisor {
     return this.stateMachine.state;
   }
 
+  private syncOverlayContext(): void {
+    this.overlayRuntime?.setStreamContext({
+      streamState: this.state,
+      pauseSituation: this.pauseController?.pauseSituation ?? null,
+      mediaPlaying: this.media?.isPlaying ?? false,
+      sessionStartedAtMs: this.startedAt ? this.startedAt.getTime() : null,
+      title: this.activeTitle,
+    });
+  }
+
   private transitionTo(next: StreamState, reason = ''): void {
     this.stateMachine.transition(next, reason);
+    this.syncOverlayContext();
   }
 
   get currentSettings(): Settings {
@@ -1273,6 +1293,74 @@ export class Supervisor {
     return this.overlayRuntime.getMediaLiveState();
   }
 
+  getOverlayLayers(): OverlayLayer[] {
+    return this.deps.settingsService.get().overlays.layers ?? [];
+  }
+
+  getOverlayLayerStats() {
+    return this.overlayRuntime.engine?.getLayerStats() ?? getOverlayPerfStats();
+  }
+
+  private async saveOverlayLayersLocked(layers: OverlayLayer[]): Promise<OverlayLayer[]> {
+    const current = this.deps.settingsService.get();
+    const { previous, next } = this.deps.settingsService.update({
+      overlays: { ...current.overlays, layers },
+    });
+    await this.applySettingsLocked(next, previous);
+    return next.overlays.layers;
+  }
+
+  async createOverlayLayerEntry(
+    input: Record<string, unknown>,
+  ): Promise<{ layer: OverlayLayer; layers: OverlayLayer[] }> {
+    return this.lock.run(async () => {
+      const { layer, layers } = createOverlayLayer(this.getOverlayLayers(), input);
+      const saved = await this.saveOverlayLayersLocked(layers);
+      return {
+        layer: saved.find((item) => item.id === layer.id) ?? layer,
+        layers: saved,
+      };
+    });
+  }
+
+  async patchOverlayLayer(
+    id: string,
+    patch: Record<string, unknown>,
+  ): Promise<{ layer: OverlayLayer; layers: OverlayLayer[] }> {
+    return this.lock.run(async () => {
+      const { layer, layers } = mergeOverlayLayerPatch(this.getOverlayLayers(), id, patch);
+      const saved = await this.saveOverlayLayersLocked(layers);
+      return {
+        layer: saved.find((item) => item.id === layer.id) ?? layer,
+        layers: saved,
+      };
+    });
+  }
+
+  async removeOverlayLayer(id: string): Promise<OverlayLayer[]> {
+    return this.lock.run(async () => {
+      const layers = deleteOverlayLayer(this.getOverlayLayers(), id);
+      return this.saveOverlayLayersLocked(layers);
+    });
+  }
+
+  async reorderOverlayLayersById(ids: string[]): Promise<OverlayLayer[]> {
+    return this.lock.run(async () => {
+      const layers = reorderOverlayLayers(this.getOverlayLayers(), ids);
+      return this.saveOverlayLayersLocked(layers);
+    });
+  }
+
+  async importOverlayLayerPack(
+    incoming: unknown[],
+    mode: 'replace' | 'merge',
+  ): Promise<OverlayLayer[]> {
+    return this.lock.run(async () => {
+      const layers = importOverlayLayers(this.getOverlayLayers(), incoming, mode);
+      return this.saveOverlayLayersLocked(layers);
+    });
+  }
+
   async triggerOverlayMedia(id: string) {
     return this.overlayRuntime.triggerMedia(id);
   }
@@ -1397,6 +1485,7 @@ export class Supervisor {
   }
 
   buildStatus(): StatusSnapshot {
+    this.syncOverlayContext();
     const activeSceneId = this.scenes?.activeId() ?? null;
     const activeScene = activeSceneId ? (this.scenes.get(activeSceneId) ?? null) : null;
     const fanout = this.outputFanout?.status() ?? {};

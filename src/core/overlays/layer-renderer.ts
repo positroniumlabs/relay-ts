@@ -1,0 +1,627 @@
+import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
+import type { OverlayLayer } from '../config/schema.js';
+import type { StreamState } from '../events.js';
+import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
+import type { PauseSituation } from './pause-screen.js';
+import {
+  formatUptime,
+  overlayFontFamily,
+  parseColor,
+  registerFonts,
+  rgba,
+  roundedRect,
+  wrapText,
+} from './canvas-utils.js';
+
+export interface LayerRenderContext {
+  width: number;
+  height: number;
+  nowMs: number;
+  sample?: boolean;
+  /** When true (Studio preview), enabled layers render regardless of `visible_when`. */
+  forceVisibleInStudio?: boolean;
+  streamState?: StreamState;
+  pauseSituation?: PauseSituation | null;
+  mediaPlaying?: boolean;
+  sessionStartedAtMs?: number | null;
+  streamer?: { name: string; tiktok: string; status: string } | null;
+  title?: string;
+  viewers?: number | null;
+  earningsCard?: ChatEarningsCard | null;
+  queue?: ChatQueueInput | null;
+  music?: { name: string; paused: boolean } | null;
+}
+
+export interface LayerRenderStats {
+  activeLayers: number;
+  renderedLayers: number;
+  cachedLayers: number;
+}
+
+const TOKEN_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function formatNumberDe(value: number): string {
+  try {
+    return new Intl.NumberFormat('de-DE').format(Math.round(value));
+  } catch {
+    return String(Math.round(value));
+  }
+}
+
+function formatMoney(card: ChatEarningsCard | null | undefined, sample?: boolean): string {
+  if (card) {
+    const amount = card.net ?? card.gross ?? 0;
+    const currency = card.currency || 'EUR';
+    try {
+      return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(amount);
+    } catch {
+      return `${amount.toFixed(2)} ${currency}`;
+    }
+  }
+  return sample ? '42,50 €' : '0,00 €';
+}
+
+function formatRemainingShort(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  return hrs > 0
+    ? `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`
+    : `${pad2(mins)}:${pad2(secs)}`;
+}
+
+function stateLabel(ctx: LayerRenderContext): string {
+  if (ctx.sample && !ctx.streamState) return 'LIVE';
+  switch (ctx.streamState) {
+    case 'live':
+      return 'LIVE';
+    case 'paused':
+      if (ctx.pauseSituation === 'disconnect') return 'RECONNECT';
+      if (ctx.pauseSituation === 'offline') return 'OFFLINE';
+      return 'PAUSE';
+    case 'reconnecting':
+      return 'RECONNECT';
+    case 'starting':
+      return 'STARTET';
+    case 'error':
+      return 'FEHLER';
+    default:
+      return 'BEREIT';
+  }
+}
+
+export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): boolean {
+  if (!layer.enabled) return false;
+  if (ctx.forceVisibleInStudio) return true;
+  switch (layer.visible_when) {
+    case 'always':
+      return true;
+    case 'live':
+      return ctx.streamState === 'live';
+    case 'paused':
+      return ctx.streamState === 'paused';
+    case 'disconnect':
+      return (
+        ctx.streamState === 'reconnecting' ||
+        (ctx.streamState === 'paused' && ctx.pauseSituation === 'disconnect')
+      );
+    case 'offline':
+      return ctx.streamState === 'paused' && ctx.pauseSituation === 'offline';
+    case 'manual_pause':
+      return ctx.streamState === 'paused' && ctx.pauseSituation === 'manual';
+    case 'media_playing':
+      return Boolean(ctx.mediaPlaying);
+  }
+}
+
+export function resolveCountdownText(layer: OverlayLayer, ctx: LayerRenderContext): string {
+  const nowMs = ctx.nowMs;
+  if (layer.countdown_mode === 'session_uptime') {
+    const start = ctx.sessionStartedAtMs ?? (ctx.sample ? nowMs - 3_723_000 : nowMs);
+    return formatUptime(Math.max(0, nowMs - start));
+  }
+  if (layer.countdown_mode === 'until' && layer.countdown_until.trim()) {
+    const raw = layer.countdown_until.trim();
+    let targetMs: number | null = null;
+    const hm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+    if (hm) {
+      const target = new Date(nowMs);
+      target.setHours(Number(hm[1]), Number(hm[2]), hm[3] ? Number(hm[3]) : 0, 0);
+      if (target.getTime() < nowMs) target.setDate(target.getDate() + 1);
+      targetMs = target.getTime();
+    } else {
+      const parsed = Date.parse(raw);
+      if (Number.isFinite(parsed)) targetMs = parsed;
+    }
+    if (targetMs !== null) {
+      return formatRemainingShort((targetMs - nowMs) / 1000);
+    }
+  }
+  const baseStart = layer.countdown_started_at ? Date.parse(layer.countdown_started_at) : NaN;
+  const elapsedSec = Number.isFinite(baseStart) ? Math.max(0, (nowMs - baseStart) / 1000) : 0;
+  return formatRemainingShort(Math.max(0, layer.countdown_seconds - elapsedSec));
+}
+
+export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext): {
+  value: number;
+  target: number;
+  ratio: number;
+  percent: number;
+} {
+  const target = Math.max(1, layer.goal_target || 100);
+  let value = layer.goal_value || 0;
+  if (layer.goal_source === 'coins') {
+    value = ctx.earningsCard?.coins ?? (ctx.sample ? Math.round(target * 0.64) : 0);
+  } else if (layer.goal_source === 'viewers') {
+    value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
+  }
+  const ratio = Math.max(0, Math.min(1, value / target));
+  return {
+    value,
+    target,
+    ratio,
+    percent: Math.round(ratio * 100),
+  };
+}
+
+export function resolveLayerTemplates(
+  template: string,
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+): string {
+  if (!template.includes('{{')) return template;
+  const now = new Date(ctx.nowMs);
+  const qLabels = ctx.queue?.labels ?? [];
+  const qIdx = ctx.queue?.activeIndex ?? null;
+  const qCurrent =
+    qIdx !== null && qIdx >= 0 && qIdx < qLabels.length
+      ? (qLabels[qIdx] ?? '–')
+      : ctx.sample
+        ? 'Live-Stream'
+        : '–';
+  const qNext =
+    qIdx !== null && qIdx + 1 < qLabels.length
+      ? (qLabels[qIdx + 1] ?? '–')
+      : ctx.sample
+        ? 'Highlight Clip'
+        : '–';
+
+  const coins = ctx.earningsCard?.coins ?? (ctx.sample ? 42505 : 0);
+  const viewers = ctx.viewers ?? (ctx.sample ? 344 : null);
+  const goal = resolveGoalMetrics(layer, ctx);
+  const countdown = resolveCountdownText(layer, ctx);
+
+  const values: Record<string, string> = {
+    streamer: ctx.streamer?.name || (ctx.sample ? 'Beispiel-Streamer' : '–'),
+    tiktok: ctx.streamer?.tiktok ? `@${ctx.streamer.tiktok.replace(/^@/, '')}` : ctx.sample ? '@beispiel' : '–',
+    title: ctx.title || (ctx.sample ? 'Late Night Live Stream' : ''),
+    viewers: viewers !== null ? formatNumberDe(viewers) : '–',
+    coins: formatNumberDe(coins),
+    money: formatMoney(ctx.earningsCard, ctx.sample),
+    queue_current: qCurrent,
+    queue_next: qNext,
+    music: ctx.music ? (ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name) : ctx.sample ? 'Synthwave Mix' : '–',
+    time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`,
+    date: `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()}`,
+    state: stateLabel(ctx),
+    countdown,
+    goal_value: formatNumberDe(goal.value),
+    goal_target: formatNumberDe(goal.target),
+    goal_percent: `${goal.percent}%`,
+  };
+
+  return template.replace(TOKEN_RE, (_full, key: string) => values[key.toLowerCase()] ?? '');
+}
+
+function drawLayerBackground(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  glowBoost = 0,
+): void {
+  const { style } = layer;
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const bg = parseColor(style.bg_color, { r: 15, g: 23, b: 42, a: 0 });
+  const gradEnd = style.bg_gradient_end.trim()
+    ? parseColor(style.bg_gradient_end, { r: bg.r, g: bg.g, b: bg.b, a: bg.a })
+    : null;
+
+  ctx.save();
+  if (style.glow_color.trim()) {
+    const glow = parseColor(style.glow_color, { r: 59, g: 130, b: 246, a: 0.65 });
+    ctx.shadowColor = rgba({ ...glow, a: Math.min(1, glow.a + glowBoost * 0.25) });
+    ctx.shadowBlur = 14 + glowBoost * 10;
+  }
+
+  roundedRect(ctx, 0, 0, w, h, radius);
+  if (gradEnd) {
+    const gradient = ctx.createLinearGradient(0, 0, w, h);
+    gradient.addColorStop(0, rgba(bg));
+    gradient.addColorStop(1, rgba(gradEnd));
+    ctx.fillStyle = gradient;
+    ctx.fill();
+  } else if (bg.a > 0) {
+    ctx.fillStyle = rgba(bg);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (style.border_width > 0) {
+    const border = parseColor(style.border_color, { r: 59, g: 130, b: 246, a: 0.45 });
+    if (border.a > 0) {
+      ctx.save();
+      roundedRect(ctx, style.border_width / 2, style.border_width / 2, Math.max(1, w - style.border_width), Math.max(1, h - style.border_width), radius);
+      ctx.strokeStyle = rgba(border);
+      ctx.lineWidth = style.border_width;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function drawTextLines(
+  ctx: SKRSContext2D,
+  text: string,
+  subtext: string,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+): void {
+  const { style } = layer;
+  const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
+  const innerW = Math.max(16, w - pad * 2);
+  const weight = style.font_weight === 'bold' ? '700' : '400';
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const subColor = rgba(parseColor(style.subtext_color, { r: 226, g: 232, b: 240, a: 0.78 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, style.border_radius);
+  ctx.clip();
+
+  ctx.font = `${weight} ${style.font_size}px ${overlayFontFamily()}`;
+  const mainLineHeight = Math.round(style.font_size * 1.24);
+  const mainLines = text.trim()
+    ? text.split(/\r?\n/).flatMap((part) => wrapText(ctx, part, innerW, 4))
+    : [];
+
+  ctx.font = `400 ${style.subtext_size}px ${overlayFontFamily()}`;
+  const subLineHeight = Math.round(style.subtext_size * 1.25);
+  const subLines = subtext.trim()
+    ? subtext.split(/\r?\n/).flatMap((part) => wrapText(ctx, part, innerW, 3))
+    : [];
+
+  const totalTextHeight =
+    mainLines.length * mainLineHeight +
+    (mainLines.length > 0 && subLines.length > 0 ? 4 : 0) +
+    subLines.length * subLineHeight;
+
+  let cursorY = Math.max(pad, Math.round((h - totalTextHeight) / 2));
+  const align = style.align;
+  const anchorX = align === 'center' ? Math.round(w / 2) : align === 'right' ? w - pad : pad;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'top';
+
+  if (mainLines.length > 0) {
+    ctx.font = `${weight} ${style.font_size}px ${overlayFontFamily()}`;
+    ctx.fillStyle = mainColor;
+    for (const line of mainLines) {
+      if (cursorY + mainLineHeight > h - pad / 2) break;
+      ctx.fillText(line, anchorX, cursorY, innerW);
+      cursorY += mainLineHeight;
+    }
+  }
+
+  if (subLines.length > 0) {
+    if (mainLines.length > 0) cursorY += 4;
+    ctx.font = `400 ${style.subtext_size}px ${overlayFontFamily()}`;
+    ctx.fillStyle = subColor;
+    for (const line of subLines) {
+      if (cursorY + subLineHeight > h - pad / 2) break;
+      ctx.fillText(line, anchorX, cursorY, innerW);
+      cursorY += subLineHeight;
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawProgressBar(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  mainText: string,
+  subText: string,
+  goal: { value: number; target: number; ratio: number; percent: number },
+): void {
+  const { style } = layer;
+  const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
+  const innerW = Math.max(24, w - pad * 2);
+  const barH = Math.max(10, Math.min(28, Math.round(h * 0.24)));
+  const headerH = Math.round(style.font_size * 1.15);
+  const totalH = headerH + 8 + barH + (subText.trim() ? Math.round(style.subtext_size * 1.2) + 4 : 0);
+  const startY = Math.max(pad, Math.round((h - totalH) / 2));
+
+  const titleLabel = mainText.trim() || `${layer.name}`;
+  const rightLabel = layer.show_percent
+    ? `${formatNumberDe(goal.value)} / ${formatNumberDe(goal.target)} ${layer.goal_unit} (${goal.percent}%)`.trim()
+    : `${formatNumberDe(goal.value)} / ${formatNumberDe(goal.target)} ${layer.goal_unit}`.trim();
+
+  ctx.save();
+  ctx.textBaseline = 'top';
+  ctx.font = `700 ${style.font_size}px ${overlayFontFamily()}`;
+  ctx.fillStyle = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  ctx.textAlign = 'left';
+  ctx.fillText(titleLabel, pad, startY, Math.round(innerW * 0.56));
+
+  ctx.font = `700 ${Math.max(12, Math.round(style.font_size * 0.85))}px ${overlayFontFamily()}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(rightLabel, w - pad, startY + 2, Math.round(innerW * 0.52));
+
+  const barY = startY + headerH + 6;
+  const barR = Math.min(Math.round(barH / 2), 12);
+  roundedRect(ctx, pad, barY, innerW, barH, barR);
+  ctx.fillStyle = rgba(parseColor(style.track_color, { r: 255, g: 255, b: 255, a: 0.14 }));
+  ctx.fill();
+
+  const fillW = Math.round(innerW * goal.ratio);
+  if (fillW > 2) {
+    const accent = parseColor(style.accent_color, { r: 59, g: 130, b: 246, a: 1 });
+    ctx.save();
+    roundedRect(ctx, pad, barY, Math.max(barR * 2, fillW), barH, barR);
+    ctx.fillStyle = rgba(accent);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (subText.trim()) {
+    ctx.textAlign = 'left';
+    ctx.font = `400 ${style.subtext_size}px ${overlayFontFamily()}`;
+    ctx.fillStyle = rgba(parseColor(style.subtext_color, { r: 226, g: 232, b: 240, a: 0.78 }));
+    ctx.fillText(subText, pad, barY + barH + 4, innerW);
+  }
+  ctx.restore();
+}
+
+function drawTicker(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  resolvedText: string,
+  nowMs: number,
+): void {
+  const { style } = layer;
+  const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
+  const content = resolvedText.trim() || layer.name;
+  const sep = layer.separator || '   •   ';
+  const unit = `${content}${sep}`;
+  const weight = style.font_weight === 'bold' ? '700' : '400';
+
+  ctx.save();
+  roundedRect(ctx, pad, 0, Math.max(16, w - pad * 2), h, Math.max(0, style.border_radius - 2));
+  ctx.clip();
+
+  ctx.font = `${weight} ${style.font_size}px ${overlayFontFamily()}`;
+  ctx.fillStyle = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  const unitWidth = Math.max(40, ctx.measureText(unit).width);
+  const speed = Math.max(10, layer.speed || 90);
+  const shift = ((nowMs / 1000) * speed) % unitWidth;
+  let drawX = pad - shift;
+  const centerY = Math.round(h / 2);
+  while (drawX < w - pad) {
+    ctx.fillText(unit, drawX, centerY);
+    drawX += unitWidth;
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders and caches user-defined vector/widget overlay layers (#105).
+ * Designed for zero-browser CPU/RAM footprint via per-layer offscreen bitmap caching.
+ */
+export class MultiLayerRenderer {
+  private readonly cache = new Map<string, { key: string; canvas: Canvas }>();
+  private readonly enterStartedAt = new Map<string, number>();
+  private readonly prevVisible = new Set<string>();
+
+  constructor() {
+    registerFonts();
+  }
+
+  hasTimeSensitiveLayer(layers: OverlayLayer[], ctx: LayerRenderContext): boolean {
+    for (const layer of layers) {
+      if (!isLayerVisible(layer, ctx)) continue;
+      if (layer.kind === 'countdown') return true;
+      if (/\{\{\s*(time|date|countdown)\s*\}\}/i.test(`${layer.text} ${layer.subtext}`)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  hasContinuousLayer(layers: OverlayLayer[], ctx: LayerRenderContext): boolean {
+    for (const layer of layers) {
+      if (!isLayerVisible(layer, ctx)) continue;
+      if (layer.kind === 'ticker') return true;
+      if (layer.animation.loop !== 'none') return true;
+      const enterStart = this.enterStartedAt.get(layer.id);
+      if (
+        enterStart !== undefined &&
+        layer.animation.enter !== 'none' &&
+        ctx.nowMs - enterStart < layer.animation.enter_ms
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  clear(): void {
+    this.cache.clear();
+    this.enterStartedAt.clear();
+    this.prevVisible.clear();
+  }
+
+  render(
+    targetCtx: SKRSContext2D,
+    layers: OverlayLayer[],
+    ctx: LayerRenderContext,
+  ): LayerRenderStats {
+    const activeIds = new Set<string>();
+    const ordered = [...layers].sort((a, b) => a.z_index - b.z_index);
+
+    let activeLayers = 0;
+    let renderedLayers = 0;
+    let cachedLayers = 0;
+
+    for (const layer of ordered) {
+      const visible = isLayerVisible(layer, ctx);
+      if (!visible) {
+        this.prevVisible.delete(layer.id);
+        this.enterStartedAt.delete(layer.id);
+        continue;
+      }
+      activeIds.add(layer.id);
+      activeLayers += 1;
+
+      if (!this.prevVisible.has(layer.id)) {
+        this.prevVisible.add(layer.id);
+        if (layer.animation.enter !== 'none' && layer.animation.enter_ms > 0 && !ctx.forceVisibleInStudio) {
+          this.enterStartedAt.set(layer.id, ctx.nowMs);
+        }
+      }
+
+      const x = Math.round((ctx.width * layer.x) / 100);
+      const y = Math.round((ctx.height * layer.y) / 100);
+      const w = Math.max(20, Math.round((ctx.width * layer.width) / 100));
+      const h = Math.max(16, Math.round((ctx.height * layer.height) / 100));
+
+      const mainText =
+        layer.kind === 'countdown'
+          ? layer.text.trim()
+            ? resolveLayerTemplates(layer.text, layer, ctx)
+            : resolveCountdownText(layer, ctx)
+          : resolveLayerTemplates(layer.text, layer, ctx);
+      const subText = resolveLayerTemplates(layer.subtext, layer, ctx);
+      const goal = layer.kind === 'progress_bar' ? resolveGoalMetrics(layer, ctx) : null;
+
+      let loopAlpha = 1;
+      let glowBoost = 0;
+      if (!ctx.forceVisibleInStudio && layer.animation.loop !== 'none') {
+        const phase = ((ctx.nowMs % 2400) / 2400) * Math.PI * 2;
+        const wave = (Math.sin(phase) + 1) / 2;
+        if (layer.animation.loop === 'pulse') loopAlpha = 0.78 + wave * 0.22;
+        if (layer.animation.loop === 'glow') glowBoost = wave;
+      }
+
+      const isDynamicTicker = layer.kind === 'ticker';
+      const glowBucket = Math.round(glowBoost * 12);
+      const cacheKey = isDynamicTicker
+        ? ''
+        : JSON.stringify([
+            w,
+            h,
+            layer.kind,
+            mainText,
+            subText,
+            goal?.value,
+            goal?.target,
+            layer.goal_unit,
+            layer.show_percent,
+            layer.style,
+            glowBucket,
+          ]);
+
+      let layerCanvas: Canvas;
+      const existing = cacheKey ? this.cache.get(layer.id) : undefined;
+      if (existing && existing.key === cacheKey) {
+        layerCanvas = existing.canvas;
+        cachedLayers += 1;
+      } else {
+        layerCanvas =
+          existing && existing.canvas.width === w && existing.canvas.height === h
+            ? existing.canvas
+            : createCanvas(w, h);
+        const lctx = layerCanvas.getContext('2d');
+        lctx.clearRect(0, 0, w, h);
+
+        drawLayerBackground(lctx, w, h, layer, glowBoost);
+        if (layer.kind === 'progress_bar' && goal) {
+          drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
+        } else if (layer.kind === 'ticker') {
+          drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
+        } else if (layer.kind === 'card') {
+          if (mainText.trim() || subText.trim()) {
+            drawTextLines(lctx, mainText, subText, w, h, layer);
+          }
+        } else {
+          drawTextLines(lctx, mainText, subText, w, h, layer);
+        }
+        if (cacheKey) {
+          this.cache.set(layer.id, { key: cacheKey, canvas: layerCanvas });
+        }
+        renderedLayers += 1;
+      }
+
+      let enterAlpha = 1;
+      let offsetX = 0;
+      let offsetY = 0;
+      let scale = 1;
+      const enterStart = this.enterStartedAt.get(layer.id);
+      if (
+        enterStart !== undefined &&
+        layer.animation.enter !== 'none' &&
+        layer.animation.enter_ms > 0 &&
+        !ctx.forceVisibleInStudio
+      ) {
+        const rawT = Math.min(1, Math.max(0, (ctx.nowMs - enterStart) / layer.animation.enter_ms));
+        const eased = 1 - Math.pow(1 - rawT, 3);
+        const inv = 1 - eased;
+        enterAlpha = eased;
+        switch (layer.animation.enter) {
+          case 'slide_left':
+            offsetX = -Math.round(w * 0.25 * inv);
+            break;
+          case 'slide_right':
+            offsetX = Math.round(w * 0.25 * inv);
+            break;
+          case 'slide_up':
+            offsetY = -Math.round(h * 0.35 * inv);
+            break;
+          case 'slide_down':
+            offsetY = Math.round(h * 0.35 * inv);
+            break;
+          case 'scale':
+            scale = 0.88 + 0.12 * eased;
+            break;
+        }
+      }
+
+      const drawW = Math.round(w * scale);
+      const drawH = Math.round(h * scale);
+      const drawX = x + offsetX + Math.round((w - drawW) / 2);
+      const drawY = y + offsetY + Math.round((h - drawH) / 2);
+
+      targetCtx.save();
+      targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * loopAlpha * enterAlpha));
+      targetCtx.drawImage(layerCanvas, drawX, drawY, drawW, drawH);
+      targetCtx.restore();
+    }
+
+    for (const key of this.cache.keys()) {
+      if (!activeIds.has(key)) this.cache.delete(key);
+    }
+
+    return { activeLayers, renderedLayers, cachedLayers };
+  }
+}

@@ -133,6 +133,89 @@ export interface CrtOverlay {
   osd: boolean;
 }
 
+export type OverlayLayerKind = 'card' | 'text' | 'ticker' | 'progress_bar' | 'countdown';
+export type OverlayLayerVisibility =
+  | 'always'
+  | 'live'
+  | 'paused'
+  | 'disconnect'
+  | 'offline'
+  | 'manual_pause'
+  | 'media_playing';
+export type OverlayLayerAlign = 'left' | 'center' | 'right';
+export type OverlayLayerEnter =
+  | 'none'
+  | 'fade'
+  | 'slide_left'
+  | 'slide_right'
+  | 'slide_up'
+  | 'slide_down'
+  | 'scale';
+export type OverlayLayerLoop = 'none' | 'pulse' | 'glow';
+export type OverlayLayerGoalSource = 'manual' | 'coins' | 'viewers';
+export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
+
+export interface OverlayLayerStyle {
+  bg_color: string;
+  bg_gradient_end: string;
+  border_color: string;
+  border_width: number;
+  border_radius: number;
+  glow_color: string;
+  text_color: string;
+  subtext_color: string;
+  accent_color: string;
+  track_color: string;
+  font_size: number;
+  subtext_size: number;
+  font_weight: 'normal' | 'bold';
+  align: OverlayLayerAlign;
+  padding: number;
+}
+
+export interface OverlayLayerAnimation {
+  enter: OverlayLayerEnter;
+  enter_ms: number;
+  loop: OverlayLayerLoop;
+}
+
+export interface OverlayLayer {
+  id: string;
+  name: string;
+  kind: OverlayLayerKind;
+  enabled: boolean;
+  locked: boolean;
+  visible_when: OverlayLayerVisibility;
+  z_index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
+  text: string;
+  subtext: string;
+  speed: number;
+  separator: string;
+  goal_source: OverlayLayerGoalSource;
+  goal_target: number;
+  goal_value: number;
+  goal_unit: string;
+  show_percent: boolean;
+  countdown_mode: OverlayLayerCountdownMode;
+  countdown_seconds: number;
+  countdown_started_at: string;
+  countdown_until: string;
+  style: OverlayLayerStyle;
+  animation: OverlayLayerAnimation;
+}
+
+export interface OverlayLayerStats {
+  activeLayers: number;
+  renderedLayers: number;
+  cachedLayers: number;
+  lastRenderMs: number;
+}
+
 export interface StreamerOverlays {
   chat: ChatOverlay;
   clock: ClockOverlay;
@@ -140,6 +223,7 @@ export interface StreamerOverlays {
   logo: LogoOverlay;
   version?: VersionOverlay;
   crt?: CrtOverlay;
+  layers?: OverlayLayer[];
 }
 
 export interface LogoOverlay {
@@ -1264,6 +1348,7 @@ export interface StreamerOverlaysInput {
   logo: LogoOverlay;
   version?: VersionOverlay;
   crt?: CrtOverlay;
+  layers?: OverlayLayer[];
 }
 
 export interface StreamerInput {
@@ -1482,6 +1567,7 @@ export type AutomationNodeType =
   | 'action_queue_item'
   | 'action_screen'
   | 'action_overlay_scene'
+  | 'action_overlay_layer'
   | 'action_send_chat'
   | 'action_telegram'
   | 'action_webhook'

@@ -447,6 +447,31 @@ export class AutomationEngine {
         return { outputPort: 'out' };
       }
 
+      case 'action_overlay_layer': {
+        const layerId = String(params.layer_id ?? '').trim();
+        if (layerId) {
+          const patch: Record<string, unknown> = {};
+          if (typeof params.enabled === 'boolean') patch.enabled = params.enabled;
+          if (typeof params.text === 'string') patch.text = params.text;
+          if (typeof params.subtext === 'string') patch.subtext = params.subtext;
+          if (typeof params.goal_value === 'number' && Number.isFinite(params.goal_value)) {
+            patch.goal_value = params.goal_value;
+          }
+          if (typeof params.goal_delta === 'number' && Number.isFinite(params.goal_delta)) {
+            const current = this.supervisor
+              .getOverlayLayers()
+              .find((entry) => entry.id === layerId);
+            if (current) {
+              patch.goal_value = Math.max(0, current.goal_value + params.goal_delta);
+            }
+          }
+          if (Object.keys(patch).length > 0) {
+            await this.supervisor.patchOverlayLayer(layerId, patch);
+          }
+        }
+        return { outputPort: 'out' };
+      }
+
       case 'action_telegram': {
         const text = String(params.text ?? 'Relay Automation Alert');
         if (this.telegramBot) {

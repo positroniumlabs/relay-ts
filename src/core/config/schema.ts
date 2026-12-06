@@ -152,6 +152,100 @@ export const CrtOverlaySchema = z.object({
   osd: z.boolean().default(true),
 });
 
+export const OverlayLayerKindSchema = z.enum([
+  'card',
+  'text',
+  'ticker',
+  'progress_bar',
+  'countdown',
+]);
+
+export const OverlayLayerVisibilitySchema = z.enum([
+  'always',
+  'live',
+  'paused',
+  'disconnect',
+  'offline',
+  'manual_pause',
+  'media_playing',
+]);
+
+export const OverlayLayerAlignSchema = z.enum(['left', 'center', 'right']);
+export const OverlayLayerEnterSchema = z.enum([
+  'none',
+  'fade',
+  'slide_left',
+  'slide_right',
+  'slide_up',
+  'slide_down',
+  'scale',
+]);
+export const OverlayLayerLoopSchema = z.enum(['none', 'pulse', 'glow']);
+export const OverlayLayerGoalSourceSchema = z.enum(['manual', 'coins', 'viewers']);
+export const OverlayLayerCountdownModeSchema = z.enum(['duration', 'until', 'session_uptime']);
+
+export const OverlayLayerStyleSchema = z.object({
+  bg_color: z.string().max(64).default('rgba(15,23,42,0.82)'),
+  bg_gradient_end: z.string().max(64).default(''),
+  border_color: z.string().max(64).default('rgba(59,130,246,0.45)'),
+  border_width: z.number().min(0).max(20).default(1),
+  border_radius: z.number().min(0).max(200).default(8),
+  glow_color: z.string().max(64).default(''),
+  text_color: z.string().max(64).default('#ffffff'),
+  subtext_color: z.string().max(64).default('rgba(226,232,240,0.78)'),
+  accent_color: z.string().max(64).default('#3b82f6'),
+  track_color: z.string().max(64).default('rgba(255,255,255,0.14)'),
+  font_size: z.number().int().min(8).max(160).default(24),
+  subtext_size: z.number().int().min(8).max(120).default(16),
+  font_weight: z.enum(['normal', 'bold']).default('bold'),
+  align: OverlayLayerAlignSchema.default('left'),
+  padding: z.number().int().min(0).max(80).default(14),
+});
+
+export const OverlayLayerAnimationSchema = z.object({
+  enter: OverlayLayerEnterSchema.default('fade'),
+  enter_ms: z.number().int().min(0).max(3000).default(250),
+  loop: OverlayLayerLoopSchema.default('none'),
+});
+
+export const OverlayLayerSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Layer-ID darf nur Buchstaben, Zahlen, _ und - enthalten'),
+  name: z.string().min(1).max(80).default('Ebene'),
+  kind: OverlayLayerKindSchema.default('text'),
+  enabled: z.boolean().default(true),
+  locked: z.boolean().default(false),
+  visible_when: OverlayLayerVisibilitySchema.default('always'),
+  z_index: z.number().int().min(0).max(500).default(10),
+  x: z.number().min(0).max(100).default(4),
+  y: z.number().min(0).max(100).default(4),
+  width: z.number().min(2).max(100).default(36),
+  height: z.number().min(2).max(100).default(10),
+  opacity: z.number().min(0).max(1).default(1),
+  text: z.string().max(1000).default(''),
+  subtext: z.string().max(500).default(''),
+  speed: z.number().min(10).max(800).default(90),
+  separator: z.string().max(40).default('   •   '),
+  goal_source: OverlayLayerGoalSourceSchema.default('coins'),
+  goal_target: z.number().min(1).max(1_000_000_000).default(10000),
+  goal_value: z.number().min(0).max(1_000_000_000).default(0),
+  goal_unit: z.string().max(32).default('Coins'),
+  show_percent: z.boolean().default(true),
+  countdown_mode: OverlayLayerCountdownModeSchema.default('duration'),
+  countdown_seconds: z.number().int().min(0).max(86400).default(300),
+  countdown_started_at: z.string().max(64).default(''),
+  countdown_until: z.string().max(64).default(''),
+  style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
+  animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
+});
+
+export type OverlayLayer = z.infer<typeof OverlayLayerSchema>;
+export type OverlayLayerKind = z.infer<typeof OverlayLayerKindSchema>;
+export type OverlayLayerVisibility = z.infer<typeof OverlayLayerVisibilitySchema>;
+
 export const OverlaysSchema = z.object({
   chat: ChatOverlaySchema.optional(),
   clock: ClockOverlaySchema.optional(),
@@ -159,6 +253,7 @@ export const OverlaysSchema = z.object({
   logo: LogoOverlaySchema.optional(),
   version: VersionOverlaySchema.optional(),
   crt: CrtOverlaySchema.optional(),
+  layers: z.array(OverlayLayerSchema).max(40).optional(),
 });
 
 export const OverlaysSettingsSchema = z.object({
@@ -168,6 +263,7 @@ export const OverlaysSettingsSchema = z.object({
   logo: LogoOverlaySchema.default(LogoOverlaySchema.parse({})),
   version: VersionOverlaySchema.default(VersionOverlaySchema.parse({})),
   crt: CrtOverlaySchema.default(CrtOverlaySchema.parse({})),
+  layers: z.array(OverlayLayerSchema).max(40).default([]),
 });
 
 export const StreamerFieldsSchema = z

@@ -2,6 +2,8 @@ import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi
 import type { Logger } from 'pino';
 import { VERSION } from '../../version.js';
 import type { Settings } from '../config/schema.js';
+import type { StreamState } from '../events.js';
+import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
 import {
   ChatOverlayEngine,
@@ -25,6 +27,12 @@ import {
 } from './media-decoder.js';
 import type { OverlayMediaStore } from './media-store.js';
 import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
+import {
+  MultiLayerRenderer,
+  type LayerRenderContext,
+  type LayerRenderStats,
+} from './layer-renderer.js';
+import type { PauseSituation } from './pause-screen.js';
 
 export interface UnifiedOverlayEngineOptions {
   settings: Settings;
@@ -85,6 +93,14 @@ export class UnifiedOverlayEngine {
   private viewers: number | null = null;
   private music: { name: string; paused: boolean } | null = null;
   private mediaCountdownEndMs: number | null = null;
+  private streamState: StreamState = 'idle';
+  private pauseSituation: PauseSituation | null = null;
+  private mediaPlaying = false;
+  private sessionStartedAtMs: number | null = null;
+  private title = '';
+  private readonly layerRenderer = new MultiLayerRenderer();
+  private lastLayerStats: LayerRenderStats = { activeLayers: 0, renderedLayers: 0, cachedLayers: 0 };
+  private lastRenderDurationMs = 0;
 
   private readonly decodedCache = new Map<string, { key: string; data: DecodedOverlayAnimation }>();
   private readonly decodingInFlight = new Set<string>();
@@ -256,6 +272,59 @@ export class UnifiedOverlayEngine {
     this.music = music;
     this.chatEngine?.setMusic(music);
     this.dirty = true;
+  }
+
+  setStreamContext(next: {
+    streamState?: StreamState;
+    pauseSituation?: PauseSituation | null;
+    mediaPlaying?: boolean;
+    sessionStartedAtMs?: number | null;
+    title?: string;
+  }): void {
+    let changed = false;
+    if (next.streamState !== undefined && next.streamState !== this.streamState) {
+      this.streamState = next.streamState;
+      changed = true;
+    }
+    if (next.pauseSituation !== undefined && next.pauseSituation !== this.pauseSituation) {
+      this.pauseSituation = next.pauseSituation;
+      changed = true;
+    }
+    if (next.mediaPlaying !== undefined && next.mediaPlaying !== this.mediaPlaying) {
+      this.mediaPlaying = next.mediaPlaying;
+      changed = true;
+    }
+    if (next.sessionStartedAtMs !== undefined && next.sessionStartedAtMs !== this.sessionStartedAtMs) {
+      this.sessionStartedAtMs = next.sessionStartedAtMs;
+      changed = true;
+    }
+    if (next.title !== undefined && next.title !== this.title) {
+      this.title = next.title;
+      changed = true;
+    }
+    if (changed) this.dirty = true;
+  }
+
+  getLayerStats(): LayerRenderStats & { lastRenderMs: number } {
+    return { ...this.lastLayerStats, lastRenderMs: this.lastRenderDurationMs };
+  }
+
+  private buildLayerContext(nowMs: number): LayerRenderContext {
+    return {
+      width: this.width,
+      height: this.height,
+      nowMs,
+      streamState: this.streamState,
+      pauseSituation: this.pauseSituation,
+      mediaPlaying: this.mediaPlaying,
+      sessionStartedAtMs: this.sessionStartedAtMs,
+      streamer: this.streamer,
+      title: this.title,
+      viewers: this.viewers,
+      earningsCard: this.earningsCard,
+      queue: this.queue,
+      music: this.music,
+    };
   }
 
   setMediaCountdown(durationSeconds: number | null, offsetSeconds = 0): void {
@@ -431,10 +500,14 @@ export class UnifiedOverlayEngine {
     this.onMediaStateChange?.();
   }
 
-  private hasContinuousAnimation(pinnedEntries: OverlayMediaEntry[]): boolean {
+  private hasContinuousAnimation(
+    pinnedEntries: OverlayMediaEntry[],
+    layerCtx: LayerRenderContext,
+  ): boolean {
     if (this.overlays.crt?.enabled && this.overlays.crt.grain > 0) return true;
     if (this.activeTrigger) return true;
     if (pinnedEntries.some((entry) => entry.animated)) return true;
+    if (this.layerRenderer.hasContinuousLayer(this.overlays.layers ?? [], layerCtx)) return true;
     const text = this.overlays.text;
     if (!isBroadcastCanvasMode(this.settings) && text.enabled && text.marquee && text.text.trim()) {
       return true;
@@ -448,18 +521,21 @@ export class UnifiedOverlayEngine {
     const pinnedEntries = (this.mediaStore?.list() ?? [])
       .filter((entry) => entry.mode === 'pinned' && entry.visible)
       .sort((a, b) => a.z_index - b.z_index);
+    const layers = this.overlays.layers ?? [];
+    const layerCtx = this.buildLayerContext(nowMs);
 
     const timeSensitiveVisible =
       this.overlays.clock.enabled ||
       this.overlays.crt?.enabled ||
       this.mediaCountdownEndMs !== null ||
-      (this.overlays.chat.enabled && this.overlays.chat.layout_mode !== 'standard');
+      (this.overlays.chat.enabled && this.overlays.chat.layout_mode !== 'standard') ||
+      this.layerRenderer.hasTimeSensitiveLayer(layers, layerCtx);
 
     if (secondBucket !== this.lastSecondBucket && timeSensitiveVisible) {
       this.lastSecondBucket = secondBucket;
       this.dirty = true;
     }
-    if (this.hasContinuousAnimation(pinnedEntries)) {
+    if (this.hasContinuousAnimation(pinnedEntries, layerCtx)) {
       this.dirty = true;
     }
 
@@ -467,6 +543,7 @@ export class UnifiedOverlayEngine {
       return this.cachedFrame;
     }
 
+    const renderStartedAt = performance.now();
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
 
@@ -619,6 +696,12 @@ export class UnifiedOverlayEngine {
       ctx.restore();
     }
 
+    // Z5.5: Studio Pro Multi-Layer stack (#105)
+    this.lastLayerStats =
+      layers.length > 0
+        ? this.layerRenderer.render(ctx, layers, layerCtx)
+        : { activeLayers: 0, renderedLayers: 0, cachedLayers: 0 };
+
     // Z6: Active timed alert / one-shot trigger
     if (this.activeTrigger) {
       const { entry, startedAtMs, endsAtMs } = this.activeTrigger;
@@ -638,6 +721,11 @@ export class UnifiedOverlayEngine {
       this.cachedFrame = Buffer.allocUnsafe(raw.length);
     }
     raw.copy(this.cachedFrame);
+    this.lastRenderDurationMs = performance.now() - renderStartedAt;
+    setOverlayPerfStats({
+      ...this.lastLayerStats,
+      lastRenderMs: this.lastRenderDurationMs,
+    });
     this.dirty = false;
     return this.cachedFrame;
   }

@@ -4,6 +4,9 @@ import { api, errorMessage } from '@/src/api/client';
 import type {
   ChatOverlay,
   ClockOverlay,
+  OverlayLayer,
+  OverlayLayerKind,
+  OverlayLayerStats,
   OverlayPosition,
   OverlayScene,
   Settings,
@@ -19,6 +22,7 @@ import StudioChatTab from '@/src/components/studio/StudioChatTab.vue';
 import StudioClockTab from '@/src/components/studio/StudioClockTab.vue';
 import StudioEarningsTab from '@/src/components/studio/StudioEarningsTab.vue';
 import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
+import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
 import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
 import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
@@ -58,6 +62,243 @@ const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
 const selectedMediaId = ref<string | null>(null);
+const selectedLayerId = ref<string | null>(null);
+const selectedLayerIds = ref<string[]>([]);
+const layerStats = ref<OverlayLayerStats | null>(null);
+
+function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z_index'> {
+  const names: Record<OverlayLayerKind, string> = {
+    card: 'Info-Karte',
+    text: 'Text-Ebene',
+    ticker: 'Stream-Ticker',
+    progress_bar: 'Ziel-Balken',
+    countdown: 'Countdown',
+  };
+  return {
+    name: names[kind],
+    kind,
+    enabled: true,
+    locked: false,
+    visible_when: 'always',
+    x: kind === 'ticker' ? 0 : 6,
+    y: kind === 'ticker' ? 93 : 10,
+    width: kind === 'ticker' ? 100 : kind === 'progress_bar' ? 42 : 34,
+    height: kind === 'ticker' ? 7 : kind === 'progress_bar' ? 12 : 10,
+    opacity: 1,
+    text:
+      kind === 'progress_bar'
+        ? 'Ziel'
+        : kind === 'ticker'
+          ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
+          : kind === 'countdown'
+            ? ''
+            : kind === 'card'
+              ? '{{streamer}}'
+              : 'Live: {{viewers}} Zuschauer',
+    subtext: kind === 'card' ? '{{title}}' : '',
+    speed: 90,
+    separator: '   •   ',
+    goal_source: 'coins',
+    goal_target: 10000,
+    goal_value: 0,
+    goal_unit: 'Coins',
+    show_percent: true,
+    countdown_mode: 'duration',
+    countdown_seconds: 300,
+    countdown_started_at: '',
+    countdown_until: '',
+    style: {
+      bg_color: '#0f172a@0.82',
+      bg_gradient_end: '',
+      border_color: '#3b82f6@0.45',
+      border_width: 1,
+      border_radius: kind === 'ticker' ? 0 : 8,
+      glow_color: '',
+      text_color: '#ffffff',
+      subtext_color: '#e2e8f0@0.8',
+      accent_color: '#3b82f6',
+      track_color: '#ffffff@0.14',
+      font_size: 24,
+      subtext_size: 16,
+      font_weight: 'bold',
+      align: 'left',
+      padding: 14,
+    },
+    animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+  };
+}
+
+function nextLayerId(prefix = 'layer'): string {
+  const existing = new Set((draft.value?.layers ?? []).map((l) => l.id));
+  const clean = prefix.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'layer';
+  if (!existing.has(clean)) return clean;
+  let i = 2;
+  while (existing.has(`${clean}-${i}`)) i += 1;
+  return `${clean}-${i}`;
+}
+
+function selectLayer(id: string, multi: boolean): void {
+  if (multi) {
+    const idx = selectedLayerIds.value.indexOf(id);
+    if (idx >= 0) {
+      selectedLayerIds.value = selectedLayerIds.value.filter((entry) => entry !== id);
+      if (selectedLayerId.value === id) {
+        selectedLayerId.value = selectedLayerIds.value[0] ?? null;
+      }
+    } else {
+      selectedLayerIds.value = [...selectedLayerIds.value, id];
+      selectedLayerId.value = id;
+    }
+  } else {
+    selectedLayerId.value = id;
+    selectedLayerIds.value = [id];
+  }
+}
+
+function addLayerFromTemplate(tpl: Omit<OverlayLayer, 'id' | 'z_index'>): void {
+  if (!draft.value) return;
+  draft.value.layers ??= [];
+  if (draft.value.layers.length >= 40) {
+    pushToast('Maximal 40 Pro-Ebenen erlaubt.', 'info');
+    return;
+  }
+  const maxZ = draft.value.layers.reduce((acc, item) => Math.max(acc, item.z_index), 0);
+  const created: OverlayLayer = {
+    ...clone(tpl),
+    id: nextLayerId(tpl.name),
+    z_index: maxZ + 10,
+  };
+  draft.value.layers.push(created);
+  selectLayer(created.id, false);
+  pushHistory();
+  schedulePreview(true);
+}
+
+function addLayerKind(kind: OverlayLayerKind): void {
+  addLayerFromTemplate(makeLayerDefaults(kind));
+}
+
+function duplicateLayer(id: string): void {
+  const layers = draft.value?.layers;
+  const src = layers?.find((item) => item.id === id);
+  if (!layers || !src || layers.length >= 40) return;
+  const copy: OverlayLayer = {
+    ...clone(src),
+    id: nextLayerId(`${src.id}-copy`),
+    name: `${src.name} (Kopie)`,
+    x: Math.min(90, Math.round((src.x + 2) * 10) / 10),
+    y: Math.min(90, Math.round((src.y + 2) * 10) / 10),
+    z_index: layers.reduce((acc, item) => Math.max(acc, item.z_index), 0) + 10,
+  };
+  layers.push(copy);
+  selectLayer(copy.id, false);
+  pushHistory();
+  schedulePreview(true);
+}
+
+function removeLayer(id: string): void {
+  if (!draft.value?.layers) return;
+  draft.value.layers = draft.value.layers.filter((item) => item.id !== id);
+  selectedLayerIds.value = selectedLayerIds.value.filter((entry) => entry !== id);
+  if (selectedLayerId.value === id) {
+    selectedLayerId.value = draft.value.layers[0]?.id ?? null;
+  }
+  pushHistory();
+  schedulePreview(true);
+}
+
+function moveLayerZ(id: string, direction: 'up' | 'down'): void {
+  const layers = draft.value?.layers;
+  if (!layers || layers.length < 2) return;
+  const sorted = [...layers].sort((a, b) => a.z_index - b.z_index);
+  const idx = sorted.findIndex((item) => item.id === id);
+  if (idx < 0) return;
+  const swapIdx = direction === 'up' ? idx + 1 : idx - 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return;
+  [sorted[idx], sorted[swapIdx]] = [sorted[swapIdx]!, sorted[idx]!];
+  sorted.forEach((item, i) => {
+    item.z_index = (i + 1) * 10;
+  });
+  pushHistory();
+  schedulePreview(true);
+}
+
+function alignSelectedLayers(edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void {
+  const layers = draft.value?.layers;
+  if (!layers) return;
+  const targets = selectedLayerIds.value.length > 0
+    ? layers.filter((l) => selectedLayerIds.value.includes(l.id) && !l.locked)
+    : layers.filter((l) => l.id === selectedLayerId.value && !l.locked);
+  for (const layer of targets) {
+    if (edge === 'left') layer.x = 4;
+    if (edge === 'center_x') layer.x = Math.round(((100 - layer.width) / 2) * 10) / 10;
+    if (edge === 'right') layer.x = Math.round((96 - layer.width) * 10) / 10;
+    if (edge === 'top') layer.y = 4;
+    if (edge === 'center_y') layer.y = Math.round(((100 - layer.height) / 2) * 10) / 10;
+    if (edge === 'bottom') layer.y = Math.round((96 - layer.height) * 10) / 10;
+  }
+  if (targets.length > 0) {
+    pushHistory();
+    schedulePreview(true);
+  }
+}
+
+function onLayerPatch(id: string, patch: Partial<OverlayLayer>, commit: boolean): void {
+  const layer = draft.value?.layers?.find((item) => item.id === id);
+  if (!layer) return;
+  Object.assign(layer, patch);
+  if (commit) {
+    pushHistory();
+    schedulePreview(true);
+  }
+}
+
+function exportLayerPack(): void {
+  const layers = draft.value?.layers ?? [];
+  const blob = new Blob([JSON.stringify({ layers }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `relay-layers-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importLayerPack(file: File): Promise<void> {
+  if (!draft.value) return;
+  try {
+    const raw = JSON.parse(await file.text()) as unknown;
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray((raw as { layers?: unknown[] }).layers)
+        ? (raw as { layers: unknown[] }).layers
+        : null;
+    if (!list) throw new Error('Das JSON enthält kein gültiges Ebenen-Paket (`layers`).');
+    for (const entry of list) {
+      if (!entry || typeof entry !== 'object') continue;
+      const e = entry as Partial<OverlayLayer>;
+      const tpl = {
+        ...makeLayerDefaults((e.kind as OverlayLayerKind) ?? 'text'),
+        ...e,
+        style: { ...makeLayerDefaults((e.kind as OverlayLayerKind) ?? 'text').style, ...(e.style ?? {}) },
+        animation: { ...makeLayerDefaults((e.kind as OverlayLayerKind) ?? 'text').animation, ...(e.animation ?? {}) },
+      };
+      addLayerFromTemplate(tpl);
+    }
+    pushToast(`${list.length} Ebene(n) importiert – noch nicht gespeichert.`, 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
+
+async function refreshLayerStats(): Promise<void> {
+  try {
+    const res = await api.overlays.layers.list();
+    layerStats.value = res.stats;
+  } catch {
+    /* optional telemetry */
+  }
+}
 
 async function onMediaPatch(
   id: string,
@@ -516,10 +757,7 @@ function isBroadcastConfig(
 const isLiveCanvasSave = computed(() => {
   if (!settingsBaseline.value || !draft.value || !settings.value) return false;
   return (
-    isBroadcastConfig(settingsBaseline.value.overlays) &&
-    isBroadcastConfig(draft.value) &&
     settingsBaseline.value.overlays.chat.render_fps === draft.value.chat.render_fps &&
-    JSON.stringify(settingsBaseline.value.overlays.logo) === JSON.stringify(draft.value.logo) &&
     JSON.stringify(settingsBaseline.value.video.layout) ===
       JSON.stringify(settings.value.video.layout)
   );
@@ -653,6 +891,7 @@ function normalizeOverlays(value: StreamerOverlays): StreamerOverlays {
   result.logo ??= clone(defaultLogo());
   result.version ??= clone(defaultVersion());
   result.crt ??= clone(defaultCrt());
+  result.layers ??= [];
   for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
     result[key]!.offset_x ??= 0;
     result[key]!.offset_y ??= 0;
@@ -671,6 +910,7 @@ function overlaysInput(): StreamerOverlaysInput {
     logo: clone(current.logo),
     version: clone(current.version ?? defaultVersion()),
     crt: clone(current.crt ?? defaultCrt()),
+    layers: clone(current.layers ?? []),
   };
 }
 
@@ -755,6 +995,7 @@ async function save(): Promise<void> {
     initialLayoutSnapshot = JSON.stringify(saved.video.layout);
     resetHistory();
     await refreshStatus();
+    void refreshLayerStats();
     pushToast('Globale Overlay- und Video-Einstellungen gespeichert.', 'success');
     schedulePreview(true);
   } catch (error) {
@@ -905,14 +1146,36 @@ async function removeSelectedScene(): Promise<void> {
   }
 }
 
+function onStudioKeydown(event: KeyboardEvent): void {
+  const tag = (event.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const mod = event.ctrlKey || event.metaKey;
+  if (!mod) return;
+  if (event.key.toLowerCase() === 'z' && !event.shiftKey) {
+    event.preventDefault();
+    undo();
+  } else if (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) {
+    event.preventDefault();
+    redo();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', onStudioKeydown);
   loading.value = true;
   try {
     await refreshStatus().catch(() => undefined);
-    const [, loadedSettings] = await Promise.all([loadScenes(), api.settings.get()]);
+    const [, loadedSettings] = await Promise.all([
+      loadScenes(),
+      api.settings.get(),
+      refreshLayerStats(),
+    ]);
     settings.value = loadedSettings;
     settingsBaseline.value = clone(settings.value);
     draft.value = normalizeOverlays(settings.value.overlays);
+    if (!selectedLayerId.value && (draft.value.layers?.length ?? 0) > 0) {
+      selectedLayerId.value = draft.value.layers![0]!.id;
+    }
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(settings.value.earnings);
     initialLayoutSnapshot = JSON.stringify(settings.value.video.layout);
@@ -926,6 +1189,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onStudioKeydown);
   if (previewTimer !== null) window.clearTimeout(previewTimer);
   if (historyTimer !== null) window.clearTimeout(historyTimer);
   document.body.classList.remove('studio-positioning');
@@ -1069,6 +1333,9 @@ onBeforeUnmount(() => {
         :preview-aspect="previewAspect"
         :media-entries="store.overlayMedia?.entries ?? []"
         :selected-media-id="selectedMediaId"
+        :custom-layers="draft.layers ?? []"
+        :selected-layer-id="selectedLayerId"
+        :selected-layer-ids="selectedLayerIds"
         :messages="chatStatus?.messages ?? 0"
         :canvas-active="chatStatus?.canvas_active ?? false"
         :can-undo="canUndo"
@@ -1083,6 +1350,8 @@ onBeforeUnmount(() => {
         @video-patch="setVideoLayout"
         @media-patch="onMediaPatch"
         @select-media="selectedMediaId = $event"
+        @layer-patch="onLayerPatch"
+        @select-layer="selectLayer"
         @position="setPosition"
         @undo="undo"
         @redo="redo"
@@ -1116,6 +1385,7 @@ onBeforeUnmount(() => {
             <span
               v-if="
                 (section.id === 'video' && videoLayout?.enabled) ||
+                (section.id === 'layers' && (draft.layers ?? []).some((l) => l.enabled)) ||
                 (section.id === 'status' && chat?.enabled && chat.top_banner_enabled !== false) ||
                 (section.id === 'chat' && chat?.enabled && chat.chat_monitor_enabled !== false) ||
                 (section.id === 'queue' && chat?.enabled && chat.queue_enabled) ||
@@ -1149,6 +1419,27 @@ onBeforeUnmount(() => {
           :tab-id="studioTabId('video')"
           @update:preview-aspect="previewAspect = $event"
           @reset="resetVideoLayout"
+        />
+
+        <StudioLayersTab
+          v-else-if="activeSection === 'layers'"
+          :layers="draft.layers ?? []"
+          :selected-id="selectedLayerId"
+          :selected-ids="selectedLayerIds"
+          :layer-stats="layerStats"
+          :panel-id="studioPanelId('layers')"
+          :tab-id="studioTabId('layers')"
+          :group-open="groupOpen"
+          @set-group-open="setGroupOpen"
+          @select="selectLayer"
+          @add-kind="addLayerKind"
+          @add-template="addLayerFromTemplate"
+          @duplicate="duplicateLayer"
+          @remove="removeLayer"
+          @move-z="moveLayerZ"
+          @align-selected="alignSelectedLayers"
+          @export-pack="exportLayerPack"
+          @import-pack="importLayerPack"
         />
 
         <StudioHudTab

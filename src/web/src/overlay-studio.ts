@@ -3,6 +3,7 @@ import type { OverlayPosition } from '@/src/api/types';
 export type { OverlayPosition };
 export type Section =
   | 'video'
+  | 'layers'
   | 'status'
   | 'chat'
   | 'queue'
@@ -36,6 +37,7 @@ export interface StudioPreviewItem {
 
 export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'video', label: 'Video' },
+  { id: 'layers', label: 'Ebenen Pro' },
   { id: 'status', label: 'Status' },
   { id: 'chat', label: 'Chat' },
   { id: 'queue', label: 'Queue' },

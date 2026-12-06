@@ -1,7 +1,8 @@
 import type { Logger } from 'pino';
 import { loadImage, type Image } from '@napi-rs/canvas';
 import type { Settings, StreamerConfig } from '../config/schema.js';
-import type { QueueSnapshot, StatusSnapshot } from '../events.js';
+import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
+import type { PauseSituation } from '../overlays/pause-screen.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
 import { ChatAnalytics, type ChatAnalyticsSnapshot } from '../overlays/chat-analytics.js';
@@ -73,6 +74,11 @@ export class OverlayRuntime {
   private lastValidEarningsCard: ChatEarningsCard | null = null;
   private currentStreamer: StreamerConfig | null = null;
   private currentMusic: { name: string; paused: boolean } | null = null;
+  private streamState: StreamState = 'idle';
+  private pauseSituation: PauseSituation | null = null;
+  private mediaPlaying = false;
+  private sessionStartedAtMs: number | null = null;
+  private activeTitle = '';
   private readonly analytics = new ChatAnalytics();
 
   constructor(deps: OverlayRuntimeDeps) {
@@ -146,6 +152,21 @@ export class OverlayRuntime {
     this.previewEngine?.setStreamer(info);
   }
 
+  setStreamContext(next: {
+    streamState?: StreamState;
+    pauseSituation?: PauseSituation | null;
+    mediaPlaying?: boolean;
+    sessionStartedAtMs?: number | null;
+    title?: string;
+  }): void {
+    if (next.streamState !== undefined) this.streamState = next.streamState;
+    if (next.pauseSituation !== undefined) this.pauseSituation = next.pauseSituation;
+    if (next.mediaPlaying !== undefined) this.mediaPlaying = next.mediaPlaying;
+    if (next.sessionStartedAtMs !== undefined) this.sessionStartedAtMs = next.sessionStartedAtMs;
+    if (next.title !== undefined) this.activeTitle = next.title;
+    this.chatEngine?.setStreamContext(next);
+  }
+
   setMediaCountdown(durationSeconds: number | null, offsetSeconds = 0): void {
     this.chatEngine?.setMediaCountdown(durationSeconds, offsetSeconds);
   }
@@ -206,6 +227,13 @@ export class OverlayRuntime {
     engine.setQueue(this.queueInput());
     engine.setViewers(this.chat?.viewers ?? null);
     engine.setMusic(this.currentMusic);
+    engine.setStreamContext({
+      streamState: this.streamState,
+      pauseSituation: this.pauseSituation,
+      mediaPlaying: this.mediaPlaying,
+      sessionStartedAtMs: this.sessionStartedAtMs,
+      title: this.activeTitle,
+    });
     if (this.currentStreamer) {
       engine.setStreamer({
         name: this.currentStreamer.name,
@@ -448,6 +476,14 @@ export class OverlayRuntime {
       queue: this.queueInput(),
       viewers: this.chat?.viewers ?? null,
       music: this.currentMusic,
+      streamer: this.currentStreamer
+        ? { name: this.currentStreamer.name, tiktok: this.currentStreamer.tiktok, status: 'LIVE' }
+        : null,
+      title: this.activeTitle,
+      streamState: this.streamState,
+      pauseSituation: this.pauseSituation,
+      mediaPlaying: this.mediaPlaying,
+      sessionStartedAtMs: this.sessionStartedAtMs,
       logoImage: this.logoImage,
       earningsText: this.studioEarningsText(settings, sample),
       earningsCard: this.currentEarningsCard(),

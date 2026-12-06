@@ -19,6 +19,7 @@ export type AutomationNodeType =
   | 'action_screen'
   | 'action_overlay_scene'
   | 'action_overlay_media'
+  | 'action_overlay_layer'
   | 'action_send_chat'
   | 'action_telegram'
   | 'action_webhook'

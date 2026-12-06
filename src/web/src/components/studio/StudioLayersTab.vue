@@ -1,0 +1,733 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import ColorInput from '@/src/components/ColorInput.vue';
+import StudioGroup from '@/src/components/StudioGroup.vue';
+import ToggleField from '@/src/components/ToggleField.vue';
+import type {
+  OverlayLayer,
+  OverlayLayerKind,
+  OverlayLayerStats,
+  OverlayLayerVisibility,
+} from '@/src/api/types';
+import type { Section } from '@/src/overlay-studio';
+
+const LAYER_TEMPLATES: {
+  id: string;
+  label: string;
+  description: string;
+  build: () => Omit<OverlayLayer, 'id' | 'z_index'>;
+}[] = [
+  {
+    id: 'lower-third',
+    label: 'Lower Third Pro',
+    description: 'Edle Namens-/Titel-Karte unten links',
+    build: () => ({
+      name: 'Lower Third',
+      kind: 'card',
+      enabled: true,
+      locked: false,
+      visible_when: 'live',
+      x: 4,
+      y: 80,
+      width: 44,
+      height: 12,
+      opacity: 1,
+      text: '{{streamer}} · {{tiktok}}',
+      subtext: '{{title}}',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: '#0f172a@0.88',
+        bg_gradient_end: '#1e293b@0.88',
+        border_color: '#3b82f6@0.6',
+        border_width: 2,
+        border_radius: 10,
+        glow_color: '#3b82f6@0.35',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1@0.9',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 24,
+        subtext_size: 16,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'slide_left', enter_ms: 300, loop: 'none' },
+    }),
+  },
+  {
+    id: 'coin-goal',
+    label: 'Coin-Goal Balken',
+    description: 'Fortschrittsbalken live an Einnahmen-Coins gekoppelt',
+    build: () => ({
+      name: 'Coin-Ziel',
+      kind: 'progress_bar',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 54,
+      y: 4,
+      width: 42,
+      height: 12,
+      opacity: 1,
+      text: 'Tagesziel',
+      subtext: 'Live-Zuschauer: {{viewers}} · {{money}}',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: '#0b1018@0.84',
+        bg_gradient_end: '',
+        border_color: '#3b82f6@0.5',
+        border_width: 1,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#94a3b8@0.95',
+        accent_color: '#22c55e',
+        track_color: '#ffffff@0.15',
+        font_size: 20,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+    }),
+  },
+  {
+    id: 'live-ticker',
+    label: 'News-/Queue-Ticker',
+    description: 'Durchlaufender Info-Balken unten',
+    build: () => ({
+      name: 'Stream-Ticker',
+      kind: 'ticker',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 0,
+      y: 94,
+      width: 100,
+      height: 6,
+      opacity: 0.96,
+      text: 'LIVE: {{streamer}} · Aktuell: {{queue_current}} · Als Nächstes: {{queue_next}} · Musik: {{music}}',
+      subtext: '',
+      speed: 85,
+      separator: '   ◆   ',
+      goal_source: 'manual',
+      goal_target: 100,
+      goal_value: 0,
+      goal_unit: 'Pts',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: '#090d14@0.88',
+        bg_gradient_end: '#111827@0.88',
+        border_color: '#3b82f6@0.4',
+        border_width: 1,
+        border_radius: 0,
+        glow_color: '',
+        text_color: '#f8fafc',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 20,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'slide_up', enter_ms: 250, loop: 'none' },
+    }),
+  },
+  {
+    id: 'pause-hud',
+    label: 'Pause-HUD Karte',
+    description: 'Nur während Pause sichtbar (zeigt Song & Nächster)',
+    build: () => ({
+      name: 'Pause-Info',
+      kind: 'card',
+      enabled: true,
+      locked: false,
+      visible_when: 'paused',
+      x: 24,
+      y: 74,
+      width: 52,
+      height: 14,
+      opacity: 1,
+      text: 'Kurze Pause · Musik: {{music}}',
+      subtext: 'Gleich geht es weiter mit: {{queue_current}}',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'manual',
+      goal_target: 100,
+      goal_value: 0,
+      goal_unit: '',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: '#0f172a@0.9',
+        bg_gradient_end: '#1e1b4b@0.88',
+        border_color: '#f59e0b@0.65',
+        border_width: 2,
+        border_radius: 12,
+        glow_color: '#f59e0b@0.35',
+        text_color: '#ffffff',
+        subtext_color: '#fde68a',
+        accent_color: '#f59e0b',
+        track_color: '#ffffff@0.14',
+        font_size: 22,
+        subtext_size: 15,
+        font_weight: 'bold',
+        align: 'center',
+        padding: 14,
+      },
+      animation: { enter: 'scale', enter_ms: 280, loop: 'glow' },
+    }),
+  },
+];
+
+const VARIABLES: { token: string; label: string }[] = [
+  { token: '{{streamer}}', label: 'Streamer' },
+  { token: '{{tiktok}}', label: 'Handle' },
+  { token: '{{title}}', label: 'Titel' },
+  { token: '{{viewers}}', label: 'Zuschauer' },
+  { token: '{{coins}}', label: 'Coins' },
+  { token: '{{money}}', label: 'Umsatz' },
+  { token: '{{queue_current}}', label: 'Regie aktuell' },
+  { token: '{{queue_next}}', label: 'Regie nächster' },
+  { token: '{{music}}', label: 'Musik' },
+  { token: '{{time}}', label: 'Uhrzeit' },
+  { token: '{{state}}', label: 'Status' },
+  { token: '{{countdown}}', label: 'Timer' },
+];
+
+const VISIBILITY_OPTIONS: { value: OverlayLayerVisibility; label: string }[] = [
+  { value: 'always', label: 'Immer anzeigen' },
+  { value: 'live', label: 'Nur wenn Live' },
+  { value: 'paused', label: 'Nur während Pause' },
+  { value: 'manual_pause', label: 'Nur bei manueller Pause' },
+  { value: 'disconnect', label: 'Nur bei Verbindungsverlust' },
+  { value: 'offline', label: 'Nur wenn Streamer offline' },
+  { value: 'media_playing', label: 'Nur bei lokalem Video' },
+];
+
+const KIND_LABELS: Record<OverlayLayerKind, string> = {
+  card: 'Karte / Box',
+  text: 'Freitext / Variablen',
+  ticker: 'Lauftext (Ticker)',
+  progress_bar: 'Ziel-Balken (Goal)',
+  countdown: 'Timer / Countdown',
+};
+
+const props = defineProps<{
+  layers: OverlayLayer[];
+  selectedId: string | null;
+  selectedIds: string[];
+  layerStats: OverlayLayerStats | null;
+  panelId: string;
+  tabId: string;
+  groupOpen: (section: Section, name: string, fallbackIdx: number) => boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'setGroupOpen', section: Section, name: string, open: boolean): void;
+  (e: 'select', id: string, multi: boolean): void;
+  (e: 'addKind', kind: OverlayLayerKind): void;
+  (e: 'addTemplate', template: Omit<OverlayLayer, 'id' | 'z_index'>): void;
+  (e: 'duplicate', id: string): void;
+  (e: 'remove', id: string): void;
+  (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
+  (e: 'alignSelected', edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void;
+  (e: 'exportPack'): void;
+  (e: 'importPack', file: File): void;
+}>();
+
+const packInput = ref<HTMLInputElement | null>(null);
+
+const orderedLayers = computed(() =>
+  [...props.layers].sort((a, b) => b.z_index - a.z_index),
+);
+
+const selectedLayer = computed(
+  () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
+);
+
+function insertToken(token: string): void {
+  if (!selectedLayer.value) return;
+  const current = selectedLayer.value.text;
+  selectedLayer.value.text = current ? `${current} ${token}` : token;
+}
+
+function onPackFile(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) emit('importPack', file);
+}
+</script>
+
+<template>
+  <div
+    :id="panelId"
+    role="tabpanel"
+    :aria-labelledby="tabId"
+    tabindex="0"
+    class="studio-body"
+  >
+    <input
+      ref="packInput"
+      class="sr-only"
+      type="file"
+      accept="application/json,.json"
+      @change="onPackFile"
+    />
+
+    <div class="layers-pro-toolbar">
+      <div class="layers-pro-add">
+        <button type="button" class="btn btn-primary btn-sm" @click="$emit('addKind', 'card')">
+          + Karte
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'text')">
+          + Text
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'progress_bar')">
+          + Goal
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'ticker')">
+          + Ticker
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'countdown')">
+          + Timer
+        </button>
+      </div>
+      <div class="layers-pro-pack">
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('exportPack')">
+          Pack-Export
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="packInput?.click()">
+          Pack-Import
+        </button>
+      </div>
+    </div>
+
+    <div class="layers-pro-presets">
+      <span class="muted small">Vorlagen:</span>
+      <button
+        v-for="tpl in LAYER_TEMPLATES"
+        :key="tpl.id"
+        type="button"
+        class="chip"
+        :title="tpl.description"
+        @click="$emit('addTemplate', tpl.build())"
+      >
+        + {{ tpl.label }}
+      </button>
+    </div>
+
+    <p v-if="layerStats" class="field-hint mono">
+      Engine: {{ layerStats.activeLayers }} aktiv · {{ layerStats.cachedLayers }} aus Cache ·
+      {{ layerStats.lastRenderMs.toFixed(2) }} ms/Frame (Zero-Browser Skia)
+    </p>
+
+    <div v-if="orderedLayers.length === 0" class="layers-pro-empty">
+      <p class="muted">
+        Noch keine Pro-Ebenen angelegt. Füge oben ein Widget oder eine Starter-Vorlage hinzu und
+        platziere sie direkt per Drag &amp; Drop auf der Vorschau.
+      </p>
+    </div>
+
+    <div v-else class="layers-stack" role="list" aria-label="Ebenen-Reihenfolge">
+      <div
+        v-for="layer in orderedLayers"
+        :key="layer.id"
+        role="listitem"
+        class="layers-stack-row"
+        :class="{
+          'is-selected': selectedId === layer.id || selectedIds.includes(layer.id),
+          'is-disabled': !layer.enabled,
+        }"
+        @click="$emit('select', layer.id, $event.shiftKey)"
+      >
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :title="layer.enabled ? 'Ausblenden' : 'Einblenden'"
+          @click.stop="layer.enabled = !layer.enabled"
+        >
+          {{ layer.enabled ? '👁' : '🚫' }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :title="layer.locked ? 'Entsperren' : 'Sperren'"
+          @click.stop="layer.locked = !layer.locked"
+        >
+          {{ layer.locked ? '🔒' : '🔓' }}
+        </button>
+        <div class="layers-stack-meta">
+          <strong>{{ layer.name }}</strong>
+          <span class="muted small">
+            {{ KIND_LABELS[layer.kind] }} · z={{ layer.z_index }}
+            <template v-if="layer.visible_when !== 'always'"> · {{ layer.visible_when }}</template>
+          </span>
+        </div>
+        <div class="layers-stack-actions">
+          <button type="button" class="btn btn-ghost btn-sm" title="Nach vorn" @click.stop="$emit('moveZ', layer.id, 'up')">
+            ↑
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" title="Nach hinten" @click.stop="$emit('moveZ', layer.id, 'down')">
+            ↓
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" title="Duplizieren" @click.stop="$emit('duplicate', layer.id)">
+            ⧉
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" title="Löschen" @click.stop="$emit('remove', layer.id)">
+            ✕
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="selectedIds.length > 0 || selectedLayer" class="layers-align-bar">
+      <span class="muted small">
+        Ausrichten{{ selectedIds.length > 1 ? ` (${selectedIds.length} Ebenen)` : '' }}:
+      </span>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'left')">Links</button>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'center_x')">Mitte X</button>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'right')">Rechts</button>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'top')">Oben</button>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'center_y')">Mitte Y</button>
+      <button type="button" class="btn btn-ghost btn-sm" @click="$emit('alignSelected', 'bottom')">Unten</button>
+    </div>
+
+    <template v-if="selectedLayer">
+      <StudioGroup
+        title="Ebene & Inhalt"
+        :open="groupOpen('layers', 'content', 0)"
+        @update:open="$emit('setGroupOpen', 'layers', 'content', $event)"
+      >
+        <div class="studio-grid">
+          <div class="field">
+            <label for="layer-name">Ebenen-Name</label>
+            <input id="layer-name" v-model="selectedLayer.name" type="text" maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="layer-kind">Typ</label>
+            <select id="layer-kind" v-model="selectedLayer.kind">
+              <option v-for="(label, value) in KIND_LABELS" :key="value" :value="value">
+                {{ label }}
+              </option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-visible-when">Sichtbarkeit (Regel)</label>
+            <select id="layer-visible-when" v-model="selectedLayer.visible_when">
+              <option v-for="opt in VISIBILITY_OPTIONS" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-id-ro">ID (für Automationen/API)</label>
+            <input id="layer-id-ro" :value="selectedLayer.id" type="text" readonly class="mono" />
+          </div>
+        </div>
+
+        <ToggleField v-model="selectedLayer.enabled" label="Ebene aktiviert" />
+        <ToggleField v-model="selectedLayer.locked" label="Position auf Vorschau sperren" />
+
+        <div class="field">
+          <label for="layer-text">Haupttext / Label</label>
+          <textarea id="layer-text" v-model="selectedLayer.text" rows="2" maxlength="1000"></textarea>
+          <div class="layers-token-bar">
+            <button
+              v-for="v in VARIABLES"
+              :key="v.token"
+              type="button"
+              class="chip"
+              :title="`${v.token} einfügen`"
+              @click="insertToken(v.token)"
+            >
+              {{ v.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="layer-subtext">Untertext (optional)</label>
+          <input id="layer-subtext" v-model="selectedLayer.subtext" type="text" maxlength="500" />
+        </div>
+      </StudioGroup>
+
+      <StudioGroup
+        v-if="selectedLayer.kind === 'progress_bar' || selectedLayer.kind === 'ticker' || selectedLayer.kind === 'countdown'"
+        title="Widget-Einstellungen"
+        :open="groupOpen('layers', 'widget', 1)"
+        @update:open="$emit('setGroupOpen', 'layers', 'widget', $event)"
+      >
+        <div v-if="selectedLayer.kind === 'progress_bar'" class="studio-grid">
+          <div class="field">
+            <label for="layer-goal-source">Datenquelle</label>
+            <select id="layer-goal-source" v-model="selectedLayer.goal_source">
+              <option value="coins">Live Coins (Einnahmen)</option>
+              <option value="viewers">Live Zuschauer</option>
+              <option value="manual">Manueller Zähler</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-goal-target">Zielwert</label>
+            <input id="layer-goal-target" v-model.number="selectedLayer.goal_target" type="number" min="1" />
+          </div>
+          <div v-if="selectedLayer.goal_source === 'manual'" class="field">
+            <label for="layer-goal-val">Aktueller Stand</label>
+            <input id="layer-goal-val" v-model.number="selectedLayer.goal_value" type="number" min="0" />
+          </div>
+          <div class="field">
+            <label for="layer-goal-unit">Einheit</label>
+            <input id="layer-goal-unit" v-model="selectedLayer.goal_unit" type="text" maxlength="32" />
+          </div>
+          <ToggleField v-model="selectedLayer.show_percent" label="Prozent anzeigen" />
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'ticker'" class="studio-grid">
+          <div class="field">
+            <label for="layer-ticker-speed">Geschwindigkeit (px/s)</label>
+            <input id="layer-ticker-speed" v-model.number="selectedLayer.speed" type="number" min="10" max="800" />
+          </div>
+          <div class="field">
+            <label for="layer-ticker-sep">Trennzeichen</label>
+            <input id="layer-ticker-sep" v-model="selectedLayer.separator" type="text" maxlength="40" />
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'countdown'" class="studio-grid">
+          <div class="field">
+            <label for="layer-cd-mode">Timer-Modus</label>
+            <select id="layer-cd-mode" v-model="selectedLayer.countdown_mode">
+              <option value="duration">Countdown (Sekunden)</option>
+              <option value="until">Bis Uhrzeit (HH:MM)</option>
+              <option value="session_uptime">Stream-Laufzeit</option>
+            </select>
+          </div>
+          <div v-if="selectedLayer.countdown_mode === 'duration'" class="field">
+            <label for="layer-cd-sec">Dauer (Sekunden)</label>
+            <input id="layer-cd-sec" v-model.number="selectedLayer.countdown_seconds" type="number" min="0" max="86400" />
+          </div>
+          <div v-if="selectedLayer.countdown_mode === 'until'" class="field">
+            <label for="layer-cd-until">Zielzeit (HH:MM oder ISO)</label>
+            <input id="layer-cd-until" v-model="selectedLayer.countdown_until" type="text" placeholder="22:00" />
+          </div>
+        </div>
+      </StudioGroup>
+
+      <StudioGroup
+        title="Geometrie & Design"
+        :open="groupOpen('layers', 'design', 2)"
+        @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
+      >
+        <div class="studio-grid">
+          <div class="field">
+            <label for="layer-x">X (%)</label>
+            <input id="layer-x" v-model.number="selectedLayer.x" type="number" min="0" max="100" step="0.5" />
+          </div>
+          <div class="field">
+            <label for="layer-y">Y (%)</label>
+            <input id="layer-y" v-model.number="selectedLayer.y" type="number" min="0" max="100" step="0.5" />
+          </div>
+          <div class="field">
+            <label for="layer-w">Breite (%)</label>
+            <input id="layer-w" v-model.number="selectedLayer.width" type="number" min="2" max="100" step="0.5" />
+          </div>
+          <div class="field">
+            <label for="layer-h">Höhe (%)</label>
+            <input id="layer-h" v-model.number="selectedLayer.height" type="number" min="2" max="100" step="0.5" />
+          </div>
+          <div class="field">
+            <label for="layer-opacity">Deckkraft</label>
+            <input id="layer-opacity" v-model.number="selectedLayer.opacity" type="number" min="0" max="1" step="0.05" />
+          </div>
+          <div class="field">
+            <label for="layer-radius">Eckenradius (px)</label>
+            <input id="layer-radius" v-model.number="selectedLayer.style.border_radius" type="number" min="0" max="200" />
+          </div>
+          <div class="field">
+            <label for="layer-font-size">Schriftgröße (px)</label>
+            <input id="layer-font-size" v-model.number="selectedLayer.style.font_size" type="number" min="8" max="160" />
+          </div>
+          <div class="field">
+            <label for="layer-sub-size">Untertext (px)</label>
+            <input id="layer-sub-size" v-model.number="selectedLayer.style.subtext_size" type="number" min="8" max="120" />
+          </div>
+          <div class="field">
+            <label for="layer-align">Ausrichtung</label>
+            <select id="layer-align" v-model="selectedLayer.style.align">
+              <option value="left">Links</option>
+              <option value="center">Zentriert</option>
+              <option value="right">Rechts</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-border-w">Rahmen (px)</label>
+            <input id="layer-border-w" v-model.number="selectedLayer.style.border_width" type="number" min="0" max="20" />
+          </div>
+          <div class="field">
+            <label for="layer-bg-color">Hintergrundfarbe</label>
+            <ColorInput id="layer-bg-color" v-model="selectedLayer.style.bg_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-grad-end">Verlauf-Endfarbe</label>
+            <ColorInput id="layer-grad-end" v-model="selectedLayer.style.bg_gradient_end" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-text-color">Textfarbe</label>
+            <ColorInput id="layer-text-color" v-model="selectedLayer.style.text_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-accent-color">Akzentfarbe</label>
+            <ColorInput id="layer-accent-color" v-model="selectedLayer.style.accent_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-border-color">Rahmenfarbe</label>
+            <ColorInput id="layer-border-color" v-model="selectedLayer.style.border_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-glow-color">Glow-Farbe</label>
+            <ColorInput id="layer-glow-color" v-model="selectedLayer.style.glow_color" alpha />
+          </div>
+        </div>
+      </StudioGroup>
+
+      <StudioGroup
+        title="Animation"
+        :open="groupOpen('layers', 'animation', 3)"
+        @update:open="$emit('setGroupOpen', 'layers', 'animation', $event)"
+      >
+        <div class="studio-grid">
+          <div class="field">
+            <label for="layer-enter">Einblend-Effekt</label>
+            <select id="layer-enter" v-model="selectedLayer.animation.enter">
+              <option value="none">Keiner</option>
+              <option value="fade">Einblenden (Fade)</option>
+              <option value="slide_left">Von links einschieben</option>
+              <option value="slide_right">Von rechts einschieben</option>
+              <option value="slide_up">Von unten hochfahren</option>
+              <option value="slide_down">Von oben herabfahren</option>
+              <option value="scale">Aufzoomen (Scale)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-enter-ms">Dauer (ms)</label>
+            <input id="layer-enter-ms" v-model.number="selectedLayer.animation.enter_ms" type="number" min="0" max="3000" step="50" />
+          </div>
+          <div class="field">
+            <label for="layer-loop">Dauer-Animation</label>
+            <select id="layer-loop" v-model="selectedLayer.animation.loop">
+              <option value="none">Keine</option>
+              <option value="pulse">Sanftes Pulsieren</option>
+              <option value="glow">Atmender Glow</option>
+            </select>
+          </div>
+        </div>
+      </StudioGroup>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.layers-pro-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.layers-pro-add,
+.layers-pro-pack,
+.layers-pro-presets,
+.layers-token-bar,
+.layers-align-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.layers-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.layers-stack-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control, 3px);
+  background: var(--surface-2, var(--bg));
+  cursor: pointer;
+}
+
+.layers-stack-row.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.layers-stack-row.is-disabled {
+  opacity: 0.55;
+}
+
+.layers-stack-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.layers-stack-meta strong {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layers-stack-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.layers-pro-empty {
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control, 3px);
+}
+</style>
