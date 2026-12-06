@@ -14,17 +14,33 @@ import { StreamerOfflineError } from '../src/utils/errors.js';
 
 const logger = pino({ level: 'silent' });
 
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
+let nextPortCursor = 18000 + ((process.pid * 40) % 8000);
+
+function tryListen(port: number): Promise<ReturnType<typeof createServer> | null> {
+  return new Promise((resolve) => {
     const srv = createServer();
     srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
+    srv.once('error', () => resolve(null));
+    srv.listen(port, '127.0.0.1', () => resolve(srv));
   });
+}
+
+async function getFreePort(): Promise<number> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const base = nextPortCursor;
+    nextPortCursor = nextPortCursor >= 29990 ? 18000 : nextPortCursor + 2;
+    const s1 = await tryListen(base);
+    if (!s1) continue;
+    const s2 = await tryListen(base + 1);
+    if (!s2) {
+      await new Promise<void>((r) => s1.close(() => r()));
+      continue;
+    }
+    await new Promise<void>((r) => s2.close(() => r()));
+    await new Promise<void>((r) => s1.close(() => r()));
+    return base;
+  }
+  throw new Error('Could not find free contiguous port pair for Supervisor integration test');
 }
 
 function fakeScripts(dir: string): { ffmpeg: string; ytdlp: string } {
