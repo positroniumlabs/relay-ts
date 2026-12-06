@@ -285,13 +285,14 @@ export async function applySupervisorSettings(
   if (diff.videoEncodeChanged && host.sourceSession.running && host.sourceSession.resolved) {
     const formatChanged =
       previous.video.resolution !== next.video.resolution || previous.video.fps !== next.video.fps;
+    const targetStreamer = host.activeStreamer ?? host.sourceSession.currentStreamer;
     const reencoding =
-      host.activeStreamer?.video_mode === 'reencode' || !host.sourceSession.resolved.isH264;
+      targetStreamer?.video_mode === 'reencode' || !host.sourceSession.resolved.isH264;
     const resolved = host.sourceSession.resolved;
-    if ((reencoding || formatChanged) && host.activeStreamer && resolved) {
+    if ((reencoding || formatChanged) && targetStreamer && resolved) {
       await host.sourceSession.stop();
       const timestampOffset = host.sourceSession.nextOffset();
-      host.sourceSession.start(host.activeStreamer, resolved, reencoding, timestampOffset);
+      host.sourceSession.start(targetStreamer, resolved, reencoding, timestampOffset);
       host.sourceSession.markProducerStarted(timestampOffset);
       host.markSinkGrace();
       host.applyConfiguredDelay();

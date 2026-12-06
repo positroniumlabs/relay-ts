@@ -25,6 +25,7 @@ function setup() {
     start: vi.fn(),
     stop: vi.fn(async () => undefined),
     stats: vi.fn(() => ({ pid: 1 })),
+    updateSettings: vi.fn(),
   };
   const resolver = { resolve: vi.fn(async () => stream) };
   const session = new SourceSession({
@@ -145,5 +146,14 @@ describe('source session', () => {
     session.markProducerStarted(26.6);
     vi.advanceTimersByTime(2_000);
     expect(session.nextOffset()).toBeGreaterThanOrEqual(26.8);
+  });
+
+  it('forwards updateSettings to the underlying TikTokSource so resolution/fps changes apply immediately', () => {
+    const { session, source } = setup();
+    const updated = structuredClone(DEFAULT_SETTINGS);
+    updated.video.resolution = '1920x1080';
+    updated.video.fps = 30;
+    session.updateSettings(updated);
+    expect(source.updateSettings).toHaveBeenCalledWith(updated);
   });
 });

@@ -46,6 +46,7 @@ export class SourceSession {
 
   updateSettings(settings: Settings): void {
     this.settings = settings;
+    this.source.updateSettings(settings);
   }
 
   get running(): boolean {
