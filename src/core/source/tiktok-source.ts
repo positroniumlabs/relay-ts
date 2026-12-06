@@ -19,6 +19,7 @@ export interface TikTokSourceOptions {
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
   onCodecProblem?: (line: string) => void;
+  onSourceDimensions?: (width: number, height: number) => void;
 }
 
 const CODEC_PROBLEMS = [
@@ -117,6 +118,7 @@ export class TikTokSource {
       timestampOffset,
       seekSeconds,
     });
+    let reportedDimensions = false;
     const process = new ManagedProcess({
       name: `source-${streamer.id}`,
       command: this.options.media.ffmpegBin,
@@ -127,6 +129,17 @@ export class TikTokSource {
         if (streamType === 'stdout') {
           this.progress.push(line);
           return;
+        }
+        if (!reportedDimensions && /^\s*Stream #0:\d+.*Video:/.test(line)) {
+          const dimMatch = /\b(\d{2,5})x(\d{2,5})\b/.exec(line);
+          if (dimMatch) {
+            const w = Number(dimMatch[1]);
+            const h = Number(dimMatch[2]);
+            if (w > 0 && h > 0) {
+              reportedDimensions = true;
+              this.options.onSourceDimensions?.(w, h);
+            }
+          }
         }
         const lower = line.toLowerCase();
         if (CODEC_PROBLEMS.some((needle) => lower.includes(needle))) {

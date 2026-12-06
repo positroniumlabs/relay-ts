@@ -319,4 +319,87 @@ describe('CompositorEngine', () => {
     expect(rightShifted[32 * width + 0]).toBe(16);
     expect(rightShifted[32 * width + 96]).toBe(200);
   });
+
+  it('expands detectedRegion back to full 16:9 frame when outer margins light up after a dark intro', () => {
+    const width = 128;
+    const height = 64;
+    const ySize = width * height;
+    const uvSize = ySize >> 2;
+    const frameSize = ySize + uvSize * 2;
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 15,
+      logger,
+      autoTick: false,
+      layout: { enabled: true, scale: 90, position_x: 50, position_y: 50 },
+    });
+    const videoOut: Buffer[] = [];
+    const videoStream = new PassThrough();
+    videoStream.on('data', (c: Buffer) => videoOut.push(c));
+    compositor.attachSink(videoStream, new PassThrough());
+
+    // Frame 1: dark cinema intro with only center logo bright [32..95]
+    const darkIntro = Buffer.alloc(frameSize, 16);
+    darkIntro.fill(128, ySize);
+    for (let y = 0; y < height; y += 1) {
+      darkIntro.fill(180, y * width + 32, y * width + 96);
+    }
+    compositor.pushVideoBytes(darkIntro, 1000);
+    compositor.tickVideo(1033);
+
+    // Frame 2: full-width 16:9 content across all columns [0..127]
+    const full16x9 = Buffer.alloc(frameSize, 210);
+    full16x9.fill(128, ySize);
+    compositor.pushVideoBytes(full16x9, 1066);
+    compositor.tickVideo(1100);
+
+    const out = videoOut[1]!;
+    // With full-frame 90% scaling centered on 128px, x=12 is inside [7..120] and must NOT be cropped black!
+    expect(out[32 * width + 12]).toBe(210);
+    expect(out[32 * width + 115]).toBe(210);
+  });
+
+  it('uses explicit 16:9 setSourceDimensions so dark edges on frame 1 never crop landscape streams', () => {
+    const width = 128;
+    const height = 64;
+    const ySize = width * height;
+    const uvSize = ySize >> 2;
+    const frameSize = ySize + uvSize * 2;
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 15,
+      logger,
+      autoTick: false,
+      layout: { enabled: true, scale: 90, position_x: 50, position_y: 50 },
+    });
+    compositor.setSourceDimensions(1280, 640);
+    const active = compositor.getActiveVideoRect();
+    expect(active.w).toBeGreaterThanOrEqual(112);
+
+    const videoOut: Buffer[] = [];
+    const videoStream = new PassThrough();
+    videoStream.on('data', (c: Buffer) => videoOut.push(c));
+    compositor.attachSink(videoStream, new PassThrough());
+
+    // Even if frame 1 has dark borders except center, frame 2 keeps full-frame layout
+    const f1 = Buffer.alloc(frameSize, 16);
+    f1.fill(128, ySize);
+    for (let y = 0; y < height; y += 1) f1.fill(180, y * width + 32, y * width + 96);
+    compositor.pushVideoBytes(f1, 1000);
+    compositor.tickVideo(1033);
+
+    const f2 = Buffer.alloc(frameSize, 210);
+    f2.fill(128, ySize);
+    compositor.pushVideoBytes(f2, 1066);
+    compositor.tickVideo(1100);
+    expect(videoOut[1]![32 * width + 12]).toBe(210);
+  });
 });

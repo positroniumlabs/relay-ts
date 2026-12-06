@@ -15,12 +15,12 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 const parts = computed(() => {
   const raw = props.modelValue.trim();
   const at = raw.lastIndexOf('@');
-  const base = at > 0 ? raw.slice(0, at) : raw;
-  const value = at > 0 ? Number(raw.slice(at + 1)) : 1;
+  const base = (at >= 0 ? raw.slice(0, at) : raw).trim() || '#000000';
+  const value = at >= 0 ? Number(raw.slice(at + 1)) : 1;
   return {
     base,
     alpha: Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1,
-    hasAlpha: at > 0,
+    hasAlpha: at >= 0,
   };
 });
 

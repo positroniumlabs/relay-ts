@@ -209,6 +209,7 @@ export async function createSupervisorSubsystems(
     redact: host.deps.redact,
     onExit: (code, signal) => host.handleSourceExit(code, signal),
     onCodecProblem: (line) => host.handleCodecProblem(line),
+    onSourceDimensions: (w, h) => compositor.setSourceDimensions(w, h),
   });
   let sinkRef: YouTubeSink | null = null;
   const sourceSession = new SourceSession({

@@ -26,7 +26,7 @@ const LAYER_TEMPLATES: {
       kind: 'card',
       enabled: true,
       locked: false,
-      visible_when: 'live',
+      visible_when: 'always',
       x: 4,
       y: 80,
       width: 44,

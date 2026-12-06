@@ -142,6 +142,7 @@ export class CompositorEngine {
     position_y: 50,
   };
   private detectedRegion: { x: number; y: number; w: number; h: number } | null = null;
+  private detectedRegionLockedBySource = false;
   private layoutPlan: VideoLayoutPlan | null = null;
   private layoutVersion = 0;
   private lastTransformedSrc: Buffer | null = null;
@@ -230,6 +231,25 @@ export class CompositorEngine {
 
   setVideoLayout(layout: CompositorVideoLayout): void {
     this.currentLayout = { ...layout };
+    this.rebuildLayoutPlan();
+  }
+
+  /**
+   * Sets the native decoded source dimensions (from ffmpeg stderr) so landscape 16:9 streams
+   * are never mistakenly cropped on dark intro scenes while portrait 9:16 streams know their
+   * exact centered pillarbox bounds immediately.
+   */
+  setSourceDimensions(srcWidth: number, srcHeight: number): void {
+    if (!Number.isFinite(srcWidth) || !Number.isFinite(srcHeight) || srcWidth <= 0 || srcHeight <= 0) {
+      return;
+    }
+    const scale = Math.min(this.width / srcWidth, this.height / srcHeight);
+    const fitW = Math.max(2, Math.min(this.width, Math.round((srcWidth * scale) / 2) * 2));
+    const fitH = Math.max(2, Math.min(this.height, Math.round((srcHeight * scale) / 2) * 2));
+    const padX = Math.max(0, Math.round((this.width - fitW) / 2) & ~1);
+    const padY = Math.max(0, Math.round((this.height - fitH) / 2) & ~1);
+    this.detectedRegion = { x: padX, y: padY, w: fitW, h: fitH };
+    this.detectedRegionLockedBySource = true;
     this.rebuildLayoutPlan();
   }
 
@@ -391,6 +411,49 @@ export class CompositorEngine {
     };
   }
 
+  private hasOuterContent(
+    frame: Buffer,
+    region: { x: number; y: number; w: number; h: number },
+  ): boolean {
+    const w = this.width;
+    const h = this.height;
+    const threshold = 28;
+    const rows = [0.15, 0.5, 0.85].map((r) => Math.min(h - 1, Math.floor(h * r)));
+    const cols = [0.15, 0.5, 0.85].map((c) => Math.min(w - 1, Math.floor(w * c)));
+
+    if (region.x >= 16) {
+      const xA = 8;
+      const xB = Math.max(8, region.x - 10);
+      for (const r of rows) {
+        if (frame[r * w + xA]! > threshold || frame[r * w + xB]! > threshold) return true;
+      }
+    }
+    const rightEdge = region.x + region.w;
+    if (w - rightEdge >= 16) {
+      const xA = w - 9;
+      const xB = Math.min(w - 1, rightEdge + 10);
+      for (const r of rows) {
+        if (frame[r * w + xA]! > threshold || frame[r * w + xB]! > threshold) return true;
+      }
+    }
+    if (region.y >= 16) {
+      const yA = 8;
+      const yB = Math.max(8, region.y - 10);
+      for (const c of cols) {
+        if (frame[yA * w + c]! > threshold || frame[yB * w + c]! > threshold) return true;
+      }
+    }
+    const bottomEdge = region.y + region.h;
+    if (h - bottomEdge >= 16) {
+      const yA = h - 9;
+      const yB = Math.min(h - 1, bottomEdge + 10);
+      for (const c of cols) {
+        if (frame[yA * w + c]! > threshold || frame[yB * w + c]! > threshold) return true;
+      }
+    }
+    return false;
+  }
+
   private applyVideoLayout(src: Buffer): Buffer {
     if (!this.detectedRegion) {
       const region = this.detectActiveContentRegion(src);
@@ -399,6 +462,18 @@ export class CompositorEngine {
         if (this.currentLayout.enabled) {
           this.rebuildLayoutPlan();
         }
+      }
+    } else if (
+      !this.detectedRegionLockedBySource &&
+      (this.detectedRegion.x > 0 ||
+        this.detectedRegion.y > 0 ||
+        this.detectedRegion.w < this.width ||
+        this.detectedRegion.h < this.height) &&
+      this.hasOuterContent(src, this.detectedRegion)
+    ) {
+      this.detectedRegion = { x: 0, y: 0, w: this.width, h: this.height };
+      if (this.currentLayout.enabled) {
+        this.rebuildLayoutPlan();
       }
     }
     const plan = this.layoutPlan;
@@ -587,6 +662,7 @@ export class CompositorEngine {
       this.latestFrame = null;
       this.delayedVideo.length = 0;
       this.detectedRegion = null;
+      this.detectedRegionLockedBySource = false;
       this.lastTransformedSrc = null;
       this.lastTransformedOut = null;
       this.lastNvSrc = null;
@@ -654,6 +730,7 @@ export class CompositorEngine {
     this.videoSource = socket;
     this.videoFill = 0;
     this.detectedRegion = null;
+    this.detectedRegionLockedBySource = false;
     this.rebuildLayoutPlan();
     this.clearLiveVideoQueue();
     this.awaitingFirstVideoFrame = true;
