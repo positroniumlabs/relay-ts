@@ -18,6 +18,8 @@ import type { SourceSession } from './source-session.js';
 import type { SinkController } from './sink-controller.js';
 import type { OutputFanout } from './output-fanout.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
+import type { OverlayMediaStore } from '../overlays/media-store.js';
+import { scaleMediaRenderWidth } from '../overlays/resolution-scale.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { PauseController } from './pause-controller.js';
 import type { Watchdog } from './watchdog.js';
@@ -113,6 +115,7 @@ export interface SettingsApplyHost {
   sinkController: SinkController;
   outputFanout: OutputFanout;
   overlays: OverlayManager;
+  overlayMediaStore?: OverlayMediaStore;
   overlayRuntime: OverlayRuntime;
   pauseController: PauseController;
   watchdog: Watchdog;
@@ -254,6 +257,16 @@ export async function applySupervisorSettings(
     }
   }
 
+  if (previous.video.resolution !== next.video.resolution && host.overlayMediaStore) {
+    for (const entry of host.overlayMediaStore.list()) {
+      const nextWidth = scaleMediaRenderWidth(entry, previous.video.resolution, next.video.resolution);
+      if (nextWidth !== entry.render_width) {
+        host.overlayMediaStore.update(entry.id, { render_width: nextWidth });
+      }
+    }
+    host.overlayRuntime.invalidateMedia();
+  }
+
   if (diff.videoEncodeChanged) {
     host.rebuildChatEngineLocked();
     needsSinkRestart = true;
@@ -270,13 +283,15 @@ export async function applySupervisorSettings(
   }
   if (needsSinkRestart && host.sinkController.running) await host.restartSinkLocked();
   if (diff.videoEncodeChanged && host.sourceSession.running && host.sourceSession.resolved) {
+    const formatChanged =
+      previous.video.resolution !== next.video.resolution || previous.video.fps !== next.video.fps;
     const reencoding =
       host.activeStreamer?.video_mode === 'reencode' || !host.sourceSession.resolved.isH264;
     const resolved = host.sourceSession.resolved;
-    if (reencoding && host.activeStreamer && resolved) {
+    if ((reencoding || formatChanged) && host.activeStreamer && resolved) {
       await host.sourceSession.stop();
       const timestampOffset = host.sourceSession.nextOffset();
-      host.sourceSession.start(host.activeStreamer, resolved, true, timestampOffset);
+      host.sourceSession.start(host.activeStreamer, resolved, reencoding, timestampOffset);
       host.sourceSession.markProducerStarted(timestampOffset);
       host.markSinkGrace();
       host.applyConfiguredDelay();

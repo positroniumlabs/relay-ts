@@ -353,8 +353,6 @@ export class CompositorEngine {
       );
     }
 
-    const halfSrcW = this.width >> 1;
-    const halfSrcH = this.height >> 1;
     const halfBoxX = srcBox.x >> 1;
     const halfBoxY = srcBox.y >> 1;
     const halfBoxW = Math.max(1, srcBox.w >> 1);
@@ -588,6 +586,12 @@ export class CompositorEngine {
       this.liveVideoQueue.length = 0;
       this.latestFrame = null;
       this.delayedVideo.length = 0;
+      this.detectedRegion = null;
+      this.lastTransformedSrc = null;
+      this.lastTransformedOut = null;
+      this.lastNvSrc = null;
+      this.lastNvOut = null;
+      this.rebuildLayoutPlan();
     }
     if (fpsChanged && this.options.autoTick !== false && this.videoTimer) {
       this.stopTickers();

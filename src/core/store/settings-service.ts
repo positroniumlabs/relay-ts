@@ -8,6 +8,7 @@ import {
 import { ValidationError } from '../../utils/errors.js';
 import { readYamlFile, writeYamlFile } from '../../utils/fs.js';
 import { deepMerge } from '../../utils/format.js';
+import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
 export type SanitizedSettings = Omit<
   Settings,
@@ -152,7 +153,26 @@ export class SettingsService {
       throw new ValidationError(`Ungültige Einstellungen: ${formatZodError(parsed.error)}`, parsed.error.issues);
     }
     const previous = this.current;
-    this.current = parsed.data;
+    let nextSettings = parsed.data;
+    if (previous.video.resolution !== nextSettings.video.resolution) {
+      const earningsGeometryUntouched =
+        !raw.earnings ||
+        ((raw.earnings.overlay_font_size === undefined ||
+          raw.earnings.overlay_font_size === previous.earnings.overlay_font_size) &&
+          (raw.earnings.overlay_margin === undefined ||
+            raw.earnings.overlay_margin === previous.earnings.overlay_margin) &&
+          (raw.earnings.overlay_offset_x === undefined ||
+            raw.earnings.overlay_offset_x === previous.earnings.overlay_offset_x) &&
+          (raw.earnings.overlay_offset_y === undefined ||
+            raw.earnings.overlay_offset_y === previous.earnings.overlay_offset_y));
+      nextSettings = SettingsSchema.parse(
+        rescaleSettingsForResolution(nextSettings, previous.video.resolution, nextSettings.video.resolution, {
+          scaleOverlays: !('overlays' in raw),
+          scaleEarningsOverlay: earningsGeometryUntouched,
+        }),
+      );
+    }
+    this.current = nextSettings;
     setGlobalStreamKeyOverride({
       enabled: this.current.streaming.global_key_enabled,
       key: this.current.streaming.global_youtube_key,

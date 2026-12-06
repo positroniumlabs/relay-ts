@@ -187,6 +187,10 @@ export class UnifiedOverlayEngine {
       this.height = h || 1080;
       this.canvas = createCanvas(this.width, this.height);
       this.ctx = this.canvas.getContext('2d');
+      this.cachedFrame = undefined;
+      this.crtCache = undefined;
+      this.lastTrackedVideoRectKey = '';
+      this.layerRenderer.clear();
     }
     const chatLayoutChanged =
       prevChat.enabled !== overlays.chat.enabled ||

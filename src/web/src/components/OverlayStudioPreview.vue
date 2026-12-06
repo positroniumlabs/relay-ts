@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   OverlayLayer,
   OverlayMediaEntry,
@@ -613,6 +613,13 @@ onMounted(() => {
   observer.observe(stage);
   measureStage();
 });
+
+watch(
+  () => props.resolution,
+  () => {
+    measureStage();
+  },
+);
 
 onBeforeUnmount(() => {
   observer?.disconnect();

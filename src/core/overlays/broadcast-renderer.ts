@@ -176,7 +176,7 @@ export function renderBroadcastOverlay(
   const showGoal = cfg.banner_show_goal !== false && Boolean(earnings?.goalAmount && earnings.goalAmount > 0 && earnings.net !== null);
   const showQueue = cfg.queue_enabled && queue.labels.length > 0;
 
-  const baseFont = Math.max(12, Math.min(36, cfg.font_size || 18));
+  const baseFont = Math.max(12, Math.min(48, cfg.font_size || 18));
   const smallFont = Math.max(11, Math.round(baseFont * 0.72));
   const statusFont =
     cfg.status_font_size && cfg.status_font_size > 0 ? cfg.status_font_size : smallFont;
@@ -300,7 +300,10 @@ export function renderBroadcastOverlay(
           : null
       : null;
   ctx.font = `600 ${musicFont}px ${font}`;
-  const musicMaxTextW = Math.min(width - margin * 2 - 48, 360);
+  const musicMaxTextW = Math.min(
+    width - margin * 2 - 48,
+    Math.max(360, Math.round(width * 0.28)),
+  );
   const musicLabel = musicInfo ? truncateText(ctx, musicInfo.name, musicMaxTextW) : '';
   const musicPillW = musicInfo
     ? Math.min(width - margin * 2, Math.round(ctx.measureText(`♪  ${musicLabel}`).width + 38))

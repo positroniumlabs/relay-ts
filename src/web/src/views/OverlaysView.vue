@@ -542,22 +542,24 @@ const activeConfig = computed<ChatOverlay | ClockOverlay | TextOverlay | Version
 });
 
 function geometryForSection(section: Section): OverlayGeometry | null {
+  const [resW, resH] = resolution.value.split('x').map(Number) as [number, number];
+  const broadcastMargin = Math.max(16, Math.round(Math.min(resW || 1280, resH || 720) * 0.022));
   if (section === 'status') {
     const c = chat.value;
     if (!c) return null;
-    const base = Math.max(12, Math.min(36, c.font_size || 18));
+    const base = Math.max(12, Math.min(48, c.font_size || 18));
     return {
       position: c.status_position ?? 'top-left',
       font_size: c.status_font_size && c.status_font_size > 0 ? c.status_font_size : Math.round(base * 0.72),
       offset_x: c.status_offset_x ?? 0,
       offset_y: c.status_offset_y ?? 0,
-      margin: 24,
+      margin: broadcastMargin,
     };
   }
   if (section === 'earnings_hud') {
     const c = chat.value;
     if (!c) return null;
-    const base = Math.max(12, Math.min(36, c.font_size || 18));
+    const base = Math.max(12, Math.min(48, c.font_size || 18));
     return {
       position: c.earnings_hud_position ?? 'top-right',
       font_size:
@@ -566,13 +568,13 @@ function geometryForSection(section: Section): OverlayGeometry | null {
           : Math.round(base * 0.72),
       offset_x: c.earnings_hud_offset_x ?? 0,
       offset_y: c.earnings_hud_offset_y ?? 0,
-      margin: 24,
+      margin: broadcastMargin,
     };
   }
   if (section === 'music') {
     const c = chat.value;
     if (!c) return null;
-    const base = Math.max(12, Math.min(36, c.font_size || 18));
+    const base = Math.max(12, Math.min(48, c.font_size || 18));
     return {
       position: c.music_position ?? 'top-right',
       font_size:
@@ -581,19 +583,19 @@ function geometryForSection(section: Section): OverlayGeometry | null {
           : Math.round(base * 0.72),
       offset_x: c.music_offset_x ?? 0,
       offset_y: c.music_offset_y ?? 54,
-      margin: 24,
+      margin: broadcastMargin,
     };
   }
   if (section === 'queue') {
     const c = chat.value;
     if (!c) return null;
-    const base = Math.max(12, Math.min(36, c.font_size || 18));
+    const base = Math.max(12, Math.min(48, c.font_size || 18));
     return {
       position: c.queue_position ?? 'bottom-right',
       font_size: c.queue_font_size > 0 ? c.queue_font_size : Math.round(base * 0.72),
       offset_x: c.queue_offset_x,
       offset_y: c.queue_offset_y,
-      margin: 24,
+      margin: broadcastMargin,
       width: c.queue_width ?? 0,
     };
   }
@@ -639,7 +641,7 @@ function geometryForSection(section: Section): OverlayGeometry | null {
       (config as ChatOverlay).layout_mode === 'ultra_clean');
   const autoW = isChat
     ? isBroadcast && width >= height
-      ? Math.max(200, Math.round((width - (height * 9) / 16) / 2 - 40))
+      ? Math.max(200, Math.floor((width - (height * 9) / 16) / 2) - broadcastMargin * 2)
       : Math.round(width * (width >= height ? 0.6 : 0.92))
     : undefined;
   const autoH = isChat
@@ -652,7 +654,7 @@ function geometryForSection(section: Section): OverlayGeometry | null {
     font_size: config.font_size,
     offset_x: config.offset_x,
     offset_y: config.offset_y,
-    margin: overlayMargin(config),
+    margin: isBroadcast ? broadcastMargin : overlayMargin(config),
     width: isChat ? ((config as ChatOverlay).panel_width > 0 ? (config as ChatOverlay).panel_width : autoW) : undefined,
     height: isChat ? ((config as ChatOverlay).panel_height > 0 ? (config as ChatOverlay).panel_height : autoH) : undefined,
   };
@@ -699,8 +701,9 @@ function overlayMargin(config: ChatOverlay | ClockOverlay | TextOverlay | Versio
 function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string, string> {
   const [width, height] = resolution.value.split('x').map(Number) as [number, number];
   const isLandscape = width >= height;
+  const broadcastMargin = Math.max(16, Math.round(Math.min(width, height) * 0.022));
   const pillarW = isLandscape
-    ? Math.max(200, Math.round((width - (height * 9) / 16) / 2 - 40))
+    ? Math.max(200, Math.floor((width - (height * 9) / 16) / 2) - broadcastMargin * 2)
     : Math.round(width * 0.92);
 
   let boxWidth: number;
