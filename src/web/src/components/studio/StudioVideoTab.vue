@@ -42,6 +42,7 @@ defineEmits<{
           min="50"
           max="400"
           step="1"
+          @input="videoLayout.enabled = true"
         />
         <p class="field-hint mono">{{ videoLayout.scale }} %</p>
       </div>
@@ -54,6 +55,7 @@ defineEmits<{
           min="0"
           max="100"
           step="1"
+          @input="videoLayout.enabled = true"
         />
         <p class="field-hint mono">{{ videoLayout.position_x }} %</p>
       </div>
@@ -66,6 +68,7 @@ defineEmits<{
           min="0"
           max="100"
           step="1"
+          @input="videoLayout.enabled = true"
         />
         <p class="field-hint mono">{{ videoLayout.position_y }} %</p>
       </div>
@@ -83,6 +86,9 @@ defineEmits<{
         <p class="field-hint">Nur für die Studio-Vorschau relevant.</p>
       </div>
     </div>
+    <p v-if="videoLayout.scale === 100" class="field-hint">
+      Hinweis: Bei 100 % füllt das Video volle Kante – zum freien Verschieben in X/Y zuerst über den Griff unten rechts oder den Regler skalieren (z. B. 80 % oder 120 %).
+    </p>
     <div class="actions">
       <button type="button" class="btn btn-ghost btn-sm" @click="$emit('reset')">
         100 % zentriert

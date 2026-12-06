@@ -233,7 +233,7 @@ export class CompositorEngine {
       return;
     }
 
-    const scale = Math.max(0.25, Math.min(3, layout.scale / 100));
+    const scale = Math.max(0.25, Math.min(4, layout.scale / 100));
     const posX = Math.max(0, Math.min(100, layout.position_x));
     const posY = Math.max(0, Math.min(100, layout.position_y));
     const scaledW = Math.max(2, Math.round((this.width * scale) / 2) * 2);

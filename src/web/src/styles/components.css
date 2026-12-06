@@ -2932,14 +2932,18 @@ select {
 }
 
 .studio-video-box {
+  z-index: 4;
   border-style: solid;
   background: var(--accent-soft);
+}
+
+.studio-video-box.is-inactive-layer {
+  z-index: 1;
 }
 
 .studio-video-box.is-disabled {
   border-color: var(--border);
   background: var(--surface-1);
-  cursor: default;
 }
 
 .studio-video-box .studio-drag-label {

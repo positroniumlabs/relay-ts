@@ -506,7 +506,12 @@ function startDrag(
 ): void {
   const canvas = canvasRef.value;
   if (!canvas || canvasWidth.value === 0) return;
-  if (target === 'video' && !props.videoLayout?.enabled) return;
+  if (target === 'video' && props.section !== 'video') {
+    emit('select-section', 'video');
+  }
+  if (target === 'video' && !props.videoLayout?.enabled) {
+    emit('video-patch', { enabled: true });
+  }
   if (item && item.section !== props.section) {
     emit('select-section', item.section);
   }
@@ -553,8 +558,9 @@ function nudgeOverlay(dx: number, dy: number): void {
 
 function nudgeVideo(dx: number, dy: number): void {
   const layout = props.videoLayout;
-  if (!layout || !layout.enabled) return;
+  if (!layout) return;
   emit('video-patch', {
+    enabled: true,
     position_x: Math.round(clamp(layout.position_x + dx, 0, 100)),
     position_y: Math.round(clamp(layout.position_y + dy, 0, 100)),
   });
@@ -774,9 +780,12 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          v-if="section === 'video' && videoLayout"
+          v-if="(section === 'video' || videoLayout?.enabled) && videoLayout"
           class="studio-drag-box studio-video-box"
-          :class="{ 'is-disabled': !videoLayout.enabled }"
+          :class="{
+            'is-disabled': !videoLayout.enabled,
+            'is-inactive-layer': section !== 'video',
+          }"
           :style="videoBoxStyle"
           role="group"
           tabindex="0"
@@ -788,10 +797,10 @@ onBeforeUnmount(() => {
           @keydown.down.prevent="nudgeVideo(0, 2)"
         >
           <span class="studio-drag-label">
-            Video · {{ videoLayout.enabled ? `${videoLayout.scale} %` : 'Vollbild' }}
+            Video · {{ videoLayout.enabled ? `${videoLayout.scale} %` : 'Vollbild (ziehen zum Aktivieren)' }}
           </span>
           <button
-            v-if="videoLayout.enabled"
+            v-if="section === 'video'"
             type="button"
             class="studio-resize-handle"
             aria-label="Video skalieren"
