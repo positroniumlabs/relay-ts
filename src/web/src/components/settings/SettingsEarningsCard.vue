@@ -4,6 +4,8 @@ import ToggleField from '@/src/components/ToggleField.vue';
 interface EarningsModel {
   enabled: boolean;
   source_url: string;
+  gift_source_url?: string;
+  gift_poll_interval?: number;
   interval: number;
   period: 'today' | '24h' | '7d' | '30d' | 'all';
   view: 'compact' | 'standard' | 'detailed';
@@ -71,6 +73,27 @@ defineEmits<{
         <div class="field">
           <label for="earnings-interval">Aktualisierungsintervall (Sekunden)</label>
           <input id="earnings-interval" v-model.number="earnings.interval" type="number" min="30" max="3600" />
+        </div>
+        <div class="field">
+          <label for="earnings-gift-url">Gift-Stream URL (optional)</label>
+          <input
+            id="earnings-gift-url"
+            v-model="earnings.gift_source_url"
+            type="url"
+            spellcheck="false"
+            placeholder="Leer = Quell-URL verwenden"
+          />
+          <p class="field-hint">Für TokTracker-Overview (recent_gifts) reicht die Quell-URL.</p>
+        </div>
+        <div class="field">
+          <label for="earnings-gift-interval">Gift-Feed-Intervall (Sekunden)</label>
+          <input
+            id="earnings-gift-interval"
+            v-model.number="earnings.gift_poll_interval"
+            type="number"
+            min="2"
+            max="120"
+          />
         </div>
         <div class="field">
           <label for="earnings-period">Zeitraum</label>

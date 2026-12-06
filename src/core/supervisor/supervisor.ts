@@ -68,6 +68,7 @@ import type { ChatMessage } from '../overlays/chat-service.js';
 import { OnlineMonitor } from '../online/monitor.js';
 import type { TikTokAccountStore } from '../account/tiktok-account-store.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
+import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { EarningsPeriod } from '../earnings/history.js';
 import type { PreviewAspect } from '../overlays/studio-preview.js';
 import { Watchdog } from './watchdog.js';
@@ -1371,6 +1372,56 @@ export class Supervisor {
 
   invalidateOverlayMedia(id?: string): void {
     this.overlayRuntime.invalidateMedia(id);
+  }
+
+  triggerGiftAlert(event: GiftAlertEvent): void {
+    this.overlayRuntime.triggerGiftAlert(event);
+    this.deps.bus.emit({ type: 'gift_alert', data: event });
+
+    const cfg = this.settings.overlays.gift_alerts;
+    const soundId = cfg?.soundboard_sound_id?.trim();
+    if (
+      cfg?.enabled &&
+      soundId &&
+      this.settings.soundboard.enabled &&
+      (event.is_test || event.coins >= cfg.min_coins)
+    ) {
+      void this.soundboardEngine.play(soundId, { target: 'sfx' }).catch((err) => {
+        this.deps.logger.debug({ err, soundId }, 'Gift-Alert Soundboard-Effekt konnte nicht abgespielt werden');
+      });
+    }
+  }
+
+  triggerTestGiftAlert(input?: {
+    streamer?: string;
+    user?: string;
+    gift?: string;
+    count?: number;
+    coins?: number;
+  }): GiftAlertEvent {
+    const active = this.activeStreamer;
+    const nowIso = new Date().toISOString();
+    const count = Math.max(1, Math.round(input?.count ?? 1));
+    const coins = Math.max(1, Math.round(input?.coins ?? 1000));
+    const event: GiftAlertEvent = {
+      id: `test-gift-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      streamer_username: input?.streamer?.replace(/^@/, '').trim() || active?.tiktok.replace(/^@/, '') || 'beispiel',
+      streamer_display_name: active?.name ?? 'Beispiel-Streamer',
+      user: input?.user?.replace(/^@/, '').trim() || 'MaxLive',
+      display_name: input?.user?.trim() || 'Max Live',
+      gift: input?.gift?.trim() || 'Galaxy',
+      gift_id: 7121,
+      gift_icon_url: null,
+      count,
+      combo_count: count,
+      diamond_count: Math.max(1, Math.round(coins / Math.max(1, count))),
+      coins,
+      group_id: null,
+      created_at: nowIso,
+      is_test: true,
+    };
+    this.triggerGiftAlert(event);
+    return event;
   }
 
   notifyStreamersChanged(): void {

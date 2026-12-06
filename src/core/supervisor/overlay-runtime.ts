@@ -23,6 +23,7 @@ import {
   type EarningsMonitor,
   type EarningsSnapshot,
 } from '../earnings/monitor.js';
+import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 
 export interface OverlayRuntimeDeps {
   settings: Settings;
@@ -125,6 +126,7 @@ export class OverlayRuntime {
 
   updateEarnings(snapshot: EarningsSnapshot | null): void {
     this.chatEngine?.setEarningsCard(this.buildEarningsCard(snapshot));
+    this.chatEngine?.setEarningsSnapshot(snapshot);
     this.chatEngine?.setEarningsText(
       snapshot
         ? formatEarningsOverlay(
@@ -198,6 +200,10 @@ export class OverlayRuntime {
     this.chatEngine?.stopTriggers();
   }
 
+  triggerGiftAlert(event: GiftAlertEvent): boolean {
+    return this.chatEngine?.triggerGiftAlert(event) ?? false;
+  }
+
   getMediaLiveState(): OverlayMediaLiveState {
     const entries = this.mediaStore?.list() ?? [];
     const active_pinned_ids = entries
@@ -228,6 +234,7 @@ export class OverlayRuntime {
       getVideoRect: this.getVideoRect,
     });
     engine.setEarningsCard(this.currentEarningsCard());
+    engine.setEarningsSnapshot(this.earnings.get());
     engine.setEarningsText(this.earningsOverlayText());
     engine.setQueue(this.queueInput());
     engine.setViewers(this.chat?.viewers ?? null);
@@ -492,6 +499,7 @@ export class OverlayRuntime {
       logoImage: this.logoImage,
       earningsText: this.studioEarningsText(settings, sample),
       earningsCard: this.currentEarningsCard(),
+      earnings: sample ? null : this.earnings.get(),
       maxDimension,
       videoAspect,
     });

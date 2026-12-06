@@ -13,7 +13,12 @@ import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
 import { drawCrtOverlay } from './crt-renderer.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
-import { computeAspectVideoRect, MultiLayerRenderer } from './layer-renderer.js';
+import { drawGiftAlertCard } from './gift-alert-renderer.js';
+import {
+  computeAspectVideoRect,
+  MultiLayerRenderer,
+  type LayerEarningsMetrics,
+} from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { StreamState } from '../events.js';
 
@@ -26,6 +31,7 @@ export interface StudioPreviewOptions {
   sample?: boolean;
   earningsText?: string;
   earningsCard?: ChatEarningsCard | null;
+  earnings?: LayerEarningsMetrics | null;
   chatMessages?: ChatMessage[];
   queue?: ChatQueueInput | null;
   viewers?: number | null;
@@ -315,11 +321,45 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       title: options.title,
       viewers: options.viewers,
       earningsCard: options.earningsCard,
+      earnings: options.earnings,
       queue: options.queue,
       music: options.music,
       videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,
+    });
+  }
+
+  if (overlays.gift_alerts?.enabled && sample) {
+    const now = Date.now();
+    drawGiftAlertCard(ctx, {
+      width,
+      height,
+      config: overlays.gift_alerts,
+      nowMs: now,
+      sample: true,
+      active: {
+        startedAtMs: now - 500,
+        endsAtMs: now + overlays.gift_alerts.duration_ms,
+        lastComboAtMs: now - 500,
+        event: {
+          id: 'studio-sample-gift',
+          streamer_username: options.streamer?.tiktok?.replace(/^@/, '') || 'beispiel',
+          streamer_display_name: options.streamer?.name || 'Beispiel-Streamer',
+          user: 'max_live',
+          display_name: 'Max Live',
+          gift: 'Galaxy',
+          gift_id: 7121,
+          gift_icon_url: null,
+          count: 1,
+          combo_count: 3,
+          diamond_count: 1000,
+          coins: 1000,
+          group_id: null,
+          created_at: new Date(now).toISOString(),
+          is_test: true,
+        },
+      },
     });
   }
 

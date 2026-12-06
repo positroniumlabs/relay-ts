@@ -4078,6 +4078,147 @@
                           }
                         }
                       },
+                      "gift_alerts": {
+                        "default": {
+                          "enabled": false,
+                          "min_coins": 1,
+                          "duration_ms": 4500,
+                          "combo_window_ms": 3000,
+                          "position": "top-right",
+                          "offset_x": 0,
+                          "offset_y": 80,
+                          "width": 440,
+                          "font_size": 22,
+                          "margin": 32,
+                          "bg_color": "rgba(15,23,42,0.92)",
+                          "border_color": "rgba(59,130,246,0.7)",
+                          "accent_color": "#f59e0b",
+                          "text_color": "#ffffff",
+                          "glow_color": "#3b82f6@0.55",
+                          "show_icon": true,
+                          "match_all_streamers": false,
+                          "animation": "slide_up",
+                          "template": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                          "soundboard_sound_id": ""
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "min_coins": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          },
+                          "duration_ms": {
+                            "default": 4500,
+                            "type": "integer",
+                            "minimum": 1000,
+                            "maximum": 30000
+                          },
+                          "combo_window_ms": {
+                            "default": 3000,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 15000
+                          },
+                          "position": {
+                            "default": "top-right",
+                            "type": "string",
+                            "enum": [
+                              "top-left",
+                              "top-right",
+                              "bottom-left",
+                              "bottom-right"
+                            ]
+                          },
+                          "offset_x": {
+                            "default": 0,
+                            "type": "integer",
+                            "minimum": -1920,
+                            "maximum": 1920
+                          },
+                          "offset_y": {
+                            "default": 80,
+                            "type": "integer",
+                            "minimum": -1080,
+                            "maximum": 1080
+                          },
+                          "width": {
+                            "default": 440,
+                            "type": "integer",
+                            "minimum": 200,
+                            "maximum": 1400
+                          },
+                          "font_size": {
+                            "default": 22,
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 72
+                          },
+                          "margin": {
+                            "default": 32,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 200
+                          },
+                          "bg_color": {
+                            "default": "rgba(15,23,42,0.92)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "border_color": {
+                            "default": "rgba(59,130,246,0.7)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "accent_color": {
+                            "default": "#f59e0b",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "text_color": {
+                            "default": "#ffffff",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "glow_color": {
+                            "default": "#3b82f6@0.55",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "show_icon": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "match_all_streamers": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "animation": {
+                            "default": "slide_up",
+                            "type": "string",
+                            "enum": [
+                              "fade",
+                              "slide_up",
+                              "scale"
+                            ]
+                          },
+                          "template": {
+                            "default": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "soundboard_sound_id": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        }
+                      },
                       "layers": {
                         "default": [],
                         "maxItems": 40,
@@ -4193,7 +4334,8 @@
                               "enum": [
                                 "manual",
                                 "coins",
-                                "viewers"
+                                "viewers",
+                                "gifts"
                               ]
                             },
                             "goal_target": {
@@ -4548,6 +4690,78 @@
               "image/png": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/gift-alert/test": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Test-Gift-Alert im Live-Overlay auslösen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "streamer": {
+                    "type": "string"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "gift": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "coins": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -6482,6 +6696,147 @@
                           }
                         }
                       },
+                      "gift_alerts": {
+                        "default": {
+                          "enabled": false,
+                          "min_coins": 1,
+                          "duration_ms": 4500,
+                          "combo_window_ms": 3000,
+                          "position": "top-right",
+                          "offset_x": 0,
+                          "offset_y": 80,
+                          "width": 440,
+                          "font_size": 22,
+                          "margin": 32,
+                          "bg_color": "rgba(15,23,42,0.92)",
+                          "border_color": "rgba(59,130,246,0.7)",
+                          "accent_color": "#f59e0b",
+                          "text_color": "#ffffff",
+                          "glow_color": "#3b82f6@0.55",
+                          "show_icon": true,
+                          "match_all_streamers": false,
+                          "animation": "slide_up",
+                          "template": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                          "soundboard_sound_id": ""
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "min_coins": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          },
+                          "duration_ms": {
+                            "default": 4500,
+                            "type": "integer",
+                            "minimum": 1000,
+                            "maximum": 30000
+                          },
+                          "combo_window_ms": {
+                            "default": 3000,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 15000
+                          },
+                          "position": {
+                            "default": "top-right",
+                            "type": "string",
+                            "enum": [
+                              "top-left",
+                              "top-right",
+                              "bottom-left",
+                              "bottom-right"
+                            ]
+                          },
+                          "offset_x": {
+                            "default": 0,
+                            "type": "integer",
+                            "minimum": -1920,
+                            "maximum": 1920
+                          },
+                          "offset_y": {
+                            "default": 80,
+                            "type": "integer",
+                            "minimum": -1080,
+                            "maximum": 1080
+                          },
+                          "width": {
+                            "default": 440,
+                            "type": "integer",
+                            "minimum": 200,
+                            "maximum": 1400
+                          },
+                          "font_size": {
+                            "default": 22,
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 72
+                          },
+                          "margin": {
+                            "default": 32,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 200
+                          },
+                          "bg_color": {
+                            "default": "rgba(15,23,42,0.92)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "border_color": {
+                            "default": "rgba(59,130,246,0.7)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "accent_color": {
+                            "default": "#f59e0b",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "text_color": {
+                            "default": "#ffffff",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "glow_color": {
+                            "default": "#3b82f6@0.55",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "show_icon": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "match_all_streamers": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "animation": {
+                            "default": "slide_up",
+                            "type": "string",
+                            "enum": [
+                              "fade",
+                              "slide_up",
+                              "scale"
+                            ]
+                          },
+                          "template": {
+                            "default": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "soundboard_sound_id": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        }
+                      },
                       "layers": {
                         "default": [],
                         "maxItems": 40,
@@ -6597,7 +6952,8 @@
                               "enum": [
                                 "manual",
                                 "coins",
-                                "viewers"
+                                "viewers",
+                                "gifts"
                               ]
                             },
                             "goal_target": {
@@ -7622,6 +7978,147 @@
                           }
                         }
                       },
+                      "gift_alerts": {
+                        "default": {
+                          "enabled": false,
+                          "min_coins": 1,
+                          "duration_ms": 4500,
+                          "combo_window_ms": 3000,
+                          "position": "top-right",
+                          "offset_x": 0,
+                          "offset_y": 80,
+                          "width": 440,
+                          "font_size": 22,
+                          "margin": 32,
+                          "bg_color": "rgba(15,23,42,0.92)",
+                          "border_color": "rgba(59,130,246,0.7)",
+                          "accent_color": "#f59e0b",
+                          "text_color": "#ffffff",
+                          "glow_color": "#3b82f6@0.55",
+                          "show_icon": true,
+                          "match_all_streamers": false,
+                          "animation": "slide_up",
+                          "template": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                          "soundboard_sound_id": ""
+                        },
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "min_coins": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          },
+                          "duration_ms": {
+                            "default": 4500,
+                            "type": "integer",
+                            "minimum": 1000,
+                            "maximum": 30000
+                          },
+                          "combo_window_ms": {
+                            "default": 3000,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 15000
+                          },
+                          "position": {
+                            "default": "top-right",
+                            "type": "string",
+                            "enum": [
+                              "top-left",
+                              "top-right",
+                              "bottom-left",
+                              "bottom-right"
+                            ]
+                          },
+                          "offset_x": {
+                            "default": 0,
+                            "type": "integer",
+                            "minimum": -1920,
+                            "maximum": 1920
+                          },
+                          "offset_y": {
+                            "default": 80,
+                            "type": "integer",
+                            "minimum": -1080,
+                            "maximum": 1080
+                          },
+                          "width": {
+                            "default": 440,
+                            "type": "integer",
+                            "minimum": 200,
+                            "maximum": 1400
+                          },
+                          "font_size": {
+                            "default": 22,
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 72
+                          },
+                          "margin": {
+                            "default": 32,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 200
+                          },
+                          "bg_color": {
+                            "default": "rgba(15,23,42,0.92)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "border_color": {
+                            "default": "rgba(59,130,246,0.7)",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "accent_color": {
+                            "default": "#f59e0b",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "text_color": {
+                            "default": "#ffffff",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "glow_color": {
+                            "default": "#3b82f6@0.55",
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          "show_icon": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "match_all_streamers": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "animation": {
+                            "default": "slide_up",
+                            "type": "string",
+                            "enum": [
+                              "fade",
+                              "slide_up",
+                              "scale"
+                            ]
+                          },
+                          "template": {
+                            "default": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "soundboard_sound_id": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        }
+                      },
                       "layers": {
                         "default": [],
                         "maxItems": 40,
@@ -7737,7 +8234,8 @@
                               "enum": [
                                 "manual",
                                 "coins",
-                                "viewers"
+                                "viewers",
+                                "gifts"
                               ]
                             },
                             "goal_target": {
@@ -13907,8 +14405,10 @@
             "default": {
               "enabled": false,
               "source_url": "",
+              "gift_source_url": "",
               "api_key": "",
               "interval": 300,
+              "gift_poll_interval": 4,
               "period": "today",
               "view": "standard",
               "overlay_enabled": false,
@@ -13935,6 +14435,10 @@
                 "default": "",
                 "type": "string"
               },
+              "gift_source_url": {
+                "default": "",
+                "type": "string"
+              },
               "api_key": {
                 "default": "",
                 "type": "string"
@@ -13944,6 +14448,12 @@
                 "type": "integer",
                 "minimum": 30,
                 "maximum": 3600
+              },
+              "gift_poll_interval": {
+                "default": 4,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 120
               },
               "period": {
                 "default": "today",
@@ -14740,6 +15250,147 @@
                   }
                 }
               },
+              "gift_alerts": {
+                "default": {
+                  "enabled": false,
+                  "min_coins": 1,
+                  "duration_ms": 4500,
+                  "combo_window_ms": 3000,
+                  "position": "top-right",
+                  "offset_x": 0,
+                  "offset_y": 80,
+                  "width": 440,
+                  "font_size": 22,
+                  "margin": 32,
+                  "bg_color": "rgba(15,23,42,0.92)",
+                  "border_color": "rgba(59,130,246,0.7)",
+                  "accent_color": "#f59e0b",
+                  "text_color": "#ffffff",
+                  "glow_color": "#3b82f6@0.55",
+                  "show_icon": true,
+                  "match_all_streamers": false,
+                  "animation": "slide_up",
+                  "template": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                  "soundboard_sound_id": ""
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "min_coins": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "duration_ms": {
+                    "default": 4500,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 30000
+                  },
+                  "combo_window_ms": {
+                    "default": 3000,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15000
+                  },
+                  "position": {
+                    "default": "top-right",
+                    "type": "string",
+                    "enum": [
+                      "top-left",
+                      "top-right",
+                      "bottom-left",
+                      "bottom-right"
+                    ]
+                  },
+                  "offset_x": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -1920,
+                    "maximum": 1920
+                  },
+                  "offset_y": {
+                    "default": 80,
+                    "type": "integer",
+                    "minimum": -1080,
+                    "maximum": 1080
+                  },
+                  "width": {
+                    "default": 440,
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 1400
+                  },
+                  "font_size": {
+                    "default": 22,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 72
+                  },
+                  "margin": {
+                    "default": 32,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "bg_color": {
+                    "default": "rgba(15,23,42,0.92)",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "border_color": {
+                    "default": "rgba(59,130,246,0.7)",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "accent_color": {
+                    "default": "#f59e0b",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "text_color": {
+                    "default": "#ffffff",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "glow_color": {
+                    "default": "#3b82f6@0.55",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "show_icon": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "match_all_streamers": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "animation": {
+                    "default": "slide_up",
+                    "type": "string",
+                    "enum": [
+                      "fade",
+                      "slide_up",
+                      "scale"
+                    ]
+                  },
+                  "template": {
+                    "default": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "soundboard_sound_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              },
               "layers": {
                 "default": [],
                 "maxItems": 40,
@@ -14855,7 +15506,8 @@
                       "enum": [
                         "manual",
                         "coins",
-                        "viewers"
+                        "viewers",
+                        "gifts"
                       ]
                     },
                     "goal_target": {
@@ -16241,8 +16893,10 @@
             "default": {
               "enabled": false,
               "source_url": "",
+              "gift_source_url": "",
               "api_key": "",
               "interval": 300,
+              "gift_poll_interval": 4,
               "period": "today",
               "view": "standard",
               "overlay_enabled": false,
@@ -16269,6 +16923,10 @@
                 "default": "",
                 "type": "string"
               },
+              "gift_source_url": {
+                "default": "",
+                "type": "string"
+              },
               "api_key": {
                 "default": "",
                 "type": "string"
@@ -16278,6 +16936,12 @@
                 "type": "integer",
                 "minimum": 30,
                 "maximum": 3600
+              },
+              "gift_poll_interval": {
+                "default": 4,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 120
               },
               "period": {
                 "default": "today",
@@ -17074,6 +17738,147 @@
                   }
                 }
               },
+              "gift_alerts": {
+                "default": {
+                  "enabled": false,
+                  "min_coins": 1,
+                  "duration_ms": 4500,
+                  "combo_window_ms": 3000,
+                  "position": "top-right",
+                  "offset_x": 0,
+                  "offset_y": 80,
+                  "width": 440,
+                  "font_size": 22,
+                  "margin": 32,
+                  "bg_color": "rgba(15,23,42,0.92)",
+                  "border_color": "rgba(59,130,246,0.7)",
+                  "accent_color": "#f59e0b",
+                  "text_color": "#ffffff",
+                  "glow_color": "#3b82f6@0.55",
+                  "show_icon": true,
+                  "match_all_streamers": false,
+                  "animation": "slide_up",
+                  "template": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                  "soundboard_sound_id": ""
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "min_coins": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "duration_ms": {
+                    "default": 4500,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 30000
+                  },
+                  "combo_window_ms": {
+                    "default": 3000,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15000
+                  },
+                  "position": {
+                    "default": "top-right",
+                    "type": "string",
+                    "enum": [
+                      "top-left",
+                      "top-right",
+                      "bottom-left",
+                      "bottom-right"
+                    ]
+                  },
+                  "offset_x": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -1920,
+                    "maximum": 1920
+                  },
+                  "offset_y": {
+                    "default": 80,
+                    "type": "integer",
+                    "minimum": -1080,
+                    "maximum": 1080
+                  },
+                  "width": {
+                    "default": 440,
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 1400
+                  },
+                  "font_size": {
+                    "default": 22,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 72
+                  },
+                  "margin": {
+                    "default": 32,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "bg_color": {
+                    "default": "rgba(15,23,42,0.92)",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "border_color": {
+                    "default": "rgba(59,130,246,0.7)",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "accent_color": {
+                    "default": "#f59e0b",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "text_color": {
+                    "default": "#ffffff",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "glow_color": {
+                    "default": "#3b82f6@0.55",
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "show_icon": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "match_all_streamers": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "animation": {
+                    "default": "slide_up",
+                    "type": "string",
+                    "enum": [
+                      "fade",
+                      "slide_up",
+                      "scale"
+                    ]
+                  },
+                  "template": {
+                    "default": "{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "soundboard_sound_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              },
               "layers": {
                 "default": [],
                 "maxItems": 40,
@@ -17189,7 +17994,8 @@
                       "enum": [
                         "manual",
                         "coins",
-                        "viewers"
+                        "viewers",
+                        "gifts"
                       ]
                     },
                     "goal_target": {

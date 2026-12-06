@@ -133,6 +133,31 @@ export interface CrtOverlay {
   osd: boolean;
 }
 
+export type GiftAlertAnimation = 'fade' | 'slide_up' | 'scale';
+
+export interface GiftAlertOverlay {
+  enabled: boolean;
+  min_coins: number;
+  duration_ms: number;
+  combo_window_ms: number;
+  position: OverlayPosition;
+  offset_x: number;
+  offset_y: number;
+  width: number;
+  font_size: number;
+  margin: number;
+  bg_color: string;
+  border_color: string;
+  accent_color: string;
+  text_color: string;
+  glow_color: string;
+  show_icon: boolean;
+  match_all_streamers: boolean;
+  animation: GiftAlertAnimation;
+  template: string;
+  soundboard_sound_id: string;
+}
+
 export type OverlayLayerKind =
   | 'card'
   | 'text'
@@ -159,7 +184,7 @@ export type OverlayLayerEnter =
   | 'slide_down'
   | 'scale';
 export type OverlayLayerLoop = 'none' | 'pulse' | 'glow';
-export type OverlayLayerGoalSource = 'manual' | 'coins' | 'viewers';
+export type OverlayLayerGoalSource = 'manual' | 'coins' | 'viewers' | 'gifts';
 export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
 
 export interface OverlayLayerStyle {
@@ -233,6 +258,7 @@ export interface StreamerOverlays {
   logo: LogoOverlay;
   version?: VersionOverlay;
   crt?: CrtOverlay;
+  gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }
 
@@ -1095,6 +1121,8 @@ export interface YouTubeLiveChatPage {
 export interface EarningsSettings {
   enabled: boolean;
   source_url: string;
+  gift_source_url?: string;
+  gift_poll_interval?: number;
   api_key_set: boolean;
   interval: number;
   period: 'today' | '24h' | '7d' | '30d' | 'all';
@@ -1182,6 +1210,8 @@ export interface SettingsUpdate {
   earnings: {
     enabled: boolean;
     source_url: string;
+    gift_source_url?: string;
+    gift_poll_interval?: number;
     interval: number;
     view: 'compact' | 'standard' | 'detailed';
     overlay_enabled: boolean;
@@ -1358,6 +1388,7 @@ export interface StreamerOverlaysInput {
   logo: LogoOverlay;
   version?: VersionOverlay;
   crt?: CrtOverlay;
+  gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }
 
@@ -1568,6 +1599,7 @@ export type AutomationNodeType =
   | 'trigger_streamer_status'
   | 'trigger_vital_threshold'
   | 'trigger_chat_event'
+  | 'trigger_gift'
   | 'trigger_webhook'
   | 'flow_condition'
   | 'flow_delay'

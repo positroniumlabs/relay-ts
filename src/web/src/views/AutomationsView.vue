@@ -86,6 +86,14 @@ const NODE_CATALOG: NodeTypeDef[] = [
     outputs: ['out'],
   },
   {
+    type: 'trigger_gift',
+    label: 'Gift-Event (TokTracker)',
+    category: 'trigger',
+    icon: '🎁',
+    color: 'var(--warning)',
+    outputs: ['out'],
+  },
+  {
     type: 'trigger_schedule',
     label: 'Zeitplan (Uhrzeit/Intervall)',
     category: 'trigger',
@@ -1157,6 +1165,37 @@ onMounted(() => {
                 v-model="selectedNode.parameters.user"
                 type="text"
                 placeholder="Mod-Name"
+                @blur="saveCurrentWorkflow"
+              />
+            </div>
+          </template>
+
+          <template v-else-if="selectedNode.type === 'trigger_gift'">
+            <div class="field">
+              <label>Mindest-Coins</label>
+              <input
+                v-model.number="selectedNode.parameters.min_coins"
+                type="number"
+                min="1"
+                placeholder="1"
+                @blur="saveCurrentWorkflow"
+              />
+            </div>
+            <div class="field">
+              <label>Streamer-Handle (optional)</label>
+              <input
+                v-model="selectedNode.parameters.streamer"
+                type="text"
+                placeholder="z. B. semi_mf"
+                @blur="saveCurrentWorkflow"
+              />
+            </div>
+            <div class="field">
+              <label>Geschenkname enthält (optional)</label>
+              <input
+                v-model="selectedNode.parameters.gift"
+                type="text"
+                placeholder="z. B. Galaxy"
                 @blur="saveCurrentWorkflow"
               />
             </div>

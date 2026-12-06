@@ -7,6 +7,7 @@ export type AutomationNodeType =
   | 'trigger_streamer_status'
   | 'trigger_vital_threshold'
   | 'trigger_chat_event'
+  | 'trigger_gift'
   | 'trigger_webhook'
   // Logic & Flow
   | 'flow_condition'

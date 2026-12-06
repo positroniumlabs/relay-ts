@@ -14,6 +14,7 @@ export type Section =
   | 'logo'
   | 'media'
   | 'crt'
+  | 'gift_alerts'
   | 'earnings'
   | 'version';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -48,6 +49,7 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'logo', label: 'Logo' },
   { id: 'media', label: 'GIFs & Medien' },
   { id: 'crt', label: 'CRT Nachtsicht' },
+  { id: 'gift_alerts', label: 'Gift Alerts' },
   { id: 'earnings', label: 'Einnahmen-Text' },
   { id: 'version', label: 'Version' },
 ];

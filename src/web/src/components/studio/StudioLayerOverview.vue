@@ -133,6 +133,13 @@ const coreModules = computed<CoreModuleRow[]>(() => {
       canToggle: Boolean(props.draft.crt),
     },
     {
+      section: 'gift_alerts',
+      label: 'Gift Alerts',
+      tag: `ab ${props.draft.gift_alerts?.min_coins ?? 1} Coins`,
+      enabled: Boolean(props.draft.gift_alerts?.enabled),
+      canToggle: Boolean(props.draft.gift_alerts),
+    },
+    {
       section: 'version',
       label: 'Version-Badge',
       tag: 'HUD',

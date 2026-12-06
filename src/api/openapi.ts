@@ -778,6 +778,22 @@ const routes: RouteDoc[] = [
     response: { type: 'string' },
   },
   {
+    method: 'post',
+    path: '/api/overlays/gift-alert/test',
+    tag: 'overlays',
+    summary: 'Test-Gift-Alert im Live-Overlay auslösen',
+    body: schemaOf(
+      z.object({
+        streamer: z.string().optional(),
+        user: z.string().optional(),
+        gift: z.string().optional(),
+        count: z.number().int().optional(),
+        coins: z.number().int().optional(),
+      }),
+    ),
+    response: { type: 'object' },
+  },
+  {
     method: 'get',
     path: '/api/overlays/media',
     tag: 'overlays',

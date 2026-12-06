@@ -22,6 +22,7 @@ import { OnlineMonitor } from '../online/monitor.js';
 import { resolveStreamerSession } from '../account/tiktok-session.js';
 import { EarningsHistoryStore } from '../earnings/history.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
+import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { OverlayRuntime } from './overlay-runtime.js';
 import { ScreenPlaybackController } from './screen-controller.js';
 import { SourceRecoveryController } from './source-recovery.js';
@@ -78,6 +79,7 @@ export interface SupervisorWiringHost {
   reencodeSource(reconnect: boolean): boolean;
   buildStatus(): StatusSnapshot;
   buildQueueSnapshot(): QueueSnapshot;
+  triggerGiftAlert(event: GiftAlertEvent): void;
   transitionTo(next: StreamState, reason?: string): void;
   emitStatus(): void;
   emitAll(): void;
@@ -417,6 +419,10 @@ export async function createSupervisorSubsystems(
       overlays.updateEarnings(overlayText);
       overlayRuntimeRef?.updateEarnings(snapshot);
       host.deps.bus.emit({ type: 'earnings', data: snapshot });
+    },
+    giftMatchAll: () => Boolean(host.settings.overlays.gift_alerts?.match_all_streamers),
+    onGiftAlert: (event) => {
+      host.triggerGiftAlert(event);
     },
   });
 

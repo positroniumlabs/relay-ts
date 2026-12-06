@@ -272,6 +272,8 @@ export function buildSectionPayload(
         earnings: {
           enabled: current.earnings.enabled,
           source_url: current.earnings.source_url.trim(),
+          gift_source_url: (current.earnings.gift_source_url ?? '').trim(),
+          gift_poll_interval: toNumber(current.earnings.gift_poll_interval ?? 4, 4),
           interval: toNumber(current.earnings.interval, 300),
           period: current.earnings.period,
           view: current.earnings.view,

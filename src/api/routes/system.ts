@@ -440,6 +440,20 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
     return { ok: true, count: messages.length };
   });
 
+  app.post('/api/overlays/gift-alert/test', async (request) => {
+    const body = z
+      .object({
+        streamer: z.string().max(64).optional(),
+        user: z.string().max(64).optional(),
+        gift: z.string().max(80).optional(),
+        count: z.number().int().min(1).max(9999).optional(),
+        coins: z.number().int().min(1).max(1_000_000).optional(),
+      })
+      .parse(request.body ?? {});
+    const event = ctx.supervisor.triggerTestGiftAlert(body);
+    return { ok: true, event };
+  });
+
   app.delete('/api/logs', async () => {
     ctx.ring.clear();
     return { ok: true };

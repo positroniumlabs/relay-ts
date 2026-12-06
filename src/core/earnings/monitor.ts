@@ -3,6 +3,7 @@ import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { QueueSnapshot } from '../events.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { incMetric } from '../metrics.js';
+import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from './gift-feed.js';
 import {
   EarningsHistoryStore,
   type EarningsDelta,
@@ -120,6 +121,10 @@ export interface EarningsMonitorOptions {
   history?: EarningsHistoryStore;
   /** Current regie queue for the `{queue}` overlay placeholder (#95). */
   queue?: () => QueueSnapshot;
+  /** Emitted when a new gift event arrives from the TokTracker feed (#106). */
+  onGiftAlert?: (event: GiftAlertEvent) => void;
+  /** When true, forwards gift events for all streamers instead of filtering by active handle. */
+  giftMatchAll?: () => boolean;
 }
 
 type ParsedEarnings = Pick<
@@ -743,6 +748,9 @@ export function formatEarningsOverlay(
 export class EarningsMonitor {
   private options: EarningsMonitorOptions;
   private timer?: NodeJS.Timeout;
+  private giftTimer?: NodeJS.Timeout;
+  private giftPolling = false;
+  private readonly giftTracker = new GiftFeedTracker();
   private snapshot: EarningsSnapshot;
   private lastErrorLog = 0;
   private lastQueueText: string | null = null;
@@ -754,8 +762,10 @@ export class EarningsMonitor {
 
   start(): void {
     this.stop();
+    this.giftTracker.reset();
     const settings = this.options.settings.earnings;
     const configured = Boolean(settings.source_url.trim());
+    const giftConfigured = Boolean((settings.gift_source_url ?? '').trim() || settings.source_url.trim());
     this.snapshot = {
       ...emptySnapshot(this.options.settings),
       enabled: settings.enabled && configured,
@@ -765,15 +775,27 @@ export class EarningsMonitor {
     };
     this.lastQueueText = null;
     this.emit();
-    if (!settings.enabled || !configured) return;
-    void this.poll();
-    this.timer = setInterval(() => void this.poll(), Math.max(30, settings.interval) * 1000);
-    this.options.logger.info({ interval: settings.interval }, 'Earnings-Monitor gestartet');
+    if (!settings.enabled || (!configured && !giftConfigured)) return;
+    if (configured) {
+      void this.poll();
+      this.timer = setInterval(() => void this.poll(), Math.max(30, settings.interval) * 1000);
+    }
+    if (giftConfigured) {
+      const giftIntervalSec = Math.max(2, settings.gift_poll_interval ?? 4);
+      this.giftTimer = setInterval(() => void this.pollGifts(), giftIntervalSec * 1000);
+      if (!configured) void this.pollGifts();
+    }
+    this.options.logger.info(
+      { interval: settings.interval, gift_poll_interval: settings.gift_poll_interval ?? 4 },
+      'Earnings-Monitor gestartet',
+    );
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.giftTimer) clearInterval(this.giftTimer);
+    this.giftTimer = undefined;
   }
 
   updateSettings(settings: Settings): void {
@@ -794,7 +816,9 @@ export class EarningsMonitor {
       previous.earnings.source_url !== settings.earnings.source_url ||
       previous.earnings.api_key !== settings.earnings.api_key ||
       previous.earnings.interval !== settings.earnings.interval ||
-      previous.earnings.period !== settings.earnings.period
+      previous.earnings.period !== settings.earnings.period ||
+      previous.earnings.gift_source_url !== settings.earnings.gift_source_url ||
+      previous.earnings.gift_poll_interval !== settings.earnings.gift_poll_interval
     ) {
       this.start();
     } else {
@@ -806,6 +830,9 @@ export class EarningsMonitor {
     const active = this.options.getActive();
     const settings = this.options.settings.earnings;
     const sameStreamer = active?.id === this.snapshot.streamer_id;
+    if (!sameStreamer) {
+      this.giftTracker.reset();
+    }
     const next: EarningsSnapshot = {
       ...(sameStreamer
         ? this.snapshot
@@ -937,8 +964,8 @@ export class EarningsMonitor {
     );
   }
 
-  private prepareUrl(streamer: StreamerConfig): string {
-    const raw = this.options.settings.earnings.source_url.trim();
+  private prepareUrl(streamer: StreamerConfig, rawOverride?: string): string {
+    const raw = (rawOverride ?? this.options.settings.earnings.source_url).trim();
     if (!raw) return '';
     let url = raw;
     if (url.includes('{username}') || url.includes('{streamer}')) {
@@ -953,6 +980,79 @@ export class EarningsMonitor {
       return parsed.toString();
     } catch {
       return url;
+    }
+  }
+
+  private applyGiftFeed(payload: unknown, streamer: StreamerConfig, incrementCounters: boolean): void {
+    const recent = extractRecentGifts(payload);
+    if (recent.length === 0) return;
+    const activeHandle = normalizeHandle(streamer.tiktok);
+    const fresh = this.giftTracker.ingest(recent, activeHandle, {
+      matchAllStreamers: this.options.giftMatchAll?.() ?? false,
+    });
+    if (fresh.length === 0) return;
+
+    if (incrementCounters && this.snapshot.streamer_id === streamer.id) {
+      let addedCoins = 0;
+      let addedCount = 0;
+      let bestGift = this.snapshot.top_gift;
+      for (const ev of fresh) {
+        addedCoins += ev.coins;
+        addedCount += ev.count;
+        if (!bestGift || ev.coins > (bestGift.coins ?? 0)) {
+          bestGift = { name: ev.gift, coins: ev.coins, count: ev.count };
+        }
+      }
+      const next: EarningsSnapshot = {
+        ...this.snapshot,
+        gifts: (this.snapshot.gifts ?? 0) + fresh.length,
+        gifts_sent: (this.snapshot.gifts_sent ?? 0) + addedCount,
+        coins: (this.snapshot.coins ?? 0) + addedCoins,
+        top_gift: bestGift,
+        session: this.snapshot.session
+          ? {
+              ...this.snapshot.session,
+              coins: (this.snapshot.session.coins ?? 0) + addedCoins,
+              gifts: (this.snapshot.session.gifts ?? 0) + fresh.length,
+            }
+          : null,
+        updated_at: new Date().toISOString(),
+      };
+      this.snapshot = next;
+      this.emit();
+    }
+
+    for (const ev of fresh) {
+      try {
+        this.options.onGiftAlert?.(ev);
+      } catch (err) {
+        this.options.logger.debug({ err }, 'Gift-Alert-Callback fehlgeschlagen');
+      }
+    }
+  }
+
+  private async pollGifts(): Promise<void> {
+    if (this.giftPolling) return;
+    const settings = this.options.settings.earnings;
+    const rawUrl = (settings.gift_source_url ?? '').trim() || settings.source_url.trim();
+    const streamer = this.options.getActive();
+    if (!settings.enabled || !rawUrl || !streamer) return;
+
+    this.giftPolling = true;
+    try {
+      const headers: Record<string, string> = { accept: 'application/json' };
+      if (settings.api_key) headers['x-api-key'] = settings.api_key;
+      const response = await fetch(this.prepareUrl(streamer, rawUrl), {
+        headers,
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) return;
+      const payload = (await response.json()) as unknown;
+      this.applyGiftFeed(payload, streamer, true);
+    } catch {
+      // Fast gift poll stays silent on transient errors; full poll logs & tracks error state
+    } finally {
+      this.giftPolling = false;
     }
   }
 
@@ -1030,6 +1130,7 @@ export class EarningsMonitor {
         delta: this.options.history?.delta(streamer.id, settings.period as EarningsPeriod) ?? null,
       };
       this.emit();
+      this.applyGiftFeed(payload, streamer, false);
     } catch (error) {
       incMetric('earnings_poll_errors_total');
       const message = error instanceof Error ? error.message : String(error);

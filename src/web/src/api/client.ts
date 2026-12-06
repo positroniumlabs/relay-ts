@@ -597,6 +597,17 @@ export const api = {
       }
       return response.blob();
     },
+    testGiftAlert: (body?: {
+      streamer?: string;
+      user?: string;
+      gift?: string;
+      count?: number;
+      coins?: number;
+    }) =>
+      request<{ ok: boolean; event: Record<string, unknown> }>('/api/overlays/gift-alert/test', {
+        method: 'POST',
+        body: body ?? {},
+      }),
     layers: {
       list: () =>
         request<{ layers: OverlayLayer[]; stats: OverlayLayerStats | null }>('/api/overlays/layers'),

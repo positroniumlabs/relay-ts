@@ -4,6 +4,7 @@ import { api, errorMessage } from '@/src/api/client';
 import type {
   ChatOverlay,
   ClockOverlay,
+  GiftAlertOverlay,
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
@@ -29,6 +30,7 @@ import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
 import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
 import StudioVersionTab from '@/src/components/studio/StudioVersionTab.vue';
 import StudioCrtTab from '@/src/components/studio/StudioCrtTab.vue';
+import StudioGiftAlertsTab from '@/src/components/studio/StudioGiftAlertsTab.vue';
 import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
 import { confirmAction } from '@/src/composables/useConfirm';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
@@ -59,6 +61,7 @@ const sample = ref(true);
 const previewUrl = ref('');
 const previewError = ref('');
 const sendingTest = ref(false);
+const sendingGiftTest = ref(false);
 const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
@@ -335,6 +338,9 @@ function toggleCoreModule(section: Section): void {
     case 'crt':
       if (draft.value.crt) draft.value.crt.enabled = !draft.value.crt.enabled;
       break;
+    case 'gift_alerts':
+      if (draft.value.gift_alerts) draft.value.gift_alerts.enabled = !draft.value.gift_alerts.enabled;
+      break;
     case 'version':
       if (draft.value.version) draft.value.version.enabled = !draft.value.version.enabled;
       break;
@@ -470,6 +476,7 @@ const text = computed(() => draft.value?.text ?? null);
 const logo = computed(() => draft.value?.logo ?? null);
 const versionOverlay = computed(() => draft.value?.version ?? null);
 const crtOverlay = computed(() => draft.value?.crt ?? null);
+const giftAlerts = computed(() => draft.value?.gift_alerts ?? null);
 const earnings = computed(() => settings.value?.earnings ?? null);
 const videoLayout = computed<VideoLayout | null>(() => settings.value?.video.layout ?? null);
 const resolution = computed(() => settings.value?.video.resolution ?? '720x1280');
@@ -622,6 +629,18 @@ function geometryForSection(section: Section): OverlayGeometry | null {
       width: config.width,
     };
   }
+  if (section === 'gift_alerts') {
+    const config = giftAlerts.value;
+    if (!config) return null;
+    return {
+      position: config.position,
+      font_size: config.font_size,
+      offset_x: config.offset_x,
+      offset_y: config.offset_y,
+      margin: config.margin,
+      width: config.width,
+    };
+  }
   const config =
     section === 'chat'
       ? chat.value
@@ -665,6 +684,7 @@ const activeGeometry = computed<OverlayGeometry | null>(() => geometryForSection
 const overlayLabel = computed(() => {
   const section = activeSection.value;
   if (section === 'logo') return `Logo · ${logo.value?.width ?? 0} px`;
+  if (section === 'gift_alerts') return `Gift Alerts · ${giftAlerts.value?.font_size ?? 22} px`;
   if (section === 'earnings') return `Einnahmen-Text · ${earnings.value?.overlay_font_size ?? 0} px`;
   const geo = activeGeometry.value;
   if (!geo) return 'Overlay';
@@ -732,6 +752,9 @@ function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string
       : 1;
     boxWidth = Math.round(width * 0.45);
     boxHeight = Math.round(geometry.font_size * 1.8 * earningsLines);
+  } else if (section === 'gift_alerts') {
+    boxWidth = Math.max(200, Math.min(width - geometry.margin * 2, geometry.width ?? 440));
+    boxHeight = Math.max(54, Math.round(geometry.font_size * 3.1));
   } else if (section === 'version' || section === 'clock') {
     boxWidth = Math.min(width - 48, Math.max(120, Math.round(geometry.font_size * 10)));
     boxHeight = Math.max(28, Math.round(geometry.font_size * 1.9));
@@ -785,6 +808,7 @@ const previewItems = computed<StudioPreviewItem[]>(() => {
   push('clock', Boolean(clock.value?.enabled), `Uhr · ${clock.value?.font_size ?? 28} px`);
   push('text', Boolean(text.value?.enabled), `Text · ${text.value?.font_size ?? 28} px`);
   push('logo', Boolean(logo.value?.enabled), `Logo · ${logo.value?.width ?? 120} px`);
+  push('gift_alerts', Boolean(giftAlerts.value?.enabled), `Gift Alerts · ab ${giftAlerts.value?.min_coins ?? 1} Coins`);
   push('earnings', Boolean(earnings.value?.overlay_enabled), `Einnahmen-Text · ${earnings.value?.overlay_font_size ?? 24} px`);
   push('version', Boolean(versionOverlay.value?.enabled), `Version · ${versionOverlay.value?.font_size ?? 20} px`);
   return items;
@@ -857,6 +881,17 @@ function setGeometry(patch: Partial<OverlayGeometry>): void {
     if (patch.font_size !== undefined) {
       config.width = Math.round(clamp(patch.font_size, 32, 1024));
     }
+    return;
+  }
+  if (activeSection.value === 'gift_alerts') {
+    const config = giftAlerts.value;
+    if (!config) return;
+    if (patch.position !== undefined) config.position = patch.position;
+    if (patch.offset_x !== undefined) config.offset_x = patch.offset_x;
+    if (patch.offset_y !== undefined) config.offset_y = patch.offset_y;
+    if (patch.font_size !== undefined) config.font_size = patch.font_size;
+    if (patch.margin !== undefined) config.margin = patch.margin;
+    if (patch.width !== undefined) config.width = Math.round(clamp(patch.width, 200, 1400));
     return;
   }
   const config = activeConfig.value as ChatOverlay | ClockOverlay | TextOverlay | null;
@@ -1017,11 +1052,39 @@ function defaultCrt(): NonNullable<StreamerOverlays['crt']> {
   );
 }
 
+function defaultGiftAlerts(): GiftAlertOverlay {
+  return (
+    settings.value?.overlays.gift_alerts ?? {
+      enabled: false,
+      min_coins: 1,
+      duration_ms: 4500,
+      combo_window_ms: 3000,
+      position: 'top-right',
+      offset_x: 0,
+      offset_y: 80,
+      width: 440,
+      font_size: 22,
+      margin: 32,
+      bg_color: 'rgba(15,23,42,0.92)',
+      border_color: 'rgba(59,130,246,0.7)',
+      accent_color: '#f59e0b',
+      text_color: '#ffffff',
+      glow_color: '#3b82f6@0.55',
+      show_icon: true,
+      match_all_streamers: false,
+      animation: 'slide_up',
+      template: '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)',
+      soundboard_sound_id: '',
+    }
+  );
+}
+
 function normalizeOverlays(value: StreamerOverlays): StreamerOverlays {
   const result = clone(value);
   result.logo ??= clone(defaultLogo());
   result.version ??= clone(defaultVersion());
   result.crt ??= clone(defaultCrt());
+  result.gift_alerts ??= clone(defaultGiftAlerts());
   result.layers ??= [];
   for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
     result[key]!.offset_x ??= 0;
@@ -1041,6 +1104,7 @@ function overlaysInput(): StreamerOverlaysInput {
     logo: clone(current.logo),
     version: clone(current.version ?? defaultVersion()),
     crt: clone(current.crt ?? defaultCrt()),
+    gift_alerts: clone(current.gift_alerts ?? defaultGiftAlerts()),
     layers: clone(current.layers ?? []),
   };
 }
@@ -1148,6 +1212,18 @@ async function sendTest(): Promise<void> {
     pushToast(errorMessage(error), 'error');
   } finally {
     sendingTest.value = false;
+  }
+}
+
+async function sendTestGiftAlert(): Promise<void> {
+  sendingGiftTest.value = true;
+  try {
+    await api.overlays.testGiftAlert();
+    pushToast('Test-Gift-Alert an den aktiven Stream gesendet.', 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  } finally {
+    sendingGiftTest.value = false;
   }
 }
 
@@ -1655,6 +1731,19 @@ onBeforeUnmount(() => {
           :crt="crtOverlay"
           :panel-id="studioPanelId('crt')"
           :tab-id="studioTabId('crt')"
+        />
+
+        <StudioGiftAlertsTab
+          v-else-if="activeSection === 'gift_alerts' && giftAlerts"
+          :gift-alerts="giftAlerts"
+          :positions="POSITIONS"
+          :sounds="store.soundboard?.sounds ?? []"
+          :sending-test="sendingGiftTest"
+          :panel-id="studioPanelId('gift_alerts')"
+          :tab-id="studioTabId('gift_alerts')"
+          :group-open="groupOpen"
+          @set-group-open="setGroupOpen"
+          @send-test="sendTestGiftAlert"
         />
 
         <StudioEarningsTab

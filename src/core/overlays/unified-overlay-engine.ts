@@ -1,7 +1,8 @@
-import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import { VERSION } from '../../version.js';
 import type { Settings } from '../config/schema.js';
+import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { StreamState } from '../events.js';
 import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
@@ -29,10 +30,12 @@ import type { OverlayMediaStore } from './media-store.js';
 import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
 import {
   MultiLayerRenderer,
+  type LayerEarningsMetrics,
   type LayerRenderContext,
   type LayerRenderStats,
   type VideoRect,
 } from './layer-renderer.js';
+import { drawGiftAlertCard, GiftAlertQueue } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 
 export interface UnifiedOverlayEngineOptions {
@@ -92,6 +95,7 @@ export class UnifiedOverlayEngine {
   private streamer: { name: string; tiktok: string; status: string } | null = null;
   private messages: ChatMessage[] = [];
   private earningsCard: ChatEarningsCard | null = null;
+  private earningsSnapshot: LayerEarningsMetrics | null = null;
   private earningsText = '';
   private queue: ChatQueueInput | null = null;
   private viewers: number | null = null;
@@ -110,6 +114,9 @@ export class UnifiedOverlayEngine {
   private readonly decodingInFlight = new Set<string>();
   private activeTrigger: ActiveTrigger | null = null;
   private triggerQueue: OverlayMediaEntry[] = [];
+  private readonly giftAlerts = new GiftAlertQueue();
+  private readonly giftIconCache = new Map<string, Image | null>();
+  private readonly giftIconInFlight = new Set<string>();
   private crtCache?: CrtRenderCache;
 
   private outputStream?: NodeJS.WritableStream;
@@ -207,6 +214,9 @@ export class UnifiedOverlayEngine {
     } else {
       this.chatEngine.updateConfig(settings, overlays);
     }
+    if (!overlays.gift_alerts?.enabled) {
+      this.giftAlerts.clear();
+    }
     this.dirty = true;
   }
 
@@ -256,6 +266,11 @@ export class UnifiedOverlayEngine {
   setEarningsCard(card: ChatEarningsCard | null): void {
     this.earningsCard = card;
     this.chatEngine?.setEarningsCard(card);
+    this.dirty = true;
+  }
+
+  setEarningsSnapshot(snapshot: LayerEarningsMetrics | null): void {
+    this.earningsSnapshot = snapshot;
     this.dirty = true;
   }
 
@@ -331,6 +346,7 @@ export class UnifiedOverlayEngine {
       title: this.title,
       viewers: this.viewers,
       earningsCard: this.earningsCard,
+      earnings: this.earningsSnapshot,
       queue: this.queue,
       music: this.music,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
@@ -400,8 +416,50 @@ export class UnifiedOverlayEngine {
   stopTriggers(): void {
     this.activeTrigger = null;
     this.triggerQueue = [];
+    this.giftAlerts.clear();
     this.dirty = true;
     this.onMediaStateChange?.();
+  }
+
+  triggerGiftAlert(event: GiftAlertEvent, nowMs = Date.now()): boolean {
+    const cfg = this.overlays.gift_alerts;
+    if (!cfg) return false;
+    const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);
+    if (!accepted) return false;
+    if (cfg.show_icon && event.gift_icon_url) {
+      void this.ensureGiftIconLoaded(event.gift_icon_url);
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  private async ensureGiftIconLoaded(url: string): Promise<void> {
+    if (this.giftIconCache.has(url) || this.giftIconInFlight.has(url)) return;
+    if (!/^https?:\/\//i.test(url)) return;
+    this.giftIconInFlight.add(url);
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) {
+        this.cacheGiftIcon(url, null);
+        return;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      const img = await loadImage(buf);
+      this.cacheGiftIcon(url, img);
+      this.dirty = true;
+    } catch {
+      this.cacheGiftIcon(url, null);
+    } finally {
+      this.giftIconInFlight.delete(url);
+    }
+  }
+
+  private cacheGiftIcon(url: string, img: Image | null): void {
+    if (this.giftIconCache.size >= 64) {
+      const oldest = this.giftIconCache.keys().next().value;
+      if (oldest) this.giftIconCache.delete(oldest);
+    }
+    this.giftIconCache.set(url, img);
   }
 
   getActiveTriggerState(): { active: OverlayMediaTriggerState | null; queuedCount: number } {
@@ -517,6 +575,7 @@ export class UnifiedOverlayEngine {
   ): boolean {
     if (this.overlays.crt?.enabled && this.overlays.crt.grain > 0) return true;
     if (this.activeTrigger) return true;
+    if (this.giftAlerts.isActive()) return true;
     if (pinnedEntries.some((entry) => entry.animated)) return true;
     if (this.layerRenderer.hasContinuousLayer(this.overlays.layers ?? [], layerCtx)) return true;
     const text = this.overlays.text;
@@ -528,6 +587,9 @@ export class UnifiedOverlayEngine {
 
   renderFrame(nowMs = Date.now()): Buffer {
     this.advanceTriggerState(nowMs);
+    if (this.overlays.gift_alerts && this.giftAlerts.advance(nowMs, this.overlays.gift_alerts)) {
+      this.dirty = true;
+    }
     const secondBucket = Math.floor(nowMs / 1000);
     const pinnedEntries = (this.mediaStore?.list() ?? [])
       .filter((entry) => entry.mode === 'pinned' && entry.visible)
@@ -738,6 +800,20 @@ export class UnifiedOverlayEngine {
         if (left < fadeMs) fadeAlpha = Math.min(fadeAlpha, left / fadeMs);
       }
       this.drawMediaItem(entry, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
+    }
+
+    // Z7: TokTracker live gift alert popup (#106)
+    const activeGift = this.giftAlerts.getActive();
+    if (activeGift && this.overlays.gift_alerts?.enabled) {
+      const iconUrl = activeGift.event.gift_icon_url;
+      drawGiftAlertCard(ctx, {
+        width: this.width,
+        height: this.height,
+        config: this.overlays.gift_alerts,
+        active: activeGift,
+        nowMs,
+        icon: iconUrl ? this.giftIconCache.get(iconUrl) : null,
+      });
     }
 
     const raw = this.canvas.data();

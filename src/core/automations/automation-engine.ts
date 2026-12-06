@@ -293,6 +293,7 @@ export class AutomationEngine {
       case 'trigger_streamer_status':
       case 'trigger_vital_threshold':
       case 'trigger_chat_event':
+      case 'trigger_gift':
       case 'trigger_webhook':
         return { outputPort: 'out', outputData: { ...ctx, ...params } };
 
@@ -579,6 +580,8 @@ export class AutomationEngine {
           }
           this.lastStreamerOnline.set(snap.active_streamer_id, snap.source.online);
         }
+      } else if (event.type === 'gift_alert') {
+        this.triggerGiftEvent(event.data);
       }
     });
 
@@ -619,6 +622,33 @@ export class AutomationEngine {
         if (keyword && !textLower.includes(keyword)) continue;
         if (userFilter && event.user.toLowerCase() !== userFilter) continue;
         void this.executeWorkflow(wf.id, node.id, { chat: event });
+      }
+    }
+  }
+
+  triggerGiftEvent(event: {
+    streamer_username: string;
+    user: string;
+    gift: string;
+    count: number;
+    coins: number;
+    is_test?: boolean;
+  }): void {
+    const streamerLower = event.streamer_username.replace(/^@/, '').toLowerCase();
+    for (const wf of this.workflows) {
+      if (!wf.enabled) continue;
+      for (const node of wf.nodes) {
+        if (node.type !== 'trigger_gift') continue;
+        const minCoins = Number(node.parameters.min_coins ?? 1);
+        const streamerFilter = String(node.parameters.streamer ?? '')
+          .replace(/^@/, '')
+          .trim()
+          .toLowerCase();
+        const giftFilter = String(node.parameters.gift ?? '').trim().toLowerCase();
+        if (!event.is_test && Number.isFinite(minCoins) && event.coins < minCoins) continue;
+        if (streamerFilter && streamerLower !== streamerFilter) continue;
+        if (giftFilter && !event.gift.toLowerCase().includes(giftFilter)) continue;
+        void this.executeWorkflow(wf.id, node.id, { gift: event });
       }
     }
   }

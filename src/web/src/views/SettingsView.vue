@@ -595,6 +595,8 @@ function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.streaming.global_key_enabled ??= false;
   settings.streaming.global_youtube_key_set ??= false;
   settings.youtube ??= { rtmp_url: '' };
+  settings.earnings.gift_source_url ??= '';
+  settings.earnings.gift_poll_interval ??= 4;
   return settings;
 }
 

@@ -103,6 +103,15 @@ export function rescaleSettingsForResolution(
     next.overlays.logo.offset_x = scaleInt(next.overlays.logo.offset_x, scaleX, -1920, 1920);
     next.overlays.logo.offset_y = scaleInt(next.overlays.logo.offset_y, scaleY, -1080, 1080);
 
+    const ga = next.overlays.gift_alerts;
+    if (ga) {
+      ga.width = scaleInt(ga.width, scaleX, 200, 1400);
+      ga.font_size = scaleInt(ga.font_size, fontScale, 10, 72);
+      ga.margin = scaleInt(ga.margin, fontScale, 0, 200);
+      ga.offset_x = scaleInt(ga.offset_x, scaleX, -1920, 1920);
+      ga.offset_y = scaleInt(ga.offset_y, scaleY, -1080, 1080);
+    }
+
     for (const layer of next.overlays.layers ?? []) {
       layer.style.font_size = scaleInt(layer.style.font_size, fontScale, 8, 160);
       layer.style.subtext_size = scaleInt(layer.style.subtext_size, fontScale, 8, 120);

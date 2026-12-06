@@ -20,6 +20,16 @@ export interface VideoRect {
   h: number;
 }
 
+export interface LayerEarningsMetrics {
+  coins: number | null;
+  gifts: number | null;
+  gifts_sent: number | null;
+  gifters: number | null;
+  top_gift?: { name: string; coins: number | null; count: number | null } | null;
+  top_gifter?: { username: string; display_name: string | null; coins: number | null } | null;
+  session?: { gifts: number | null; coins: number | null } | null;
+}
+
 export interface LayerRenderContext {
   width: number;
   height: number;
@@ -35,6 +45,7 @@ export interface LayerRenderContext {
   title?: string;
   viewers?: number | null;
   earningsCard?: ChatEarningsCard | null;
+  earnings?: LayerEarningsMetrics | null;
   queue?: ChatQueueInput | null;
   music?: { name: string; paused: boolean } | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
@@ -174,9 +185,11 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   const target = Math.max(1, layer.goal_target || 100);
   let value = layer.goal_value || 0;
   if (layer.goal_source === 'coins') {
-    value = ctx.earningsCard?.coins ?? (ctx.sample ? Math.round(target * 0.64) : 0);
+    value = ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? Math.round(target * 0.64) : 0);
   } else if (layer.goal_source === 'viewers') {
     value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
+  } else if (layer.goal_source === 'gifts') {
+    value = ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? (ctx.sample ? Math.round(target * 0.42) : 0);
   }
   const ratio = Math.max(0, Math.min(1, value / target));
   return {
@@ -209,8 +222,18 @@ export function resolveLayerTemplates(
         ? 'Highlight Clip'
         : '–';
 
-  const coins = ctx.earningsCard?.coins ?? (ctx.sample ? 42505 : 0);
+  const coins = ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? 42505 : 0);
   const viewers = ctx.viewers ?? (ctx.sample ? 344 : null);
+  const gifts = ctx.earnings?.gifts ?? (ctx.sample ? 148 : 0);
+  const giftsSent = ctx.earnings?.gifts_sent ?? (ctx.sample ? 412 : 0);
+  const gifters = ctx.earnings?.gifters ?? (ctx.sample ? 64 : 0);
+  const sessionGifts = ctx.earnings?.session?.gifts ?? ctx.earnings?.gifts ?? (ctx.sample ? 148 : 0);
+  const topGiftName = ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–');
+  const topGiftCoins = ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null);
+  const topGifterName =
+    ctx.earnings?.top_gifter?.display_name ||
+    (ctx.earnings?.top_gifter?.username ? `@${ctx.earnings.top_gifter.username.replace(/^@/, '')}` : null) ||
+    (ctx.sample ? '@max_live' : '–');
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
 
@@ -221,6 +244,13 @@ export function resolveLayerTemplates(
     viewers: viewers !== null ? formatNumberDe(viewers) : '–',
     coins: formatNumberDe(coins),
     money: formatMoney(ctx.earningsCard, ctx.sample),
+    gifts: formatNumberDe(gifts),
+    gifts_sent: formatNumberDe(giftsSent),
+    gifters: formatNumberDe(gifters),
+    session_gifts: formatNumberDe(sessionGifts),
+    top_gift: topGiftName,
+    top_gift_coins: topGiftCoins !== null ? formatNumberDe(topGiftCoins) : '–',
+    top_gifter: topGifterName,
     queue_current: qCurrent,
     queue_next: qNext,
     music: ctx.music ? (ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name) : ctx.sample ? 'Synthwave Mix' : '–',

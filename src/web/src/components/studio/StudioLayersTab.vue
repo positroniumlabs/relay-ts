@@ -311,6 +311,54 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
     }),
   },
+  {
+    id: 'gift-counter',
+    label: 'Gift Counter Pro',
+    description: 'Live Gift-Zähler, Top-Geschenk & Ziel-Fortschritt',
+    build: () => ({
+      name: 'Gift Counter Pro',
+      kind: 'progress_bar',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 4,
+      y: 12,
+      width: 34,
+      height: 11,
+      opacity: 1,
+      text: '{{gifts}} Gifts · {{coins}} Coins',
+      subtext: 'Top: {{top_gift}} ({{top_gifter}})',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'gifts',
+      goal_target: 500,
+      goal_value: 0,
+      goal_unit: 'Gifts',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: '#0f172a@0.9',
+        bg_gradient_end: '#1e1b4b@0.9',
+        border_color: '#f59e0b@0.65',
+        border_width: 2,
+        border_radius: 10,
+        glow_color: '#f59e0b@0.35',
+        text_color: '#ffffff',
+        subtext_color: '#fde68a@0.95',
+        accent_color: '#f59e0b',
+        track_color: '#ffffff@0.15',
+        font_size: 20,
+        subtext_size: 13,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'slide_left', enter_ms: 300, loop: 'glow' },
+    }),
+  },
 ];
 
 const VARIABLES: { token: string; label: string }[] = [
@@ -319,6 +367,12 @@ const VARIABLES: { token: string; label: string }[] = [
   { token: '{{title}}', label: 'Titel' },
   { token: '{{viewers}}', label: 'Zuschauer' },
   { token: '{{coins}}', label: 'Coins' },
+  { token: '{{gifts}}', label: 'Gifts' },
+  { token: '{{gifts_sent}}', label: 'Stückzahl' },
+  { token: '{{gifters}}', label: 'Gifter' },
+  { token: '{{session_gifts}}', label: 'Session-Gifts' },
+  { token: '{{top_gift}}', label: 'Top-Gift' },
+  { token: '{{top_gifter}}', label: 'Top-Gifter' },
   { token: '{{money}}', label: 'Umsatz' },
   { token: '{{queue_current}}', label: 'Regie aktuell' },
   { token: '{{queue_next}}', label: 'Regie nächster' },
@@ -535,6 +589,7 @@ function onPackFile(event: Event): void {
             <label for="layer-goal-source">Datenquelle</label>
             <select id="layer-goal-source" v-model="selectedLayer.goal_source">
               <option value="coins">Live Coins (Einnahmen)</option>
+              <option value="gifts">Live Gifts (TokTracker)</option>
               <option value="viewers">Live Zuschauer</option>
               <option value="manual">Manueller Zähler</option>
             </select>

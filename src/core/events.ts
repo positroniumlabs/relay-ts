@@ -3,6 +3,7 @@ import type { LogEntry } from '../utils/logger.js';
 import type { DiscoveryResponse } from './source/discovery/types.js';
 import type { StreamerView } from './store/streamer-store.js';
 import type { EarningsSnapshot } from './earnings/monitor.js';
+import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
 import type { OverlayMediaLiveState } from './overlays/media-types.js';
 
@@ -178,6 +179,7 @@ export type SystemEvent =
   | { type: 'streamers'; data: StreamerView[] }
   | { type: 'log'; data: LogEntry }
   | { type: 'earnings'; data: EarningsSnapshot }
+  | { type: 'gift_alert'; data: GiftAlertEvent }
   | { type: 'queue'; data: QueueSnapshot }
   | { type: 'playback'; data: PlaybackState }
   | { type: 'scene'; data: { active_scene_id: string | null; active_scene_name: string | null } }
