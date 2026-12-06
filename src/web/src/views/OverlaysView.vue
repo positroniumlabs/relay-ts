@@ -22,6 +22,7 @@ import StudioChatTab from '@/src/components/studio/StudioChatTab.vue';
 import StudioClockTab from '@/src/components/studio/StudioClockTab.vue';
 import StudioEarningsTab from '@/src/components/studio/StudioEarningsTab.vue';
 import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
+import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
 import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
@@ -298,6 +299,127 @@ async function refreshLayerStats(): Promise<void> {
   } catch {
     /* optional telemetry */
   }
+}
+
+function toggleCoreModule(section: Section): void {
+  if (!draft.value) return;
+  switch (section) {
+    case 'video':
+      if (settings.value?.video.layout) {
+        settings.value.video.layout.enabled = !settings.value.video.layout.enabled;
+      }
+      break;
+    case 'chat':
+      draft.value.chat.chat_monitor_enabled = !(draft.value.chat.chat_monitor_enabled !== false);
+      break;
+    case 'status':
+      draft.value.chat.top_banner_enabled = !(draft.value.chat.top_banner_enabled !== false);
+      break;
+    case 'queue':
+      draft.value.chat.queue_enabled = !draft.value.chat.queue_enabled;
+      break;
+    case 'clock':
+      draft.value.clock.enabled = !draft.value.clock.enabled;
+      break;
+    case 'text':
+      draft.value.text.enabled = !draft.value.text.enabled;
+      break;
+    case 'logo':
+      draft.value.logo.enabled = !draft.value.logo.enabled;
+      break;
+    case 'crt':
+      if (draft.value.crt) draft.value.crt.enabled = !draft.value.crt.enabled;
+      break;
+    case 'version':
+      if (draft.value.version) draft.value.version.enabled = !draft.value.version.enabled;
+      break;
+    case 'earnings':
+      if (settings.value?.earnings) {
+        settings.value.earnings.overlay_enabled = !settings.value.earnings.overlay_enabled;
+      }
+      break;
+  }
+  pushHistory();
+  schedulePreview(true);
+}
+
+function positionToPercent(pos: OverlayPosition): { x: number; y: number } {
+  return {
+    x: pos.endsWith('right') ? 60 : 4,
+    y: pos.startsWith('bottom') ? 84 : 4,
+  };
+}
+
+function promoteCoreModule(target: 'clock' | 'text' | 'earnings'): void {
+  if (!draft.value) return;
+  if (target === 'clock') {
+    const c = draft.value.clock;
+    const coords = positionToPercent(c.position);
+    const tpl = makeLayerDefaults('text');
+    addLayerFromTemplate({
+      ...tpl,
+      name: 'Uhrzeit (Pro)',
+      text: '{{time}}',
+      subtext: '{{date}}',
+      x: coords.x,
+      y: coords.y,
+      width: 22,
+      height: 9,
+      style: {
+        ...tpl.style,
+        font_size: c.font_size,
+        text_color: c.font_color,
+        bg_color: c.show_box ? c.box_color : '#000000@0',
+      },
+    });
+    c.enabled = false;
+  } else if (target === 'text') {
+    const t = draft.value.text;
+    const coords = positionToPercent(t.position);
+    const isTicker = Boolean(t.marquee);
+    const tpl = makeLayerDefaults(isTicker ? 'ticker' : 'text');
+    addLayerFromTemplate({
+      ...tpl,
+      name: isTicker ? 'Ticker (Pro)' : 'Freitext (Pro)',
+      text: t.text || 'Text',
+      subtext: '',
+      speed: t.speed || 90,
+      x: isTicker ? 0 : coords.x,
+      y: coords.y,
+      width: isTicker ? 100 : 38,
+      height: isTicker ? 7 : 10,
+      style: {
+        ...tpl.style,
+        font_size: t.font_size,
+        text_color: t.font_color,
+        bg_color: t.show_box ? t.box_color : '#000000@0',
+      },
+    });
+    t.enabled = false;
+  } else if (target === 'earnings' && settings.value?.earnings) {
+    const e = settings.value.earnings;
+    const coords = positionToPercent(e.overlay_position);
+    const tpl = makeLayerDefaults('card');
+    addLayerFromTemplate({
+      ...tpl,
+      name: 'Einnahmen (Pro)',
+      text: '{{coins}} Coins · {{money}}',
+      subtext: 'Zuschauer: {{viewers}}',
+      x: coords.x,
+      y: coords.y,
+      width: 34,
+      height: 11,
+      style: {
+        ...tpl.style,
+        font_size: e.overlay_font_size,
+        text_color: e.overlay_font_color,
+        bg_color: e.overlay_show_box ? e.overlay_box_color : '#000000@0',
+      },
+    });
+    e.overlay_enabled = false;
+  }
+  selectSection('layers', { focus: false, announce: true });
+  pushToast('Als frei platzierbare Pro-Ebene übernommen.', 'success');
 }
 
 async function onMediaPatch(
@@ -1360,6 +1482,25 @@ onBeforeUnmount(() => {
         @commit="commitDrag"
       />
 
+      <StudioLayerOverview
+        :draft="draft"
+        :earnings="earnings"
+        :video-layout="videoLayout"
+        :media-entries="store.overlayMedia?.entries ?? []"
+        :active-section="activeSection"
+        :selected-layer-id="selectedLayerId"
+        :selected-layer-ids="selectedLayerIds"
+        :layer-stats="layerStats"
+        @select-section="selectSection($event, { focus: false, announce: true })"
+        @select-layer="selectLayer"
+        @add-kind="addLayerKind"
+        @duplicate="duplicateLayer"
+        @remove="removeLayer"
+        @move-z="moveLayerZ"
+        @toggle-core-module="toggleCoreModule"
+        @promote-core-module="promoteCoreModule"
+      />
+
       <section class="card overlay-settings-card">
         <div
           class="studio-tabs"
@@ -1431,12 +1572,8 @@ onBeforeUnmount(() => {
           :tab-id="studioTabId('layers')"
           :group-open="groupOpen"
           @set-group-open="setGroupOpen"
-          @select="selectLayer"
           @add-kind="addLayerKind"
           @add-template="addLayerFromTemplate"
-          @duplicate="duplicateLayer"
-          @remove="removeLayer"
-          @move-z="moveLayerZ"
           @align-selected="alignSelectedLayers"
           @export-pack="exportLayerPack"
           @import-pack="importLayerPack"

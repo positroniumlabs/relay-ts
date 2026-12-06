@@ -256,22 +256,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'setGroupOpen', section: Section, name: string, open: boolean): void;
-  (e: 'select', id: string, multi: boolean): void;
   (e: 'addKind', kind: OverlayLayerKind): void;
   (e: 'addTemplate', template: Omit<OverlayLayer, 'id' | 'z_index'>): void;
-  (e: 'duplicate', id: string): void;
-  (e: 'remove', id: string): void;
-  (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
   (e: 'alignSelected', edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void;
   (e: 'exportPack'): void;
   (e: 'importPack', file: File): void;
 }>();
 
 const packInput = ref<HTMLInputElement | null>(null);
-
-const orderedLayers = computed(() =>
-  [...props.layers].sort((a, b) => b.z_index - a.z_index),
-);
 
 const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
@@ -307,36 +299,8 @@ function onPackFile(event: Event): void {
       @change="onPackFile"
     />
 
-    <div class="layers-pro-toolbar">
-      <div class="layers-pro-add">
-        <button type="button" class="btn btn-primary btn-sm" @click="$emit('addKind', 'card')">
-          + Karte
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'text')">
-          + Text
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'progress_bar')">
-          + Goal
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'ticker')">
-          + Ticker
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'countdown')">
-          + Timer
-        </button>
-      </div>
-      <div class="layers-pro-pack">
-        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('exportPack')">
-          Pack-Export
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm" @click="packInput?.click()">
-          Pack-Import
-        </button>
-      </div>
-    </div>
-
     <div class="layers-pro-presets">
-      <span class="muted small">Vorlagen:</span>
+      <span class="muted small">Starter-Vorlagen:</span>
       <button
         v-for="tpl in LAYER_TEMPLATES"
         :key="tpl.id"
@@ -347,70 +311,21 @@ function onPackFile(event: Event): void {
       >
         + {{ tpl.label }}
       </button>
-    </div>
-
-    <p v-if="layerStats" class="field-hint mono">
-      Engine: {{ layerStats.activeLayers }} aktiv · {{ layerStats.cachedLayers }} aus Cache ·
-      {{ layerStats.lastRenderMs.toFixed(2) }} ms/Frame (Zero-Browser Skia)
-    </p>
-
-    <div v-if="orderedLayers.length === 0" class="layers-pro-empty">
-      <p class="muted">
-        Noch keine Pro-Ebenen angelegt. Füge oben ein Widget oder eine Starter-Vorlage hinzu und
-        platziere sie direkt per Drag &amp; Drop auf der Vorschau.
-      </p>
-    </div>
-
-    <div v-else class="layers-stack" role="list" aria-label="Ebenen-Reihenfolge">
-      <div
-        v-for="layer in orderedLayers"
-        :key="layer.id"
-        role="listitem"
-        class="layers-stack-row"
-        :class="{
-          'is-selected': selectedId === layer.id || selectedIds.includes(layer.id),
-          'is-disabled': !layer.enabled,
-        }"
-        @click="$emit('select', layer.id, $event.shiftKey)"
-      >
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :title="layer.enabled ? 'Ausblenden' : 'Einblenden'"
-          @click.stop="layer.enabled = !layer.enabled"
-        >
-          {{ layer.enabled ? '👁' : '🚫' }}
+      <div class="layers-pro-pack">
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('exportPack')">
+          Pack-Export
         </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :title="layer.locked ? 'Entsperren' : 'Sperren'"
-          @click.stop="layer.locked = !layer.locked"
-        >
-          {{ layer.locked ? '🔒' : '🔓' }}
+        <button type="button" class="btn btn-ghost btn-sm" @click="packInput?.click()">
+          Pack-Import
         </button>
-        <div class="layers-stack-meta">
-          <strong>{{ layer.name }}</strong>
-          <span class="muted small">
-            {{ KIND_LABELS[layer.kind] }} · z={{ layer.z_index }}
-            <template v-if="layer.visible_when !== 'always'"> · {{ layer.visible_when }}</template>
-          </span>
-        </div>
-        <div class="layers-stack-actions">
-          <button type="button" class="btn btn-ghost btn-sm" title="Nach vorn" @click.stop="$emit('moveZ', layer.id, 'up')">
-            ↑
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" title="Nach hinten" @click.stop="$emit('moveZ', layer.id, 'down')">
-            ↓
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" title="Duplizieren" @click.stop="$emit('duplicate', layer.id)">
-            ⧉
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" title="Löschen" @click.stop="$emit('remove', layer.id)">
-            ✕
-          </button>
-        </div>
       </div>
+    </div>
+
+    <div v-if="layers.length === 0" class="layers-pro-empty">
+      <p class="muted">
+        Noch keine Pro-Ebene ausgewählt oder angelegt. Wähle oben eine Starter-Vorlage oder lege
+        in der Ebenen-Übersicht eine neue Ebene an.
+      </p>
     </div>
 
     <div v-if="selectedIds.length > 0 || selectedLayer" class="layers-align-bar">
