@@ -11,7 +11,7 @@ Cobalt-Akzent `--accent` #3b82f6, Glow nur für Tally-Indikatoren).
 
 Die produktive Instanz läuft unter **https://relay.positronium.dev**.
 
-- Aktuelle Version: **0.53.2**
+- Aktuelle Version: **0.54.0**
 - Node.js **20.19+** (Docker nutzt Node 22 Alpine)
 - Paketmanager: npm
 - Sprache im Code: Englisch; UI-Texte und README: Deutsch
