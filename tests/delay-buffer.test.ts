@@ -1,4 +1,4 @@
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import pino from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DelayBuffer } from '../src/core/relay/delay-buffer.js';
@@ -6,15 +6,24 @@ import { DelayBuffer } from '../src/core/relay/delay-buffer.js';
 const logger = pino({ level: 'silent' });
 const buffers: DelayBuffer[] = [];
 
-function port(): number {
-  return 34000 + Math.floor(Math.random() * 2000);
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
 }
 
 async function setup(
   delaySeconds = 1,
   options: { enabled?: boolean; catchupRate?: number; autoTick?: boolean; fallbackBitrateKbps?: number } = {},
 ): Promise<{ buffer: DelayBuffer; port: number }> {
-  const relayPort = port();
+  const relayPort = await getFreePort();
   const buffer = new DelayBuffer({
     host: '127.0.0.1',
     port: relayPort,

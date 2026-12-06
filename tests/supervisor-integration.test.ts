@@ -1,4 +1,5 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -12,6 +13,19 @@ import { Supervisor } from '../src/core/supervisor/supervisor.js';
 import { StreamerOfflineError } from '../src/utils/errors.js';
 
 const logger = pino({ level: 'silent' });
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 function fakeScripts(dir: string): { ffmpeg: string; ytdlp: string } {
   const ffmpeg = join(dir, 'fake-ffmpeg.mjs');
@@ -94,7 +108,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19000 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -175,7 +189,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19500 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -236,7 +250,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19200 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -309,7 +323,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19100 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -374,7 +388,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19300 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -446,7 +460,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19400 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -552,7 +566,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 20400 + Math.floor(Math.random() * 100);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -683,7 +697,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19700 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -756,7 +770,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19900 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
@@ -820,7 +834,7 @@ describe('Supervisor integration', () => {
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
-      const relayPort = 19100 + Math.floor(Math.random() * 1000);
+      const relayPort = await getFreePort();
       const config = loadConfig({
         cwd: temp,
         env: {
