@@ -31,6 +31,7 @@ import {
   MultiLayerRenderer,
   type LayerRenderContext,
   type LayerRenderStats,
+  type VideoRect,
 } from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 
@@ -43,6 +44,7 @@ export interface UnifiedOverlayEngineOptions {
   ffprobeBin?: string;
   logoImage?: Image;
   onMediaStateChange?: () => void;
+  getVideoRect?: () => VideoRect | null;
 }
 
 interface ActiveTrigger {
@@ -76,6 +78,8 @@ export class UnifiedOverlayEngine {
   private readonly ffmpegBin: string;
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
+  private readonly getVideoRect?: () => VideoRect | null;
+  private lastTrackedVideoRectKey = '';
 
   private width: number;
   private height: number;
@@ -127,6 +131,7 @@ export class UnifiedOverlayEngine {
     this.ffprobeBin = options.ffprobeBin;
     this.logoImage = options.logoImage;
     this.onMediaStateChange = options.onMediaStateChange;
+    this.getVideoRect = options.getVideoRect;
 
     registerFonts();
     const [w, h] = this.settings.video.resolution.split('x').map(Number) as [number, number];
@@ -309,7 +314,7 @@ export class UnifiedOverlayEngine {
     return { ...this.lastLayerStats, lastRenderMs: this.lastRenderDurationMs };
   }
 
-  private buildLayerContext(nowMs: number): LayerRenderContext {
+  private buildLayerContext(nowMs: number, videoRect?: VideoRect | null): LayerRenderContext {
     return {
       width: this.width,
       height: this.height,
@@ -324,6 +329,8 @@ export class UnifiedOverlayEngine {
       earningsCard: this.earningsCard,
       queue: this.queue,
       music: this.music,
+      videoRect: videoRect ?? this.getVideoRect?.() ?? null,
+      videoLayout: this.settings.video.layout,
     };
   }
 
@@ -522,7 +529,20 @@ export class UnifiedOverlayEngine {
       .filter((entry) => entry.mode === 'pinned' && entry.visible)
       .sort((a, b) => a.z_index - b.z_index);
     const layers = this.overlays.layers ?? [];
-    const layerCtx = this.buildLayerContext(nowMs);
+    const hasFollowedFrame = layers.some(
+      (item) => item.enabled && item.kind === 'video_frame' && item.frame_follow_video !== false,
+    );
+    const activeVideoRect = hasFollowedFrame ? (this.getVideoRect?.() ?? null) : null;
+    if (hasFollowedFrame) {
+      const rectKey = activeVideoRect
+        ? `${activeVideoRect.x}:${activeVideoRect.y}:${activeVideoRect.w}:${activeVideoRect.h}`
+        : '';
+      if (rectKey !== this.lastTrackedVideoRectKey) {
+        this.lastTrackedVideoRectKey = rectKey;
+        this.dirty = true;
+      }
+    }
+    const layerCtx = this.buildLayerContext(nowMs, activeVideoRect);
 
     const timeSensitiveVisible =
       this.overlays.clock.enabled ||

@@ -209,6 +209,108 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'scale', enter_ms: 280, loop: 'glow' },
     }),
   },
+  {
+    id: 'video-frame-neon',
+    label: 'Video-Rahmen (Neon)',
+    description: 'Leuchtender Rahmen um das Video (folgt Video-Layout)',
+    build: () => ({
+      name: 'Video-Rahmen',
+      kind: 'video_frame',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 10,
+      y: 5,
+      width: 80,
+      height: 90,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'manual',
+      goal_target: 100,
+      goal_value: 0,
+      goal_unit: '',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      frame_style: 'neon_pulse',
+      frame_follow_video: true,
+      frame_padding: 0,
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: '#3b82f6',
+        border_width: 5,
+        border_radius: 14,
+        glow_color: '#3b82f6@0.8',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1@0.9',
+        accent_color: '#38bdf8',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'glow' },
+    }),
+  },
+  {
+    id: 'video-frame-hud',
+    label: 'Kamera-Ecken (HUD)',
+    description: 'Studio-Eckklammern mit optionalem Live-Label',
+    build: () => ({
+      name: 'HUD-Rahmen',
+      kind: 'video_frame',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 10,
+      y: 5,
+      width: 80,
+      height: 90,
+      opacity: 1,
+      text: 'LIVE · {{streamer}}',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'manual',
+      goal_target: 100,
+      goal_value: 0,
+      goal_unit: '',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      frame_style: 'corners',
+      frame_follow_video: true,
+      frame_padding: 2,
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: '#3b82f6@0.7',
+        border_width: 5,
+        border_radius: 10,
+        glow_color: '#38bdf8@0.45',
+        text_color: '#f8fafc',
+        subtext_color: '#cbd5e1',
+        accent_color: '#38bdf8',
+        track_color: '#ffffff@0.14',
+        font_size: 15,
+        subtext_size: 13,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+    }),
+  },
 ];
 
 const VARIABLES: { token: string; label: string }[] = [
@@ -242,6 +344,7 @@ const KIND_LABELS: Record<OverlayLayerKind, string> = {
   ticker: 'Lauftext (Ticker)',
   progress_bar: 'Ziel-Balken (Goal)',
   countdown: 'Timer / Countdown',
+  video_frame: 'Videoframe-Rahmen',
 };
 
 const props = defineProps<{
@@ -378,7 +481,13 @@ function onPackFile(event: Event): void {
 
         <div class="field">
           <label for="layer-text">
-            {{ selectedLayer.kind === 'ticker' ? 'Ticker-Texte (eine Zeile = ein Eintrag)' : 'Haupttext / Label' }}
+            {{
+              selectedLayer.kind === 'ticker'
+                ? 'Ticker-Texte (eine Zeile = ein Eintrag)'
+                : selectedLayer.kind === 'video_frame'
+                  ? 'Rahmen-Badge oben (optional, leer = nur Rahmen)'
+                  : 'Haupttext / Label'
+            }}
           </label>
           <textarea
             id="layer-text"
@@ -411,7 +520,12 @@ function onPackFile(event: Event): void {
       </StudioGroup>
 
       <StudioGroup
-        v-if="selectedLayer.kind === 'progress_bar' || selectedLayer.kind === 'ticker' || selectedLayer.kind === 'countdown'"
+        v-if="
+          selectedLayer.kind === 'progress_bar' ||
+          selectedLayer.kind === 'ticker' ||
+          selectedLayer.kind === 'countdown' ||
+          selectedLayer.kind === 'video_frame'
+        "
         title="Widget-Einstellungen"
         :open="groupOpen('layers', 'widget', 1)"
         @update:open="$emit('setGroupOpen', 'layers', 'widget', $event)"
@@ -469,6 +583,36 @@ function onPackFile(event: Event): void {
             <input id="layer-cd-until" v-model="selectedLayer.countdown_until" type="text" placeholder="22:00" />
           </div>
         </div>
+
+        <div v-else-if="selectedLayer.kind === 'video_frame'" class="studio-grid">
+          <div class="field">
+            <label for="layer-frame-style">Rahmen-Stil</label>
+            <select id="layer-frame-style" v-model="selectedLayer.frame_style">
+              <option value="solid">Durchgehender Rahmen</option>
+              <option value="gradient">Farbverlauf (Border → Akzent)</option>
+              <option value="corners">Kamera-Ecken (HUD)</option>
+              <option value="double">Doppelrahmen (Border + Akzent)</option>
+              <option value="neon_pulse">Neon-Röhre (Glow + Kern)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-frame-padding">Abstand zum Video (px)</label>
+            <input
+              id="layer-frame-padding"
+              v-model.number="selectedLayer.frame_padding"
+              type="number"
+              min="-40"
+              max="80"
+            />
+          </div>
+          <div class="field">
+            <ToggleField
+              :model-value="selectedLayer.frame_follow_video !== false"
+              label="Video-Layout automatisch folgen"
+              @update:model-value="selectedLayer.frame_follow_video = $event"
+            />
+          </div>
+        </div>
       </StudioGroup>
 
       <StudioGroup
@@ -477,21 +621,61 @@ function onPackFile(event: Event): void {
         @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
       >
         <div class="studio-grid">
+          <p
+            v-if="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
+            class="field-hint"
+            style="grid-column: 1 / -1; margin-top: 0"
+          >
+            Position &amp; Größe folgen automatisch dem aktiven Video-Layout. Für freie Positionierung oben
+            „Video-Layout automatisch folgen“ deaktivieren.
+          </p>
           <div class="field">
             <label for="layer-x">X (%)</label>
-            <input id="layer-x" v-model.number="selectedLayer.x" type="number" min="0" max="100" step="0.5" />
+            <input
+              id="layer-x"
+              v-model.number="selectedLayer.x"
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              :disabled="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
+            />
           </div>
           <div class="field">
             <label for="layer-y">Y (%)</label>
-            <input id="layer-y" v-model.number="selectedLayer.y" type="number" min="0" max="100" step="0.5" />
+            <input
+              id="layer-y"
+              v-model.number="selectedLayer.y"
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              :disabled="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
+            />
           </div>
           <div class="field">
             <label for="layer-w">Breite (%)</label>
-            <input id="layer-w" v-model.number="selectedLayer.width" type="number" min="2" max="100" step="0.5" />
+            <input
+              id="layer-w"
+              v-model.number="selectedLayer.width"
+              type="number"
+              min="2"
+              max="100"
+              step="0.5"
+              :disabled="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
+            />
           </div>
           <div class="field">
             <label for="layer-h">Höhe (%)</label>
-            <input id="layer-h" v-model.number="selectedLayer.height" type="number" min="2" max="100" step="0.5" />
+            <input
+              id="layer-h"
+              v-model.number="selectedLayer.height"
+              type="number"
+              min="2"
+              max="100"
+              step="0.5"
+              :disabled="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
+            />
           </div>
           <div class="field">
             <label for="layer-opacity">Deckkraft</label>
@@ -519,7 +703,7 @@ function onPackFile(event: Event): void {
           </div>
           <div class="field">
             <label for="layer-border-w">Rahmen (px)</label>
-            <input id="layer-border-w" v-model.number="selectedLayer.style.border_width" type="number" min="0" max="20" />
+            <input id="layer-border-w" v-model.number="selectedLayer.style.border_width" type="number" min="0" max="32" />
           </div>
           <div class="field">
             <label for="layer-bg-color">Hintergrundfarbe</label>

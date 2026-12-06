@@ -21,6 +21,7 @@ import {
   isLayerVisible,
   resolveCountdownText,
   resolveGoalMetrics,
+  resolveLayerBounds,
   resolveLayerTemplates,
   type LayerRenderContext,
 } from '../src/core/overlays/layer-renderer.js';
@@ -366,5 +367,87 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(delRes.json().layers).toHaveLength(0);
 
     await app.close();
+  });
+
+  it('renders video_frame styles with transparent center and follows videoRect updates live', () => {
+    const renderer = new MultiLayerRenderer();
+    const followed = OverlayLayerSchema.parse({
+      id: 'vf-1',
+      name: 'Video-Rahmen',
+      kind: 'video_frame',
+      frame_style: 'neon_pulse',
+      frame_follow_video: true,
+      frame_padding: 10,
+      text: 'LIVE',
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        border_color: '#3b82f6',
+        border_width: 6,
+        border_radius: 12,
+        accent_color: '#38bdf8',
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    });
+
+    const ctx: LayerRenderContext = {
+      width: 640,
+      height: 360,
+      nowMs: 1000,
+      videoRect: { x: 200, y: 40, w: 200, h: 280 },
+    };
+    expect(resolveLayerBounds(followed, ctx)).toEqual({ x: 190, y: 30, w: 220, h: 300 });
+
+    for (const styleName of ['solid', 'gradient', 'corners', 'double', 'neon_pulse'] as const) {
+      const canvas = createCanvas(640, 360);
+      const c2d = canvas.getContext('2d');
+      const frameLayer = { ...followed, id: `vf-${styleName}`, frame_style: styleName };
+      const stats = renderer.render(c2d, [frameLayer], ctx);
+      expect(stats.activeLayers).toBe(1);
+
+      const img = c2d.getImageData(0, 0, 640, 360).data;
+      const centerAlpha = img[(180 * 640 + 300) * 4 + 3]!;
+      const cornerEdgeAlpha = img[(32 * 640 + 195) * 4 + 3]!;
+      expect(centerAlpha).toBe(0);
+      expect(cornerEdgeAlpha).toBeGreaterThan(0);
+    }
+
+    const manualFrame = OverlayLayerSchema.parse({
+      id: 'vf-manual',
+      name: 'Freier Rahmen',
+      kind: 'video_frame',
+      frame_follow_video: false,
+      x: 10,
+      y: 20,
+      width: 50,
+      height: 50,
+    });
+    expect(resolveLayerBounds(manualFrame, ctx)).toEqual({ x: 64, y: 72, w: 320, h: 180 });
+
+    let activeBox = { x: 100, y: 40, w: 360, h: 640 };
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1280x720';
+    settings.overlays.chat.enabled = false;
+    settings.overlays.clock.enabled = false;
+    settings.overlays.text.enabled = false;
+    settings.overlays.logo.enabled = false;
+    settings.overlays.layers = [{ ...followed, text: '', frame_style: 'solid', frame_padding: 0 }];
+
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      getVideoRect: () => activeBox,
+    });
+    const frameA = Buffer.from(engine.renderFrame(1000));
+    // Border at left=102, y=360 should be non-transparent; left=702 should be transparent
+    expect(frameA[(360 * 1280 + 102) * 4 + 3]!).toBeGreaterThan(0);
+    expect(frameA[(360 * 1280 + 702) * 4 + 3]!).toBe(0);
+
+    // Move live video box horizontally -> UnifiedOverlayEngine marks dirty & shifts frame automatically
+    activeBox = { x: 700, y: 40, w: 360, h: 640 };
+    const frameB = Buffer.from(engine.renderFrame(1033));
+    expect(frameB[(360 * 1280 + 102) * 4 + 3]!).toBe(0);
+    expect(frameB[(360 * 1280 + 702) * 4 + 3]!).toBeGreaterThan(0);
+    engine.stop();
   });
 });

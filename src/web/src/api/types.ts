@@ -133,7 +133,14 @@ export interface CrtOverlay {
   osd: boolean;
 }
 
-export type OverlayLayerKind = 'card' | 'text' | 'ticker' | 'progress_bar' | 'countdown';
+export type OverlayLayerKind =
+  | 'card'
+  | 'text'
+  | 'ticker'
+  | 'progress_bar'
+  | 'countdown'
+  | 'video_frame';
+export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
   | 'always'
   | 'live'
@@ -205,6 +212,9 @@ export interface OverlayLayer {
   countdown_seconds: number;
   countdown_started_at: string;
   countdown_until: string;
+  frame_style?: OverlayLayerFrameStyle;
+  frame_follow_video?: boolean;
+  frame_padding?: number;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

@@ -74,24 +74,26 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     ticker: 'Stream-Ticker',
     progress_bar: 'Ziel-Balken',
     countdown: 'Countdown',
+    video_frame: 'Video-Rahmen',
   };
+  const isVideoFrame = kind === 'video_frame';
   return {
     name: names[kind],
     kind,
     enabled: true,
     locked: false,
     visible_when: 'always',
-    x: kind === 'ticker' ? 0 : 6,
-    y: kind === 'ticker' ? 93 : 10,
-    width: kind === 'ticker' ? 100 : kind === 'progress_bar' ? 42 : 34,
-    height: kind === 'ticker' ? 7 : kind === 'progress_bar' ? 12 : 10,
+    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : 6,
+    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : 10,
+    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : kind === 'progress_bar' ? 42 : 34,
+    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : kind === 'progress_bar' ? 12 : 10,
     opacity: 1,
     text:
       kind === 'progress_bar'
         ? 'Ziel'
         : kind === 'ticker'
           ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-          : kind === 'countdown'
+          : kind === 'countdown' || isVideoFrame
             ? ''
             : kind === 'card'
               ? '{{streamer}}'
@@ -108,18 +110,21 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     countdown_seconds: 300,
     countdown_started_at: '',
     countdown_until: '',
+    frame_style: isVideoFrame ? 'neon_pulse' : 'solid',
+    frame_follow_video: true,
+    frame_padding: 0,
     style: {
-      bg_color: '#0f172a@0.82',
+      bg_color: isVideoFrame ? 'rgba(0,0,0,0)' : '#0f172a@0.82',
       bg_gradient_end: '',
-      border_color: '#3b82f6@0.45',
-      border_width: 1,
-      border_radius: kind === 'ticker' ? 0 : 8,
-      glow_color: '',
+      border_color: isVideoFrame ? '#3b82f6' : '#3b82f6@0.45',
+      border_width: isVideoFrame ? 5 : 1,
+      border_radius: kind === 'ticker' ? 0 : isVideoFrame ? 14 : 8,
+      glow_color: isVideoFrame ? '#3b82f6@0.75' : '',
       text_color: '#ffffff',
       subtext_color: '#e2e8f0@0.8',
-      accent_color: '#3b82f6',
+      accent_color: isVideoFrame ? '#38bdf8' : '#3b82f6',
       track_color: '#ffffff@0.14',
-      font_size: 24,
+      font_size: isVideoFrame ? 16 : 24,
       subtext_size: 16,
       font_weight: 'bold',
       align: 'left',

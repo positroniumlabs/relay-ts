@@ -100,7 +100,26 @@ const visibleCustomLayers = computed(() =>
     .sort((a, b) => a.z_index - b.z_index),
 );
 
+function isAutoVideoFrame(layer: OverlayLayer): boolean {
+  return layer.kind === 'video_frame' && layer.frame_follow_video !== false;
+}
+
 function layerBoxStyle(layer: OverlayLayer): Record<string, string> {
+  if (isAutoVideoFrame(layer) && videoRect.value) {
+    const [resW, resH] = resolutionSize();
+    const pad = layer.frame_padding ?? 0;
+    const left = Math.max(0, videoRect.value.x - pad);
+    const top = Math.max(0, videoRect.value.y - pad);
+    const right = Math.min(resW, videoRect.value.x + videoRect.value.width + pad);
+    const bottom = Math.min(resH, videoRect.value.y + videoRect.value.height + pad);
+    return {
+      left: `${(left / resW) * 100}%`,
+      top: `${(top / resH) * 100}%`,
+      width: `${(Math.max(24, right - left) / resW) * 100}%`,
+      height: `${(Math.max(24, bottom - top) / resH) * 100}%`,
+      pointerEvents: props.section === 'video' ? 'none' : 'auto',
+    };
+  }
   const live = layerLivePos.value[layer.id];
   return {
     left: `${live ? live.x : layer.x}%`,
@@ -146,7 +165,7 @@ function startLayerDrag(
   if (canvasWidth.value === 0) return;
   emit('select-layer', layer.id, event.shiftKey);
   if (props.section !== 'layers') emit('select-section', 'layers');
-  if (layer.locked) return;
+  if (layer.locked || isAutoVideoFrame(layer)) return;
   event.preventDefault();
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
 
@@ -171,7 +190,7 @@ function startLayerDrag(
 }
 
 function nudgeLayer(layer: OverlayLayer, dxPct: number, dyPct: number): void {
-  if (layer.locked) return;
+  if (layer.locked || isAutoVideoFrame(layer)) return;
   emit(
     'layer-patch',
     layer.id,
@@ -781,7 +800,7 @@ onBeforeUnmount(() => {
         >
           <span class="studio-drag-label">{{ layer.name }}{{ layer.locked ? ' 🔒' : '' }}</span>
           <button
-            v-if="section === 'layers' && selectedLayerId === layer.id && !layer.locked"
+            v-if="section === 'layers' && selectedLayerId === layer.id && !layer.locked && !isAutoVideoFrame(layer)"
             type="button"
             class="studio-resize-handle"
             aria-label="Ebene skalieren"

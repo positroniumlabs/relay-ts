@@ -13,6 +13,7 @@ import {
 } from '../overlays/chat-engine.js';
 import type { LogoOverlayEngine } from '../overlays/logo-engine.js';
 import { UnifiedOverlayEngine } from '../overlays/unified-overlay-engine.js';
+import type { VideoRect } from '../overlays/layer-renderer.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayMediaLiveState, OverlayMediaTriggerState } from '../overlays/media-types.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
@@ -38,6 +39,7 @@ export interface OverlayRuntimeDeps {
   ffmpegBin?: string;
   ffprobeBin?: string;
   onMediaStateChange?: () => void;
+  getVideoRect?: () => VideoRect | null;
 }
 
 export interface RebuiltOverlayEngine {
@@ -62,6 +64,7 @@ export class OverlayRuntime {
   private readonly ffmpegBin?: string;
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
+  private readonly getVideoRect?: () => VideoRect | null;
 
   private chat?: ChatService;
   private chatEngine?: UnifiedOverlayEngine;
@@ -94,6 +97,7 @@ export class OverlayRuntime {
     this.ffmpegBin = deps.ffmpegBin;
     this.ffprobeBin = deps.ffprobeBin;
     this.onMediaStateChange = deps.onMediaStateChange;
+    this.getVideoRect = deps.getVideoRect;
   }
 
   /** Loads the built-in RELAY logo once; failures simply disable the overlay. */
@@ -221,6 +225,7 @@ export class OverlayRuntime {
       ffprobeBin: this.ffprobeBin,
       logoImage: this.logoImage,
       onMediaStateChange: this.onMediaStateChange,
+      getVideoRect: this.getVideoRect,
     });
     engine.setEarningsCard(this.currentEarningsCard());
     engine.setEarningsText(this.earningsOverlayText());

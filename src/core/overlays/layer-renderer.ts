@@ -13,6 +13,13 @@ import {
   wrapText,
 } from './canvas-utils.js';
 
+export interface VideoRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface LayerRenderContext {
   width: number;
   height: number;
@@ -30,6 +37,17 @@ export interface LayerRenderContext {
   earningsCard?: ChatEarningsCard | null;
   queue?: ChatQueueInput | null;
   music?: { name: string; paused: boolean } | null;
+  /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
+  videoRect?: VideoRect | null;
+  /** Fallback video layout configuration when no live compositor rect is present. */
+  videoLayout?: {
+    enabled: boolean;
+    scale: number;
+    position_x: number;
+    position_y: number;
+  } | null;
+  /** Preview source aspect ratio (defaults to `'9:16'` on landscape outputs). */
+  videoAspect?: string;
 }
 
 export interface LayerRenderStats {
@@ -429,6 +447,248 @@ function drawTicker(
   ctx.restore();
 }
 
+export function computeAspectVideoRect(
+  width: number,
+  height: number,
+  layout?: { enabled: boolean; scale: number; position_x: number; position_y: number } | null,
+  aspect = '9:16',
+): VideoRect {
+  const parts = aspect.split(':').map(Number);
+  const aspectW = parts[0] && Number.isFinite(parts[0]) ? parts[0] : 9;
+  const aspectH = parts[1] && Number.isFinite(parts[1]) ? parts[1] : 16;
+  const ratio = aspectW / aspectH;
+  const frameRatio = width / Math.max(1, height);
+  const baseWidth = frameRatio > ratio ? height * ratio : width;
+  const baseHeight = frameRatio > ratio ? height : width / ratio;
+  const scale = (layout?.enabled ? layout.scale : 100) / 100;
+  const posX = layout?.enabled ? layout.position_x : 50;
+  const posY = layout?.enabled ? layout.position_y : 50;
+  const videoW = Math.max(24, baseWidth * scale);
+  const videoH = Math.max(24, baseHeight * scale);
+  return {
+    x: Math.round(((width - videoW) * posX) / 100),
+    y: Math.round(((height - videoH) * posY) / 100),
+    w: Math.round(videoW),
+    h: Math.round(videoH),
+  };
+}
+
+export function resolveLayerBounds(layer: OverlayLayer, ctx: LayerRenderContext): VideoRect {
+  if (layer.kind === 'video_frame' && layer.frame_follow_video !== false) {
+    const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
+    const base =
+      ctx.videoRect ?? computeAspectVideoRect(ctx.width, ctx.height, ctx.videoLayout, defaultAspect);
+    const pad = layer.frame_padding ?? 0;
+    const left = Math.max(0, Math.round(base.x - pad));
+    const top = Math.max(0, Math.round(base.y - pad));
+    const right = Math.min(ctx.width, Math.round(base.x + base.w + pad));
+    const bottom = Math.min(ctx.height, Math.round(base.y + base.h + pad));
+    return {
+      x: left,
+      y: top,
+      w: Math.max(24, right - left),
+      h: Math.max(24, bottom - top),
+    };
+  }
+  return {
+    x: Math.round((ctx.width * layer.x) / 100),
+    y: Math.round((ctx.height * layer.y) / 100),
+    w: Math.max(20, Math.round((ctx.width * layer.width) / 100)),
+    h: Math.max(16, Math.round((ctx.height * layer.height) / 100)),
+  };
+}
+
+function drawCornerBrackets(
+  ctx: SKRSContext2D,
+  inset: number,
+  w: number,
+  h: number,
+  radius: number,
+  len: number,
+): void {
+  const r = Math.min(radius, len * 0.6);
+  const x0 = inset;
+  const y0 = inset;
+  const x1 = w - inset;
+  const y1 = h - inset;
+
+  // Top-left
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + len);
+  ctx.lineTo(x0, y0 + r);
+  if (r > 0) ctx.arcTo(x0, y0, x0 + r, y0, r);
+  ctx.lineTo(x0 + len, y0);
+  ctx.stroke();
+
+  // Top-right
+  ctx.beginPath();
+  ctx.moveTo(x1 - len, y0);
+  ctx.lineTo(x1 - r, y0);
+  if (r > 0) ctx.arcTo(x1, y0, x1, y0 + r, r);
+  ctx.lineTo(x1, y0 + len);
+  ctx.stroke();
+
+  // Bottom-right
+  ctx.beginPath();
+  ctx.moveTo(x1, y1 - len);
+  ctx.lineTo(x1, y1 - r);
+  if (r > 0) ctx.arcTo(x1, y1, x1 - r, y1, r);
+  ctx.lineTo(x1 - len, y1);
+  ctx.stroke();
+
+  // Bottom-left
+  ctx.beginPath();
+  ctx.moveTo(x0 + len, y1);
+  ctx.lineTo(x0 + r, y1);
+  if (r > 0) ctx.arcTo(x0, y1, x0, y1 - r, r);
+  ctx.lineTo(x0, y1 - len);
+  ctx.stroke();
+}
+
+function drawVideoFrame(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  mainText: string,
+  subText: string,
+  glowBoost = 0,
+): void {
+  const { style } = layer;
+  const frameStyle = layer.frame_style ?? 'solid';
+  const bw = Math.max(1, style.border_width || 4);
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const bg = parseColor(style.bg_color, { r: 0, g: 0, b: 0, a: 0 });
+  const borderColor = parseColor(style.border_color, { r: 59, g: 130, b: 246, a: 0.9 });
+  const accentColor = parseColor(style.accent_color, { r: 56, g: 189, b: 248, a: 1 });
+  const glowRaw = style.glow_color.trim()
+    ? parseColor(style.glow_color, { r: borderColor.r, g: borderColor.g, b: borderColor.b, a: 0.75 })
+    : frameStyle === 'neon_pulse'
+      ? { r: borderColor.r, g: borderColor.g, b: borderColor.b, a: 0.78 }
+      : null;
+
+  if (bg.a > 0) {
+    ctx.save();
+    roundedRect(ctx, bw / 2, bw / 2, Math.max(1, w - bw), Math.max(1, h - bw), radius);
+    ctx.fillStyle = rgba(bg);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.save();
+  if (glowRaw && glowRaw.a > 0) {
+    ctx.shadowColor = rgba({ ...glowRaw, a: Math.min(1, glowRaw.a + glowBoost * 0.25) });
+    ctx.shadowBlur = (frameStyle === 'neon_pulse' ? 20 : 14) + glowBoost * 10;
+  }
+
+  const inset = bw / 2;
+  const strokeW = Math.max(1, w - bw);
+  const strokeH = Math.max(1, h - bw);
+  const innerRadius = Math.max(0, radius - inset);
+
+  if (frameStyle === 'corners') {
+    if (bw > 2 && borderColor.a > 0) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+      ctx.strokeStyle = rgba({ ...borderColor, a: borderColor.a * 0.28 });
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    const bracketLen = Math.min(84, Math.max(18, Math.round(Math.min(w, h) * 0.14)));
+    ctx.strokeStyle = rgba(accentColor);
+    ctx.lineWidth = Math.max(3, bw);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    drawCornerBrackets(ctx, inset, w, h, innerRadius, bracketLen);
+  } else if (frameStyle === 'gradient') {
+    roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, rgba(borderColor));
+    grad.addColorStop(1, rgba(accentColor));
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = bw;
+    ctx.stroke();
+  } else if (frameStyle === 'double') {
+    roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+    ctx.strokeStyle = rgba(borderColor);
+    ctx.lineWidth = bw;
+    ctx.stroke();
+
+    const gap = Math.max(5, bw + 4);
+    if (w > gap * 2 + 12 && h > gap * 2 + 12) {
+      ctx.shadowBlur = 0;
+      const innerBw = Math.max(1, Math.round(bw * 0.45));
+      roundedRect(
+        ctx,
+        gap + innerBw / 2,
+        gap + innerBw / 2,
+        Math.max(1, w - gap * 2 - innerBw),
+        Math.max(1, h - gap * 2 - innerBw),
+        Math.max(0, radius - gap),
+      );
+      ctx.strokeStyle = rgba(accentColor);
+      ctx.lineWidth = innerBw;
+      ctx.stroke();
+    }
+  } else if (frameStyle === 'neon_pulse') {
+    roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+    ctx.strokeStyle = rgba(borderColor);
+    ctx.lineWidth = bw;
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+    ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+    ctx.lineWidth = Math.max(1, bw * 0.3);
+    ctx.stroke();
+  } else {
+    roundedRect(ctx, inset, inset, strokeW, strokeH, innerRadius);
+    ctx.strokeStyle = rgba(borderColor);
+    ctx.lineWidth = bw;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const label = mainText.trim();
+  const sub = subText.trim();
+  if (!label && !sub) return;
+
+  const badgeText = sub ? `${label}${label ? ' · ' : ''}${sub}` : label;
+  const fontSize = Math.max(10, Math.min(style.font_size, Math.floor(h * 0.14)));
+  const weight = style.font_weight === 'bold' ? '700' : '400';
+  ctx.save();
+  ctx.font = `${weight} ${fontSize}px ${overlayFontFamily()}`;
+  const padX = Math.max(10, Math.round(fontSize * 0.65));
+  const padY = Math.max(4, Math.round(fontSize * 0.3));
+  const maxBadgeW = Math.max(40, w - 24);
+  const measuredW = Math.min(maxBadgeW, Math.ceil(ctx.measureText(badgeText).width + padX * 2));
+  const pillH = fontSize + padY * 2;
+  const edgePad = Math.max(10, bw + 8);
+  const pillX =
+    style.align === 'center'
+      ? Math.round((w - measuredW) / 2)
+      : style.align === 'right'
+        ? Math.max(edgePad, w - measuredW - edgePad)
+        : edgePad;
+  const pillY = Math.max(6, bw + 6);
+  const pillRadius = Math.min(radius || 6, Math.round(pillH / 2));
+
+  roundedRect(ctx, pillX, pillY, measuredW, pillH, pillRadius);
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = rgba(accentColor);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, pillX + measuredW / 2, pillY + pillH / 2, measuredW - padX);
+  ctx.restore();
+}
+
 /**
  * Renders and caches user-defined vector/widget overlay layers (#105).
  * Designed for zero-browser CPU/RAM footprint via per-layer offscreen bitmap caching.
@@ -505,10 +765,7 @@ export class MultiLayerRenderer {
         }
       }
 
-      const x = Math.round((ctx.width * layer.x) / 100);
-      const y = Math.round((ctx.height * layer.y) / 100);
-      const w = Math.max(20, Math.round((ctx.width * layer.width) / 100));
-      const h = Math.max(16, Math.round((ctx.height * layer.height) / 100));
+      const { x, y, w, h } = resolveLayerBounds(layer, ctx);
 
       const mainText =
         layer.kind === 'countdown'
@@ -528,6 +785,14 @@ export class MultiLayerRenderer {
         if (layer.animation.loop === 'glow') glowBoost = wave;
       }
 
+      const isVideoFrame = layer.kind === 'video_frame';
+      const bleed =
+        isVideoFrame && (layer.style.glow_color.trim() || layer.frame_style === 'neon_pulse')
+          ? 28
+          : 0;
+      const canvasW = w + bleed * 2;
+      const canvasH = h + bleed * 2;
+
       const isDynamicTicker = layer.kind === 'ticker';
       const glowBucket = Math.round(glowBoost * 12);
       const cacheKey = isDynamicTicker
@@ -535,7 +800,11 @@ export class MultiLayerRenderer {
         : JSON.stringify([
             w,
             h,
+            bleed,
             layer.kind,
+            layer.frame_style,
+            layer.frame_follow_video,
+            layer.frame_padding,
             mainText,
             subText,
             goal?.value,
@@ -553,24 +822,31 @@ export class MultiLayerRenderer {
         cachedLayers += 1;
       } else {
         layerCanvas =
-          existing && existing.canvas.width === w && existing.canvas.height === h
+          existing && existing.canvas.width === canvasW && existing.canvas.height === canvasH
             ? existing.canvas
-            : createCanvas(w, h);
+            : createCanvas(canvasW, canvasH);
         const lctx = layerCanvas.getContext('2d');
-        lctx.clearRect(0, 0, w, h);
+        lctx.clearRect(0, 0, canvasW, canvasH);
+        lctx.save();
+        if (bleed > 0) lctx.translate(bleed, bleed);
 
-        drawLayerBackground(lctx, w, h, layer, glowBoost);
-        if (layer.kind === 'progress_bar' && goal) {
-          drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
-        } else if (layer.kind === 'ticker') {
-          drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
-        } else if (layer.kind === 'card') {
-          if (mainText.trim() || subText.trim()) {
+        if (isVideoFrame) {
+          drawVideoFrame(lctx, w, h, layer, mainText, subText, glowBoost);
+        } else {
+          drawLayerBackground(lctx, w, h, layer, glowBoost);
+          if (layer.kind === 'progress_bar' && goal) {
+            drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
+          } else if (layer.kind === 'ticker') {
+            drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
+          } else if (layer.kind === 'card') {
+            if (mainText.trim() || subText.trim()) {
+              drawTextLines(lctx, mainText, subText, w, h, layer);
+            }
+          } else {
             drawTextLines(lctx, mainText, subText, w, h, layer);
           }
-        } else {
-          drawTextLines(lctx, mainText, subText, w, h, layer);
         }
+        lctx.restore();
         if (cacheKey) {
           this.cache.set(layer.id, { key: cacheKey, canvas: layerCanvas });
         }
@@ -611,10 +887,10 @@ export class MultiLayerRenderer {
         }
       }
 
-      const drawW = Math.round(w * scale);
-      const drawH = Math.round(h * scale);
-      const drawX = x + offsetX + Math.round((w - drawW) / 2);
-      const drawY = y + offsetY + Math.round((h - drawH) / 2);
+      const drawW = Math.round(canvasW * scale);
+      const drawH = Math.round(canvasH * scale);
+      const drawX = x - Math.round(bleed * scale) + offsetX + Math.round((w - w * scale) / 2);
+      const drawY = y - Math.round(bleed * scale) + offsetY + Math.round((h - h * scale) / 2);
 
       targetCtx.save();
       targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * loopAlpha * enterAlpha));

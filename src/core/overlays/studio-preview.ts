@@ -13,7 +13,7 @@ import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
 import { drawCrtOverlay } from './crt-renderer.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
-import { MultiLayerRenderer } from './layer-renderer.js';
+import { computeAspectVideoRect, MultiLayerRenderer } from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { StreamState } from '../events.js';
 
@@ -136,18 +136,7 @@ function drawVideoArea(
   layout: Settings['video']['layout'],
   aspect: PreviewAspect,
 ): void {
-  const [aspectWidth, aspectHeight] = aspect.split(':').map(Number) as [number, number];
-  const ratio = aspectWidth / aspectHeight;
-  const frameRatio = width / height;
-  const baseWidth = frameRatio > ratio ? height * ratio : width;
-  const baseHeight = frameRatio > ratio ? height : width / ratio;
-  const scale = (layout.enabled ? layout.scale : 100) / 100;
-  const positionX = layout.enabled ? layout.position_x : 50;
-  const positionY = layout.enabled ? layout.position_y : 50;
-  const videoWidth = baseWidth * scale;
-  const videoHeight = baseHeight * scale;
-  const x = ((width - videoWidth) * positionX) / 100;
-  const y = ((height - videoHeight) * positionY) / 100;
+  const { x, y, w: videoWidth, h: videoHeight } = computeAspectVideoRect(width, height, layout, aspect);
 
   ctx.save();
   ctx.beginPath();
@@ -311,6 +300,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
   }
 
   if (overlays.layers && overlays.layers.length > 0) {
+    const previewAspect = options.videoAspect ?? '9:16';
     new MultiLayerRenderer().render(ctx, overlays.layers, {
       width,
       height,
@@ -327,6 +317,9 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       earningsCard: options.earningsCard,
       queue: options.queue,
       music: options.music,
+      videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
+      videoLayout: settings.video.layout,
+      videoAspect: previewAspect,
     });
   }
 

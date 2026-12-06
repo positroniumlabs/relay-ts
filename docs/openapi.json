@@ -4105,7 +4105,8 @@
                                 "text",
                                 "ticker",
                                 "progress_bar",
-                                "countdown"
+                                "countdown",
+                                "video_frame"
                               ]
                             },
                             "enabled": {
@@ -4241,6 +4242,27 @@
                               "type": "string",
                               "maxLength": 64
                             },
+                            "frame_style": {
+                              "default": "solid",
+                              "type": "string",
+                              "enum": [
+                                "solid",
+                                "gradient",
+                                "corners",
+                                "double",
+                                "neon_pulse"
+                              ]
+                            },
+                            "frame_follow_video": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "frame_padding": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": -40,
+                              "maximum": 80
+                            },
                             "style": {
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
@@ -4280,7 +4302,7 @@
                                   "default": 1,
                                   "type": "number",
                                   "minimum": 0,
-                                  "maximum": 20
+                                  "maximum": 32
                                 },
                                 "border_radius": {
                                   "default": 8,
@@ -6487,7 +6509,8 @@
                                 "text",
                                 "ticker",
                                 "progress_bar",
-                                "countdown"
+                                "countdown",
+                                "video_frame"
                               ]
                             },
                             "enabled": {
@@ -6623,6 +6646,27 @@
                               "type": "string",
                               "maxLength": 64
                             },
+                            "frame_style": {
+                              "default": "solid",
+                              "type": "string",
+                              "enum": [
+                                "solid",
+                                "gradient",
+                                "corners",
+                                "double",
+                                "neon_pulse"
+                              ]
+                            },
+                            "frame_follow_video": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "frame_padding": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": -40,
+                              "maximum": 80
+                            },
                             "style": {
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
@@ -6662,7 +6706,7 @@
                                   "default": 1,
                                   "type": "number",
                                   "minimum": 0,
-                                  "maximum": 20
+                                  "maximum": 32
                                 },
                                 "border_radius": {
                                   "default": 8,
@@ -7605,7 +7649,8 @@
                                 "text",
                                 "ticker",
                                 "progress_bar",
-                                "countdown"
+                                "countdown",
+                                "video_frame"
                               ]
                             },
                             "enabled": {
@@ -7741,6 +7786,27 @@
                               "type": "string",
                               "maxLength": 64
                             },
+                            "frame_style": {
+                              "default": "solid",
+                              "type": "string",
+                              "enum": [
+                                "solid",
+                                "gradient",
+                                "corners",
+                                "double",
+                                "neon_pulse"
+                              ]
+                            },
+                            "frame_follow_video": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "frame_padding": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": -40,
+                              "maximum": 80
+                            },
                             "style": {
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
@@ -7780,7 +7846,7 @@
                                   "default": 1,
                                   "type": "number",
                                   "minimum": 0,
-                                  "maximum": 20
+                                  "maximum": 32
                                 },
                                 "border_radius": {
                                   "default": 8,
@@ -14701,7 +14767,8 @@
                         "text",
                         "ticker",
                         "progress_bar",
-                        "countdown"
+                        "countdown",
+                        "video_frame"
                       ]
                     },
                     "enabled": {
@@ -14837,6 +14904,27 @@
                       "type": "string",
                       "maxLength": 64
                     },
+                    "frame_style": {
+                      "default": "solid",
+                      "type": "string",
+                      "enum": [
+                        "solid",
+                        "gradient",
+                        "corners",
+                        "double",
+                        "neon_pulse"
+                      ]
+                    },
+                    "frame_follow_video": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "frame_padding": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": -40,
+                      "maximum": 80
+                    },
                     "style": {
                       "default": {
                         "bg_color": "rgba(15,23,42,0.82)",
@@ -14876,7 +14964,7 @@
                           "default": 1,
                           "type": "number",
                           "minimum": 0,
-                          "maximum": 20
+                          "maximum": 32
                         },
                         "border_radius": {
                           "default": 8,
@@ -17013,7 +17101,8 @@
                         "text",
                         "ticker",
                         "progress_bar",
-                        "countdown"
+                        "countdown",
+                        "video_frame"
                       ]
                     },
                     "enabled": {
@@ -17149,6 +17238,27 @@
                       "type": "string",
                       "maxLength": 64
                     },
+                    "frame_style": {
+                      "default": "solid",
+                      "type": "string",
+                      "enum": [
+                        "solid",
+                        "gradient",
+                        "corners",
+                        "double",
+                        "neon_pulse"
+                      ]
+                    },
+                    "frame_follow_video": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "frame_padding": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": -40,
+                      "maximum": 80
+                    },
                     "style": {
                       "default": {
                         "bg_color": "rgba(15,23,42,0.82)",
@@ -17188,7 +17298,7 @@
                           "default": 1,
                           "type": "number",
                           "minimum": 0,
-                          "maximum": 20
+                          "maximum": 32
                         },
                         "border_radius": {
                           "default": 8,

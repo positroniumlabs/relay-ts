@@ -431,6 +431,7 @@ export async function createSupervisorSubsystems(
     mediaStore: host.overlayMediaStore,
     ffmpegBin: config.media.ffmpegBin,
     ffprobeBin: config.media.ffmpegBin.replace(/ffmpeg([^/]*)$/, 'ffprobe$1'),
+    getVideoRect: () => compositor.getActiveVideoRect(),
     onMediaStateChange: () => {
       if (overlayRuntimeRef) {
         host.deps.bus.emit({ type: 'overlay_media', data: overlayRuntimeRef.getMediaLiveState() });

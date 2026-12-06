@@ -233,6 +233,20 @@ export class CompositorEngine {
     this.rebuildLayoutPlan();
   }
 
+  getActiveVideoRect(): { x: number; y: number; w: number; h: number } {
+    if (this.layoutPlan) {
+      return {
+        x: this.layoutPlan.dstStartX,
+        y: this.layoutPlan.dstStartY,
+        w: this.layoutPlan.copyW,
+        h: this.layoutPlan.copyH,
+      };
+    }
+    return this.detectedRegion
+      ? { ...this.detectedRegion }
+      : { x: 0, y: 0, w: this.width, h: this.height };
+  }
+
   private detectActiveContentRegion(
     frame: Buffer,
   ): { x: number; y: number; w: number; h: number } | null {
@@ -380,11 +394,13 @@ export class CompositorEngine {
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
-    if (this.currentLayout.enabled && !this.detectedRegion) {
+    if (!this.detectedRegion) {
       const region = this.detectActiveContentRegion(src);
       if (region) {
         this.detectedRegion = region;
-        this.rebuildLayoutPlan();
+        if (this.currentLayout.enabled) {
+          this.rebuildLayoutPlan();
+        }
       }
     }
     const plan = this.layoutPlan;

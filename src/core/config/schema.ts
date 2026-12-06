@@ -158,6 +158,15 @@ export const OverlayLayerKindSchema = z.enum([
   'ticker',
   'progress_bar',
   'countdown',
+  'video_frame',
+]);
+
+export const OverlayLayerFrameStyleSchema = z.enum([
+  'solid',
+  'gradient',
+  'corners',
+  'double',
+  'neon_pulse',
 ]);
 
 export const OverlayLayerVisibilitySchema = z.enum([
@@ -188,7 +197,7 @@ export const OverlayLayerStyleSchema = z.object({
   bg_color: z.string().max(64).default('rgba(15,23,42,0.82)'),
   bg_gradient_end: z.string().max(64).default(''),
   border_color: z.string().max(64).default('rgba(59,130,246,0.45)'),
-  border_width: z.number().min(0).max(20).default(1),
+  border_width: z.number().min(0).max(32).default(1),
   border_radius: z.number().min(0).max(200).default(8),
   glow_color: z.string().max(64).default(''),
   text_color: z.string().max(64).default('#ffffff'),
@@ -238,6 +247,9 @@ export const OverlayLayerSchema = z.object({
   countdown_seconds: z.number().int().min(0).max(86400).default(300),
   countdown_started_at: z.string().max(64).default(''),
   countdown_until: z.string().max(64).default(''),
+  frame_style: OverlayLayerFrameStyleSchema.default('solid'),
+  frame_follow_video: z.boolean().default(true),
+  frame_padding: z.number().int().min(-40).max(80).default(0),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });
