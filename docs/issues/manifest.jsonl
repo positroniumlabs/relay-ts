@@ -54,4 +54,4 @@
 {"title":"Architektur: Taktgebundener OBS-Compositor statt MPEG-TS-Sink-Reuse","file":"54-obs-compositor-sink-bridge.md","labels":["architecture","streaming","stability","P1"]}
 {"title":"Overlays: Komplett-Rewrite der Overlay-Engine ohne Sink-Neustart + dynamische GIFs & Bilder","file":"55-dynamic-overlay-media-gifs.md","labels":["architecture","overlays","streaming","ui","api","P1"]}
 {"title":"Docs: Dokumentation in Wiki spiegeln und langfristig ablösen","file":"56-docs-wiki-mirror-and-migration.md","labels":["docs","tech-debt","P3"]}
-{"title":"Overlays: OBS-Style HTML-Overlays mit geringem Overhead oder Overlay-Studio massiv ausbauen","file":"57-obs-html-overlays-or-studio-pro.md","labels":["architecture","overlays","performance","ui","api","P2"]}
+{"title":"Overlays: Overlay-Studio Pro & Skia Multi-Layer-Engine (Widgets, Goal-Bars, Templates, Animationen)","file":"57-obs-html-overlays-or-studio-pro.md","labels":["architecture","overlays","performance","ui","api","P2"]}
