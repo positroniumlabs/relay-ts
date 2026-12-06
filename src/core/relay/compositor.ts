@@ -135,6 +135,13 @@ export class CompositorEngine {
   private framesHeld = 0;
   private audioUnderruns = 0;
 
+  private currentLayout: CompositorVideoLayout = {
+    enabled: false,
+    scale: 100,
+    position_x: 50,
+    position_y: 50,
+  };
+  private detectedRegion: { x: number; y: number; w: number; h: number } | null = null;
   private layoutPlan: VideoLayoutPlan | null = null;
   private layoutVersion = 0;
   private lastTransformedSrc: Buffer | null = null;
@@ -222,6 +229,75 @@ export class CompositorEngine {
   }
 
   setVideoLayout(layout: CompositorVideoLayout): void {
+    this.currentLayout = { ...layout };
+    this.rebuildLayoutPlan();
+  }
+
+  private detectActiveContentRegion(
+    frame: Buffer,
+  ): { x: number; y: number; w: number; h: number } | null {
+    const w = this.width;
+    const h = this.height;
+    const sampleRows = [0.15, 0.3, 0.5, 0.7, 0.85].map((r) =>
+      Math.min(h - 1, Math.floor(h * r)),
+    );
+    const sampleCols = [0.15, 0.3, 0.5, 0.7, 0.85].map((c) =>
+      Math.min(w - 1, Math.floor(w * c)),
+    );
+    const threshold = 24;
+
+    let maxLum = 0;
+    for (const r of sampleRows) {
+      const off = r * w;
+      for (const c of sampleCols) {
+        const v = frame[off + c]!;
+        if (v > maxLum) maxLum = v;
+      }
+    }
+    if (maxLum <= threshold) return null;
+
+    let left = 0;
+    while (left < Math.floor(w * 0.45)) {
+      if (sampleRows.some((r) => frame[r * w + left]! > threshold)) break;
+      left += 2;
+    }
+    let right = w - 1;
+    while (right > Math.ceil(w * 0.55)) {
+      if (sampleRows.some((r) => frame[r * w + right]! > threshold)) break;
+      right -= 2;
+    }
+    let top = 0;
+    while (top < Math.floor(h * 0.45)) {
+      if (sampleCols.some((c) => frame[top * w + c]! > threshold)) break;
+      top += 2;
+    }
+    let bottom = h - 1;
+    while (bottom > Math.ceil(h * 0.55)) {
+      if (sampleCols.some((c) => frame[bottom * w + c]! > threshold)) break;
+      bottom -= 2;
+    }
+
+    const leftGap = left;
+    const rightGap = w - 1 - right;
+    const topGap = top;
+    const bottomGap = h - 1 - bottom;
+    const symmetricH = leftGap >= 16 && rightGap >= 16 && Math.abs(leftGap - rightGap) <= 12;
+    const symmetricV = topGap >= 16 && bottomGap >= 16 && Math.abs(topGap - bottomGap) <= 12;
+
+    const x = symmetricH ? left & ~1 : 0;
+    const rx = symmetricH ? Math.min(w, (right + 2) & ~1) : w;
+    const y = symmetricV ? top & ~1 : 0;
+    const by = symmetricV ? Math.min(h, (bottom + 2) & ~1) : h;
+    const activeW = Math.max(2, (rx - x) & ~1);
+    const activeH = Math.max(2, (by - y) & ~1);
+    if (activeW < Math.floor(w * 0.2) || activeH < Math.floor(h * 0.2)) {
+      return { x: 0, y: 0, w, h };
+    }
+    return { x, y, w: activeW, h: activeH };
+  }
+
+  private rebuildLayoutPlan(): void {
+    const layout = this.currentLayout;
     this.layoutVersion += 1;
     this.lastTransformedSrc = null;
     this.lastTransformedOut = null;
@@ -233,45 +309,62 @@ export class CompositorEngine {
       return;
     }
 
+    const srcBox = this.detectedRegion ?? { x: 0, y: 0, w: this.width, h: this.height };
     const scale = Math.max(0.25, Math.min(4, layout.scale / 100));
     const posX = Math.max(0, Math.min(100, layout.position_x));
     const posY = Math.max(0, Math.min(100, layout.position_y));
-    const scaledW = Math.max(2, Math.round((this.width * scale) / 2) * 2);
-    const scaledH = Math.max(2, Math.round((this.height * scale) / 2) * 2);
+    const scaledW = Math.max(2, Math.round((srcBox.w * scale) / 2) * 2);
+    const scaledH = Math.max(2, Math.round((srcBox.h * scale) / 2) * 2);
 
-    const srcStartX = scaledW > this.width ? Math.round(((scaledW - this.width) * posX) / 100) : 0;
+    const srcRelX = scaledW > this.width ? Math.round(((scaledW - this.width) * posX) / 100) : 0;
     const dstStartX = scaledW < this.width ? Math.round(((this.width - scaledW) * posX) / 100) : 0;
     const copyW = Math.min(this.width, scaledW) & ~1;
 
-    const srcStartY = scaledH > this.height ? Math.round(((scaledH - this.height) * posY) / 100) : 0;
+    const srcRelY = scaledH > this.height ? Math.round(((scaledH - this.height) * posY) / 100) : 0;
     const dstStartY = scaledH < this.height ? Math.round(((this.height - scaledH) * posY) / 100) : 0;
     const copyH = Math.min(this.height, scaledH) & ~1;
 
     const ySrcX = new Int32Array(copyW);
     for (let dx = 0; dx < copyW; dx += 1) {
-      ySrcX[dx] = Math.min(this.width - 1, Math.floor(((srcStartX + dx) * this.width) / scaledW));
+      ySrcX[dx] = Math.min(
+        srcBox.x + srcBox.w - 1,
+        srcBox.x + Math.floor(((srcRelX + dx) * srcBox.w) / scaledW),
+      );
     }
     const ySrcY = new Int32Array(copyH);
     for (let dy = 0; dy < copyH; dy += 1) {
-      ySrcY[dy] = Math.min(this.height - 1, Math.floor(((srcStartY + dy) * this.height) / scaledH));
+      ySrcY[dy] = Math.min(
+        srcBox.y + srcBox.h - 1,
+        srcBox.y + Math.floor(((srcRelY + dy) * srcBox.h) / scaledH),
+      );
     }
 
     const halfSrcW = this.width >> 1;
     const halfSrcH = this.height >> 1;
+    const halfBoxX = srcBox.x >> 1;
+    const halfBoxY = srcBox.y >> 1;
+    const halfBoxW = Math.max(1, srcBox.w >> 1);
+    const halfBoxH = Math.max(1, srcBox.h >> 1);
     const halfScaledW = Math.max(1, scaledW >> 1);
     const halfScaledH = Math.max(1, scaledH >> 1);
     const halfCopyW = copyW >> 1;
     const halfCopyH = copyH >> 1;
-    const halfSrcStartX = srcStartX >> 1;
-    const halfSrcStartY = srcStartY >> 1;
+    const halfSrcRelX = srcRelX >> 1;
+    const halfSrcRelY = srcRelY >> 1;
 
     const uvSrcX = new Int32Array(halfCopyW);
     for (let dx = 0; dx < halfCopyW; dx += 1) {
-      uvSrcX[dx] = Math.min(halfSrcW - 1, Math.floor(((halfSrcStartX + dx) * halfSrcW) / halfScaledW));
+      uvSrcX[dx] = Math.min(
+        halfBoxX + halfBoxW - 1,
+        halfBoxX + Math.floor(((halfSrcRelX + dx) * halfBoxW) / halfScaledW),
+      );
     }
     const uvSrcY = new Int32Array(halfCopyH);
     for (let dy = 0; dy < halfCopyH; dy += 1) {
-      uvSrcY[dy] = Math.min(halfSrcH - 1, Math.floor(((halfSrcStartY + dy) * halfSrcH) / halfScaledH));
+      uvSrcY[dy] = Math.min(
+        halfBoxY + halfBoxH - 1,
+        halfBoxY + Math.floor(((halfSrcRelY + dy) * halfBoxH) / halfScaledH),
+      );
     }
 
     this.layoutPlan = {
@@ -287,6 +380,13 @@ export class CompositorEngine {
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
+    if (this.currentLayout.enabled && !this.detectedRegion) {
+      const region = this.detectActiveContentRegion(src);
+      if (region) {
+        this.detectedRegion = region;
+        this.rebuildLayoutPlan();
+      }
+    }
     const plan = this.layoutPlan;
     if (!plan) return src;
     if (
@@ -533,6 +633,8 @@ export class CompositorEngine {
     }
     this.videoSource = socket;
     this.videoFill = 0;
+    this.detectedRegion = null;
+    this.rebuildLayoutPlan();
     this.clearLiveVideoQueue();
     this.awaitingFirstVideoFrame = true;
     this.awaitingFirstAudioChunk = this.audioQueueBytes === 0;

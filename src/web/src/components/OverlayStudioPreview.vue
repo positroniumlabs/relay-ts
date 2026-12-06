@@ -279,7 +279,9 @@ function measureStage(): void {
   if (!stage) return;
   const style = getComputedStyle(stage);
   const width = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const height = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const rawHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const viewportCap = Math.max(320, window.innerHeight - 250);
+  const height = rawHeight > 0 ? Math.min(rawHeight, viewportCap) : viewportCap;
   fitCanvas(width, height);
 }
 
@@ -317,6 +319,13 @@ const videoBoxStyle = computed<Record<string, string>>((): Record<string, string
     right: `${(Math.max(0, width - (rect.x + rect.width)) / width) * 100}%`,
     bottom: `${(Math.max(0, height - (rect.y + rect.height)) / height) * 100}%`,
   };
+});
+
+const videoCanMove = computed(() => {
+  const rect = videoRect.value;
+  if (!rect) return false;
+  const [width, height] = resolutionSize();
+  return Math.abs(width - rect.width) >= 1 || Math.abs(height - rect.height) >= 1;
 });
 
 function onDragMove(event: PointerEvent): void {
@@ -389,8 +398,9 @@ function onDragMove(event: PointerEvent): void {
 
   if (drag.target === 'video') {
     if (drag.mode === 'resize') {
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
       emit('video-patch', {
-        scale: Math.round(clamp(drag.baseSize + dy * 0.25, 50, 400)),
+        scale: Math.round(clamp(drag.baseSize + delta * 0.25, 50, 400)),
       });
       return;
     }
@@ -453,7 +463,7 @@ function onDragMove(event: PointerEvent): void {
 
 function endDrag(event: PointerEvent): void {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const wasOverlay = drag.target === 'overlay';
+  const wasOverlay = drag.target === 'overlay' || drag.target === 'video';
   const wasMediaId = drag.target === 'media' ? drag.mediaId : undefined;
   const wasLayerId = drag.target === 'layer' ? drag.layerId : undefined;
   const mediaSnap = wasMediaId ? mediaLivePos.value[wasMediaId] : undefined;
@@ -798,6 +808,7 @@ onBeforeUnmount(() => {
         >
           <span class="studio-drag-label">
             Video · {{ videoLayout.enabled ? `${videoLayout.scale} %` : 'Vollbild (ziehen zum Aktivieren)' }}
+            <template v-if="section === 'video' && !videoCanMove"> · erst skalieren zum Verschieben</template>
           </span>
           <button
             v-if="section === 'video'"

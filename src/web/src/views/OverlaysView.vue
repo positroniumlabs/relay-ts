@@ -676,6 +676,7 @@ function setGroupOpen(section: Section, id: string, open: boolean): void {
 
 function commitDrag(): void {
   pushHistory();
+  schedulePreview(true);
 }
 
 function togglePreviewCollapsed(value: boolean): void {

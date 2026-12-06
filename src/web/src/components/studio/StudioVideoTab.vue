@@ -89,7 +89,17 @@ defineEmits<{
     <p v-if="videoLayout.scale === 100" class="field-hint">
       Hinweis: Bei 100 % füllt das Video volle Kante – zum freien Verschieben in X/Y zuerst über den Griff unten rechts oder den Regler skalieren (z. B. 80 % oder 120 %).
     </p>
-    <div class="actions">
+    <div class="actions" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+      <button
+        v-for="preset in [65, 80, 100, 125, 150]"
+        :key="preset"
+        type="button"
+        class="btn btn-sm"
+        :class="videoLayout.enabled && videoLayout.scale === preset ? 'btn-primary' : 'btn-ghost'"
+        @click="videoLayout.enabled = true; videoLayout.scale = preset"
+      >
+        {{ preset }} %
+      </button>
       <button type="button" class="btn btn-ghost btn-sm" @click="$emit('reset')">
         100 % zentriert
       </button>

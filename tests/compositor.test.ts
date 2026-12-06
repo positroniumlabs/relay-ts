@@ -273,4 +273,50 @@ describe('CompositorEngine', () => {
       await compositor.stop();
     }
   });
+
+  it('detects symmetric pillarboxes and shifts the active region horizontally at scale 100', () => {
+    const width = 128;
+    const height = 64;
+    const ySize = width * height;
+    const uvSize = ySize >> 2;
+    const frameSize = ySize + uvSize * 2;
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 15,
+      logger,
+      autoTick: false,
+      layout: { enabled: true, scale: 100, position_x: 0, position_y: 50 },
+    });
+    const videoOut: Buffer[] = [];
+    const videoStream = new PassThrough();
+    const audioStream = new PassThrough();
+    videoStream.on('data', (c: Buffer) => videoOut.push(c));
+    compositor.attachSink(videoStream, audioStream);
+
+    // Build centered 9:16-like bright pillarboxed strip [32..95] inside 128x64 black frame
+    const srcFrame = Buffer.alloc(frameSize, 16);
+    srcFrame.fill(128, ySize);
+    for (let y = 0; y < height; y += 1) {
+      srcFrame.fill(200, y * width + 32, y * width + 96);
+    }
+
+    compositor.pushVideoBytes(srcFrame, 1000);
+    compositor.tickVideo(1033);
+    expect(videoOut).toHaveLength(1);
+    const leftShifted = videoOut[0]!;
+    expect(leftShifted[32 * width + 0]).toBe(200);
+    expect(leftShifted[32 * width + 80]).toBe(16);
+
+    // Shift to the right edge at scale 100
+    compositor.setVideoLayout({ enabled: true, scale: 100, position_x: 100, position_y: 50 });
+    compositor.tickVideo(1100);
+    expect(videoOut).toHaveLength(2);
+    const rightShifted = videoOut[1]!;
+    expect(rightShifted[32 * width + 0]).toBe(16);
+    expect(rightShifted[32 * width + 96]).toBe(200);
+  });
 });
