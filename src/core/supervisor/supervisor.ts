@@ -16,6 +16,7 @@ import {
   toErrorMessage,
 } from '../../utils/errors.js';
 import { VERSION } from '../../version.js';
+import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
   EventBus,
   PlaybackState,
@@ -751,9 +752,11 @@ export class Supervisor {
     await this.sinkController.stop();
   }
 
-  private async stopSourceAndChatLocked(): Promise<void> {
+  private async stopSourceAndChatLocked(options?: { keepChat?: boolean }): Promise<void> {
     this.media.stop();
-    this.overlayRuntime.stopChat();
+    if (!options?.keepChat) {
+      this.overlayRuntime.stopChat();
+    }
     await this.sourceSession.stop();
     await this.pauseController.stopScreens();
   }
@@ -1100,8 +1103,8 @@ export class Supervisor {
     return this.sourceRecovery.reconnect();
   }
 
-  private async startPauseLocked(): Promise<void> {
-    return this.sourceRecovery.startPauseLocked();
+  private async startPauseLocked(situation?: PauseSituation): Promise<void> {
+    return this.sourceRecovery.startPauseLocked(situation);
   }
 
   private canStartOfflinePauseLocked(): boolean {

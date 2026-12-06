@@ -2505,6 +2505,15 @@ select {
   object-fit: contain;
 }
 
+.pause-situations-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* ------------------------------------------------------------------ Color field */
 
 .color-field {

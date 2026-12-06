@@ -7,7 +7,11 @@ import type { Settings } from '../config/schema.js';
 import { buildPausePreviewArgs } from '../source/ffmpeg.js';
 import { runCommand } from '../../utils/process.js';
 import { resolveFont } from './drawtext.js';
-import { resolveSlateBackground } from './pause-screen.js';
+import {
+  resolveSlateBackground,
+  resolveSlateConfig,
+  type PauseSituation,
+} from './pause-screen.js';
 import { renderSlatePng } from './slate-renderer.js';
 
 export type SlateScreen = 'pause' | 'startup';
@@ -28,6 +32,7 @@ export interface PausePreviewOptions {
   overlaysDir: string;
   logger: Logger;
   screen?: SlateScreen;
+  situation?: PauseSituation;
   draft?: SlateDraft;
 }
 
@@ -38,11 +43,15 @@ export interface PausePreviewOptions {
  */
 export async function renderPausePreview(options: PausePreviewOptions): Promise<Buffer> {
   const screen = options.screen ?? 'pause';
-  const base = screen === 'startup' ? options.settings.startup : options.settings.pause;
   const draft = Object.fromEntries(
     Object.entries(options.draft ?? {}).filter(([, value]) => value !== undefined),
   ) as SlateDraft;
-  const slate = { ...base, ...draft };
+  const slate = resolveSlateConfig(
+    options.settings,
+    screen,
+    screen === 'pause' ? (options.situation ?? 'default') : 'default',
+    draft,
+  );
   if (!slate.background?.trim()) {
     const [width, height] = options.settings.video.resolution
       .split('x')
@@ -56,6 +65,8 @@ export async function renderPausePreview(options: PausePreviewOptions): Promise<
       color: slate.color,
       textColor: slate.text_color,
       layoutMode: options.settings.overlays.chat.layout_mode,
+      badge: slate.badge,
+      accentColor: slate.accentColor,
     });
   }
   const background = await resolveSlateBackground(slate.background, options);

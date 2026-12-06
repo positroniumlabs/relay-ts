@@ -99,6 +99,7 @@ const BulkAddBody = z.object({
 });
 const PausePreviewBody = z.object({
   screen: z.enum(['pause', 'startup']).optional(),
+  situation: z.enum(['disconnect', 'offline', 'manual', 'default']).optional(),
   text: z.string().max(200).optional(),
   subtext: z.string().max(200).optional(),
   color: z.string().optional(),

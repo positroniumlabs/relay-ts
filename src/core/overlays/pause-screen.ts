@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import type { MediaConfig } from '../config/loader.js';
-import type { Settings } from '../config/schema.js';
+import type { Settings, PauseSituationKey } from '../config/schema.js';
 import {
   buildPauseCommand,
   type CompositorEndpoint,
@@ -13,6 +13,75 @@ import { ensureDir } from '../../utils/fs.js';
 import { resolveFont } from './drawtext.js';
 import { renderSlatePng } from './slate-renderer.js';
 import { ManagedProcess } from '../../utils/process.js';
+
+export type PauseSituation = PauseSituationKey | 'default';
+
+export interface ResolvedSlateConfig {
+  text: string;
+  subtext: string;
+  color: string;
+  background: string;
+  font: string;
+  text_color: string;
+  fit: 'cover' | 'contain' | 'stretch';
+  badge?: string;
+  accentColor?: string;
+}
+
+const SITUATION_META: Record<PauseSituationKey, { badge: string; accentColor: string }> = {
+  disconnect: { badge: 'VERBINDUNG UNTERBROCHEN', accentColor: '#ef4444' },
+  offline: { badge: 'STREAMER OFFLINE', accentColor: '#38bdf8' },
+  manual: { badge: 'PAUSE', accentColor: '#fbbf24' },
+};
+
+export function resolveSlateConfig(
+  settings: Settings,
+  screen: 'pause' | 'startup' = 'pause',
+  situation: PauseSituation = 'default',
+  draft: Partial<Pick<ResolvedSlateConfig, 'text' | 'subtext' | 'color' | 'background' | 'font' | 'text_color' | 'fit'>> = {},
+): ResolvedSlateConfig {
+  if (screen === 'startup') {
+    const base = settings.startup;
+    return {
+      text: draft.text ?? base.text,
+      subtext: draft.subtext ?? base.subtext,
+      color: draft.color ?? base.color,
+      background: (draft.background ?? base.background).trim(),
+      font: (draft.font ?? base.font).trim(),
+      text_color: (draft.text_color ?? base.text_color).trim() || 'white',
+      fit: draft.fit ?? base.fit,
+      badge: 'STREAM STARTET',
+      accentColor: '#22d3ee',
+    };
+  }
+
+  const pause = settings.pause;
+  const sit = situation !== 'default' ? pause.situations?.[situation] : undefined;
+  const meta = situation !== 'default' ? SITUATION_META[situation] : undefined;
+
+  const defaultBg =
+    situation === 'disconnect'
+      ? (sit?.background?.trim() || pause.disconnect_asset?.trim() || pause.background.trim())
+      : (sit?.background?.trim() || pause.background.trim());
+
+  const background =
+    draft.background !== undefined
+      ? draft.background.trim() ||
+        (situation !== 'default' ? pause.background.trim() : '')
+      : defaultBg;
+
+  return {
+    text: draft.text ?? (sit ? sit.text : pause.text),
+    subtext: draft.subtext ?? (sit ? sit.subtext : pause.subtext),
+    color: (draft.color?.trim() || sit?.color?.trim() || pause.color),
+    background,
+    font: (draft.font ?? pause.font).trim(),
+    text_color: (draft.text_color?.trim() || sit?.text_color?.trim() || pause.text_color) || 'white',
+    fit: draft.fit ?? sit?.fit ?? pause.fit,
+    badge: meta?.badge ?? 'PAUSE',
+    accentColor: meta?.accentColor ?? '#fbbf24',
+  };
+}
 
 export interface PauseScreenOptions {
   media: MediaConfig;
@@ -27,11 +96,6 @@ export interface PauseScreenOptions {
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 }
 
-type SlateConfig = Pick<
-  Settings['pause'],
-  'text' | 'subtext' | 'color' | 'background' | 'font' | 'text_color' | 'fit'
->;
-
 const ANIMATED_SVG = /<(animate|animateTransform|animateMotion|set)\b|@keyframes|animation\s*:/i;
 
 /** Replaces the TikTok source with a static slate while the sink keeps running. */
@@ -39,6 +103,8 @@ export class PauseScreen {
   private options: PauseScreenOptions;
   private process?: ManagedProcess;
   private stopping = false;
+  private currentSituation: PauseSituation | null = null;
+  private currentBackgroundOverride?: string;
 
   constructor(options: PauseScreenOptions) {
     this.options = options;
@@ -52,14 +118,12 @@ export class PauseScreen {
     return this.process?.pid ?? null;
   }
 
-  updateSettings(settings: Settings): void {
-    this.options.settings = settings;
+  get situation(): PauseSituation | null {
+    return this.currentSituation;
   }
 
-  private get config(): SlateConfig {
-    return this.options.screen === 'startup'
-      ? this.options.settings.startup
-      : this.options.settings.pause;
+  updateSettings(settings: Settings): void {
+    this.options.settings = settings;
   }
 
   async start(
@@ -67,10 +131,20 @@ export class PauseScreen {
     subtext?: string,
     timestampOffset = 0,
     backgroundOverride?: string,
+    situation: PauseSituation = 'default',
   ): Promise<void> {
-    if (this.process?.running) return;
+    if (this.process?.running) {
+      const sameSituation =
+        this.currentSituation === situation &&
+        this.currentBackgroundOverride === backgroundOverride;
+      if (sameSituation) return;
+      await this.stop();
+    }
     this.stopping = false;
-    const config = this.config;
+    this.currentSituation = situation;
+    this.currentBackgroundOverride = backgroundOverride;
+    const screen = this.options.screen ?? 'pause';
+    const config = resolveSlateConfig(this.options.settings, screen, situation);
     const rawBg = backgroundOverride || config.background;
     let background = await this.resolveBackground(rawBg);
     let slateText = text ?? config.text;
@@ -81,19 +155,21 @@ export class PauseScreen {
         .split('x')
         .map(Number) as [number, number];
       const png = renderSlatePng({
-        screen: this.options.screen ?? 'pause',
+        screen,
         width,
         height,
         text: slateText,
         subtext: slateSubtext,
         color: config.color,
         textColor: config.text_color,
+        badge: config.badge,
+        accentColor: config.accentColor,
         layoutMode: this.options.settings.overlays.chat.layout_mode,
       });
       ensureDir(this.options.overlaysDir);
       const slatePath = join(
         this.options.overlaysDir,
-        `${this.options.screen ?? 'pause'}-slate.png`,
+        `${screen}-${situation}-slate.png`,
       );
       writeFileSync(slatePath, png, { mode: 0o600 });
       background = slatePath;
@@ -133,12 +209,17 @@ export class PauseScreen {
     });
     this.process = process;
     process.start();
-    this.options.logger.info({ background: Boolean(background) }, 'Pausenscreen gestartet');
+    this.options.logger.info(
+      { background: Boolean(background), situation },
+      'Pausenscreen gestartet',
+    );
   }
 
   async stop(): Promise<void> {
     const process = this.process;
     this.process = undefined;
+    this.currentSituation = null;
+    this.currentBackgroundOverride = undefined;
     if (process) {
       this.stopping = true;
       try {

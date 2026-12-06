@@ -4587,6 +4587,15 @@
                       "startup"
                     ]
                   },
+                  "situation": {
+                    "type": "string",
+                    "enum": [
+                      "disconnect",
+                      "offline",
+                      "manual",
+                      "default"
+                    ]
+                  },
                   "text": {
                     "type": "string",
                     "maxLength": 200
@@ -12243,7 +12252,30 @@
               "text_color": "white",
               "fit": "cover",
               "disconnect_asset": "",
-              "disconnect_max_minutes": 5
+              "disconnect_max_minutes": 5,
+              "situations": {
+                "disconnect": {
+                  "text": "Verbindung unterbrochen",
+                  "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                },
+                "offline": {
+                  "text": "Streamer ist offline",
+                  "subtext": "Wir warten, bis der Stream wieder startet.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                },
+                "manual": {
+                  "text": "Stream pausiert",
+                  "subtext": "Gleich geht es weiter.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                }
+              }
             },
             "type": "object",
             "properties": {
@@ -12312,6 +12344,193 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 1440
+              },
+              "situations": {
+                "default": {
+                  "disconnect": {
+                    "text": "Verbindung unterbrochen",
+                    "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  },
+                  "offline": {
+                    "text": "Streamer ist offline",
+                    "subtext": "Wir warten, bis der Stream wieder startet.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  },
+                  "manual": {
+                    "text": "Stream pausiert",
+                    "subtext": "Gleich geht es weiter.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  }
+                },
+                "type": "object",
+                "properties": {
+                  "disconnect": {
+                    "default": {
+                      "text": "Verbindung unterbrochen",
+                      "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  },
+                  "offline": {
+                    "default": {
+                      "text": "Streamer ist offline",
+                      "subtext": "Wir warten, bis der Stream wieder startet.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  },
+                  "manual": {
+                    "default": {
+                      "text": "Stream pausiert",
+                      "subtext": "Gleich geht es weiter.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  }
+                }
               }
             }
           },
@@ -14029,7 +14248,30 @@
               "text_color": "white",
               "fit": "cover",
               "disconnect_asset": "",
-              "disconnect_max_minutes": 5
+              "disconnect_max_minutes": 5,
+              "situations": {
+                "disconnect": {
+                  "text": "Verbindung unterbrochen",
+                  "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                },
+                "offline": {
+                  "text": "Streamer ist offline",
+                  "subtext": "Wir warten, bis der Stream wieder startet.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                },
+                "manual": {
+                  "text": "Stream pausiert",
+                  "subtext": "Gleich geht es weiter.",
+                  "background": "",
+                  "text_color": "",
+                  "color": ""
+                }
+              }
             },
             "type": "object",
             "properties": {
@@ -14098,6 +14340,193 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 1440
+              },
+              "situations": {
+                "default": {
+                  "disconnect": {
+                    "text": "Verbindung unterbrochen",
+                    "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  },
+                  "offline": {
+                    "text": "Streamer ist offline",
+                    "subtext": "Wir warten, bis der Stream wieder startet.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  },
+                  "manual": {
+                    "text": "Stream pausiert",
+                    "subtext": "Gleich geht es weiter.",
+                    "background": "",
+                    "text_color": "",
+                    "color": ""
+                  }
+                },
+                "type": "object",
+                "properties": {
+                  "disconnect": {
+                    "default": {
+                      "text": "Verbindung unterbrochen",
+                      "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  },
+                  "offline": {
+                    "default": {
+                      "text": "Streamer ist offline",
+                      "subtext": "Wir warten, bis der Stream wieder startet.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  },
+                  "manual": {
+                    "default": {
+                      "text": "Stream pausiert",
+                      "subtext": "Gleich geht es weiter.",
+                      "background": "",
+                      "text_color": "",
+                      "color": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "subtext": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "background": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "text_color": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "color": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$"
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
+                      "fit": {
+                        "type": "string",
+                        "enum": [
+                          "cover",
+                          "contain",
+                          "stretch"
+                        ]
+                      }
+                    }
+                  }
+                }
               }
             }
           },

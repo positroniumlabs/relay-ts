@@ -240,7 +240,11 @@ export async function applySupervisorSettings(
   }
 
   if (diff.chatChanged && host.activeStreamer) {
-    if (host.state === 'live') {
+    const keepPausedChat =
+      host.state === 'paused' &&
+      (host.pauseController.pauseReason === 'user' ||
+        host.pauseController.pauseSituation === 'disconnect');
+    if (host.state === 'live' || keepPausedChat) {
       host.overlayRuntime.startChat(host.activeStreamer, { preserveMessages: true });
     } else if (host.state === 'paused') {
       host.overlayRuntime.stopChat();
@@ -277,15 +281,14 @@ export async function applySupervisorSettings(
     }
   }
   if (host.state === 'paused') {
-    const screen = host.pauseController.startupRunning
-      ? host.pauseController.screen('startup')
-      : host.pauseController.pauseRunning
-        ? host.pauseController.screen('pause')
-        : null;
-    if (screen) {
-      await screen.stop();
-      const timestampOffset = host.sourceSession.nextOffset();
-      await screen.start(undefined, undefined, timestampOffset);
+    const timestampOffset = host.sourceSession.nextOffset();
+    if (host.pauseController.startupRunning) {
+      const startup = host.pauseController.screen('startup');
+      await startup.stop();
+      await startup.start(undefined, undefined, timestampOffset);
+      host.sourceSession.markProducerStarted(timestampOffset);
+    } else if (host.pauseController.pauseRunning) {
+      await host.pauseController.refreshRunningPause(timestampOffset);
       host.sourceSession.markProducerStarted(timestampOffset);
     }
   }

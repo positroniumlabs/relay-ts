@@ -71,6 +71,7 @@ const EarningsHistoryQuery = z.object({
 
 const PausePreviewBody = z.object({
   screen: z.enum(['pause', 'startup']).optional(),
+  situation: z.enum(['disconnect', 'offline', 'manual', 'default']).optional(),
   text: z.string().max(200).optional(),
   subtext: z.string().max(200).optional(),
   color: z
@@ -339,13 +340,14 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
     if (!parsed.success) {
       throw new ValidationError('Ungültige Vorschau-Parameter', parsed.error.issues);
     }
-    const { screen, ...draft } = parsed.data;
+    const { screen, situation, ...draft } = parsed.data;
     const png = await renderPausePreview({
       media: ctx.config.media,
       settings: ctx.settingsService.get(),
       overlaysDir: join(ctx.config.paths.dataDir, 'overlays'),
       logger: ctx.logger,
       screen: screen ?? 'pause',
+      situation,
       draft,
     });
     return reply.header('cache-control', 'no-store').type('image/png').send(png);

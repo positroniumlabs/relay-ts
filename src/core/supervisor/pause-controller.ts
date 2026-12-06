@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { Settings } from '../config/schema.js';
-import type { PauseScreen } from '../overlays/pause-screen.js';
+import type { PauseScreen, PauseSituation } from '../overlays/pause-screen.js';
 import type { AsyncLock } from '../../utils/process.js';
 import { pauseLimitDelayMs } from './pause-limit.js';
 import { incMetric } from '../metrics.js';
@@ -42,6 +42,7 @@ export class PauseController {
   private offlinePauseTimer?: NodeJS.Timeout;
   private pauseReasonState: 'user' | 'offline' | null = null;
   private manualScreenState: 'startup' | 'pause' | null = null;
+  private pauseSituationState: PauseSituation | null = null;
   private disconnectProtectionActiveState = false;
   private disconnectProtectionEventsCount = 0;
   private disconnectProtectionStartedAt: Date | null = null;
@@ -117,12 +118,32 @@ export class PauseController {
     };
   }
 
+  get pauseSituation(): PauseSituation | null {
+    return this.pauseSituationState;
+  }
+
+  set pauseSituation(value: PauseSituation | null) {
+    this.pauseSituationState = value;
+  }
+
   get isDisconnectProtectionActive(): boolean {
     return this.disconnectProtectionActiveState;
   }
 
-  async startPause(offset: number, backgroundOverride?: string): Promise<void> {
-    await this.pauseScreen.start(undefined, undefined, offset, backgroundOverride);
+  async startPause(
+    offset: number,
+    backgroundOverride?: string,
+    situation: PauseSituation = 'default',
+  ): Promise<void> {
+    this.pauseSituationState = situation;
+    await this.pauseScreen.start(undefined, undefined, offset, backgroundOverride, situation);
+  }
+
+  async refreshRunningPause(offset: number): Promise<void> {
+    if (!this.pauseScreen.running) return;
+    const situation = this.pauseSituationState ?? this.pauseScreen.situation ?? 'default';
+    await this.pauseScreen.stop();
+    await this.pauseScreen.start(undefined, undefined, offset, undefined, situation);
   }
 
   async startStartup(offset: number): Promise<void> {
@@ -145,6 +166,7 @@ export class PauseController {
   clearState(): void {
     this.pauseReasonState = null;
     this.manualScreenState = null;
+    this.pauseSituationState = null;
     this.disconnectProtectionActiveState = false;
     this.disconnectProtectionStartedAt = null;
   }
@@ -219,7 +241,8 @@ export class PauseController {
       void this.lock.run(async () => {
         if (this.hooks.isShuttingDown() || !this.hooks.isPaused() || this.pauseScreen.running) return;
         const timestampOffset = this.hooks.nextOffset();
-        await this.pauseScreen.start(undefined, undefined, timestampOffset);
+        const situation = this.pauseSituationState ?? 'default';
+        await this.pauseScreen.start(undefined, undefined, timestampOffset, undefined, situation);
         this.hooks.markProducerStarted(timestampOffset);
         this.hooks.emitStatus();
       });

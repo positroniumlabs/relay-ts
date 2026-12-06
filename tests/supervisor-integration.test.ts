@@ -815,4 +815,89 @@ describe('Supervisor integration', () => {
     20_000,
   );
 
+  it(
+    'keeps chat alive and preserves messages across desktop pause and resume',
+    async () => {
+      temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
+      const bin = fakeScripts(temp);
+      const relayPort = 19100 + Math.floor(Math.random() * 1000);
+      const config = loadConfig({
+        cwd: temp,
+        env: {
+          RELAY_PORT: String(relayPort),
+          FFMPEG_BIN: bin.ffmpeg,
+          YTDLP_BIN: bin.ytdlp,
+          DELAY_BUFFER_ENABLED: 'false',
+          AUTO_REFRESH: 'false',
+          PAUSE_GRACE_SECONDS: '0',
+          MIN_BITRATE: '0',
+          SOURCE_MIN_RATE_PERCENT: '0',
+          AUTO_START: 'false',
+          LOG_LEVEL: 'silent',
+        },
+      });
+      const store = new StreamerStore(
+        config.paths.streamersFile,
+        {
+          streamers: [
+            StreamerSchema.parse({
+              id: 'alpha',
+              name: 'Alpha',
+              tiktok: 'alpha',
+              youtube_key: 'test-key',
+            }),
+          ],
+          playlists: [],
+        },
+        logger,
+      );
+      const settingsService = new SettingsService(
+        config.paths.settingsFile,
+        {
+          ...config.settings,
+          overlays: {
+            ...config.settings.overlays,
+            chat: { ...config.settings.overlays.chat, enabled: true },
+          },
+        },
+        logger,
+      );
+      supervisor = new Supervisor({
+        config,
+        settingsService,
+        store,
+        logger,
+        bus: new EventBus(),
+        redact: (text) => text,
+        registerSecret: () => undefined,
+      });
+      await supervisor.init();
+      await supervisor.start('alpha');
+
+      supervisor.addTestChatMessage('alice', 'Vor der Pause');
+      expect(supervisor.recentChatMessages().map((m) => m.text)).toContain('Vor der Pause');
+
+      const paused = await supervisor.showScreen('pause');
+      expect(paused).toMatchObject({ state: 'paused', manual_screen: 'pause' });
+      expect(supervisor.recentChatMessages().map((m) => m.text)).toContain('Vor der Pause');
+
+      supervisor.addTestChatMessage('bob', 'Während Pause');
+      expect(supervisor.recentChatMessages().map((m) => m.text)).toEqual([
+        'Vor der Pause',
+        'Während Pause',
+      ]);
+
+      await supervisor.hideScreen();
+      await waitFor(() => {
+        const status = supervisor!.buildStatus();
+        return status.state === 'live' && status.source.connected;
+      }, 4000);
+      expect(supervisor.recentChatMessages().map((m) => m.text)).toEqual([
+        'Vor der Pause',
+        'Während Pause',
+      ]);
+    },
+    20_000,
+  );
+
 });

@@ -10,6 +10,8 @@ export interface SlateRenderOptions {
   subtext: string;
   color?: string;
   textColor?: string;
+  badge?: string;
+  accentColor?: string;
   layoutMode?: Settings['overlays']['chat']['layout_mode'];
 }
 
@@ -122,7 +124,7 @@ export function renderSlatePng(options: SlateRenderOptions): Buffer {
     : [];
   const subLineH = Math.round(subSize * 1.38);
 
-  const badgeLabel = screen === 'startup' ? 'STREAM STARTET' : 'PAUSE';
+  const badgeLabel = options.badge?.trim() || (screen === 'startup' ? 'STREAM STARTET' : 'PAUSE');
   ctx.font = `700 ${badgeSize}px ${font}`;
   const badgeW = Math.round(ctx.measureText(badgeLabel).width + 36);
   const badgeH = Math.max(24, Math.round(badgeSize * 2));
@@ -156,10 +158,14 @@ export function renderSlatePng(options: SlateRenderOptions): Buffer {
     ctx.stroke();
 
     // Subtle top accent bar
+    const accentColor = parseColor(
+      options.accentColor || (screen === 'startup' ? '#22d3ee' : '#fbbf24'),
+      screen === 'startup' ? { r: 34, g: 211, b: 238, a: 1 } : { r: 251, g: 191, b: 36, a: 1 },
+    );
     const accentGrad = ctx.createLinearGradient(cardX + 40, 0, cardX + cardW - 40, 0);
-    accentGrad.addColorStop(0, 'rgba(34, 211, 238, 0)');
-    accentGrad.addColorStop(0.5, screen === 'startup' ? 'rgba(34, 211, 238, 0.8)' : 'rgba(251, 191, 36, 0.75)');
-    accentGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    accentGrad.addColorStop(0, `rgba(${accentColor.r}, ${accentColor.g}, ${accentColor.b}, 0)`);
+    accentGrad.addColorStop(0.5, `rgba(${accentColor.r}, ${accentColor.g}, ${accentColor.b}, 0.8)`);
+    accentGrad.addColorStop(1, `rgba(${accentColor.r}, ${accentColor.g}, ${accentColor.b}, 0)`);
     ctx.fillStyle = accentGrad;
     ctx.fillRect(cardX + 40, cardY, cardW - 80, 2);
     ctx.restore();
@@ -176,7 +182,7 @@ export function renderSlatePng(options: SlateRenderOptions): Buffer {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const dotColor = screen === 'startup' ? '#22d3ee' : '#fbbf24';
+  const dotColor = options.accentColor || (screen === 'startup' ? '#22d3ee' : '#fbbf24');
   const badgeCy = cursorY + badgeH / 2;
   ctx.fillStyle = dotColor;
   ctx.beginPath();

@@ -639,6 +639,17 @@ export interface AutoRefreshSettings {
   interval: number;
 }
 
+export type PauseSituationKey = 'disconnect' | 'offline' | 'manual';
+
+export interface PauseSituationConfig {
+  text: string;
+  subtext: string;
+  background: string;
+  text_color: string;
+  color: string;
+  fit?: 'cover' | 'contain' | 'stretch';
+}
+
 export interface PauseSettings {
   enabled: boolean;
   text: string;
@@ -652,6 +663,7 @@ export interface PauseSettings {
   font: string;
   text_color: string;
   fit: 'cover' | 'contain' | 'stretch';
+  situations?: Record<PauseSituationKey, PauseSituationConfig>;
 }
 
 export interface StartupSettings {
@@ -668,6 +680,7 @@ export interface StartupSettings {
 
 export interface PausePreviewInput {
   screen?: 'pause' | 'startup';
+  situation?: PauseSituationKey | 'default';
   text?: string;
   subtext?: string;
   color?: string;

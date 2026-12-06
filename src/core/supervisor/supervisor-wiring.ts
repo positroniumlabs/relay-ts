@@ -14,7 +14,7 @@ import { YouTubeSink } from '../sink/youtube-sink.js';
 import { SinkController } from './sink-controller.js';
 import { OutputFanout } from './output-fanout.js';
 import { OverlayManager } from '../overlays/overlay-manager.js';
-import { PauseScreen } from '../overlays/pause-screen.js';
+import { PauseScreen, type PauseSituation } from '../overlays/pause-screen.js';
 import { PauseController } from './pause-controller.js';
 import { Watchdog } from './watchdog.js';
 import { AutoRefresh } from './auto-refresh.js';
@@ -59,7 +59,7 @@ export interface SupervisorWiringHost {
   handleCodecProblem(line: string): void;
   refreshSource(reason: string): Promise<void>;
   handleOnlineStatuses(): void;
-  startPauseLocked(): Promise<void>;
+  startPauseLocked(situation?: PauseSituation): Promise<void>;
   canStartOfflinePauseLocked(): boolean;
   stopInternalLocked(): Promise<void>;
   markSinkGrace(): void;
@@ -71,7 +71,7 @@ export interface SupervisorWiringHost {
     input?: SinkOverlayInput,
     logo?: SinkOverlayInput,
   ): void;
-  stopSourceAndChatLocked(): Promise<void>;
+  stopSourceAndChatLocked(options?: { keepChat?: boolean }): Promise<void>;
   stopSinkLocked(): Promise<void>;
   returnToPreferredOriginLocked(reason: string): Promise<boolean>;
   scheduleReconnect(delayMs?: number): void;
@@ -482,7 +482,7 @@ export async function createSupervisorSubsystems(
     applyConfiguredDelay: () => host.applyConfiguredDelay(),
     startSinkOrPrefill: (key, filters, sig, input, logo) =>
       host.startSinkOrPrefillLocked(key, filters, sig, input, logo),
-    stopSourceAndChat: () => host.stopSourceAndChatLocked(),
+    stopSourceAndChat: (options) => host.stopSourceAndChatLocked(options),
     stopSink: () => host.stopSinkLocked(),
     autoRefresh,
     emitAll: () => host.emitAll(),
@@ -554,9 +554,9 @@ export async function createSupervisorSubsystems(
     markSinkGrace: () => host.markSinkGrace(),
     startSinkOrPrefill: (key, filters, sig, input, logo) =>
       host.startSinkOrPrefillLocked(key, filters, sig, input, logo),
-    stopSourceAndChat: () => host.stopSourceAndChatLocked(),
+    stopSourceAndChat: (options) => host.stopSourceAndChatLocked(options),
     stopSink: () => host.stopSinkLocked(),
-    startPauseLocked: () => host.startPauseLocked(),
+    startPauseLocked: (situation) => host.startPauseLocked(situation),
     scheduleReconnect: (delayMs) => host.scheduleReconnect(delayMs),
     reencodeSource: (reconnect) => host.reencodeSource(reconnect),
     buildStatus: () => host.buildStatus(),

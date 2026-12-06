@@ -286,6 +286,66 @@ describe('settings sections partial updates', () => {
       url: 'https://hooks.example.test/relay',
       secret: 'top-secret',
     });
+
+    const withSituations = makeSettings();
+    withSituations.pause = {
+      ...withSituations.pause,
+      disconnect_max_minutes: 5,
+      disconnect_asset: ' /app/data/pause/dc.png ',
+      situations: {
+        disconnect: {
+          text: 'Getrennt',
+          subtext: 'Gleich zurück',
+          background: ' /app/data/pause/dc.png ',
+          text_color: ' #ffffff ',
+          color: ' 0x101820 ',
+        },
+        offline: {
+          text: 'Offline',
+          subtext: 'Später wieder da',
+          background: '',
+          text_color: '',
+          color: '',
+        },
+        manual: {
+          text: 'Manuell pausiert',
+          subtext: 'Kurze Pause',
+          background: ' /app/data/pause/manual.png ',
+          text_color: '',
+          color: '',
+          fit: 'contain',
+        },
+      },
+    };
+    const pausePayload = buildSectionPayload('pause', withSituations, emptySecrets);
+    expect(pausePayload.pause).toMatchObject({
+      disconnect_max_minutes: 5,
+      disconnect_asset: '/app/data/pause/dc.png',
+      situations: {
+        disconnect: {
+          text: 'Getrennt',
+          subtext: 'Gleich zurück',
+          background: '/app/data/pause/dc.png',
+          text_color: '#ffffff',
+          color: '0x101820',
+        },
+        offline: {
+          text: 'Offline',
+          subtext: 'Später wieder da',
+          background: '',
+          text_color: '',
+          color: '',
+        },
+        manual: {
+          text: 'Manuell pausiert',
+          subtext: 'Kurze Pause',
+          background: '/app/data/pause/manual.png',
+          text_color: '',
+          color: '',
+          fit: 'contain',
+        },
+      },
+    });
   });
 
   it('tracks dirty state per section independently', () => {

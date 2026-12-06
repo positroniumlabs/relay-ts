@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { SettingsSchema } from '../src/core/config/schema.js';
 import { renderSlatePng } from '../src/core/overlays/slate-renderer.js';
+import { resolveSlateConfig } from '../src/core/overlays/pause-screen.js';
 import { renderPausePreview } from '../src/core/overlays/pause-preview.js';
 
 describe('SlateRenderer (modern pause & startup screens)', () => {
@@ -54,5 +55,72 @@ describe('SlateRenderer (modern pause & startup screens)', () => {
       draft: { text: 'Gleich live!', subtext: 'Willkommen' },
     });
     expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  });
+
+  it('resolves situation-specific pause configs and previews cleanly', async () => {
+    const settings = SettingsSchema.parse({
+      pause: {
+        background: '/tmp/base-pause.png',
+        disconnect_asset: '/tmp/legacy-disconnect.png',
+        situations: {
+          disconnect: {
+            text: 'Verbindung abgerissen',
+            subtext: 'Auto-Reconnect läuft',
+            background: '/tmp/custom-disconnect.png',
+          },
+          offline: {
+            text: '',
+            subtext: '',
+            background: '/tmp/custom-offline.png',
+          },
+          manual: {
+            text: 'Kaffeepause',
+            subtext: 'Bin gleich wieder da',
+            background: '',
+          },
+        },
+      },
+    });
+
+    const disconnectCfg = resolveSlateConfig(settings, 'pause', 'disconnect');
+    expect(disconnectCfg.text).toBe('Verbindung abgerissen');
+    expect(disconnectCfg.background).toBe('/tmp/custom-disconnect.png');
+    expect(disconnectCfg.badge).toBe('VERBINDUNG UNTERBROCHEN');
+
+    const offlineCfg = resolveSlateConfig(settings, 'pause', 'offline');
+    expect(offlineCfg.text).toBe('');
+    expect(offlineCfg.subtext).toBe('');
+    expect(offlineCfg.background).toBe('/tmp/custom-offline.png');
+    expect(offlineCfg.badge).toBe('STREAMER OFFLINE');
+
+    const manualCfg = resolveSlateConfig(settings, 'pause', 'manual');
+    expect(manualCfg.text).toBe('Kaffeepause');
+    expect(manualCfg.background).toBe('/tmp/base-pause.png');
+    expect(manualCfg.badge).toBe('PAUSE');
+
+    settings.pause.background = '';
+    const manualPng = await renderPausePreview({
+      media: {
+        ffmpegBin: 'nonexistent-ffmpeg',
+        ytdlpBin: 'yt-dlp',
+        youtubeRtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        youtubeBackup: false,
+        tiktokSessionId: '',
+        tiktokTargetIdc: '',
+        ytdlpTimeoutSeconds: 20,
+        relayHost: '127.0.0.1',
+        relayPort: 9000,
+        ffmpegLogLevel: 'warning',
+        overlayFont: '',
+        pauseOnOffline: true,
+        sourceUserAgent: '',
+      },
+      settings,
+      overlaysDir: '/tmp/relay-slate-test',
+      logger: pino({ level: 'silent' }),
+      screen: 'pause',
+      situation: 'manual',
+    });
+    expect(manualPng.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
 });

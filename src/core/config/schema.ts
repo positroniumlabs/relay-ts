@@ -307,6 +307,21 @@ export const AutoRefreshSettingsSchema = z.object({
   interval: z.number().int().min(1).max(720).default(20),
 });
 
+export const PauseSituationSchema = z.object({
+  text: z.string().max(200).default(''),
+  subtext: z.string().max(200).default(''),
+  background: z.string().max(500).default(''),
+  text_color: z.string().max(64).default(''),
+  color: z
+    .string()
+    .regex(/^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$/, 'Farbe muss 0xRRGGBB oder #RRGGBB sein')
+    .or(z.literal(''))
+    .default(''),
+  fit: z.enum(['cover', 'contain', 'stretch']).optional(),
+});
+
+export type PauseSituationKey = 'disconnect' | 'offline' | 'manual';
+
 export const PauseSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   text: z.string().max(200).default('Stream pausiert'),
@@ -323,6 +338,53 @@ export const PauseSettingsSchema = z.object({
   fit: z.enum(['cover', 'contain', 'stretch']).default('cover'),
   disconnect_asset: z.string().max(500).default(''),
   disconnect_max_minutes: z.number().int().min(0).max(1440).default(5),
+  situations: z
+    .object({
+      disconnect: PauseSituationSchema.default({
+        text: 'Verbindung unterbrochen',
+        subtext: 'Neuverbindung läuft – gleich geht es weiter.',
+        background: '',
+        text_color: '',
+        color: '',
+      }),
+      offline: PauseSituationSchema.default({
+        text: 'Streamer ist offline',
+        subtext: 'Wir warten, bis der Stream wieder startet.',
+        background: '',
+        text_color: '',
+        color: '',
+      }),
+      manual: PauseSituationSchema.default({
+        text: 'Stream pausiert',
+        subtext: 'Gleich geht es weiter.',
+        background: '',
+        text_color: '',
+        color: '',
+      }),
+    })
+    .default({
+      disconnect: {
+        text: 'Verbindung unterbrochen',
+        subtext: 'Neuverbindung läuft – gleich geht es weiter.',
+        background: '',
+        text_color: '',
+        color: '',
+      },
+      offline: {
+        text: 'Streamer ist offline',
+        subtext: 'Wir warten, bis der Stream wieder startet.',
+        background: '',
+        text_color: '',
+        color: '',
+      },
+      manual: {
+        text: 'Stream pausiert',
+        subtext: 'Gleich geht es weiter.',
+        background: '',
+        text_color: '',
+        color: '',
+      },
+    }),
 });
 
 export const StartupSettingsSchema = z.object({

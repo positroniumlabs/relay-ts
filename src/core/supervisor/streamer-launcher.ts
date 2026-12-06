@@ -15,6 +15,7 @@ import type { SinkController } from './sink-controller.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
 import type { PauseController } from './pause-controller.js';
+import type { PauseSituation } from '../overlays/pause-screen.js';
 import type { DelayBuffer } from '../relay/delay-buffer.js';
 import type { AutoRefresh } from './auto-refresh.js';
 import type { Watchdog } from './watchdog.js';
@@ -67,9 +68,9 @@ export interface StreamerLauncherDeps {
     input?: SinkOverlayInput,
     logoInput?: SinkOverlayInput,
   ) => void;
-  stopSourceAndChat: () => Promise<void>;
+  stopSourceAndChat: (options?: { keepChat?: boolean }) => Promise<void>;
   stopSink: () => Promise<void>;
-  startPauseLocked: () => Promise<void>;
+  startPauseLocked: (situation?: PauseSituation) => Promise<void>;
   scheduleReconnect: (delayMs?: number) => void;
   reencodeSource: (reconnect: boolean) => boolean;
   buildStatus: () => StatusSnapshot;
@@ -159,7 +160,9 @@ export class StreamerLauncher {
       previousKey === key &&
       this.deps.sinkController.signature === signature;
 
-    await this.deps.stopSourceAndChat();
+    const keepChat =
+      activeStreamer?.id === streamer.id && this.deps.overlayRuntime.chatRunning;
+    await this.deps.stopSourceAndChat({ keepChat });
     const timestampOffset = reusable ? this.deps.sourceSession.nextOffset() : 0;
 
     if (!reusable) {
@@ -228,7 +231,11 @@ export class StreamerLauncher {
       this.deps.sourceSession.markProducerStarted(timestampOffset);
       this.deps.markSinkGrace();
       this.deps.pauseController.clearOfflinePauseTimer();
-      this.deps.overlayRuntime.startChat(streamer);
+      if (keepChat && reusable) {
+        this.deps.overlayRuntime.ensureChat(streamer);
+      } else {
+        this.deps.overlayRuntime.startChat(streamer, { preserveMessages: keepChat });
+      }
       this.deps.earnings.setActive();
       this.deps.autoRefresh.start();
       this.deps.watchdog.reset();
@@ -342,7 +349,7 @@ export class StreamerLauncher {
 
     this.deps.playlistController.activate(options.playlist ?? null);
 
-    await this.deps.startPauseLocked();
+    await this.deps.startPauseLocked('offline');
     this.deps.earnings.setActive();
     this.deps.setLastError(message);
     this.deps.emitAll();

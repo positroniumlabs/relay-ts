@@ -7,6 +7,7 @@ import type { AsyncLock } from '../../utils/process.js';
 import type { WebhookDispatcher } from '../notifications/webhooks.js';
 import type { SourceSession } from './source-session.js';
 import type { PauseController } from './pause-controller.js';
+import type { PauseSituation } from '../overlays/pause-screen.js';
 import type { SinkController } from './sink-controller.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { AutoRefresh } from './auto-refresh.js';
@@ -149,9 +150,10 @@ export class SourceRecoveryController {
           if (
             settings.pause.enabled &&
             this.deps.sinkController.running &&
-            !this.deps.pauseController.pauseRunning
+            (!this.deps.pauseController.pauseRunning ||
+              this.deps.pauseController.pauseSituation !== 'offline')
           ) {
-            await this.startPauseLocked();
+            await this.startPauseLocked('offline');
           }
           this.deps.emitStatus();
           this.scheduleReconnect(Math.max(30, settings.watchdog.max_reconnect_delay) * 1000);
@@ -161,10 +163,11 @@ export class SourceRecoveryController {
           error instanceof StreamerOfflineError &&
           settings.pause.enabled &&
           this.deps.sinkController.running &&
-          !this.deps.pauseController.pauseRunning &&
+          (!this.deps.pauseController.pauseRunning ||
+            this.deps.pauseController.pauseSituation !== 'offline') &&
           this.deps.sourceSession.reconnectAttempts >= 2
         ) {
-          await this.startPauseLocked();
+          await this.startPauseLocked('offline');
         }
         this.deps.emitStatus();
         this.scheduleReconnect(error instanceof StreamerOfflineError ? 30_000 : undefined);
@@ -217,17 +220,18 @@ export class SourceRecoveryController {
     this.scheduleReconnect();
   }
 
-  async startPauseLocked(): Promise<void> {
+  async startPauseLocked(situation?: PauseSituation): Promise<void> {
     this.deps.pauseController.clearStartupTimer();
     await this.deps.pauseController.stopStartup();
-    this.deps.overlayRuntime.stopChat();
+    const resolvedSituation: PauseSituation =
+      situation ??
+      (this.deps.pauseController.isDisconnectProtectionActive ? 'disconnect' : 'offline');
+    if (resolvedSituation === 'offline') {
+      this.deps.overlayRuntime.stopChat();
+    }
     this.deps.applyConfiguredDelay();
     const timestampOffset = this.deps.sourceSession.nextOffset();
-    const disconnectAsset =
-      this.deps.pauseController.isDisconnectProtectionActive
-        ? this.deps.getSettings().pause.disconnect_asset || undefined
-        : undefined;
-    await this.deps.pauseController.startPause(timestampOffset, disconnectAsset);
+    await this.deps.pauseController.startPause(timestampOffset, undefined, resolvedSituation);
     if (!this.deps.sinkController.running && this.deps.sinkController.key) {
       this.deps.startSinkOrPrefill(
         this.deps.sinkController.key,

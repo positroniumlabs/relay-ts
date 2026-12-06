@@ -1,4 +1,9 @@
-import type { Settings, SettingsUpdate } from '../api/types.js';
+import type {
+  PauseSituationConfig,
+  PauseSituationKey,
+  Settings,
+  SettingsUpdate,
+} from '../api/types.js';
 
 export type EditableSettingsSectionId =
   | 'delay'
@@ -85,6 +90,44 @@ function clone<T>(value: T): T {
 function toNumber(value: unknown, fallback: number): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function serializePauseSituation(
+  sit: PauseSituationConfig | undefined,
+  fallbackText: string,
+  fallbackSubtext: string,
+): PauseSituationConfig {
+  return {
+    text: sit?.text ?? fallbackText,
+    subtext: sit?.subtext ?? fallbackSubtext,
+    background: (sit?.background ?? '').trim(),
+    text_color: (sit?.text_color ?? '').trim(),
+    color: (sit?.color ?? '').trim(),
+    ...(sit?.fit ? { fit: sit.fit } : {}),
+  };
+}
+
+function serializePauseSituations(
+  situations: Record<PauseSituationKey, PauseSituationConfig> | undefined,
+): Record<PauseSituationKey, PauseSituationConfig> | undefined {
+  if (!situations) return undefined;
+  return {
+    disconnect: serializePauseSituation(
+      situations.disconnect,
+      'Verbindung unterbrochen',
+      'Stream wird gleich fortgesetzt…',
+    ),
+    offline: serializePauseSituation(
+      situations.offline,
+      'Streamer ist offline',
+      'Gleich geht es weiter.',
+    ),
+    manual: serializePauseSituation(
+      situations.manual,
+      'Stream pausiert',
+      'Wir sind gleich zurück.',
+    ),
+  };
 }
 
 /** Build the partial `PUT /api/settings` payload for a single settings card. */
@@ -192,7 +235,8 @@ export function buildSectionPayload(
           fit: current.startup.fit,
         },
       };
-    case 'pause':
+    case 'pause': {
+      const situations = serializePauseSituations(current.pause.situations);
       return {
         pause: {
           enabled: current.pause.enabled,
@@ -200,13 +244,17 @@ export function buildSectionPayload(
           subtext: current.pause.subtext,
           max_minutes: toNumber(current.pause.max_minutes, 15),
           grace_seconds: toNumber(current.pause.grace_seconds, 2),
+          disconnect_max_minutes: toNumber(current.pause.disconnect_max_minutes, 0),
+          disconnect_asset: (current.pause.disconnect_asset ?? '').trim(),
           color: current.pause.color,
           background: current.pause.background.trim(),
           font: current.pause.font.trim(),
           text_color: current.pause.text_color.trim() || 'white',
           fit: current.pause.fit,
+          ...(situations ? { situations } : {}),
         },
       };
+    }
     case 'monitor':
       return {
         online: {

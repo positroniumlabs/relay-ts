@@ -74,7 +74,7 @@ export interface ScreenPlaybackDeps {
     input?: SinkOverlayInput,
     logoInput?: SinkOverlayInput,
   ) => void;
-  stopSourceAndChat: () => Promise<void>;
+  stopSourceAndChat: (options?: { keepChat?: boolean }) => Promise<void>;
   stopSink: () => Promise<void>;
   autoRefresh: AutoRefresh;
   emitAll: () => void;
@@ -108,7 +108,11 @@ export class ScreenPlaybackController {
       this.deps.media.persistProgress(this.deps.queue, this.deps.getActivePlaylistId?.());
       this.deps.media.pauseForScreen();
     }
-    await this.deps.stopSourceAndChat();
+    const keepChat = type === 'pause' && Boolean(activeStreamer);
+    await this.deps.stopSourceAndChat({ keepChat });
+    if (keepChat && activeStreamer) {
+      this.deps.overlayRuntime.ensureChat(activeStreamer);
+    }
 
     let pendingSink: {
       key: string;
@@ -165,7 +169,7 @@ export class ScreenPlaybackController {
     if (screen === this.deps.pauseController.screen('startup')) {
       await this.deps.pauseController.startStartup(offset);
     } else {
-      await this.deps.pauseController.startPause(offset);
+      await this.deps.pauseController.startPause(offset, undefined, 'manual');
     }
     if (pendingSink) {
       this.deps.startSinkOrPrefill(

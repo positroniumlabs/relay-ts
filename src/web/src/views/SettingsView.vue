@@ -5,6 +5,7 @@ import type {
   AuthSessionInfo,
   PauseAsset,
   PausePreviewInput,
+  PauseSituationKey,
   Settings,
   VideoEncoderSetting,
   VideoPreset,
@@ -113,9 +114,23 @@ const WEBHOOK_EVENT_OPTIONS: { value: WebhookEventType; label: string }[] = [
 ];
 const checkingOnline = ref(false);
 const pauseUploading = ref<'background' | 'font' | null>(null);
-const pauseAsset = ref<PauseAsset | null>(null);
-const pausePreviewUrl = ref('');
-const pausePreviewKind = ref<'image' | 'video' | null>(null);
+const pauseSituationTab = ref<PauseSituationKey>('manual');
+const pauseSituationAssets = ref<Record<PauseSituationKey, PauseAsset | null>>({
+  disconnect: null,
+  offline: null,
+  manual: null,
+});
+const pauseSituationPreviewUrls = ref<Record<PauseSituationKey, string>>({
+  disconnect: '',
+  offline: '',
+  manual: '',
+});
+const pauseSituationPreviewKinds = ref<Record<PauseSituationKey, 'image' | 'video' | null>>({
+  disconnect: null,
+  offline: null,
+  manual: null,
+});
+const pauseFontAsset = ref<PauseAsset | null>(null);
 const startupAsset = ref<PauseAsset | null>(null);
 const startupPreviewUrl = ref('');
 const startupPreviewKind = ref<'image' | 'video' | null>(null);
@@ -169,17 +184,36 @@ function pauseFileName(path: string): string | null {
   return filename && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(filename) ? filename : null;
 }
 
+function currentPauseBackgroundPath(situation: PauseSituationKey): string {
+  const pause = form.value?.pause;
+  if (!pause) return '';
+  const sitBg = pause.situations?.[situation]?.background?.trim() ?? '';
+  if (sitBg) return sitBg;
+  if (situation === 'disconnect') {
+    return pause.disconnect_asset?.trim() || pause.background.trim();
+  }
+  return pause.background.trim();
+}
+
+const pauseAsset = computed(
+  () => pauseSituationAssets.value[pauseSituationTab.value] ?? pauseFontAsset.value,
+);
+
 const pausePreviewSource = computed(() => {
-  if (pausePreviewUrl.value) return pausePreviewUrl.value;
-  const path = form.value?.pause.background ?? '';
+  const sit = pauseSituationTab.value;
+  if (pauseSituationPreviewUrls.value[sit]) return pauseSituationPreviewUrls.value[sit];
+  const path = currentPauseBackgroundPath(sit);
   if (!path.startsWith('/app/data/pause/') && !path.startsWith('data/pause/')) return '';
   const filename = pauseFileName(path);
   return filename ? api.pause.assetUrl(filename) : '';
 });
 
 const pausePreviewIsVideo = computed(() => {
-  if (pausePreviewUrl.value && pausePreviewKind.value) return pausePreviewKind.value === 'video';
-  const path = form.value?.pause.background ?? '';
+  const sit = pauseSituationTab.value;
+  if (pauseSituationPreviewUrls.value[sit] && pauseSituationPreviewKinds.value[sit]) {
+    return pauseSituationPreviewKinds.value[sit] === 'video';
+  }
+  const path = currentPauseBackgroundPath(sit);
   return /\.(mp4|webm|mov|mkv|m4v)$/i.test(path.split('?')[0] ?? path);
 });
 
@@ -212,6 +246,21 @@ const startupAssetMetadata = computed(() => assetMetadata(startupAsset.value));
 function slateSignature(screen: 'pause' | 'startup'): string {
   const section = form.value?.[screen];
   if (!section) return '';
+  if (screen === 'pause') {
+    const pauseSection = form.value!.pause;
+    const sitKey = pauseSituationTab.value;
+    const sit = pauseSection.situations?.[sitKey];
+    return JSON.stringify([
+      sitKey,
+      sit ? sit.text : pauseSection.text,
+      sit ? sit.subtext : pauseSection.subtext,
+      sit?.color || pauseSection.color,
+      currentPauseBackgroundPath(sitKey),
+      pauseSection.font,
+      sit?.text_color || pauseSection.text_color,
+      sit?.fit ?? pauseSection.fit,
+    ]);
+  }
   return JSON.stringify([
     section.text,
     section.subtext,
@@ -227,7 +276,23 @@ const pauseComposedSignature = computed(() => slateSignature('pause'));
 const startupComposedSignature = computed(() => slateSignature('startup'));
 
 function slateDraft(screen: 'pause' | 'startup'): PausePreviewInput {
-  const section = form.value![screen];
+  if (screen === 'pause') {
+    const pauseSection = form.value!.pause;
+    const sitKey = pauseSituationTab.value;
+    const sit = pauseSection.situations?.[sitKey];
+    return {
+      screen: 'pause',
+      situation: sitKey,
+      text: sit ? sit.text : pauseSection.text,
+      subtext: sit ? sit.subtext : pauseSection.subtext,
+      color: sit?.color.trim() || pauseSection.color,
+      background: currentPauseBackgroundPath(sitKey),
+      font: pauseSection.font.trim(),
+      text_color: sit?.text_color.trim() || pauseSection.text_color.trim() || 'white',
+      fit: sit?.fit ?? pauseSection.fit,
+    };
+  }
+  const section = form.value!.startup;
   return {
     screen,
     text: section.text,
@@ -278,10 +343,34 @@ watch([pauseComposedSignature, startupComposedSignature], scheduleComposedPrevie
   immediate: true,
 });
 
+function isPauseFilenameReferencedElsewhere(
+  filename: string,
+  excludingTarget: 'pause' | 'startup',
+  excludingSituation?: PauseSituationKey,
+): boolean {
+  if (!form.value) return false;
+  const refs: string[] = [];
+  if (excludingTarget !== 'startup' && form.value.startup.background) {
+    refs.push(form.value.startup.background);
+  }
+  if (excludingTarget !== 'pause' && form.value.pause.background) {
+    refs.push(form.value.pause.background);
+  }
+  if (excludingTarget === 'pause' && form.value.pause.situations) {
+    for (const key of ['disconnect', 'offline', 'manual'] as const) {
+      if (key !== excludingSituation && form.value.pause.situations[key]?.background) {
+        refs.push(form.value.pause.situations[key].background);
+      }
+    }
+  }
+  return refs.some((refPath) => pauseFileName(refPath) === filename);
+}
+
 async function uploadPauseAsset(
   kind: 'background' | 'font',
   event: Event,
   target: 'pause' | 'startup' = 'pause',
+  situation?: PauseSituationKey,
 ): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -290,19 +379,31 @@ async function uploadPauseAsset(
   pauseUploading.value = kind;
   try {
     const asset = await api.pause.upload(file);
-    const section = target === 'startup' ? form.value.startup : form.value.pause;
-    if (kind === 'background') {
-      section.background = asset.path;
-      const urlRef = target === 'startup' ? startupPreviewUrl : pausePreviewUrl;
-      const kindRef = target === 'startup' ? startupPreviewKind : pausePreviewKind;
-      if (urlRef.value) URL.revokeObjectURL(urlRef.value);
-      urlRef.value = URL.createObjectURL(file);
-      kindRef.value = asset.kind === 'video' ? 'video' : 'image';
+    if (target === 'startup') {
+      if (kind === 'background') {
+        form.value.startup.background = asset.path;
+        if (startupPreviewUrl.value) URL.revokeObjectURL(startupPreviewUrl.value);
+        startupPreviewUrl.value = URL.createObjectURL(file);
+        startupPreviewKind.value = asset.kind === 'video' ? 'video' : 'image';
+      } else {
+        form.value.startup.font = asset.path;
+      }
+      startupAsset.value = asset;
+    } else if (kind === 'background') {
+      const sitKey = situation ?? pauseSituationTab.value;
+      const sit = form.value.pause.situations?.[sitKey];
+      if (sit) sit.background = asset.path;
+      else form.value.pause.background = asset.path;
+      if (pauseSituationPreviewUrls.value[sitKey]) {
+        URL.revokeObjectURL(pauseSituationPreviewUrls.value[sitKey]);
+      }
+      pauseSituationPreviewUrls.value[sitKey] = URL.createObjectURL(file);
+      pauseSituationPreviewKinds.value[sitKey] = asset.kind === 'video' ? 'video' : 'image';
+      pauseSituationAssets.value[sitKey] = asset;
     } else {
-      section.font = asset.path;
+      form.value.pause.font = asset.path;
+      pauseFontAsset.value = asset;
     }
-    if (target === 'startup') startupAsset.value = asset;
-    else pauseAsset.value = asset;
     pushToast(asset.warning ?? 'Datei hochgeladen.', asset.warning ? 'info' : 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
@@ -314,16 +415,44 @@ async function uploadPauseAsset(
 async function removePauseAsset(
   kind: 'background' | 'font',
   target: 'pause' | 'startup' = 'pause',
+  situation?: PauseSituationKey,
 ): Promise<void> {
   if (!form.value) return;
-  const section = target === 'startup' ? form.value.startup : form.value.pause;
-  const path = kind === 'background' ? section.background : section.font;
+  const sitKey = situation ?? pauseSituationTab.value;
+  const sit = target === 'pause' ? form.value.pause.situations?.[sitKey] : undefined;
+  const path =
+    kind === 'font'
+      ? (target === 'startup' ? form.value.startup.font : form.value.pause.font)
+      : target === 'startup'
+        ? form.value.startup.background
+        : (sit?.background ?? form.value.pause.background);
   if (!path) return;
   const filename = pauseFileName(path);
   const localAsset = path.startsWith('/app/data/pause/') || path.startsWith('data/pause/');
-  if (!filename || !localAsset) {
-    if (kind === 'background') section.background = '';
-    else section.font = '';
+  const clearPath = () => {
+    if (target === 'startup') {
+      if (kind === 'background') form.value!.startup.background = '';
+      else form.value!.startup.font = '';
+    } else if (kind === 'background') {
+      if (sit) sit.background = '';
+      if (form.value!.pause.background === path) form.value!.pause.background = '';
+      if (sitKey === 'disconnect' && form.value!.pause.disconnect_asset === path) {
+        form.value!.pause.disconnect_asset = '';
+      }
+    } else {
+      form.value!.pause.font = '';
+    }
+  };
+  if (!filename || !localAsset || isPauseFilenameReferencedElsewhere(filename, target, sitKey)) {
+    clearPath();
+    if (target === 'pause' && kind === 'background') {
+      if (pauseSituationPreviewUrls.value[sitKey]) {
+        URL.revokeObjectURL(pauseSituationPreviewUrls.value[sitKey]);
+      }
+      pauseSituationPreviewUrls.value[sitKey] = '';
+      pauseSituationPreviewKinds.value[sitKey] = null;
+      pauseSituationAssets.value[sitKey] = null;
+    }
     return;
   }
   if (
@@ -336,18 +465,24 @@ async function removePauseAsset(
   }
   try {
     await api.pause.remove(filename);
-    if (kind === 'background') {
-      section.background = '';
-      const urlRef = target === 'startup' ? startupPreviewUrl : pausePreviewUrl;
-      const kindRef = target === 'startup' ? startupPreviewKind : pausePreviewKind;
-      if (urlRef.value) URL.revokeObjectURL(urlRef.value);
-      urlRef.value = '';
-      kindRef.value = null;
+    clearPath();
+    if (target === 'startup') {
+      if (kind === 'background') {
+        if (startupPreviewUrl.value) URL.revokeObjectURL(startupPreviewUrl.value);
+        startupPreviewUrl.value = '';
+        startupPreviewKind.value = null;
+      }
+      startupAsset.value = null;
+    } else if (kind === 'background') {
+      if (pauseSituationPreviewUrls.value[sitKey]) {
+        URL.revokeObjectURL(pauseSituationPreviewUrls.value[sitKey]);
+      }
+      pauseSituationPreviewUrls.value[sitKey] = '';
+      pauseSituationPreviewKinds.value[sitKey] = null;
+      pauseSituationAssets.value[sitKey] = null;
     } else {
-      section.font = '';
+      pauseFontAsset.value = null;
     }
-    if (target === 'startup') startupAsset.value = null;
-    else pauseAsset.value = null;
     pushToast('Datei gelöscht.', 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
@@ -431,6 +566,31 @@ function normalizeSettingsDefaults(settings: Settings): Settings {
     secret_set: false,
     cooldown_seconds: 60,
     events: ['stream_error', 'pause_limit', 'reconnect_failed', 'youtube_auth_required', 'disk_warning'],
+  };
+  settings.pause.disconnect_max_minutes ??= 0;
+  settings.pause.disconnect_asset ??= '';
+  settings.pause.situations ??= {
+    disconnect: {
+      text: 'Verbindung unterbrochen',
+      subtext: 'Stream wird gleich fortgesetzt…',
+      background: settings.pause.disconnect_asset || '',
+      text_color: '',
+      color: '',
+    },
+    offline: {
+      text: 'Streamer ist offline',
+      subtext: 'Gleich geht es weiter.',
+      background: '',
+      text_color: '',
+      color: '',
+    },
+    manual: {
+      text: settings.pause.text || 'Stream pausiert',
+      subtext: settings.pause.subtext || 'Wir sind gleich zurück.',
+      background: settings.pause.background || '',
+      text_color: '',
+      color: '',
+    },
   };
   settings.streaming.global_key_enabled ??= false;
   settings.streaming.global_youtube_key_set ??= false;
@@ -561,7 +721,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (pausePreviewUrl.value) URL.revokeObjectURL(pausePreviewUrl.value);
+  for (const url of Object.values(pauseSituationPreviewUrls.value)) {
+    if (url) URL.revokeObjectURL(url);
+  }
   if (startupPreviewUrl.value) URL.revokeObjectURL(startupPreviewUrl.value);
   if (pauseComposedUrl.value) URL.revokeObjectURL(pauseComposedUrl.value);
   if (startupComposedUrl.value) URL.revokeObjectURL(startupComposedUrl.value);
@@ -683,12 +845,13 @@ onBeforeUnmount(() => {
         :startup-asset-metadata="startupAssetMetadata"
         :startup-composed-url="startupComposedUrl"
         @save="saveSection('startup')"
-        @upload-asset="uploadPauseAsset"
-        @remove-asset="removePauseAsset"
+        @upload-asset="(kind, event) => uploadPauseAsset(kind, event, 'startup')"
+        @remove-asset="(kind) => removePauseAsset(kind, 'startup')"
       />
 
       <SettingsPauseCard
         :pause="form.pause"
+        :situation="pauseSituationTab"
         :dirty="sectionDirty('pause')"
         :saving="savingSection === 'pause'"
         :busy-saving="busySaving"
@@ -699,9 +862,10 @@ onBeforeUnmount(() => {
         :pause-asset-metadata="pauseAssetMetadata"
         :pause-composed-url="pauseComposedUrl"
         :composed-preview-error="composedPreviewError"
+        @update:situation="pauseSituationTab = $event"
         @save="saveSection('pause')"
-        @upload-asset="uploadPauseAsset"
-        @remove-asset="removePauseAsset"
+        @upload-asset="(kind, event, situation) => uploadPauseAsset(kind, event, 'pause', situation)"
+        @remove-asset="(kind, situation) => removePauseAsset(kind, 'pause', situation)"
       />
 
       <SettingsMonitorCard
