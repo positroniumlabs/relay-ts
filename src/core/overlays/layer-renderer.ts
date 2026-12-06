@@ -399,8 +399,12 @@ function drawTicker(
 ): void {
   const { style } = layer;
   const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
-  const content = resolvedText.trim() || layer.name;
   const sep = layer.separator || '   •   ';
+  const items = resolvedText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const content = items.length > 0 ? items.join(sep) : layer.name;
   const unit = `${content}${sep}`;
   const weight = style.font_weight === 'bold' ? '700' : '400';
 

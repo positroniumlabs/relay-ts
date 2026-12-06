@@ -243,6 +243,22 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       sample: true,
     });
     expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+
+    const longTicker = OverlayLayerSchema.parse({
+      id: 'ticker-multi',
+      name: 'Multi Ticker',
+      kind: 'ticker',
+      text: `${'Eintrag A '.repeat(120)}\nZweiter Ticker {{streamer}}\nDritter Ticker {{coins}}`,
+    });
+    expect(longTicker.text.length).toBeGreaterThan(1000);
+    const tickerCanvas = createCanvas(1280, 720);
+    const tickerStats = new MultiLayerRenderer().render(tickerCanvas.getContext('2d'), [longTicker], {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      sample: true,
+    });
+    expect(tickerStats.activeLayers).toBe(1);
   });
 
   it('exposes granular /api/overlays/layers routes and automation layer action', async () => {

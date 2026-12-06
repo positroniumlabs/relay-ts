@@ -377,8 +377,19 @@ function onPackFile(event: Event): void {
         <ToggleField v-model="selectedLayer.locked" label="Position auf Vorschau sperren" />
 
         <div class="field">
-          <label for="layer-text">Haupttext / Label</label>
-          <textarea id="layer-text" v-model="selectedLayer.text" rows="2" maxlength="1000"></textarea>
+          <label for="layer-text">
+            {{ selectedLayer.kind === 'ticker' ? 'Ticker-Texte (eine Zeile = ein Eintrag)' : 'Haupttext / Label' }}
+          </label>
+          <textarea
+            id="layer-text"
+            v-model="selectedLayer.text"
+            :rows="selectedLayer.kind === 'ticker' ? 5 : 2"
+            maxlength="4000"
+            style="resize: vertical"
+          ></textarea>
+          <p v-if="selectedLayer.kind === 'ticker'" class="field-hint">
+            Mehrere Zeilen laufen automatisch nacheinander mit Trennzeichen durch (bis 4.000 Zeichen).
+          </p>
           <div class="layers-token-bar">
             <button
               v-for="v in VARIABLES"

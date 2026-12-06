@@ -4168,7 +4168,7 @@
                             "text": {
                               "default": "",
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 4000
                             },
                             "subtext": {
                               "default": "",
@@ -6550,7 +6550,7 @@
                             "text": {
                               "default": "",
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 4000
                             },
                             "subtext": {
                               "default": "",
@@ -7668,7 +7668,7 @@
                             "text": {
                               "default": "",
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 4000
                             },
                             "subtext": {
                               "default": "",
@@ -14764,7 +14764,7 @@
                     "text": {
                       "default": "",
                       "type": "string",
-                      "maxLength": 1000
+                      "maxLength": 4000
                     },
                     "subtext": {
                       "default": "",
@@ -17076,7 +17076,7 @@
                     "text": {
                       "default": "",
                       "type": "string",
-                      "maxLength": 1000
+                      "maxLength": 4000
                     },
                     "subtext": {
                       "default": "",

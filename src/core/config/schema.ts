@@ -225,7 +225,7 @@ export const OverlayLayerSchema = z.object({
   width: z.number().min(2).max(100).default(36),
   height: z.number().min(2).max(100).default(10),
   opacity: z.number().min(0).max(1).default(1),
-  text: z.string().max(1000).default(''),
+  text: z.string().max(4000).default(''),
   subtext: z.string().max(500).default(''),
   speed: z.number().min(10).max(800).default(90),
   separator: z.string().max(40).default('   •   '),
