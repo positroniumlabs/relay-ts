@@ -45,26 +45,37 @@ interface VideoLayoutPlan {
 interface DelayedVideoFrame {
   at: number;
   frame: Buffer;
+  epochId: number;
+  mediaOffsetMs: number;
 }
 
 interface DelayedAudioChunk {
   at: number;
   data: Buffer;
+  epochId: number;
+  mediaOffsetMs: number;
 }
 
 const AUDIO_SAMPLE_RATE = 48_000;
 const AUDIO_CHANNELS = 2;
 const AUDIO_BYTES_PER_SAMPLE = 2;
 const AUDIO_TICK_MS = 20;
+const AUDIO_BYTES_PER_MS = (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE) / 1000; // 192
 export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
 const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
 const MAX_PREROLL_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 150; // 3s max A/V source startup skew buffer
+const PREROLL_GRACE_MS = 2_000;
+const SOURCE_TIMELINE_JITTER_MS = 350;
 const SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS = 1_000;
 const SYNC_GATE_STREAM_TIMEOUT_MS = 2_500;
 const MAX_VIDEO_BACKPRESSURE_FRAMES = 120; // ~8s @ 15fps (absorbs loudnorm/RTMP startup without frame drops)
 const MAX_AUDIO_BACKPRESSURE_FRAMES = 400; // 8s @ 20ms (matches video backpressure headroom)
+
+function monotonicNow(): number {
+  return Math.floor(performance.now());
+}
 
 function makeBlackYuv420pFrame(width: number, height: number): Buffer {
   const ySize = width * height;
@@ -115,23 +126,27 @@ export class CompositorEngine {
   private awaitingFirstAudioChunk = false;
   private syncGateStartedAt = 0;
   private prerollAudioOffsetBytes = 0;
+  private prerollGraceUntil = 0;
+  private sourceEpochId = 0;
+  private sourceClockOriginMs = 0;
+  private sourceVideoFrames = 0;
+  private sourceAudioBytes = 0;
 
   private audioQueue: Buffer[] = [];
   private audioQueueBytes = 0;
   private delayedAudio: DelayedAudioChunk[] = [];
   private readonly silenceFrame = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
 
-  private videoTimer?: NodeJS.Timeout;
-  private audioTimer?: NodeJS.Timeout;
-  private videoTickOrigin = 0;
-  private videoTickCount = 0;
-  private audioTickOrigin = 0;
-  private audioTickCount = 0;
+  private masterTimer?: NodeJS.Timeout;
+  private sinkClockOriginMs = 0;
+  private sinkVideoTicksEmitted = 0;
+  private sinkAudioTicksEmitted = 0;
 
   private lastVideoDataAt: Date | null = null;
   private lastAudioDataAt: Date | null = null;
   private framesIn = 0;
   private framesOut = 0;
+  private audioFramesOut = 0;
   private framesHeld = 0;
   private audioUnderruns = 0;
 
@@ -627,10 +642,14 @@ export class CompositorEngine {
       if (this.sinkAudio === audioStream) this.sinkAudio = null;
     });
     if (this.options.autoTick !== false && (videoStream || audioStream)) {
-      // Align A/V ticker cadence cleanly to sink start and emit frame 0 immediately.
+      // Lock A/V master clock cleanly to sink start and emit frame 0 together.
       this.stopTickers();
-      this.tickVideo();
-      this.tickAudio();
+      const now = monotonicNow();
+      this.sinkClockOriginMs = now;
+      this.sinkVideoTicksEmitted = 0;
+      this.sinkAudioTicksEmitted = 0;
+      if (this.tickVideo(now)) this.sinkVideoTicksEmitted += 1;
+      if (this.tickAudio(now)) this.sinkAudioTicksEmitted += 1;
       this.startTickers();
     }
   }
@@ -669,7 +688,11 @@ export class CompositorEngine {
       this.lastNvOut = null;
       this.rebuildLayoutPlan();
     }
-    if (fpsChanged && this.options.autoTick !== false && this.videoTimer) {
+    if (fpsChanged && this.options.autoTick !== false && this.masterTimer) {
+      const now = monotonicNow();
+      const audioMs = this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
+      this.sinkClockOriginMs = now - audioMs;
+      this.sinkVideoTicksEmitted = Math.round(audioMs / (1000 / this.fps));
       this.stopTickers();
       this.startTickers();
     }
@@ -706,9 +729,26 @@ export class CompositorEngine {
     this.awaitingFirstAudioChunk = false;
     this.syncGateStartedAt = 0;
     this.prerollAudioOffsetBytes = 0;
+    this.prerollGraceUntil = 0;
+    this.sourceEpochId += 1;
+    this.sourceClockOriginMs = 0;
+    this.sourceVideoFrames = 0;
+    this.sourceAudioBytes = 0;
     this.audioQueue.length = 0;
     this.audioQueueBytes = 0;
     this.delayedAudio.length = 0;
+  }
+
+  private trimAudioQueueTo(maxBytes: number): void {
+    while (this.audioQueueBytes > maxBytes && this.audioQueue.length > 1) {
+      const dropped = this.audioQueue.shift()!;
+      this.audioQueueBytes -= dropped.length;
+    }
+    if (this.audioQueueBytes > maxBytes && this.audioQueue.length === 1) {
+      const excess = this.audioQueueBytes - maxBytes;
+      this.audioQueue[0] = this.audioQueue[0]!.subarray(excess);
+      this.audioQueueBytes = maxBytes;
+    }
   }
 
   private flushDelayQueues(): void {
@@ -721,9 +761,10 @@ export class CompositorEngine {
       this.latestFrame = last;
       this.delayedVideo.length = 0;
     }
+    const now = monotonicNow();
     while (this.delayedAudio.length > 0) {
       const item = this.delayedAudio.shift()!;
-      this.pushAudioBytes(item.data);
+      this.pushAudioBytes(item.data, now);
     }
   }
 
@@ -744,12 +785,21 @@ export class CompositorEngine {
     this.detectedRegionLockedBySource = false;
     this.rebuildLayoutPlan();
     this.clearLiveVideoQueue();
-    this.awaitingFirstVideoFrame = true;
-    this.awaitingFirstAudioChunk = this.audioQueueBytes === 0;
-    if (this.syncGateStartedAt === 0 || !this.audioSource) {
-      this.syncGateStartedAt = Date.now();
+    const now = monotonicNow();
+    if (!this.audioSource || this.sourceAudioBytes === 0) {
+      this.sourceEpochId += 1;
+      this.sourceClockOriginMs = 0;
+      this.sourceAudioBytes = 0;
+      this.syncGateStartedAt = now;
     }
+    this.sourceVideoFrames = 0;
+    this.awaitingFirstVideoFrame = true;
+    this.awaitingFirstAudioChunk = !this.audioSource || this.sourceAudioBytes === 0;
     this.prerollAudioOffsetBytes = 0;
+    this.prerollGraceUntil = 0;
+    if (this.delaySeconds > 0 && this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES) {
+      this.trimAudioQueueTo(MAX_LIVE_AUDIO_BYTES);
+    }
     socket.on('data', (chunk: Buffer) => this.pushVideoBytes(chunk));
     socket.on('error', () => {
       /* source disconnects are handled cleanly by frame-hold */
@@ -769,17 +819,25 @@ export class CompositorEngine {
       this.audioSource.destroy();
     }
     this.audioSource = socket;
+    const now = monotonicNow();
+    if (!this.videoSource || this.sourceVideoFrames === 0) {
+      this.sourceEpochId += 1;
+      this.sourceClockOriginMs = 0;
+      this.sourceVideoFrames = 0;
+      this.syncGateStartedAt = now;
+    }
+    this.sourceAudioBytes = 0;
     if (this.delaySeconds === 0) {
       this.audioQueue.length = 0;
       this.audioQueueBytes = 0;
-      this.prerollAudioOffsetBytes = 0;
-      this.awaitingFirstAudioChunk = true;
-      if (!this.videoSource) {
-        this.awaitingFirstVideoFrame = true;
-      }
-      if (this.syncGateStartedAt === 0 || !this.videoSource) {
-        this.syncGateStartedAt = Date.now();
-      }
+    } else if (this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES) {
+      this.trimAudioQueueTo(MAX_LIVE_AUDIO_BYTES);
+    }
+    this.prerollAudioOffsetBytes = 0;
+    this.prerollGraceUntil = 0;
+    this.awaitingFirstAudioChunk = true;
+    if (!this.videoSource) {
+      this.awaitingFirstVideoFrame = true;
     }
     socket.on('data', (chunk: Buffer) => this.ingestAudio(chunk));
     socket.on('error', () => {
@@ -793,10 +851,36 @@ export class CompositorEngine {
     });
   }
 
+  private establishSourceEpoch(now: number): void {
+    this.sourceClockOriginMs = now;
+    const epochId = this.sourceEpochId;
+    for (const item of this.delayedVideo) {
+      if (item.epochId === epochId) {
+        item.at = Math.round(now + item.mediaOffsetMs);
+      }
+    }
+    for (const item of this.delayedAudio) {
+      if (item.epochId === epochId) {
+        item.at = Math.round(now + item.mediaOffsetMs);
+      }
+    }
+  }
+
+  private computeSourceTimestamp(now: number, mediaOffsetMs: number): number {
+    if (this.sourceClockOriginMs === 0) return now;
+    const expectedAt = this.sourceClockOriginMs + mediaOffsetMs;
+    if (now - expectedAt > SOURCE_TIMELINE_JITTER_MS) {
+      this.sourceClockOriginMs += now - expectedAt - SOURCE_TIMELINE_JITTER_MS;
+    } else if (expectedAt - now > SOURCE_TIMELINE_JITTER_MS) {
+      this.sourceClockOriginMs -= expectedAt - now - SOURCE_TIMELINE_JITTER_MS;
+    }
+    return Math.round(this.sourceClockOriginMs + mediaOffsetMs);
+  }
+
   /** Exposed for deterministic unit tests. */
-  pushVideoBytes(chunk: Buffer, now = Date.now()): void {
+  pushVideoBytes(chunk: Buffer, now = monotonicNow()): void {
     if (chunk.length === 0) return;
-    this.lastVideoDataAt = new Date(now);
+    this.lastVideoDataAt = new Date();
     let srcOffset = 0;
     while (srcOffset < chunk.length) {
       const remainingInFrame = this.frameBytes - this.videoFill;
@@ -807,12 +891,22 @@ export class CompositorEngine {
       if (this.videoFill === this.frameBytes) {
         this.videoFill = 0;
         this.framesIn += 1;
+        const frameIdx = this.sourceVideoFrames;
+        this.sourceVideoFrames += 1;
+        const mediaOffsetMs = frameIdx * (1000 / this.fps);
         if (this.awaitingFirstVideoFrame) {
           this.awaitingFirstVideoFrame = false;
-          this.prerollAudioOffsetBytes = Math.min(this.audioQueueBytes, MAX_PREROLL_AUDIO_BYTES);
+          if (!this.awaitingFirstAudioChunk && this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
+            this.establishSourceEpoch(now);
+          }
+          if (this.delaySeconds === 0) {
+            this.prerollAudioOffsetBytes = Math.min(this.audioQueueBytes, MAX_PREROLL_AUDIO_BYTES);
+            this.prerollGraceUntil = now + PREROLL_GRACE_MS;
+          }
         }
         if (this.delaySeconds > 0) {
-          this.delayedVideo.push({ at: now, frame: this.activeScratch });
+          const at = this.computeSourceTimestamp(now, mediaOffsetMs);
+          this.delayedVideo.push({ at, frame: this.activeScratch, epochId: this.sourceEpochId, mediaOffsetMs });
           const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 2) * this.fps));
           if (this.delayedVideo.length > maxFrames) {
             this.recycleVideoBuffer(this.delayedVideo.shift()!.frame);
@@ -835,27 +929,37 @@ export class CompositorEngine {
   }
 
   /** Exposed for deterministic unit tests. */
-  ingestAudio(chunk: Buffer, now = Date.now()): void {
+  ingestAudio(chunk: Buffer, now = monotonicNow()): void {
     if (chunk.length === 0) return;
-    this.lastAudioDataAt = new Date(now);
-    this.awaitingFirstAudioChunk = false;
+    this.lastAudioDataAt = new Date();
+    const mediaOffsetMs = this.sourceAudioBytes / AUDIO_BYTES_PER_MS;
+    this.sourceAudioBytes += chunk.length;
+    if (this.awaitingFirstAudioChunk) {
+      this.awaitingFirstAudioChunk = false;
+      if (!this.awaitingFirstVideoFrame && this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
+        this.establishSourceEpoch(now);
+      }
+    }
     if (this.delaySeconds > 0) {
-      this.delayedAudio.push({ at: now, data: Buffer.from(chunk) });
+      const at = this.computeSourceTimestamp(now, mediaOffsetMs);
+      this.delayedAudio.push({ at, data: Buffer.from(chunk), epochId: this.sourceEpochId, mediaOffsetMs });
       const maxDelayMs = (this.delaySeconds + 5) * 1000;
       while (this.delayedAudio.length > 0 && now - this.delayedAudio[0]!.at > maxDelayMs) {
         this.delayedAudio.shift();
       }
       return;
     }
-    this.pushAudioBytes(chunk);
+    this.pushAudioBytes(chunk, now);
   }
 
   private isSourceSyncGated(now: number): boolean {
-    if (this.delaySeconds > 0) return false;
     if (!this.awaitingFirstVideoFrame && !this.awaitingFirstAudioChunk) return false;
     if (this.syncGateStartedAt > 0 && now - this.syncGateStartedAt >= SYNC_GATE_STREAM_TIMEOUT_MS) {
       this.awaitingFirstVideoFrame = false;
       this.awaitingFirstAudioChunk = false;
+      if (this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
+        this.establishSourceEpoch(now);
+      }
       return false;
     }
     if (
@@ -865,106 +969,125 @@ export class CompositorEngine {
       now - this.syncGateStartedAt >= SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS
     ) {
       this.awaitingFirstAudioChunk = false;
+      if (this.sourceClockOriginMs === 0 && this.videoSource) {
+        this.establishSourceEpoch(now);
+      }
       return false;
     }
     return true;
   }
 
-  private pushAudioBytes(chunk: Buffer): void {
+  private pushAudioBytes(chunk: Buffer, now = monotonicNow()): void {
     this.audioQueue.push(chunk);
     this.audioQueueBytes += chunk.length;
+    const graceExtra = now < this.prerollGraceUntil ? this.prerollAudioOffsetBytes : 0;
     const maxBytes =
-      this.delaySeconds > 0
-        ? Math.max(MAX_LIVE_AUDIO_BYTES, COMPOSITOR_AUDIO_FRAME_BYTES * 100)
-        : this.awaitingFirstVideoFrame
-          ? MAX_PREROLL_AUDIO_BYTES
-          : MAX_LIVE_AUDIO_BYTES + this.prerollAudioOffsetBytes;
-    while (this.audioQueueBytes > maxBytes && this.audioQueue.length > 1) {
-      const dropped = this.audioQueue.shift()!;
-      this.audioQueueBytes -= dropped.length;
-    }
+      this.delaySeconds === 0 && this.awaitingFirstVideoFrame
+        ? MAX_PREROLL_AUDIO_BYTES
+        : MAX_LIVE_AUDIO_BYTES + graceExtra;
+    this.trimAudioQueueTo(maxBytes);
+  }
+
+  private hasVideoBackpressure(): boolean {
+    const stream = this.sinkVideo;
+    if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
+    const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
+    const maxBackpressureBytes =
+      this.frameBytes * Math.max(MAX_VIDEO_BACKPRESSURE_FRAMES, this.fps * 8);
+    return writableLen > maxBackpressureBytes;
+  }
+
+  private hasAudioBackpressure(): boolean {
+    const stream = this.sinkAudio;
+    if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
+    const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
+    return writableLen > COMPOSITOR_AUDIO_FRAME_BYTES * MAX_AUDIO_BACKPRESSURE_FRAMES;
   }
 
   private startTickers(): void {
     const videoIntervalMs = 1000 / this.fps;
-    this.videoTickOrigin = Date.now();
-    this.videoTickCount = 0;
-    const scheduleVideo = () => {
-      const now = Date.now();
-      let steps = 0;
-      while (steps < 3) {
-        const nextTarget = this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs;
-        if (nextTarget > now) break;
-        this.videoTickCount += 1;
-        this.tickVideo(now);
-        steps += 1;
-      }
-      const nextTarget = this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs;
-      if (now - nextTarget > 2_000) {
-        this.videoTickOrigin = now;
-        this.videoTickCount = 0;
-      }
-      const delay = Math.max(
-        1,
-        Math.round(this.videoTickOrigin + (this.videoTickCount + 1) * videoIntervalMs - Date.now()),
-      );
-      this.videoTimer = setTimeout(() => {
-        this.videoTickCount += 1;
-        this.tickVideo();
-        scheduleVideo();
-      }, delay);
-      this.videoTimer.unref?.();
-    };
-    scheduleVideo();
+    if (this.sinkClockOriginMs === 0) {
+      this.sinkClockOriginMs = monotonicNow();
+      this.sinkVideoTicksEmitted = 0;
+      this.sinkAudioTicksEmitted = 0;
+    }
 
-    this.audioTickOrigin = Date.now();
-    this.audioTickCount = 0;
-    const scheduleAudio = () => {
-      const now = Date.now();
+    const scheduleMaster = () => {
+      const now = monotonicNow();
+      const elapsed = Math.max(0, now - this.sinkClockOriginMs);
+      const minEmittedMs = Math.min(
+        this.sinkVideoTicksEmitted * videoIntervalMs,
+        this.sinkAudioTicksEmitted * AUDIO_TICK_MS,
+      );
+      if (elapsed - minEmittedMs > 2_000) {
+        // Shift the shared origin once so both streams stay tightly locked together.
+        this.sinkClockOriginMs = now - minEmittedMs;
+      }
+
+      const adjElapsed = Math.max(0, now - this.sinkClockOriginMs);
+      const videoBusy = this.hasVideoBackpressure();
+      const audioBusy = this.hasAudioBackpressure();
       let steps = 0;
-      while (steps < 5) {
-        const nextTarget = this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS;
-        if (nextTarget > now) break;
-        this.audioTickCount += 1;
-        this.tickAudio(now);
+
+      while (steps < 12) {
+        const videoEmittedMs = this.sinkVideoTicksEmitted * videoIntervalMs;
+        const audioEmittedMs = this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
+        const videoDue = videoEmittedMs <= adjElapsed;
+        const audioDue = audioEmittedMs <= adjElapsed;
+        if (!videoDue && !audioDue) break;
+
+        const canVideo =
+          videoDue &&
+          !videoBusy &&
+          videoEmittedMs <= audioEmittedMs + Math.max(60, videoIntervalMs * 2);
+        const canAudio =
+          audioDue &&
+          !audioBusy &&
+          audioEmittedMs <= videoEmittedMs + 60;
+        if (!canVideo && !canAudio) break;
+
+        if (canVideo && (!canAudio || videoEmittedMs <= audioEmittedMs)) {
+          if (!this.tickVideo(now)) break;
+          this.sinkVideoTicksEmitted += 1;
+        } else {
+          if (!this.tickAudio(now)) break;
+          this.sinkAudioTicksEmitted += 1;
+        }
         steps += 1;
       }
-      const nextTarget = this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS;
-      if (now - nextTarget > 2_000) {
-        this.audioTickOrigin = now;
-        this.audioTickCount = 0;
-      }
-      const delay = Math.max(
-        1,
-        Math.round(this.audioTickOrigin + (this.audioTickCount + 1) * AUDIO_TICK_MS - Date.now()),
-      );
-      this.audioTimer = setTimeout(() => {
-        this.audioTickCount += 1;
-        this.tickAudio();
-        scheduleAudio();
-      }, delay);
-      this.audioTimer.unref?.();
+
+      const nextVideoAt = this.sinkClockOriginMs + this.sinkVideoTicksEmitted * videoIntervalMs;
+      const nextAudioAt = this.sinkClockOriginMs + this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
+      const nextAt = Math.min(nextVideoAt, nextAudioAt);
+      const delay = Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(nextAt - monotonicNow())));
+      this.masterTimer = setTimeout(scheduleMaster, delay);
+      this.masterTimer.unref?.();
     };
-    scheduleAudio();
+
+    const nextVideoAt = this.sinkClockOriginMs + this.sinkVideoTicksEmitted * videoIntervalMs;
+    const nextAudioAt = this.sinkClockOriginMs + this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
+    const firstDelay = Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(Math.min(nextVideoAt, nextAudioAt) - monotonicNow())));
+    this.masterTimer = setTimeout(scheduleMaster, firstDelay);
+    this.masterTimer.unref?.();
   }
 
   private stopTickers(): void {
-    if (this.videoTimer) clearTimeout(this.videoTimer);
-    if (this.audioTimer) clearTimeout(this.audioTimer);
-    this.videoTimer = undefined;
-    this.audioTimer = undefined;
+    if (this.masterTimer) clearTimeout(this.masterTimer);
+    this.masterTimer = undefined;
   }
 
   /** Exposed for deterministic unit tests. */
-  tickVideo(now = Date.now()): void {
+  tickVideo(now = monotonicNow()): boolean {
     const syncGated = this.isSourceSyncGated(now);
     if (this.delaySeconds > 0) {
       const delayMs = this.delaySeconds * 1000;
       let nextDelayed: Buffer | null = null;
-      while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
-        const popped = this.delayedVideo.shift()!.frame;
-        if (nextDelayed) this.recycleVideoBuffer(nextDelayed);
-        nextDelayed = popped;
+      if (!syncGated) {
+        while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
+          const popped = this.delayedVideo.shift()!.frame;
+          if (nextDelayed) this.recycleVideoBuffer(nextDelayed);
+          nextDelayed = popped;
+        }
       }
       if (nextDelayed) {
         this.latestFrame = nextDelayed;
@@ -980,10 +1103,8 @@ export class CompositorEngine {
       this.framesHeld += 1;
     }
     const stream = this.sinkVideo;
-    if (!stream || (stream as { destroyed?: boolean }).destroyed) return;
-    const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
-    const maxBackpressureBytes = this.frameBytes * Math.max(MAX_VIDEO_BACKPRESSURE_FRAMES, this.fps * 8);
-    if (writableLen > maxBackpressureBytes) return;
+    if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
+    if (this.hasVideoBackpressure()) return false;
 
     const rawFrame = this.latestFrame ?? this.blackFrame;
     if (!this.latestFrame) {
@@ -994,23 +1115,25 @@ export class CompositorEngine {
     try {
       stream.write(frame);
       this.framesOut += 1;
+      return true;
     } catch {
       this.sinkVideo = null;
+      return false;
     }
   }
 
   /** Exposed for deterministic unit tests. */
-  tickAudio(now = Date.now()): void {
-    if (this.delaySeconds > 0) {
+  tickAudio(now = monotonicNow()): boolean {
+    const syncGated = this.isSourceSyncGated(now);
+    if (this.delaySeconds > 0 && !syncGated) {
       const delayMs = this.delaySeconds * 1000;
       while (this.delayedAudio.length > 0 && now - this.delayedAudio[0]!.at >= delayMs) {
-        this.pushAudioBytes(this.delayedAudio.shift()!.data);
+        this.pushAudioBytes(this.delayedAudio.shift()!.data, now);
       }
     }
     const stream = this.sinkAudio;
-    if (!stream || (stream as { destroyed?: boolean }).destroyed) return;
-    const writableLen = (stream as { writableLength?: number }).writableLength ?? 0;
-    if (writableLen > COMPOSITOR_AUDIO_FRAME_BYTES * MAX_AUDIO_BACKPRESSURE_FRAMES) return;
+    if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
+    if (this.hasAudioBackpressure()) return false;
 
     let out = this.popAudioFrame(now);
     if (this.gainLinear !== 1 && out !== this.silenceFrame) {
@@ -1025,18 +1148,22 @@ export class CompositorEngine {
     }
     try {
       stream.write(out);
+      this.audioFramesOut += 1;
+      return true;
     } catch {
       this.sinkAudio = null;
+      return false;
     }
   }
 
-  private popAudioFrame(now = Date.now()): Buffer {
+  private popAudioFrame(now = monotonicNow()): Buffer {
     if (this.isSourceSyncGated(now)) {
       this.audioUnderruns += 1;
       return this.silenceFrame;
     }
     if (this.audioQueueBytes < COMPOSITOR_AUDIO_FRAME_BYTES) {
       this.audioUnderruns += 1;
+      this.prerollAudioOffsetBytes = 0;
       if (this.audioQueueBytes === 0) return this.silenceFrame;
       // Drain partial tail padded with silence
       const out = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
@@ -1051,30 +1178,34 @@ export class CompositorEngine {
     }
 
     const first = this.audioQueue[0]!;
+    let out: Buffer;
     if (first.length === COMPOSITOR_AUDIO_FRAME_BYTES) {
       this.audioQueue.shift();
       this.audioQueueBytes -= COMPOSITOR_AUDIO_FRAME_BYTES;
-      return first;
-    }
-
-    const out = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
-    let needed = COMPOSITOR_AUDIO_FRAME_BYTES;
-    let offset = 0;
-    while (needed > 0 && this.audioQueue.length > 0) {
-      const head = this.audioQueue[0]!;
-      if (head.length <= needed) {
-        head.copy(out, offset);
-        offset += head.length;
-        needed -= head.length;
-        this.audioQueue.shift();
-      } else {
-        head.copy(out, offset, 0, needed);
-        this.audioQueue[0] = head.subarray(needed);
-        offset += needed;
-        needed = 0;
+      out = first;
+    } else {
+      out = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+      let needed = COMPOSITOR_AUDIO_FRAME_BYTES;
+      let offset = 0;
+      while (needed > 0 && this.audioQueue.length > 0) {
+        const head = this.audioQueue[0]!;
+        if (head.length <= needed) {
+          head.copy(out, offset);
+          offset += head.length;
+          needed -= head.length;
+          this.audioQueue.shift();
+        } else {
+          head.copy(out, offset, 0, needed);
+          this.audioQueue[0] = head.subarray(needed);
+          offset += needed;
+          needed = 0;
+        }
       }
+      this.audioQueueBytes -= COMPOSITOR_AUDIO_FRAME_BYTES;
     }
-    this.audioQueueBytes -= COMPOSITOR_AUDIO_FRAME_BYTES;
+    if (this.audioQueueBytes <= MAX_LIVE_AUDIO_BYTES) {
+      this.prerollAudioOffsetBytes = 0;
+    }
     return out;
   }
 
@@ -1084,17 +1215,23 @@ export class CompositorEngine {
     sinkAttached: boolean;
     framesIn: number;
     framesOut: number;
+    audioFramesOut: number;
+    avSkewMs: number;
     framesHeld: number;
     audioUnderruns: number;
     audioQueueBytes: number;
     delaySeconds: number;
   } {
+    const videoEmittedMs = this.framesOut * (1000 / this.fps);
+    const audioEmittedMs = this.audioFramesOut * AUDIO_TICK_MS;
     return {
       videoConnected: Boolean(this.videoSource && !this.videoSource.destroyed),
       audioConnected: Boolean(this.audioSource && !this.audioSource.destroyed),
       sinkAttached: Boolean(this.sinkVideo && this.sinkAudio),
       framesIn: this.framesIn,
       framesOut: this.framesOut,
+      audioFramesOut: this.audioFramesOut,
+      avSkewMs: Math.round(videoEmittedMs - audioEmittedMs),
       framesHeld: this.framesHeld,
       audioUnderruns: this.audioUnderruns,
       audioQueueBytes: this.audioQueueBytes,

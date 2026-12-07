@@ -443,4 +443,100 @@ describe('CompositorEngine', () => {
       expect(writtenRefs[i]!.every((b) => b === writtenRefs[i]![0])).toBe(true);
     }
   });
+
+  it('prevents delay-mode audio backlog bloat and aligns early audio with delayed first video frame', async () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 20,
+      delaySeconds: 1,
+      enabled: true,
+      logger,
+      autoTick: false,
+    });
+    await compositor.start();
+    try {
+      const videoOut: Buffer[] = [];
+      const audioOut: Buffer[] = [];
+      const vs = new PassThrough();
+      const as = new PassThrough();
+      vs.on('data', (c: Buffer) => videoOut.push(c));
+      as.on('data', (c: Buffer) => audioOut.push(c));
+      compositor.attachSink(vs, as);
+
+      // Audio socket connects and bursts 300ms ahead of first video frame
+      const aSock = createConnection(compositor.audioPort, '127.0.0.1');
+      await new Promise<void>((r) => aSock.once('connect', () => r()));
+      const pcmFirst = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0x44);
+      for (let i = 0; i < 15; i += 1) {
+        aSock.write(i === 0 ? pcmFirst : Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0x33));
+      }
+      await new Promise((r) => setTimeout(r, 120));
+
+      // Before video frame 0 arrives, delay mode stays sync-gated (black + silence)
+      compositor.tickVideo();
+      compositor.tickAudio();
+      expect(videoOut[0]![0]).toBe(16);
+      expect(audioOut[0]!.every((b) => b === 0)).toBe(true);
+
+      // First video frame connects & arrives later -> establishes shared epoch
+      const vSock = createConnection(compositor.videoPort, '127.0.0.1');
+      await new Promise<void>((r) => vSock.once('connect', () => r()));
+      const frame0 = Buffer.alloc(24, 0xab);
+      vSock.write(frame0);
+      await new Promise((r) => setTimeout(r, 40));
+
+      // After 1050ms delay elapses from epoch, BOTH frame0 and pcmFirst release on the same tick
+      const future = Math.floor(performance.now()) + 1_100;
+      compositor.tickVideo(future);
+      compositor.tickAudio(future);
+      expect(videoOut[videoOut.length - 1]!.equals(frame0)).toBe(true);
+      expect(audioOut[audioOut.length - 1]!.equals(pcmFirst)).toBe(true);
+
+      // Flood 3 seconds of surplus audio -> audioQueue stays bounded <= 240 ms (12 * 3840 bytes)
+      for (let i = 0; i < 150; i += 1) {
+        compositor.ingestAudio(Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0x22), future + i * 20);
+      }
+      compositor.tickAudio(future + 4_500);
+      expect(compositor.stats().audioQueueBytes).toBeLessThanOrEqual(
+        COMPOSITOR_AUDIO_FRAME_BYTES * 12,
+      );
+
+      vSock.destroy();
+      aSock.destroy();
+    } finally {
+      await compositor.stop();
+    }
+  });
+
+  it('keeps A/V emitted timestamps in tight lockstep under autoTick and backpressure', async () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 20,
+      logger,
+      autoTick: true,
+    });
+    const vs = new PassThrough();
+    const as = new PassThrough();
+    vs.resume();
+    as.resume();
+    await compositor.start();
+    try {
+      compositor.attachSink(vs, as);
+      await new Promise((r) => setTimeout(r, 250));
+      const s = compositor.stats();
+      expect(s.framesOut).toBeGreaterThanOrEqual(4);
+      expect(s.audioFramesOut).toBeGreaterThanOrEqual(10);
+      expect(Math.abs(s.avSkewMs)).toBeLessThanOrEqual(60);
+    } finally {
+      await compositor.stop();
+    }
+  });
 });

@@ -70,7 +70,7 @@ describe('ffmpeg command builders', () => {
     expect(args).not.toContain('ffmpeg');
     const line = args.join(' ');
     expect(line).toContain('-c:v copy');
-    expect(line).toContain('-readrate 1.02 -readrate_catchup 1.08');
+    expect(line).toContain('-readrate 1.0 -readrate_catchup 1.04');
     expect(line).toContain('tcp://127.0.0.1:12345?tcp_nodelay=1');
     expect(line).toContain('Referer: https://www.tiktok.com/');
   });

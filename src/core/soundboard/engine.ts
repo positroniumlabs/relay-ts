@@ -89,7 +89,7 @@ export class SoundboardEngine {
     this.stream = stream;
     this.backpressured = false;
     this.backpressureSince = 0;
-    this.nextTickAt = Date.now();
+    this.nextTickAt = Math.floor(performance.now());
 
     const onDrain = () => {
       if (this.stream !== stream) return;
@@ -103,6 +103,7 @@ export class SoundboardEngine {
     stream.on('close', onClose);
     stream.on('error', onClose);
 
+    this.tick();
     this.timer = setInterval(() => {
       this.tick();
     }, SOUNDBOARD_FRAME_MS);
@@ -395,7 +396,7 @@ export class SoundboardEngine {
     const stream = this.stream;
     if (!stream) return;
 
-    const now = Date.now();
+    const now = Math.floor(performance.now());
     if (this.backpressured) {
       if (now - this.backpressureSince < 4_000) return;
       // Resync after prolonged backpressure instead of blocking the event loop.

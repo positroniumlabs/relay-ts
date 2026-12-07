@@ -106,9 +106,9 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   } else if (isRtmp) {
     args.push(
       '-readrate',
-      '1.02',
+      '1.0',
       '-readrate_catchup',
-      '1.08',
+      '1.04',
       '-rw_timeout',
       '15000000',
       '-i',
@@ -117,9 +117,9 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   } else {
     args.push(
       '-readrate',
-      '1.02',
+      '1.0',
       '-readrate_catchup',
-      '1.08',
+      '1.04',
       '-rw_timeout',
       '15000000',
       '-reconnect',
@@ -744,7 +744,7 @@ export function buildPauseCommand(options: PauseCommandOptions): string[] {
     } else {
       args.push('-loop', '1', '-re', '-i', background);
     }
-    args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+    args.push('-re', '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   } else {
     args.push(
       '-re',
@@ -752,6 +752,7 @@ export function buildPauseCommand(options: PauseCommandOptions): string[] {
       'lavfi',
       '-i',
       `color=c=${slateColor}:s=${width}x${height}:r=${fps}`,
+      '-re',
       '-f',
       'lavfi',
       '-i',
