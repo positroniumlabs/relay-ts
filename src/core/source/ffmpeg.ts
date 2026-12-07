@@ -328,7 +328,7 @@ export function buildAudioFilter(settings: Settings, options?: { compositor?: bo
       'aresample=osr=48000:osf=fltp:ochl=stereo',
     );
   } else if (audio.normalize === 'dynaudnorm') {
-    filters.push('dynaudnorm=f=150:g=15');
+    filters.push('dynaudnorm=f=25:g=3');
   }
   if (audio.silence_detect) {
     filters.push(`silencedetect=noise=${audio.silence_threshold_db}dB:d=${audio.silence_seconds}`);

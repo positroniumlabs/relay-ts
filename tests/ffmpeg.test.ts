@@ -885,7 +885,7 @@ describe('buildAudioFilter', () => {
       ...DEFAULT_SETTINGS,
       audio: { ...DEFAULT_SETTINGS.audio, normalize: 'dynaudnorm' },
     });
-    expect(dyn).toContain('dynaudnorm=f=150:g=15');
+    expect(dyn).toContain('dynaudnorm=f=25:g=3');
     expect(dyn).not.toContain('dcshift');
   });
 

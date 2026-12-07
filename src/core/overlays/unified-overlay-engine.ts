@@ -977,7 +977,7 @@ export class UnifiedOverlayEngine {
     this.stopped = false;
     this.outputStream = stream;
     this.dirty = true;
-    this.tickOriginMs = Date.now();
+    this.tickOriginMs = performance.now();
     this.tickCount = 0;
     const guarded = stream as NodeJS.WritableStream & {
       destroyed?: boolean;
@@ -1024,18 +1024,19 @@ export class UnifiedOverlayEngine {
     }
 
     const frameIntervalMs = 1000 / this.fps;
-    const now = Date.now();
-    // Resync only after prolonged (> 2s) stalls so transient CPU/drain jitter never drops PTS slots.
+    const now = performance.now();
+    // Catch up smoothly after transient pipe/RTMP stalls without dropping PTS slots;
+    // only reset the origin after an extreme (> 30s) blockage.
     const nextDue = this.tickOriginMs + this.tickCount * frameIntervalMs;
-    if (now - nextDue > 2_000) {
+    if (now - nextDue > 30_000) {
       this.tickOriginMs = now;
       this.tickCount = 0;
     }
 
     let emitted = 0;
-    while (emitted < 3) {
+    while (emitted < 5) {
       const targetAt = this.tickOriginMs + this.tickCount * frameIntervalMs;
-      if (targetAt > Date.now()) break;
+      if (targetAt > performance.now()) break;
       try {
         const frame = this.renderFrame(Date.now());
         this.tickCount += 1;
@@ -1056,7 +1057,10 @@ export class UnifiedOverlayEngine {
       }
     }
 
-    const delayMs = Math.max(1, Math.round(this.tickOriginMs + this.tickCount * frameIntervalMs - Date.now()));
+    const delayMs = Math.max(
+      1,
+      Math.round(this.tickOriginMs + this.tickCount * frameIntervalMs - performance.now()),
+    );
     this.timer = setTimeout(() => this.pump(), delayMs);
     this.timer.unref?.();
   }
