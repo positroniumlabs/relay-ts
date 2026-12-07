@@ -18,15 +18,6 @@ import {
 } from '../../utils/errors.js';
 import { VERSION } from '../../version.js';
 import { getOverlayPerfStats } from '../metrics.js';
-import {
-  createOverlayLayer,
-  deleteOverlayLayer,
-  importOverlayLayers,
-  mergeOverlayLayerPatch,
-  reorderOverlayLayers,
-} from '../overlays/layer-ops.js';
-import { resolveEffectiveGiftAlertConfig } from '../overlays/gift-alert-renderer.js';
-import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
   EventBus,
@@ -45,6 +36,8 @@ import type { ClipOptions, ClipResult } from '../recording/recording-controller.
 import type { MarkerSource, RecordingMarker } from '../recording/recording-markers.js';
 import { MediaPlaybackController } from './media-playback-controller.js';
 import { AutoSwitchController, type PreferredReturnTarget } from './auto-switch-controller.js';
+import { OverlayLayerController } from './overlay-layer-controller.js';
+import { PreferredSwitchCoordinator } from './preferred-switch-coordinator.js';
 import {
   ScreenPlaybackController,
   resolveScreenTarget,
@@ -167,6 +160,8 @@ export class Supervisor {
   private readonly soundboardStore: SoundboardStore;
   private readonly soundboardEngine: SoundboardEngine;
   readonly overlayMediaStore: OverlayMediaStore;
+  private readonly overlayLayers: OverlayLayerController;
+  private readonly preferredSwitch: PreferredSwitchCoordinator;
 
   constructor(deps: SupervisorDeps) {
     this.deps = deps;
@@ -264,6 +259,48 @@ export class Supervisor {
         const channel = playlist?.channels[index];
         return channel ? this.channelInfo(channel) : null;
       },
+    });
+    this.overlayLayers = new OverlayLayerController({
+      lock: this.lock,
+      settingsService: deps.settingsService,
+      scenes: this.scenes,
+      overlayMediaStore: this.overlayMediaStore,
+      soundboardEngine: this.soundboardEngine,
+      bus: deps.bus,
+      logger: deps.logger,
+      getSettings: () => this.settings,
+      getActiveStreamer: () => this.activeStreamer,
+      getOverlayRuntime: () => this.overlayRuntime,
+      setApplyingScene: (applying) => {
+        this.applyingScene = applying;
+      },
+      applySettingsLocked: (next, previous) => this.applySettingsLocked(next, previous),
+      buildStatus: () => this.buildStatus(),
+    });
+    this.preferredSwitch = new PreferredSwitchCoordinator({
+      autoSwitch: this.autoSwitch,
+      lock: this.lock,
+      store: deps.store,
+      logger: deps.logger,
+      media: this.media,
+      playlistController: this.playlistController,
+      isShuttingDown: () => this.shuttingDown,
+      getState: () => this.state,
+      getSettings: () => this.settings,
+      getActiveStreamer: () => this.activeStreamer,
+      getOnline: () => this.online,
+      getPauseController: () => this.pauseController,
+      getSinkController: () => this.sinkController,
+      setLastError: (message) => {
+        this.lastError = message;
+      },
+      resolvePlaylist: (id) => this.resolvePlaylist(id),
+      emitStreamers: () => this.emitStreamers(),
+      start: (id) => this.start(id),
+      startStreamerLocked: (streamer, options) => this.startStreamerLocked(streamer, options),
+      startFileLocked: (file, options) => this.startFileLocked(file, options),
+      startPauseLocked: () => this.startPauseLocked(),
+      stopInternalLocked: () => this.stopInternalLocked(),
     });
   }
 
@@ -449,160 +486,23 @@ export class Supervisor {
    * so it can be restored once the preferred stream ends.
    */
   private async maybeAutoSwitchPreferred(): Promise<void> {
-    if (
-      this.shuttingDown ||
-      !this.settings.online.enabled ||
-      !this.settings.online.auto_switch_preferred ||
-      this.playlistController.isAdvancePending ||
-      this.state === 'stopping'
-    ) {
-      return;
-    }
-    if (this.state === 'paused' && this.pauseController.pauseReason === 'user') return;
-
-    const candidate = this.autoSwitch.findPreferredCandidate(
-      this.activeStreamer,
-      this.deps.store.list(),
-      (streamer) => this.online?.isOnline(streamer) ?? false,
-      (streamer) => resolveStreamKey(streamer).key,
-    );
-    if (!candidate) return;
-
-    await this.lock.run(async () => {
-      if (
-        this.shuttingDown ||
-        this.playlistController.isAdvancePending ||
-        this.activeStreamer?.id === candidate.id ||
-        this.autoSwitch.isSuppressed(candidate.id)
-      ) {
-        return;
-      }
-      const key = resolveStreamKey(candidate).key;
-      if (!key) return;
-
-      const previousTarget = this.autoSwitch.returnTarget;
-      if (!previousTarget) {
-        this.autoSwitch.setReturnTarget(this.capturePreferredReturnTarget());
-      }
-      this.deps.logger.info(
-        { streamer: candidate.id, priority: candidate.priority },
-        'Bevorzugter Streamer ist online – automatischer Wechsel',
-      );
-      try {
-        await this.startStreamerLocked(candidate, {
-          key,
-          allowOfflineWait: true,
-          preservePreferredReturn: true,
-        });
-      } catch (error) {
-        if (!previousTarget && this.activeStreamer?.id !== candidate.id) {
-          this.autoSwitch.clearReturnTarget();
-        }
-        this.deps.logger.warn(
-          { streamer: candidate.id, err: toErrorMessage(error) },
-          'Automatischer Wechsel zum bevorzugten Streamer fehlgeschlagen',
-        );
-      }
-    });
+    await this.preferredSwitch.maybeAutoSwitchPreferred();
   }
 
   private handleOnlineStatuses(): void {
-    this.autoSwitch.cleanEnded(
-      Date.now(),
-      (id) => {
-        const streamer = this.deps.store.get(id);
-        return streamer ? this.online.isOnline(streamer) : null;
-      },
-      (id) => Boolean(this.deps.store.get(id)),
-    );
-    this.emitStreamers();
-    void this.maybeAutoSwitchPreferred();
+    this.preferredSwitch.handleOnlineStatuses();
   }
 
-  /** Snapshot of what was playing before a preferred takeover. */
   private capturePreferredReturnTarget(): PreferredReturnTarget | null {
-    return this.autoSwitch.captureReturnTarget(
-      this.sinkController.key,
-      this.activeStreamer,
-      this.media.file,
-      this.media.currentPosition(),
-      this.playlistController.current,
-    );
+    return this.preferredSwitch.capturePreferredReturnTarget();
   }
 
-  /**
-   * Restore the streamer/playlist that was active before the automatic
-   * takeover. Returns false when there is nothing to restore.
-   */
   private async returnToPreferredOriginLocked(reason: string): Promise<boolean> {
-    const target = this.autoSwitch.returnTarget;
-    if (!target) return false;
-    this.autoSwitch.clearReturnTarget();
-    this.pauseController.clearOfflinePauseTimer();
-    const ended = this.activeStreamer;
-    const endedId = ended?.preferred ? ended.id : undefined;
-    if (endedId) this.autoSwitch.markEnded(endedId);
-
-    this.deps.logger.info(
-      {
-        from: endedId ?? null,
-        to: target.kind === 'streamer' ? target.streamer?.id : target.file,
-        reason,
-      },
-      'Bevorzugter Streamer beendet – Rückkehr zum vorherigen Ziel',
-    );
-    try {
-      if (target.kind === 'streamer' && target.streamer) {
-        const streamer = this.deps.store.get(target.streamer.id) ?? target.streamer;
-        await this.startStreamerLocked(streamer, {
-          key: target.key,
-          playlist: target.playlist
-            ? this.autoSwitch.refreshReturnPlaylist(target.playlist, (id) => this.resolvePlaylist(id))
-            : undefined,
-          allowOfflineWait: true,
-          intro: false,
-          preservePreferredReturn: true,
-        });
-      } else if (target.kind === 'file' && target.file && target.playlist) {
-        await this.startFileLocked(target.file, {
-          key: target.key,
-          playlist: this.autoSwitch.refreshReturnPlaylist(target.playlist, (id) => this.resolvePlaylist(id)),
-          seekSeconds: target.seekSeconds,
-        });
-      }
-      return true;
-    } catch (error) {
-      this.lastError = toErrorMessage(error);
-      this.deps.logger.warn(
-        { err: this.lastError },
-        'Rückkehr zum vorherigen Streamer ist fehlgeschlagen',
-      );
-      if (this.settings.pause.enabled && this.sinkController.running) {
-        if (!this.pauseController.pauseRunning) await this.startPauseLocked();
-      } else {
-        await this.stopInternalLocked();
-      }
-      return true;
-    }
+    return this.preferredSwitch.returnToPreferredOriginLocked(reason);
   }
 
   private async autoStart(): Promise<void> {
-    const candidates = this.autoSwitch.autoStartCandidates(this.deps.store.list());
-    for (const candidate of candidates) {
-      try {
-        this.deps.logger.info(
-          { streamer: candidate.id, priority: candidate.priority },
-          'Auto-Start',
-        );
-        await this.start(candidate.id);
-        return;
-      } catch (error) {
-        this.deps.logger.warn(
-          { streamer: candidate.id, err: toErrorMessage(error) },
-          'Auto-Start fehlgeschlagen',
-        );
-      }
-    }
+    await this.preferredSwitch.autoStart();
   }
 
   async start(id: string): Promise<StatusSnapshot> {
@@ -1153,46 +1053,7 @@ export class Supervisor {
   }
 
   async activateScene(id: string): Promise<{ scene: OverlayScene; status: StatusSnapshot }> {
-    return this.lock.run(async () => {
-      const scene = this.scenes.require(id);
-      const current = this.deps.settingsService.get();
-      const overlays = structuredClone(scene.overlays);
-      migrateLegacyOverlaysToLayers({
-        overlays,
-        resolution: current.video.resolution,
-      });
-      // Preserve live chat API key so activating a sanitized scene never wipes it.
-      overlays.chat.api_key = current.overlays.chat.api_key;
-      const { previous, next } = this.deps.settingsService.update({
-        overlays,
-        video: { ...current.video, layout: structuredClone(scene.video_layout) },
-      });
-      this.applyingScene = true;
-      let status: StatusSnapshot;
-      try {
-        this.scenes.setActiveId(scene.id);
-        if (scene.pinned_media_ids) {
-          const pinnedSet = new Set(scene.pinned_media_ids);
-          for (const entry of this.overlayMediaStore.list()) {
-            if (entry.mode === 'pinned') {
-              const shouldShow = pinnedSet.has(entry.id);
-              if (entry.visible !== shouldShow) {
-                this.overlayMediaStore.update(entry.id, { visible: shouldShow });
-              }
-            }
-          }
-          this.invalidateOverlayMedia();
-        }
-        status = await this.applySettingsLocked(next, previous);
-      } finally {
-        this.applyingScene = false;
-      }
-      this.deps.bus.emit({
-        type: 'scene',
-        data: { active_scene_id: scene.id, active_scene_name: scene.name },
-      });
-      return { scene, status: this.buildStatus() ?? status };
-    });
+    return this.overlayLayers.activateScene(id);
   }
 
   private async applySettingsLocked(next: Settings, previous: Settings): Promise<StatusSnapshot> {
@@ -1299,105 +1160,59 @@ export class Supervisor {
   }
 
   getOverlayMediaState() {
-    return this.overlayRuntime.getMediaLiveState();
+    return this.overlayLayers.getMediaState();
   }
 
   getOverlayLayers(): OverlayLayer[] {
-    return this.deps.settingsService.get().overlays.layers ?? [];
+    return this.overlayLayers.getLayers();
   }
 
   getOverlayLayerStats() {
-    return this.overlayRuntime.engine?.getLayerStats() ?? getOverlayPerfStats();
-  }
-
-  private async saveOverlayLayersLocked(layers: OverlayLayer[]): Promise<OverlayLayer[]> {
-    const current = this.deps.settingsService.get();
-    const { previous, next } = this.deps.settingsService.update({
-      overlays: { ...current.overlays, layers },
-    });
-    await this.applySettingsLocked(next, previous);
-    return next.overlays.layers;
+    return this.overlayLayers.getLayerStats();
   }
 
   async createOverlayLayerEntry(
     input: Record<string, unknown>,
   ): Promise<{ layer: OverlayLayer; layers: OverlayLayer[] }> {
-    return this.lock.run(async () => {
-      const { layer, layers } = createOverlayLayer(this.getOverlayLayers(), input);
-      const saved = await this.saveOverlayLayersLocked(layers);
-      return {
-        layer: saved.find((item) => item.id === layer.id) ?? layer,
-        layers: saved,
-      };
-    });
+    return this.overlayLayers.createEntry(input);
   }
 
   async patchOverlayLayer(
     id: string,
     patch: Record<string, unknown>,
   ): Promise<{ layer: OverlayLayer; layers: OverlayLayer[] }> {
-    return this.lock.run(async () => {
-      const { layer, layers } = mergeOverlayLayerPatch(this.getOverlayLayers(), id, patch);
-      const saved = await this.saveOverlayLayersLocked(layers);
-      return {
-        layer: saved.find((item) => item.id === layer.id) ?? layer,
-        layers: saved,
-      };
-    });
+    return this.overlayLayers.patchEntry(id, patch);
   }
 
   async removeOverlayLayer(id: string): Promise<OverlayLayer[]> {
-    return this.lock.run(async () => {
-      const layers = deleteOverlayLayer(this.getOverlayLayers(), id);
-      return this.saveOverlayLayersLocked(layers);
-    });
+    return this.overlayLayers.removeEntry(id);
   }
 
   async reorderOverlayLayersById(ids: string[]): Promise<OverlayLayer[]> {
-    return this.lock.run(async () => {
-      const layers = reorderOverlayLayers(this.getOverlayLayers(), ids);
-      return this.saveOverlayLayersLocked(layers);
-    });
+    return this.overlayLayers.reorderById(ids);
   }
 
   async importOverlayLayerPack(
     incoming: unknown[],
     mode: 'replace' | 'merge',
   ): Promise<OverlayLayer[]> {
-    return this.lock.run(async () => {
-      const layers = importOverlayLayers(this.getOverlayLayers(), incoming, mode);
-      return this.saveOverlayLayersLocked(layers);
-    });
+    return this.overlayLayers.importPack(incoming, mode);
   }
 
   async triggerOverlayMedia(id: string) {
-    return this.overlayRuntime.triggerMedia(id);
+    return this.overlayLayers.triggerMedia(id);
   }
 
   stopOverlayMediaTriggers(): void {
-    this.overlayRuntime.stopMediaTriggers();
+    this.overlayLayers.stopMediaTriggers();
   }
 
   invalidateOverlayMedia(id?: string): void {
-    this.overlayRuntime.invalidateMedia(id);
+    this.overlayLayers.invalidateMedia(id);
   }
 
   triggerGiftAlert(event: GiftAlertEvent): void {
-    this.overlayRuntime.triggerGiftAlert(event);
-    this.deps.bus.emit({ type: 'gift_alert', data: event });
-
-    const cfg = resolveEffectiveGiftAlertConfig(this.settings.overlays);
-    const soundId = cfg?.soundboard_sound_id?.trim();
-    if (
-      cfg?.enabled &&
-      soundId &&
-      this.settings.soundboard.enabled &&
-      (event.is_test || event.coins >= cfg.min_coins)
-    ) {
-      void this.soundboardEngine.play(soundId, { target: 'sfx' }).catch((err) => {
-        this.deps.logger.debug({ err, soundId }, 'Gift-Alert Soundboard-Effekt konnte nicht abgespielt werden');
-      });
-    }
+    this.overlayLayers.triggerGiftAlert(event);
   }
 
   triggerTestGiftAlert(input?: {
@@ -1407,29 +1222,7 @@ export class Supervisor {
     count?: number;
     coins?: number;
   }): GiftAlertEvent {
-    const active = this.activeStreamer;
-    const nowIso = new Date().toISOString();
-    const count = Math.max(1, Math.round(input?.count ?? 1));
-    const coins = Math.max(1, Math.round(input?.coins ?? 1000));
-    const event: GiftAlertEvent = {
-      id: `test-gift-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      streamer_username: input?.streamer?.replace(/^@/, '').trim() || active?.tiktok.replace(/^@/, '') || 'beispiel',
-      streamer_display_name: active?.name ?? 'Beispiel-Streamer',
-      user: input?.user?.replace(/^@/, '').trim() || 'MaxLive',
-      display_name: input?.user?.trim() || 'Max Live',
-      gift: input?.gift?.trim() || 'Galaxy',
-      gift_id: 7121,
-      gift_icon_url: null,
-      count,
-      combo_count: count,
-      diamond_count: Math.max(1, Math.round(coins / Math.max(1, count))),
-      coins,
-      group_id: null,
-      created_at: nowIso,
-      is_test: true,
-    };
-    this.triggerGiftAlert(event);
-    return event;
+    return this.overlayLayers.triggerTestGiftAlert(input);
   }
 
   notifyStreamersChanged(): void {
