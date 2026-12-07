@@ -43,8 +43,8 @@ Ziel dieses Issues ist die **schrittweise, rückwärtskompatible Überführung**
 
 ## Akzeptanzkriterien
 
-- [ ] Phase 1: `clock`, `text`, `version`, `earnings` und `logo` laufen vollständig als Ebenen Pro (inkl. automatischer Config-/Szenen-Migration und abgelöster Einzel-Tabs).
-- [ ] Phase 2: `status`, `earnings_hud`, `music` und `queue` laufen als Ebenen Pro mit freier Positionierung/Skalierung und Z-Index im Studio.
-- [ ] Phase 3: `chat` und `gift_alerts` sind ins Ebenen-Pro-Modell integriert; `OverlaysView.vue` und `OverlayStudioPreview.vue` benötigen keine Legacy-Sonderpfade mehr.
-- [ ] Bestehende `settings.yml`- und `scenes.json`-Dateien migrieren idempotent ohne visuelle Regression oder doppelte Einblendungen.
-- [ ] `npm run openapi:generate`, `npm run check` und `npm run build` sind nach jeder Phase grün.
+- [x] Phase 1: `clock`, `text`, `version`, `earnings` und `logo` laufen vollständig als Ebenen Pro (inkl. automatischer Config-/Szenen-Migration und abgelöster Einzel-Tabs).
+- [x] Phase 2: `status`, `earnings_hud`, `music` und `queue` laufen als Ebenen Pro mit freier Positionierung/Skalierung und Z-Index im Studio.
+- [x] Phase 3: `chat` und `gift_alerts` sind ins Ebenen-Pro-Modell integriert; `OverlaysView.vue` und `OverlayStudioPreview.vue` benötigen keine Legacy-Sonderpfade mehr.
+- [x] Bestehende `settings.yml`- und `scenes.json`-Dateien migrieren idempotent ohne visuelle Regression oder doppelte Einblendungen.
+- [x] `npm run openapi:generate`, `npm run check` und `npm run build` sind nach jeder Phase grün.
