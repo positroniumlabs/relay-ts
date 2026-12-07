@@ -458,6 +458,38 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     engine.stop();
   });
 
+  it('caches glow-loop layer canvases across the animation cycle instead of re-rasterizing', () => {
+    const renderer = new MultiLayerRenderer();
+    const glowFrame = OverlayLayerSchema.parse({
+      id: 'vf-glow',
+      name: 'Glow Rahmen',
+      kind: 'video_frame',
+      frame_style: 'neon_pulse',
+      animation: { enter: 'none', enter_ms: 0, loop: 'glow' },
+      style: { border_width: 6, border_color: '#3b82f6' },
+    });
+    const canvas = createCanvas(640, 360);
+    const c2d = canvas.getContext('2d');
+    // First full 2.4s cycle populates the 13 glow buckets
+    for (let i = 0; i < 48; i += 1) {
+      renderer.render(c2d, [glowFrame], { width: 640, height: 360, nowMs: 1000 + i * 50 });
+    }
+    // Subsequent cycle hits the glow bucket cache on every frame
+    let totalRendered = 0;
+    let totalCached = 0;
+    for (let i = 0; i < 48; i += 1) {
+      const stats = renderer.render(c2d, [glowFrame], {
+        width: 640,
+        height: 360,
+        nowMs: 3400 + i * 50,
+      });
+      totalRendered += stats.renderedLayers;
+      totalCached += stats.cachedLayers;
+    }
+    expect(totalRendered).toBe(0);
+    expect(totalCached).toBe(48);
+  });
+
   it('renders unified media Pro layer cleanly across video area without per-image Pro layer bloat', async () => {
     const dir = makeTempDir();
     const mediaStore = new OverlayMediaStore(dir, logger);

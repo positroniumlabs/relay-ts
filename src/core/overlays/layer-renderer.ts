@@ -1143,6 +1143,7 @@ function drawMediaLayer(
  */
 export class MultiLayerRenderer {
   private readonly cache = new Map<string, { key: string; canvas: Canvas }>();
+  private readonly glowCache = new Map<string, { baseKey: string; buckets: Map<number, Canvas> }>();
   private readonly enterStartedAt = new Map<string, number>();
   private readonly prevVisible = new Set<string>();
 
@@ -1185,6 +1186,7 @@ export class MultiLayerRenderer {
 
   clear(): void {
     this.cache.clear();
+    this.glowCache.clear();
     this.enterStartedAt.clear();
     this.prevVisible.clear();
   }
@@ -1299,6 +1301,7 @@ export class MultiLayerRenderer {
 
       const isDynamicTicker = layer.kind === 'ticker';
       const glowBucket = Math.round(glowBoost * 12);
+      const isGlowAnimated = !isDynamicTicker && !ctx.forceVisibleInStudio && layer.animation.loop === 'glow';
       const cacheKey = isDynamicTicker
         ? ''
         : JSON.stringify([
@@ -1321,12 +1324,20 @@ export class MultiLayerRenderer {
             layer.goal_unit,
             layer.show_percent,
             layer.style,
-            glowBucket,
+            isGlowAnimated ? 0 : glowBucket,
           ]);
 
       let layerCanvas: Canvas;
-      const existing = cacheKey ? this.cache.get(layer.id) : undefined;
-      if (existing && existing.key === cacheKey) {
+      const glowEntry = isGlowAnimated ? this.glowCache.get(layer.id) : undefined;
+      const glowCached =
+        isGlowAnimated && glowEntry && glowEntry.baseKey === cacheKey
+          ? glowEntry.buckets.get(glowBucket)
+          : undefined;
+      const existing = !isGlowAnimated && cacheKey ? this.cache.get(layer.id) : undefined;
+      if (glowCached) {
+        layerCanvas = glowCached;
+        cachedLayers += 1;
+      } else if (existing && existing.key === cacheKey) {
         layerCanvas = existing.canvas;
         cachedLayers += 1;
       } else {
@@ -1366,7 +1377,14 @@ export class MultiLayerRenderer {
           }
         }
         lctx.restore();
-        if (cacheKey) {
+        if (isGlowAnimated && cacheKey) {
+          let entry = this.glowCache.get(layer.id);
+          if (!entry || entry.baseKey !== cacheKey) {
+            entry = { baseKey: cacheKey, buckets: new Map() };
+            this.glowCache.set(layer.id, entry);
+          }
+          entry.buckets.set(glowBucket, layerCanvas);
+        } else if (cacheKey) {
           this.cache.set(layer.id, { key: cacheKey, canvas: layerCanvas });
         }
         renderedLayers += 1;
@@ -1419,6 +1437,9 @@ export class MultiLayerRenderer {
 
     for (const key of this.cache.keys()) {
       if (!activeIds.has(key)) this.cache.delete(key);
+    }
+    for (const key of this.glowCache.keys()) {
+      if (!activeIds.has(key)) this.glowCache.delete(key);
     }
 
     return { activeLayers, renderedLayers, cachedLayers };
