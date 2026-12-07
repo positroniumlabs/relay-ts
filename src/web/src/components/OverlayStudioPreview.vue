@@ -9,11 +9,9 @@ import type {
 import { api } from '@/src/api/client';
 import { POSITIONS } from '@/src/overlay-studio';
 import type {
-  OverlayGeometry,
   OverlayPosition,
   PreviewAspect,
   Section,
-  StudioPreviewItem,
 } from '@/src/overlay-studio';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
 
@@ -22,10 +20,6 @@ const props = defineProps<{
   error: string;
   resolution: string;
   section: Section;
-  geometry: OverlayGeometry | null;
-  overlayLabel: string;
-  overlayStyle: Record<string, string>;
-  items?: StudioPreviewItem[];
   videoLayout: VideoLayout | null;
   previewAspect: PreviewAspect;
   mediaEntries?: OverlayMediaEntry[];
@@ -48,7 +42,6 @@ const emit = defineEmits<{
   'update:positioning': [value: boolean];
   'update:collapsed': [value: boolean];
   'select-section': [section: Section];
-  'overlay-patch': [patch: Partial<OverlayGeometry>];
   'video-patch': [patch: Partial<VideoLayout>];
   'media-patch': [id: string, patch: OverlayMediaPatch, commit: boolean];
   'select-media': [id: string];
@@ -73,7 +66,7 @@ const coarsePointer = useMediaQuery('(pointer: coarse)');
 let observer: ResizeObserver | null = null;
 
 interface DragState {
-  target: 'overlay' | 'video' | 'media' | 'layer';
+  target: 'video' | 'media' | 'layer';
   mode: 'move' | 'resize';
   pointerId: number;
   startX: number;
@@ -88,6 +81,28 @@ interface DragState {
   mediaId?: string;
   layerId?: string;
 }
+
+const activeAnchorLayer = computed(() => {
+  if (props.section !== 'layers' || !props.selectedLayerId) return null;
+  const layer = (props.customLayers ?? []).find((l) => l.id === props.selectedLayerId) ?? null;
+  if (!layer || layer.locked || isAutoVideoFrame(layer)) return null;
+  return layer;
+});
+
+const hasAnchorTarget = computed(() => Boolean(activeAnchorLayer.value || props.videoLayout));
+
+const activeAnchorPosition = computed<OverlayPosition | null>(() => {
+  const layer = activeAnchorLayer.value;
+  if (layer) {
+    const cx = layer.x + layer.width / 2;
+    const cy = layer.y + layer.height / 2;
+    return `${cy >= 50 ? 'bottom' : 'top'}-${cx >= 50 ? 'right' : 'left'}` as OverlayPosition;
+  }
+  if (props.videoLayout) {
+    return `${props.videoLayout.position_y >= 50 ? 'bottom' : 'top'}-${props.videoLayout.position_x >= 50 ? 'right' : 'left'}` as OverlayPosition;
+  }
+  return null;
+});
 
 const mediaLivePos = ref<Record<string, { x: number; y: number; width: number }>>({});
 const layerLivePos = ref<Record<string, { x: number; y: number; width: number; height: number }>>({});
@@ -482,37 +497,11 @@ function onDragMove(event: PointerEvent): void {
     });
     return;
   }
-
-  if (drag.mode === 'move') {
-    let nextX = Math.round(clamp(drag.baseX + dx, -1920, 1920));
-    let nextY = Math.round(clamp(drag.baseY + dy, -1080, 1080));
-    if (showGuides.value) {
-      if (Math.abs(nextX) <= 12) nextX = 0;
-      if (Math.abs(nextY) <= 12) nextY = 0;
-    }
-    emit('overlay-patch', {
-      offset_x: nextX,
-      offset_y: nextY,
-    });
-    return;
-  }
-
-  if (props.section === 'chat' && drag.baseWidth > 0 && drag.baseHeight > 0) {
-    emit('overlay-patch', {
-      width: Math.round(clamp(drag.baseWidth + dx, 180, 1400)),
-      height: Math.round(clamp(drag.baseHeight + dy, 120, 1600)),
-    });
-    return;
-  }
-  const patch: Partial<OverlayGeometry> = {
-    font_size: Math.round(clamp(drag.baseSize + dy * 0.15, 8, 96)),
-  };
-  emit('overlay-patch', patch);
 }
 
 function endDrag(event: PointerEvent): void {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const wasOverlay = drag.target === 'overlay' || drag.target === 'video';
+  const wasVideo = drag.target === 'video';
   const wasMediaId = drag.target === 'media' ? drag.mediaId : undefined;
   const wasLayerId = drag.target === 'layer' ? drag.layerId : undefined;
   const mediaSnap = wasMediaId ? mediaLivePos.value[wasMediaId] : undefined;
@@ -523,7 +512,7 @@ function endDrag(event: PointerEvent): void {
   window.removeEventListener('pointermove', onDragMove);
   window.removeEventListener('pointerup', endDrag);
   window.removeEventListener('pointercancel', endDrag);
-  if (wasOverlay) emit('commit');
+  if (wasVideo) emit('commit');
   if (wasLayerId && layerSnap) {
     const copy = { ...layerLivePos.value };
     delete copy[wasLayerId];
@@ -557,45 +546,33 @@ function endDrag(event: PointerEvent): void {
   }
 }
 
-function startDrag(
+function startVideoDrag(
   event: PointerEvent,
   mode: 'move' | 'resize',
-  target: 'overlay' | 'video' = 'overlay',
-  item?: StudioPreviewItem,
 ): void {
   const canvas = canvasRef.value;
   if (!canvas || canvasWidth.value === 0) return;
-  if (target === 'video' && props.section !== 'video') {
+  if (props.section !== 'video') {
     emit('select-section', 'video');
   }
-  if (target === 'video' && !props.videoLayout?.enabled) {
+  if (!props.videoLayout?.enabled) {
     emit('video-patch', { enabled: true });
   }
-  if (item && item.section !== props.section) {
-    emit('select-section', item.section);
-  }
-  const activeGeo = item?.geometry ?? props.geometry;
-  if (target === 'overlay' && !activeGeo) return;
 
   event.preventDefault();
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
 
-  const baseX = target === 'video' ? (props.videoLayout?.position_x ?? 50) : activeGeo!.offset_x;
-  const baseY = target === 'video' ? (props.videoLayout?.position_y ?? 50) : activeGeo!.offset_y;
-  const baseSize =
-    target === 'video' ? (props.videoLayout?.scale ?? 100) : activeGeo!.font_size;
-
   drag = {
-    target,
+    target: 'video',
     mode,
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
-    baseX,
-    baseY,
-    baseSize,
-    baseWidth: target === 'overlay' ? (activeGeo?.width ?? 0) : 0,
-    baseHeight: target === 'overlay' ? (activeGeo?.height ?? 0) : 0,
+    baseX: props.videoLayout?.position_x ?? 50,
+    baseY: props.videoLayout?.position_y ?? 50,
+    baseSize: props.videoLayout?.scale ?? 100,
+    baseWidth: 0,
+    baseHeight: 0,
     canvasWidth: canvasWidth.value,
     canvasHeight: canvasHeight.value,
   };
@@ -603,16 +580,6 @@ function startDrag(
   window.addEventListener('pointermove', onDragMove);
   window.addEventListener('pointerup', endDrag);
   window.addEventListener('pointercancel', endDrag);
-}
-
-function nudgeOverlay(dx: number, dy: number): void {
-  const geometry = props.geometry;
-  if (!geometry) return;
-  emit('overlay-patch', {
-    offset_x: clamp(geometry.offset_x + dx, -1920, 1920),
-    offset_y: clamp(geometry.offset_y + dy, -1080, 1080),
-  });
-  emit('commit');
 }
 
 function nudgeVideo(dx: number, dy: number): void {
@@ -780,15 +747,15 @@ onBeforeUnmount(() => {
       >
         <img v-if="imageUrl" :src="imageUrl" alt="Overlay-Vorschau" />
 
-        <div v-if="geometry && (!coarsePointer || positioning)" class="studio-hotzones">
+        <div v-if="hasAnchorTarget && (!coarsePointer || positioning)" class="studio-hotzones">
           <button
             v-for="position in POSITIONS"
             :key="position.value"
             type="button"
             class="studio-hotzone"
-            :class="[`is-${position.value}`, { 'is-active': geometry.position === position.value }]"
+            :class="[`is-${position.value}`, { 'is-active': activeAnchorPosition === position.value }]"
             :aria-label="position.label"
-            :aria-pressed="geometry.position === position.value"
+            :aria-pressed="activeAnchorPosition === position.value"
             @click="emit('position', position.value)"
           >
             <span>{{ position.label }}</span>
@@ -856,7 +823,7 @@ onBeforeUnmount(() => {
           role="group"
           tabindex="0"
           aria-label="Video positionieren"
-          @pointerdown="startDrag($event, 'move', 'video')"
+          @pointerdown="startVideoDrag($event, 'move')"
           @keydown.left.prevent="nudgeVideo(-2, 0)"
           @keydown.right.prevent="nudgeVideo(2, 0)"
           @keydown.up.prevent="nudgeVideo(0, -2)"
@@ -871,7 +838,7 @@ onBeforeUnmount(() => {
             type="button"
             class="studio-resize-handle"
             aria-label="Video skalieren"
-            @pointerdown.stop="startDrag($event, 'resize', 'video')"
+            @pointerdown.stop="startVideoDrag($event, 'resize')"
           ></button>
         </div>
 
@@ -905,54 +872,6 @@ onBeforeUnmount(() => {
             @pointerdown.stop="startMediaDrag($event, 'resize', entry)"
           ></button>
         </div>
-
-        <template v-if="items && items.length > 0">
-          <div
-            v-for="item in items"
-            :key="item.section"
-            class="studio-drag-box"
-            :class="{ 'is-inactive-layer': item.section !== section }"
-            :style="item.style"
-            role="group"
-            tabindex="0"
-            :aria-label="`${item.label} positionieren`"
-            @pointerdown="startDrag($event, 'move', 'overlay', item)"
-            @keydown.left.prevent="item.section === section && nudgeOverlay(-5, 0)"
-            @keydown.right.prevent="item.section === section && nudgeOverlay(5, 0)"
-            @keydown.up.prevent="item.section === section && nudgeOverlay(0, -5)"
-            @keydown.down.prevent="item.section === section && nudgeOverlay(0, 5)"
-          >
-            <span class="studio-drag-label">{{ item.label }}</span>
-            <button
-              v-if="item.section === section"
-              type="button"
-              class="studio-resize-handle"
-              aria-label="Größe ändern"
-              @pointerdown.stop="startDrag($event, 'resize', 'overlay', item)"
-            ></button>
-          </div>
-        </template>
-        <div
-          v-else-if="geometry"
-          class="studio-drag-box"
-          :style="overlayStyle"
-          role="group"
-          tabindex="0"
-          :aria-label="`${overlayLabel} positionieren`"
-          @pointerdown="startDrag($event, 'move')"
-          @keydown.left.prevent="nudgeOverlay(-5, 0)"
-          @keydown.right.prevent="nudgeOverlay(5, 0)"
-          @keydown.up.prevent="nudgeOverlay(0, -5)"
-          @keydown.down.prevent="nudgeOverlay(0, 5)"
-        >
-          <span class="studio-drag-label">{{ overlayLabel }}</span>
-          <button
-            type="button"
-            class="studio-resize-handle"
-            aria-label="Schriftgröße ändern"
-            @pointerdown.stop="startDrag($event, 'resize')"
-          ></button>
-        </div>
       </div>
 
       <div v-if="canvasWidth === 0 || !imageUrl" class="studio-preview-empty">
@@ -964,15 +883,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="studio-preview-foot">
-      <div v-if="geometry" class="studio-anchors" role="group" aria-label="Overlay-Position">
+      <div v-if="hasAnchorTarget" class="studio-anchors" role="group" aria-label="Overlay-Position">
         <button
           v-for="position in POSITIONS"
           :key="position.value"
           type="button"
           class="studio-anchor"
-          :class="{ 'is-active': geometry.position === position.value }"
+          :class="{ 'is-active': activeAnchorPosition === position.value }"
           :aria-label="position.label"
-          :aria-pressed="geometry.position === position.value"
+          :aria-pressed="activeAnchorPosition === position.value"
           :title="position.label"
           @click="emit('position', position.value)"
         >
