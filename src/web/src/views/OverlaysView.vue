@@ -19,11 +19,20 @@ import OverlayStudioPreview from '@/src/components/OverlayStudioPreview.vue';
 import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
-import { migrateDraftLegacyOverlays } from '@/src/utils/legacy-overlay-migration';
 import { confirmAction } from '@/src/composables/useConfirm';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
+import {
+  buildQuickPresetTemplate,
+  clone,
+  defaultCrt,
+  defaultGiftAlerts,
+  defaultVersion,
+  makeLayerDefaults,
+  normalizeOverlays,
+  type QuickPresetKind,
+} from '@/src/composables/overlay-studio-defaults';
 import { useUnsavedChanges } from '@/src/composables/useUnsavedChanges';
 import { PREVIEW_ASPECTS, SECTIONS } from '@/src/overlay-studio';
 import type { PreviewAspect, Section } from '@/src/overlay-studio';
@@ -58,210 +67,6 @@ const selectedLayerId = ref<string | null>(null);
 const selectedLayerIds = ref<string[]>([]);
 const layerStats = ref<OverlayLayerStats | null>(null);
 
-function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z_index'> {
-  const names: Record<OverlayLayerKind, string> = {
-    card: 'Info-Karte',
-    text: 'Text-Ebene',
-    ticker: 'Stream-Ticker',
-    progress_bar: 'Ziel-Balken',
-    countdown: 'Countdown',
-    video_frame: 'Video-Rahmen',
-    media: 'Medien',
-    status_hud: 'Status-HUD',
-    earnings_hud: 'Einnahmen-HUD',
-    music_hud: 'Musik-HUD',
-    queue_hud: 'Regie-Queue',
-    chat: 'Live-Chat',
-    gift_alerts: 'Gift-Alerts',
-  };
-  const isVideoFrame = kind === 'video_frame';
-  const isMedia = kind === 'media';
-  const isChat = kind === 'chat';
-  const isGiftAlert = kind === 'gift_alerts';
-  const isHud =
-    kind === 'status_hud' ||
-    kind === 'earnings_hud' ||
-    kind === 'music_hud' ||
-    kind === 'queue_hud';
-  return {
-    name: names[kind],
-    kind,
-    enabled: true,
-    locked: false,
-    visible_when:
-      kind === 'music_hud'
-        ? 'music_playing'
-        : kind === 'queue_hud'
-          ? 'queue_active'
-          : kind === 'earnings_hud'
-            ? 'earnings_available'
-            : 'always',
-    x:
-      kind === 'ticker'
-        ? 0
-        : isVideoFrame
-          ? 10
-          : isMedia
-            ? 0
-            : isChat
-              ? 3
-              : isGiftAlert
-                ? 63
-                : kind === 'status_hud'
-                  ? 2
-                  : kind === 'earnings_hud' || kind === 'music_hud'
-                    ? 74
-                    : kind === 'queue_hud'
-                      ? 72
-                      : 6,
-    y:
-      kind === 'ticker'
-        ? 93
-        : isVideoFrame
-          ? 5
-          : isMedia
-            ? 0
-            : isChat
-              ? 44
-              : isGiftAlert
-                ? 8
-                : kind === 'status_hud' || kind === 'earnings_hud'
-                  ? 2
-                  : kind === 'music_hud'
-                    ? 10
-                    : kind === 'queue_hud'
-                      ? 88
-                      : 10,
-    width:
-      kind === 'ticker'
-        ? 100
-        : isVideoFrame
-          ? 80
-          : isMedia
-            ? 100
-            : kind === 'progress_bar'
-              ? 42
-              : isChat || isGiftAlert
-                ? 34
-                : kind === 'status_hud' || kind === 'queue_hud'
-                  ? 26
-                  : kind === 'earnings_hud' || kind === 'music_hud'
-                    ? 24
-                    : 34,
-    height:
-      kind === 'ticker'
-        ? 7
-        : isVideoFrame
-          ? 90
-          : isMedia
-            ? 100
-            : isChat
-              ? 50
-              : isGiftAlert
-                ? 10
-                : kind === 'progress_bar'
-                  ? 12
-                  : kind === 'status_hud' || kind === 'music_hud'
-                    ? 5
-                    : kind === 'earnings_hud'
-                      ? 6
-                      : kind === 'queue_hud'
-                        ? 8
-                        : 10,
-    opacity: 1,
-    text:
-      kind === 'progress_bar'
-        ? 'Ziel'
-        : isGiftAlert
-          ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
-          : kind === 'ticker'
-            ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-            : kind === 'countdown' || isVideoFrame || isMedia || isHud || isChat
-              ? ''
-              : kind === 'card'
-                ? '{{streamer}}'
-                : 'Live: {{viewers}} Zuschauer',
-    subtext: kind === 'card' ? '{{title}}' : '',
-    speed: 90,
-    separator: '   •   ',
-    goal_source: kind === 'earnings_hud' ? 'net' : 'coins',
-    goal_target: kind === 'earnings_hud' ? 250 : 10000,
-    goal_value: 0,
-    goal_unit: kind === 'earnings_hud' ? '€' : 'Coins',
-    show_percent: true,
-    show_goal_bar: kind === 'earnings_hud',
-    queue_max_entries: 5,
-    chat_style: 'bubbles',
-    chat_max_lines: 8,
-    chat_show_timestamps: false,
-    chat_show_tiers: true,
-    chat_show_stats: false,
-    chat_name_colors: true,
-    gift_min_coins: 1,
-    gift_duration_ms: 4500,
-    gift_combo_window_ms: 3000,
-    gift_show_icon: true,
-    gift_match_all_streamers: false,
-    gift_soundboard_sound_id: '',
-    gift_animation: 'slide_up',
-    countdown_mode: 'duration',
-    countdown_seconds: 300,
-    countdown_started_at: '',
-    countdown_until: '',
-    frame_style: isVideoFrame ? 'neon_pulse' : 'solid',
-    frame_follow_video: true,
-    frame_padding: 0,
-    media_id: '',
-    media_fit: 'contain',
-    avoid_video: false,
-    style: {
-      bg_color:
-        isVideoFrame || isMedia
-          ? 'rgba(0,0,0,0)'
-          : isChat
-            ? 'black@0.45'
-            : isGiftAlert
-              ? 'rgba(15,23,42,0.92)'
-              : isHud
-                ? 'rgba(12,15,22,0.64)'
-                : '#0f172a@0.82',
-      bg_gradient_end: '',
-      border_color: isVideoFrame
-        ? '#3b82f6'
-        : isMedia || isChat
-          ? 'rgba(0,0,0,0)'
-          : isGiftAlert
-            ? 'rgba(59,130,246,0.7)'
-            : isHud
-              ? 'rgba(255,255,255,0.12)'
-              : '#3b82f6@0.45',
-      border_width: isVideoFrame ? 5 : isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
-      border_radius:
-        kind === 'ticker'
-          ? 0
-          : isVideoFrame || kind === 'earnings_hud' || kind === 'queue_hud'
-            ? 14
-            : isGiftAlert
-              ? 12
-              : kind === 'status_hud' || kind === 'music_hud'
-                ? 18
-                : isMedia || isChat
-                  ? 10
-                  : 8,
-      glow_color: isVideoFrame ? '#3b82f6@0.75' : isGiftAlert ? '#3b82f6@0.55' : '',
-      text_color: '#ffffff',
-      subtext_color: '#e2e8f0@0.8',
-      accent_color: isVideoFrame ? '#38bdf8' : isGiftAlert ? '#f59e0b' : isHud ? '#22d3ee' : '#3b82f6',
-      track_color: '#ffffff@0.14',
-      font_size: isVideoFrame || isMedia || isHud ? 16 : isGiftAlert ? 22 : isChat ? 20 : 24,
-      subtext_size: 16,
-      font_weight: 'bold',
-      align: 'left',
-      padding: isMedia ? 0 : isChat ? 12 : 14,
-    },
-    animation: { enter: isChat || isGiftAlert ? 'none' : 'fade', enter_ms: isChat || isGiftAlert ? 0 : 250, loop: 'none' },
-  };
-}
 
 function nextLayerId(prefix = 'layer'): string {
   const existing = new Set((draft.value?.layers ?? []).map((l) => l.id));
@@ -321,88 +126,8 @@ function addLayerKind(kind: OverlayLayerKind): void {
   addLayerFromTemplate(makeLayerDefaults(kind));
 }
 
-function addQuickPreset(preset: 'clock' | 'logo' | 'earnings' | 'version'): void {
-  if (preset === 'clock') {
-    const base = makeLayerDefaults('text');
-    addLayerFromTemplate({
-      ...base,
-      name: 'Uhrzeit',
-      x: 78,
-      y: 4,
-      width: 18,
-      height: 8,
-      text: '{{time}}',
-      subtext: '{{date}}',
-      style: {
-        ...base.style,
-        font_size: 26,
-        subtext_size: 13,
-        align: 'right',
-        padding: 10,
-      },
-    });
-  } else if (preset === 'logo') {
-    const base = makeLayerDefaults('media');
-    addLayerFromTemplate({
-      ...base,
-      name: 'Logo',
-      x: 4,
-      y: 4,
-      width: 12,
-      height: 16,
-      media_id: 'logo.png',
-      media_fit: 'contain',
-      style: {
-        ...base.style,
-        border_radius: 0,
-      },
-    });
-  } else if (preset === 'earnings') {
-    const base = makeLayerDefaults('text');
-    addLayerFromTemplate({
-      ...base,
-      name: 'Einnahmen-Text',
-      x: 4,
-      y: 4,
-      width: 34,
-      height: 11,
-      text: '{{net}} € · {{coins}} Coins',
-      subtext: '{{earnings_period}} · {{viewers}} Zuschauer',
-      goal_source: 'net',
-      goal_target: 250,
-      goal_unit: '€',
-      style: {
-        ...base.style,
-        font_size: 22,
-        subtext_size: 14,
-        padding: 10,
-      },
-    });
-  } else if (preset === 'version') {
-    const base = makeLayerDefaults('text');
-    addLayerFromTemplate({
-      ...base,
-      name: 'Version',
-      x: 80,
-      y: 92,
-      width: 17,
-      height: 5,
-      text: 'RELAY v{{version}}',
-      subtext: '',
-      style: {
-        ...base.style,
-        bg_color: 'rgba(0,0,0,0.4)',
-        border_color: 'rgba(0,0,0,0)',
-        border_width: 0,
-        border_radius: 6,
-        text_color: 'rgba(255,255,255,0.75)',
-        font_size: 16,
-        align: 'right',
-        padding: 6,
-      },
-      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
-    });
-  }
+function addQuickPreset(preset: QuickPresetKind): void {
+  addLayerFromTemplate(buildQuickPresetTemplate(preset));
 }
 
 async function onMediaPatch(
@@ -804,7 +529,7 @@ async function importFile(file: File): Promise<void> {
     if (!parsed || typeof parsed !== 'object' || !parsed.chat || !parsed.clock || !parsed.text) {
       throw new Error('Das JSON enthält keine vollständige Overlay-Konfiguration.');
     }
-    draft.value = normalizeOverlays(parsed as StreamerOverlays, true);
+    draft.value = normalizeDraftOverlays(parsed as StreamerOverlays, true);
     pushHistory();
     schedulePreview(true);
     pushToast('Preset geladen – noch nicht gespeichert.', 'success');
@@ -813,100 +538,8 @@ async function importFile(file: File): Promise<void> {
   }
 }
 
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function defaultLogo(): StreamerOverlays['logo'] {
-  return (
-    settings.value?.overlays.logo ?? {
-      enabled: false,
-      position: 'top-left',
-      width: 160,
-      opacity: 1,
-      margin: 32,
-      offset_x: 0,
-      offset_y: 0,
-    }
-  );
-}
-
-function defaultVersion(): NonNullable<StreamerOverlays['version']> {
-  return (
-    settings.value?.overlays.version ?? {
-      enabled: false,
-      position: 'bottom-right',
-      prefix: 'RELAY v',
-      show_update_hint: false,
-      update_hint: 'Update verfügbar',
-      font_size: 16,
-      font_color: 'white@0.75',
-      box_color: 'black@0.35',
-      show_box: true,
-      margin: 24,
-      offset_x: 0,
-      offset_y: 0,
-    }
-  );
-}
-
-function defaultCrt(): NonNullable<StreamerOverlays['crt']> {
-  return (
-    settings.value?.overlays.crt ?? {
-      enabled: false,
-      preset: 'nvg_green',
-      gain: 1.6,
-      gamma: 0.7,
-      scanlines: 0.35,
-      vignette: 0.45,
-      grain: 0.1,
-      osd: true,
-    }
-  );
-}
-
-function defaultGiftAlerts(): NonNullable<StreamerOverlays['gift_alerts']> {
-  return (
-    settings.value?.overlays.gift_alerts ?? {
-      enabled: false,
-      min_coins: 1,
-      duration_ms: 4500,
-      combo_window_ms: 3000,
-      position: 'top-right',
-      offset_x: 0,
-      offset_y: 80,
-      width: 440,
-      font_size: 22,
-      margin: 32,
-      bg_color: 'rgba(15,23,42,0.92)',
-      border_color: 'rgba(59,130,246,0.7)',
-      accent_color: '#f59e0b',
-      text_color: '#ffffff',
-      glow_color: '#3b82f6@0.55',
-      show_icon: true,
-      match_all_streamers: false,
-      animation: 'slide_up',
-      template: '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)',
-      soundboard_sound_id: '',
-    }
-  );
-}
-
-function normalizeOverlays(value: StreamerOverlays, migrateLegacy = false): StreamerOverlays {
-  const result = clone(value);
-  result.logo ??= clone(defaultLogo());
-  result.version ??= clone(defaultVersion());
-  result.crt ??= clone(defaultCrt());
-  result.gift_alerts ??= clone(defaultGiftAlerts());
-  result.layers ??= [];
-  for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
-    result[key]!.offset_x ??= 0;
-    result[key]!.offset_y ??= 0;
-  }
-  if (migrateLegacy) {
-    migrateDraftLegacyOverlays(result, settings.value?.earnings, resolution.value);
-  }
-  return result;
+function normalizeDraftOverlays(value: StreamerOverlays, migrateLegacy = false): StreamerOverlays {
+  return normalizeOverlays(value, settings.value, resolution.value, migrateLegacy);
 }
 
 function overlaysInput(): StreamerOverlaysInput {
@@ -918,9 +551,9 @@ function overlaysInput(): StreamerOverlaysInput {
     clock: clone(current.clock),
     text: clone(current.text),
     logo: clone(current.logo),
-    version: clone(current.version ?? defaultVersion()),
-    crt: clone(current.crt ?? defaultCrt()),
-    gift_alerts: clone(current.gift_alerts ?? defaultGiftAlerts()),
+    version: clone(current.version ?? defaultVersion(settings.value)),
+    crt: clone(current.crt ?? defaultCrt(settings.value)),
+    gift_alerts: clone(current.gift_alerts ?? defaultGiftAlerts(settings.value)),
     layers: clone(current.layers ?? []),
   };
 }
@@ -975,7 +608,7 @@ function resetDraft(): void {
   const baseline = settingsBaseline.value;
   if (!baseline) return;
   settings.value = clone(baseline);
-  draft.value = normalizeOverlays(baseline.overlays);
+  draft.value = normalizeDraftOverlays(baseline.overlays);
   initialSnapshot = JSON.stringify(draft.value);
   initialEarningsSnapshot = JSON.stringify(baseline.earnings);
   initialLayoutSnapshot = JSON.stringify(baseline.video.layout);
@@ -1024,7 +657,7 @@ async function save(): Promise<void> {
     });
     settings.value = saved;
     settingsBaseline.value = clone(saved);
-    draft.value = normalizeOverlays(saved.overlays);
+    draft.value = normalizeDraftOverlays(saved.overlays);
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(saved.earnings);
     initialLayoutSnapshot = JSON.stringify(saved.video.layout);
@@ -1145,7 +778,7 @@ async function activateScene(id: string): Promise<void> {
     selectedSceneId.value = res.scene.id;
     settings.value = await api.settings.get();
     settingsBaseline.value = clone(settings.value);
-    draft.value = normalizeOverlays(settings.value.overlays);
+    draft.value = normalizeDraftOverlays(settings.value.overlays);
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(settings.value.earnings);
     initialLayoutSnapshot = JSON.stringify(settings.value.video.layout);
@@ -1224,7 +857,7 @@ onMounted(async () => {
     ]);
     settings.value = loadedSettings;
     settingsBaseline.value = clone(settings.value);
-    draft.value = normalizeOverlays(settings.value.overlays);
+    draft.value = normalizeDraftOverlays(settings.value.overlays);
     if (!selectedLayerId.value && (draft.value.layers?.length ?? 0) > 0) {
       selectedLayerId.value = draft.value.layers![0]!.id;
     }
