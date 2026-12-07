@@ -13,6 +13,10 @@ export const LEGACY_LAYER_IDS = {
   version: 'legacy-version',
   earnings: 'legacy-earnings',
   logo: 'legacy-logo',
+  status: 'legacy-status',
+  earningsHud: 'legacy-earnings-hud',
+  music: 'legacy-music',
+  queue: 'legacy-queue',
 } as const;
 
 export interface LegacyMigrationInput {
@@ -377,6 +381,211 @@ export function migrateLegacyOverlaysToLayers(
     }
     overlays.logo.enabled = false;
     changed = true;
+  }
+
+  const chat = overlays.chat;
+  if (chat?.enabled && chat.engine === 'canvas') {
+    const isBroadcast = chat.layout_mode === 'glass_minimal' || chat.layout_mode === 'ultra_clean';
+    const isGlass = chat.layout_mode === 'glass_minimal';
+    const margin = Math.max(16, Math.round(Math.min(resW, resH) * 0.022));
+    const baseFont = clamp(chat.font_size || 18, 12, 48);
+    const smallFont = Math.max(11, Math.round(baseFont * 0.72));
+    const opacity = clamp(chat.bubble_opacity ?? 1, 0.15, 1);
+    const hudBg = isGlass ? 'rgba(12,15,22,0.64)' : 'rgba(0,0,0,0)';
+    const hudBorder = isGlass ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0)';
+    const hudBorderW = isGlass ? 1 : 0;
+
+    if (isBroadcast && chat.top_banner_enabled !== false) {
+      if (!existingIds.has(LEGACY_LAYER_IDS.status)) {
+        const fontSize = chat.status_font_size > 0 ? chat.status_font_size : smallFont;
+        const boxW = Math.min(resW - margin * 2, Math.max(260, Math.round(fontSize * 20)));
+        const boxH = Math.max(28, Math.round(fontSize * 2.1));
+        const bounds = computeAnchoredBoxPercent({
+          resW,
+          resH,
+          position: chat.status_position ?? 'top-left',
+          margin,
+          offsetX: chat.status_offset_x ?? 0,
+          offsetY: chat.status_offset_y ?? 0,
+          boxW,
+          boxH,
+        });
+        const layer = OverlayLayerSchema.parse({
+          id: LEGACY_LAYER_IDS.status,
+          name: 'Status-HUD',
+          kind: 'status_hud',
+          enabled: true,
+          z_index: 42,
+          ...bounds,
+          opacity,
+          style: {
+            bg_color: hudBg,
+            border_color: hudBorder,
+            border_width: hudBorderW,
+            border_radius: Math.round(boxH / 2),
+            text_color: '#ffffff',
+            accent_color: '#22d3ee',
+            font_size: clamp(fontSize, 8, 160),
+            padding: 14,
+          },
+          animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+        });
+        addLayerIfSlotFree(layers, layer, migratedIds);
+        existingIds.add(layer.id);
+      }
+      chat.top_banner_enabled = false;
+      changed = true;
+    }
+
+    if (isBroadcast && chat.banner_show_stats !== false) {
+      if (!existingIds.has(LEGACY_LAYER_IDS.earningsHud)) {
+        const fontSize = chat.earnings_hud_font_size > 0 ? chat.earnings_hud_font_size : smallFont;
+        const showGoal = Boolean(
+          chat.banner_show_goal !== false && earnings?.goal_amount && earnings.goal_amount > 0,
+        );
+        const boxW = Math.min(resW - margin * 2, Math.max(200, Math.round(fontSize * 15)));
+        const boxH = Math.max(28, Math.round(fontSize * 2.1)) + (showGoal ? 10 : 0);
+        const bounds = computeAnchoredBoxPercent({
+          resW,
+          resH,
+          position: chat.earnings_hud_position ?? 'top-right',
+          margin,
+          offsetX: chat.earnings_hud_offset_x ?? 0,
+          offsetY: chat.earnings_hud_offset_y ?? 0,
+          boxW,
+          boxH,
+        });
+        const layer = OverlayLayerSchema.parse({
+          id: LEGACY_LAYER_IDS.earningsHud,
+          name: 'Einnahmen-HUD',
+          kind: 'earnings_hud',
+          enabled: true,
+          visible_when: 'earnings_available',
+          z_index: 44,
+          ...bounds,
+          opacity,
+          show_goal_bar: showGoal,
+          goal_source: 'net',
+          goal_target: Math.max(1, earnings?.goal_amount || 100),
+          goal_unit: '€',
+          style: {
+            bg_color: hudBg,
+            border_color: hudBorder,
+            border_width: hudBorderW,
+            border_radius: showGoal ? 14 : Math.round(boxH / 2),
+            text_color: '#ffffff',
+            accent_color: '#22d3ee',
+            font_size: clamp(fontSize, 8, 160),
+            padding: 14,
+          },
+          animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+        });
+        addLayerIfSlotFree(layers, layer, migratedIds);
+        existingIds.add(layer.id);
+      }
+      chat.banner_show_stats = false;
+      changed = true;
+    }
+
+    if (isBroadcast && chat.music_overlay_enabled !== false) {
+      if (!existingIds.has(LEGACY_LAYER_IDS.music)) {
+        const fontSize = chat.music_font_size > 0 ? chat.music_font_size : smallFont;
+        const boxW = Math.min(resW - margin * 2, Math.max(220, Math.round(fontSize * 16)));
+        const boxH = Math.max(28, Math.round(fontSize * 2.1));
+        const bounds = computeAnchoredBoxPercent({
+          resW,
+          resH,
+          position: chat.music_position ?? 'top-right',
+          margin,
+          offsetX: chat.music_offset_x ?? 0,
+          offsetY: chat.music_offset_y ?? 54,
+          boxW,
+          boxH,
+        });
+        const layer = OverlayLayerSchema.parse({
+          id: LEGACY_LAYER_IDS.music,
+          name: 'Musik-HUD',
+          kind: 'music_hud',
+          enabled: true,
+          visible_when: 'music_playing',
+          z_index: 46,
+          ...bounds,
+          opacity,
+          style: {
+            bg_color: hudBg,
+            border_color: hudBorder,
+            border_width: hudBorderW,
+            border_radius: Math.round(boxH / 2),
+            text_color: '#ffffff',
+            accent_color: '#22d3ee',
+            font_size: clamp(fontSize, 8, 160),
+            padding: 14,
+          },
+          animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+        });
+        addLayerIfSlotFree(layers, layer, migratedIds);
+        existingIds.add(layer.id);
+      }
+      chat.music_overlay_enabled = false;
+      changed = true;
+    }
+
+    if (chat.queue_enabled) {
+      if (!existingIds.has(LEGACY_LAYER_IDS.queue)) {
+        const fontSize = chat.queue_font_size > 0 ? chat.queue_font_size : smallFont;
+        const isLandscape = resW >= resH;
+        const centerFeedW = isLandscape ? Math.round((resH * 9) / 16) : resW;
+        const pillarW = isLandscape
+          ? Math.max(200, Math.floor((resW - centerFeedW) / 2) - margin * 2)
+          : resW - margin * 2;
+        const boxW =
+          chat.queue_width > 0
+            ? Math.min(resW - margin * 2, chat.queue_width)
+            : Math.min(resW - margin * 2, pillarW);
+        const boxH = Math.max(46, Math.round(fontSize * 3.1));
+        const bounds = computeAnchoredBoxPercent({
+          resW,
+          resH,
+          position: chat.queue_position ?? 'bottom-right',
+          margin,
+          offsetX: chat.queue_offset_x ?? 0,
+          offsetY: chat.queue_offset_y ?? 0,
+          boxW,
+          boxH,
+        });
+        const queueBg = isBroadcast
+          ? hudBg
+          : chat.queue_show_box !== false
+            ? chat.queue_box_color || 'black@0.45'
+            : 'rgba(0,0,0,0)';
+        const layer = OverlayLayerSchema.parse({
+          id: LEGACY_LAYER_IDS.queue,
+          name: 'Regie-Queue',
+          kind: 'queue_hud',
+          enabled: true,
+          visible_when: 'queue_active',
+          z_index: 48,
+          ...bounds,
+          opacity,
+          queue_max_entries: clamp(chat.queue_max_entries || 5, 1, 10),
+          style: {
+            bg_color: queueBg,
+            border_color: isBroadcast ? hudBorder : 'rgba(0,0,0,0)',
+            border_width: isBroadcast ? hudBorderW : 0,
+            border_radius: isBroadcast ? 14 : 8,
+            text_color: chat.queue_font_color || '#ffffff',
+            accent_color: chat.queue_active_color || (isBroadcast ? '#22d3ee' : '#00f0ff'),
+            font_size: clamp(fontSize, 8, 160),
+            padding: 14,
+          },
+          animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+        });
+        addLayerIfSlotFree(layers, layer, migratedIds);
+        existingIds.add(layer.id);
+      }
+      chat.queue_enabled = false;
+      changed = true;
+    }
   }
 
   return { changed, migratedIds };

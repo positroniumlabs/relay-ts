@@ -2,7 +2,7 @@ import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi
 import { VERSION } from '../../version.js';
 import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
-import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
+import { buildQueueWindow, type ChatEarningsCard, type ChatQueueInput } from './chat-engine.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { VideoRect } from './layer-bounds.js';
 import {
@@ -1207,6 +1207,386 @@ function drawMediaLayer(
   ctx.restore();
 }
 
+function applyHudTextShadow(ctx: SKRSContext2D, layer: OverlayLayer): void {
+  const bg = parseColor(layer.style.bg_color, { r: 0, g: 0, b: 0, a: 0 });
+  if (bg.a > 0.05) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    return;
+  }
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 1;
+}
+
+function truncateHudText(ctx: SKRSContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let out = text;
+  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
+    out = out.slice(0, -1);
+  }
+  return `${out}…`;
+}
+
+function resolveStatusHudData(layer: OverlayLayer, ctx: LayerRenderContext, mainText: string) {
+  const stateText = stateLabel(ctx);
+  const dotColor =
+    stateText === 'LIVE'
+      ? layer.style.accent_color || '#22d3ee'
+      : stateText === 'PAUSE' || stateText === 'RECONNECT'
+        ? '#f59e0b'
+        : stateText === 'FEHLER' || stateText === 'OFFLINE'
+          ? '#ef4444'
+          : '#94a3b8';
+  const name = ctx.streamer?.tiktok
+    ? `@${ctx.streamer.tiktok.replace(/^@/, '')}`
+    : ctx.streamer?.name || (ctx.sample || ctx.forceVisibleInStudio ? '@creator_live' : 'RELAY');
+  const viewerCount =
+    ctx.viewers !== undefined && ctx.viewers !== null
+      ? ctx.viewers
+      : ctx.sample || ctx.forceVisibleInStudio
+        ? 1284
+        : null;
+  const viewerLabel = viewerCount !== null ? `👥 ${formatNumberDe(viewerCount)}` : null;
+  const uptime = ctx.sessionStartedAtMs
+    ? formatUptime(Math.max(0, ctx.nowMs - ctx.sessionStartedAtMs))
+    : ctx.sample || ctx.forceVisibleInStudio
+      ? '01:24:10'
+      : '00:00:00';
+  const custom = mainText.trim();
+  const key = `${stateText}|${name}|${viewerLabel ?? ''}|${uptime}|${custom}`;
+  return { stateText, dotColor, name, viewerLabel, uptime, custom, key };
+}
+
+function drawStatusHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: ReturnType<typeof resolveStatusHudData>,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.min(style.padding, Math.floor(w / 4));
+  const cy = h / 2;
+  const weight = style.font_weight === 'bold' ? '700' : '600';
+  const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.56)));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const dotRgba = rgba(parseColor(data.dotColor, { r: 34, g: 211, b: 238, a: 1 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  let cursorX = Math.max(8, padX);
+  const dotR = Math.max(3, Math.round(fontSize * 0.22));
+  ctx.fillStyle = dotRgba;
+  ctx.beginPath();
+  ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+  ctx.fill();
+  cursorX += dotR * 2 + 8;
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  if (data.custom) {
+    ctx.font = `${weight} ${fontSize}px ${font}`;
+    ctx.fillStyle = mainColor;
+    ctx.fillText(truncateHudText(ctx, data.custom, Math.max(20, w - cursorX - padX)), cursorX, cy);
+    ctx.restore();
+    return;
+  }
+
+  ctx.font = `700 ${Math.max(10, fontSize - 1)}px ${font}`;
+  ctx.fillStyle = mainColor;
+  ctx.fillText(data.stateText, cursorX, cy);
+  cursorX += ctx.measureText(data.stateText).width + 8;
+
+  const drawSep = () => {
+    if (cursorX + 16 > w - padX) return false;
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillText('·', cursorX, cy);
+    cursorX += 10;
+    return true;
+  };
+
+  if (drawSep()) {
+    ctx.font = `${weight} ${fontSize}px ${font}`;
+    ctx.fillStyle = mainColor;
+    const maxNameW = Math.max(30, w - cursorX - padX - 60);
+    const label = truncateHudText(ctx, data.name, maxNameW);
+    ctx.fillText(label, cursorX, cy);
+    cursorX += ctx.measureText(label).width + 8;
+  }
+
+  if (data.viewerLabel && drawSep()) {
+    ctx.font = `600 ${fontSize}px ${font}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    if (cursorX + ctx.measureText(data.viewerLabel).width <= w - padX) {
+      ctx.fillText(data.viewerLabel, cursorX, cy);
+      cursorX += ctx.measureText(data.viewerLabel).width + 8;
+    }
+  }
+
+  if (drawSep()) {
+    ctx.font = `600 ${fontSize}px ${font}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    if (cursorX + 20 < w - padX) {
+      ctx.fillText(truncateHudText(ctx, data.uptime, w - cursorX - padX), cursorX, cy);
+    }
+  }
+  ctx.restore();
+}
+
+function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderContext) {
+  const tokOk = hasToktrackerData(ctx);
+  const useSample = Boolean(ctx.sample || ctx.forceVisibleInStudio);
+  const coins = tokOk
+    ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (useSample ? 42505 : null))
+    : useSample
+      ? 42505
+      : null;
+  const net = tokOk
+    ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? (useSample ? 205.28 : null))
+    : useSample
+      ? 205.28
+      : null;
+  const currency = ctx.earningsCard?.currency || ctx.earnings?.currency || 'EUR';
+  const symbol = currency === 'USD' ? '$' : '€';
+  const coinsLabel = coins !== null ? `${formatNumberDe(coins)} Coins` : '';
+  const netLabel = net !== null ? `${symbol}${formatDecimalDe(net)}` : '';
+  const showGoal = Boolean(layer.show_goal_bar);
+  const goal = showGoal ? resolveGoalMetrics(layer, ctx) : null;
+  const key = `${coinsLabel}|${netLabel}|${showGoal ? `${goal?.value}:${goal?.target}:${goal?.unavailable ?? false}` : '0'}`;
+  return { coinsLabel, netLabel, showGoal, goal, key };
+}
+
+function drawEarningsHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: ReturnType<typeof resolveEarningsHudData>,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.min(style.padding, Math.floor(w / 4));
+  const hasGoalBar = data.showGoal && data.goal && !data.goal.unavailable;
+  const cy = hasGoalBar ? Math.max(12, Math.round((h - 10) / 2)) : h / 2;
+  const fontSize = Math.max(10, Math.min(style.font_size, Math.round((hasGoalBar ? h - 10 : h) * 0.56)));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const accentRgba = rgba(parseColor(style.accent_color, { r: 103, g: 232, b: 249, a: 1 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  let cursorX = Math.max(8, padX);
+  const dotR = Math.max(3, Math.round(fontSize * 0.2));
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+  ctx.fill();
+  cursorX += dotR * 2 + 8;
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `600 ${fontSize}px ${font}`;
+
+  if (!data.coinsLabel && !data.netLabel) {
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillText('Einnahmen: –', cursorX, cy, Math.max(20, w - cursorX - padX));
+  } else {
+    if (data.coinsLabel) {
+      ctx.fillStyle = mainColor;
+      ctx.fillText(data.coinsLabel, cursorX, cy);
+      cursorX += ctx.measureText(data.coinsLabel).width + 8;
+    }
+    if (data.coinsLabel && data.netLabel && cursorX + 12 < w - padX) {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillText('·', cursorX, cy);
+      cursorX += 10;
+    }
+    if (data.netLabel && cursorX + 16 < w - padX) {
+      ctx.fillStyle = accentRgba;
+      ctx.font = `700 ${fontSize}px ${font}`;
+      ctx.fillText(truncateHudText(ctx, data.netLabel, w - cursorX - padX), cursorX, cy);
+    }
+  }
+
+  if (hasGoalBar && data.goal) {
+    const barX = Math.max(8, padX);
+    const barW = Math.max(16, w - barX * 2);
+    const barY = h - 9;
+    ctx.fillStyle = rgba(parseColor(style.track_color, { r: 255, g: 255, b: 255, a: 0.14 }));
+    roundedRect(ctx, barX, barY, barW, 3.5, 1.75);
+    ctx.fill();
+    if (data.goal.ratio > 0) {
+      ctx.fillStyle = accentRgba;
+      roundedRect(ctx, barX, barY, Math.max(4, barW * data.goal.ratio), 3.5, 1.75);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function resolveMusicHudData(ctx: LayerRenderContext): string {
+  if (ctx.music) {
+    return ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name;
+  }
+  if (ctx.sample || ctx.forceVisibleInStudio) return 'Lo-Fi Nightstream';
+  return '–';
+}
+
+function drawMusicHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  label: string,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.min(style.padding, Math.floor(w / 4));
+  const cy = h / 2;
+  const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.56)));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const accentRgba = rgba(parseColor(style.accent_color, { r: 34, g: 211, b: 238, a: 1 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  let cursorX = Math.max(8, padX);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${fontSize}px ${font}`;
+  ctx.fillStyle = accentRgba;
+  ctx.fillText('♪', cursorX, cy);
+  cursorX += ctx.measureText('♪').width + 8;
+
+  ctx.font = `600 ${fontSize}px ${font}`;
+  ctx.fillStyle = mainColor;
+  const availW = Math.max(20, w - cursorX - padX);
+  ctx.fillText(truncateHudText(ctx, label, availW), cursorX, cy);
+  ctx.restore();
+}
+
+function resolveQueueHudData(layer: OverlayLayer, ctx: LayerRenderContext): ChatQueueInput {
+  if (ctx.queue && ctx.queue.labels.length > 0) {
+    return ctx.queue;
+  }
+  if (ctx.sample || ctx.forceVisibleInStudio) {
+    return { labels: ['Streamer A', 'Clip B', 'Streamer C'], activeIndex: 1 };
+  }
+  return { labels: [], activeIndex: null };
+}
+
+function drawQueueHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  queue: ChatQueueInput,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.min(style.padding, Math.floor(w / 4));
+  const maxEntries = Math.max(1, Math.min(10, layer.queue_max_entries ?? 5));
+  const itemFont = Math.max(10, Math.min(style.font_size, Math.round(h * 0.42)));
+  const headerFont = Math.max(9, Math.round(itemFont * 0.8));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const accentRgba = rgba(parseColor(style.accent_color, { r: 34, g: 211, b: 238, a: 1 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  const headerY = Math.max(6, Math.round(h * 0.14));
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${headerFont}px ${font}`;
+  ctx.fillStyle = 'rgba(255,255,255,0.52)';
+  ctx.fillText('REGIE-QUEUE', padX, headerY);
+
+  if (queue.activeIndex !== null && queue.activeIndex >= 0 && queue.labels.length > 0) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = accentRgba;
+    ctx.fillText(`${queue.activeIndex + 1}/${queue.labels.length}`, w - padX, headerY);
+  }
+
+  ctx.textAlign = 'left';
+  const rowY = Math.max(headerY + headerFont + 3, h - itemFont - Math.max(8, Math.round(h * 0.18)));
+  if (queue.labels.length === 0) {
+    ctx.font = `600 ${itemFont}px ${font}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillText('Keine Einträge', padX, rowY, Math.max(20, w - padX * 2));
+    ctx.restore();
+    return;
+  }
+
+  const win = buildQueueWindow(queue.labels, queue.activeIndex, maxEntries);
+  ctx.font = `600 ${itemFont}px ${font}`;
+  let x = padX;
+  const maxX = w - padX;
+  const availW = Math.max(40, maxX - x);
+  const sep = ' → ';
+  const sepW = ctx.measureText(sep).width;
+  const ellipsisW = ctx.measureText('… ').width;
+
+  let startIdx = 0;
+  if (win.activeOffset > 0) {
+    while (startIdx < win.activeOffset) {
+      const hasLead = win.hasBefore || startIdx > 0;
+      let needed = hasLead ? ellipsisW : 0;
+      for (let j = startIdx; j <= win.activeOffset; j += 1) {
+        if (j > startIdx) needed += sepW;
+        const txt = j === win.activeOffset ? `▶ ${win.labels[j]}` : win.labels[j]!;
+        needed += ctx.measureText(txt).width;
+      }
+      if (needed <= availW) break;
+      startIdx += 1;
+    }
+  }
+
+  if (win.hasBefore || startIdx > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillText('… ', x, rowY);
+    x += ellipsisW;
+  }
+
+  for (let i = startIdx; i < win.labels.length; i += 1) {
+    if (i > startIdx) {
+      if (x + sepW > maxX) break;
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillText(sep, x, rowY);
+      x += sepW;
+    }
+    const isActive = i === win.activeOffset;
+    const rawLabel = isActive ? `▶ ${win.labels[i]}` : win.labels[i]!;
+    const lw = ctx.measureText(rawLabel).width;
+    if (x + lw > maxX) {
+      if (isActive) {
+        ctx.fillStyle = accentRgba;
+        ctx.fillText(truncateHudText(ctx, rawLabel, Math.max(20, maxX - x)), x, rowY);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillText('…', x, rowY);
+      }
+      break;
+    }
+    ctx.fillStyle = isActive ? accentRgba : mainColor;
+    ctx.fillText(rawLabel, x, rowY);
+    x += lw;
+  }
+  ctx.restore();
+}
+
 /**
  * Renders and caches user-defined vector/widget overlay layers (#105).
  * Designed for zero-browser CPU/RAM footprint via per-layer offscreen bitmap caching.
@@ -1225,7 +1605,7 @@ export class MultiLayerRenderer {
     for (const layer of layers) {
       if (layer.enabled && layer.visible_when === 'recording') return true;
       if (!isLayerVisible(layer, ctx)) continue;
-      if (layer.kind === 'countdown') return true;
+      if (layer.kind === 'countdown' || layer.kind === 'status_hud') return true;
       if (
         /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
@@ -1342,7 +1722,24 @@ export class MultiLayerRenderer {
             : resolveCountdownText(layer, ctx)
           : resolveLayerTemplates(layer.text, layer, ctx);
       const subText = resolveLayerTemplates(layer.subtext, layer, ctx);
-      const goal = layer.kind === 'progress_bar' ? resolveGoalMetrics(layer, ctx) : null;
+      const goal =
+        layer.kind === 'progress_bar' || layer.kind === 'earnings_hud'
+          ? resolveGoalMetrics(layer, ctx)
+          : null;
+      const statusData =
+        layer.kind === 'status_hud' ? resolveStatusHudData(layer, ctx, mainText) : null;
+      const earningsHudData =
+        layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
+      const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
+      const queueHudData =
+        layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
+      const hudKey =
+        statusData?.key ??
+        earningsHudData?.key ??
+        musicHudLabel ??
+        (queueHudData
+          ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
+          : '');
       let mediaFrame: LayerMediaFrame | null = null;
       if (layer.kind === 'media' && layer.media_id) {
         mediaFrame = ctx.resolveMediaFrame?.(layer.media_id, w, h, ctx.nowMs) ?? null;
@@ -1393,6 +1790,9 @@ export class MultiLayerRenderer {
             goal?.unavailable,
             layer.goal_unit,
             layer.show_percent,
+            layer.show_goal_bar,
+            layer.queue_max_entries,
+            hudKey,
             layer.style,
             isGlowAnimated ? 0 : glowBucket,
           ]);
@@ -1436,6 +1836,14 @@ export class MultiLayerRenderer {
             );
           } else if (layer.kind === 'progress_bar' && goal) {
             drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
+          } else if (layer.kind === 'status_hud' && statusData) {
+            drawStatusHud(lctx, w, h, layer, statusData);
+          } else if (layer.kind === 'earnings_hud' && earningsHudData) {
+            drawEarningsHud(lctx, w, h, layer, earningsHudData);
+          } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {
+            drawMusicHud(lctx, w, h, layer, musicHudLabel);
+          } else if (layer.kind === 'queue_hud' && queueHudData) {
+            drawQueueHud(lctx, w, h, layer, queueHudData);
           } else if (layer.kind === 'ticker') {
             drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
           } else if (layer.kind === 'card') {

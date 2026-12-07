@@ -165,7 +165,11 @@ export type OverlayLayerKind =
   | 'progress_bar'
   | 'countdown'
   | 'video_frame'
-  | 'media';
+  | 'media'
+  | 'status_hud'
+  | 'earnings_hud'
+  | 'music_hud'
+  | 'queue_hud';
 export type OverlayLayerMediaFit = 'contain' | 'cover' | 'fill';
 export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
@@ -254,6 +258,8 @@ export interface OverlayLayer {
   goal_value: number;
   goal_unit: string;
   show_percent: boolean;
+  show_goal_bar?: boolean;
+  queue_max_entries?: number;
   countdown_mode: OverlayLayerCountdownMode;
   countdown_seconds: number;
   countdown_started_at: string;

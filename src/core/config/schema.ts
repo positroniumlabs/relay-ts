@@ -183,6 +183,10 @@ export const OverlayLayerKindSchema = z.enum([
   'countdown',
   'video_frame',
   'media',
+  'status_hud',
+  'earnings_hud',
+  'music_hud',
+  'queue_hud',
 ]);
 
 export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
@@ -289,6 +293,8 @@ export const OverlayLayerSchema = z.object({
   goal_value: z.number().min(0).max(1_000_000_000).default(0),
   goal_unit: z.string().max(32).default('Coins'),
   show_percent: z.boolean().default(true),
+  show_goal_bar: z.boolean().default(false),
+  queue_max_entries: z.number().int().min(1).max(10).default(5),
   countdown_mode: OverlayLayerCountdownModeSchema.default('duration'),
   countdown_seconds: z.number().int().min(0).max(86400).default(300),
   countdown_started_at: z.string().max(64).default(''),
