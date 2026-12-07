@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChatOverlay } from '@/src/api/types';
+import type { ChatOverlay, EarningsSettings } from '@/src/api/types';
 import { POSITIONS } from '@/src/overlay-studio';
 import type { OverlayPosition, Section } from '@/src/overlay-studio';
 import StudioGroup from '@/src/components/StudioGroup.vue';
@@ -7,6 +7,7 @@ import StudioGroup from '@/src/components/StudioGroup.vue';
 const props = defineProps<{
   section: Extract<Section, 'status' | 'queue' | 'earnings_hud' | 'music'>;
   chat: ChatOverlay;
+  earnings?: EarningsSettings | null;
   panelId: string;
   tabId: string;
   groupOpen: (section: Section, id: string, index: number) => boolean;
@@ -305,6 +306,29 @@ function setPos(pos: OverlayPosition): void {
             max="1080"
           />
         </div>
+        <template v-if="earnings">
+          <div class="field">
+            <label for="studio-ehud-goal-amount">Spendenziel (EUR, 0 = aus)</label>
+            <input
+              id="studio-ehud-goal-amount"
+              v-model.number="earnings.goal_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="0.00"
+            />
+          </div>
+          <div v-if="(earnings.goal_amount ?? 0) > 0" class="field">
+            <label for="studio-ehud-goal-label">Ziel-Bezeichnung</label>
+            <input
+              id="studio-ehud-goal-label"
+              v-model="earnings.goal_label"
+              type="text"
+              maxlength="60"
+              placeholder="z.B. Tagesziel"
+            />
+          </div>
+        </template>
       </div>
     </StudioGroup>
   </template>

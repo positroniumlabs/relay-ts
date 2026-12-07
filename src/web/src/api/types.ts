@@ -198,6 +198,7 @@ export type OverlayLayerLoop = 'none' | 'pulse' | 'glow';
 export type OverlayLayerGoalSource =
   | 'manual'
   | 'coins'
+  | 'net'
   | 'viewers'
   | 'gifts'
   | 'followers'

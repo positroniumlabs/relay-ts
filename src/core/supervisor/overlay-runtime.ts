@@ -14,13 +14,14 @@ import {
 } from '../overlays/chat-engine.js';
 import type { LogoOverlayEngine } from '../overlays/logo-engine.js';
 import { UnifiedOverlayEngine } from '../overlays/unified-overlay-engine.js';
-import type {
-  LayerChatMetrics,
-  LayerLastGiftInfo,
-  LayerMediaPlaybackInfo,
-  LayerStreamTelemetry,
-  PinnedMediaItem,
-  VideoRect,
+import {
+  BUILTIN_LOGO_MEDIA_ID,
+  type LayerChatMetrics,
+  type LayerLastGiftInfo,
+  type LayerMediaPlaybackInfo,
+  type LayerStreamTelemetry,
+  type PinnedMediaItem,
+  type VideoRect,
 } from '../overlays/layer-renderer.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayMediaLiveState, OverlayMediaTriggerState } from '../overlays/media-types.js';
@@ -534,6 +535,12 @@ export class OverlayRuntime {
 
   private resolveStudioMediaImages(overlays: Settings['overlays']): Map<string, Image> {
     const map = new Map<string, Image>();
+    const hasBuiltinLogoLayer = (overlays.layers ?? []).some(
+      (layer) => layer.kind === 'media' && layer.media_id === BUILTIN_LOGO_MEDIA_ID,
+    );
+    if (hasBuiltinLogoLayer && this.logoImage) {
+      map.set(BUILTIN_LOGO_MEDIA_ID, this.logoImage);
+    }
     if (!this.mediaStore) return map;
     const candidateIds = new Set<string>();
     for (const layer of overlays.layers ?? []) {

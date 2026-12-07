@@ -25,6 +25,7 @@ import {
   mergeOverlayLayerPatch,
   reorderOverlayLayers,
 } from '../overlays/layer-ops.js';
+import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
   EventBus,
@@ -1155,6 +1156,10 @@ export class Supervisor {
       const scene = this.scenes.require(id);
       const current = this.deps.settingsService.get();
       const overlays = structuredClone(scene.overlays);
+      migrateLegacyOverlaysToLayers({
+        overlays,
+        resolution: current.video.resolution,
+      });
       // Preserve live chat API key so activating a sanitized scene never wipes it.
       overlays.chat.api_key = current.overlays.chat.api_key;
       const { previous, next } = this.deps.settingsService.update({

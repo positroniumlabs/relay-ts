@@ -9,13 +9,8 @@ export type Section =
   | 'queue'
   | 'earnings_hud'
   | 'music'
-  | 'clock'
-  | 'text'
-  | 'logo'
   | 'crt'
-  | 'gift_alerts'
-  | 'earnings'
-  | 'version';
+  | 'gift_alerts';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
 
 export interface OverlayGeometry {
@@ -43,13 +38,8 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'earnings_hud', label: 'Einnahmen-HUD' },
   { id: 'music', label: 'Musik' },
-  { id: 'clock', label: 'Uhrzeit' },
-  { id: 'text', label: 'Text' },
-  { id: 'logo', label: 'Logo' },
   { id: 'crt', label: 'CRT Nachtsicht' },
   { id: 'gift_alerts', label: 'Gift Alerts' },
-  { id: 'earnings', label: 'Einnahmen-Text' },
-  { id: 'version', label: 'Version' },
 ];
 
 export const PREVIEW_ASPECTS: { value: PreviewAspect; label: string }[] = [

@@ -8,6 +8,7 @@ import {
 import { ValidationError } from '../../utils/errors.js';
 import { readYamlFile, writeYamlFile } from '../../utils/fs.js';
 import { deepMerge } from '../../utils/format.js';
+import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
 import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
 export type SanitizedSettings = Omit<
@@ -64,7 +65,15 @@ export class SettingsService {
     const raw = readYamlFile(this.path);
     const parsed = SettingsSchema.safeParse(raw ?? {});
     if (parsed.success) {
+      const migration = migrateLegacyOverlaysToLayers({
+        overlays: parsed.data.overlays,
+        earnings: parsed.data.earnings,
+        resolution: parsed.data.video.resolution,
+      });
       this.current = parsed.data;
+      if (migration.changed) {
+        this.persist();
+      }
       setGlobalStreamKeyOverride({
         enabled: this.current.streaming.global_key_enabled,
         key: this.current.streaming.global_youtube_key,

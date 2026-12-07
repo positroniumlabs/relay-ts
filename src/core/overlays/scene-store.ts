@@ -7,6 +7,7 @@ import {
 } from '../config/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
+import { migrateLegacyOverlaysToLayers } from './legacy-migration.js';
 
 const MAX_SCENES = 50;
 
@@ -90,13 +91,17 @@ export class SceneStore {
   private load(): SceneStoreFile {
     const raw = readJsonFile<Partial<SceneStoreFile>>(this.path, {});
     const scenes: OverlayScene[] = [];
+    let migrated = false;
     if (Array.isArray(raw.scenes)) {
       for (const entry of raw.scenes) {
         const parsed = OverlaySceneSchema.safeParse(entry);
         if (parsed.success) {
+          const overlays = sanitizeOverlays(parsed.data.overlays);
+          const result = migrateLegacyOverlaysToLayers({ overlays });
+          if (result.changed) migrated = true;
           scenes.push({
             ...parsed.data,
-            overlays: sanitizeOverlays(parsed.data.overlays),
+            overlays,
           });
         }
       }
@@ -105,7 +110,11 @@ export class SceneStore {
       typeof raw.active_scene_id === 'string' && scenes.some((s) => s.id === raw.active_scene_id)
         ? raw.active_scene_id
         : null;
-    return { active_scene_id: active, scenes };
+    const loaded: SceneStoreFile = { active_scene_id: active, scenes };
+    if (migrated) {
+      writeJsonFile(this.path, loaded);
+    }
+    return loaded;
   }
 
   private save(): void {

@@ -29,6 +29,7 @@ import {
 import type { OverlayMediaStore } from './media-store.js';
 import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
 import {
+  BUILTIN_LOGO_MEDIA_ID,
   MultiLayerRenderer,
   type LayerChatMetrics,
   type LayerEarningsMetrics,
@@ -420,6 +421,13 @@ export class UnifiedOverlayEngine {
   }
 
   private resolveProMediaFrame(mediaId: string, targetW: number, nowMs: number): LayerMediaFrame | null {
+    if (mediaId === BUILTIN_LOGO_MEDIA_ID) {
+      if (!this.logoImage) return null;
+      return {
+        image: this.logoImage,
+        key: `builtin:${BUILTIN_LOGO_MEDIA_ID}`,
+      };
+    }
     const entry = this.mediaStore?.get(mediaId);
     if (!entry) return null;
     const renderWidth = Math.max(24, Math.min(1920, Math.round(targetW)));

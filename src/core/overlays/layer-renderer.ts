@@ -15,6 +15,8 @@ import {
   wrapText,
 } from './canvas-utils.js';
 
+export const BUILTIN_LOGO_MEDIA_ID = 'logo.png';
+
 export type { VideoRect };
 
 export interface LayerMediaFrame {
@@ -39,6 +41,7 @@ export interface LayerEarningsMetrics {
   status?: string;
   missing?: boolean;
   coins: number | null;
+  net?: number | null;
   gross?: number | null;
   followers?: number | null;
   currency?: string;
@@ -48,7 +51,13 @@ export interface LayerEarningsMetrics {
   gifters: number | null;
   top_gift?: { name: string; coins: number | null; count: number | null } | null;
   top_gifter?: { username: string; display_name: string | null; coins: number | null } | null;
-  session?: { gifts: number | null; coins: number | null; peak_viewers?: number | null } | null;
+  session?: {
+    gifts: number | null;
+    coins: number | null;
+    net?: number | null;
+    gross?: number | null;
+    peak_viewers?: number | null;
+  } | null;
   diagnostics?: { peak_viewers: number | null } | null;
   delta?: { coins: number | null } | null;
 }
@@ -171,6 +180,17 @@ function formatCurrencyDe(amount: number, currency: string): string {
   }
 }
 
+function formatDecimalDe(amount: number): string {
+  try {
+    return new Intl.NumberFormat('de-DE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return amount.toFixed(2);
+  }
+}
+
 function hasToktrackerData(ctx: LayerRenderContext): boolean {
   if (ctx.sample) return true;
   if (ctx.earnings?.missing) return false;
@@ -211,6 +231,24 @@ function formatCompactQueue(queue: ChatQueueInput | null | undefined, sample?: b
     return isActive ? `▶ ${label}` : label;
   });
   return parts.join(' → ');
+}
+
+function formatQueueLines(queue: ChatQueueInput | null | undefined, sample?: boolean): string {
+  if (!queue || queue.labels.length === 0) {
+    return sample ? '▶ Live-Stream\nHighlight Clip' : '–';
+  }
+  const start =
+    queue.activeIndex !== null && queue.activeIndex >= 0
+      ? Math.min(queue.activeIndex, queue.labels.length - 1)
+      : 0;
+  const visible = queue.labels.slice(start, start + 5);
+  const lines = visible.map((label, offset) => {
+    const isActive = queue.activeIndex !== null && start + offset === queue.activeIndex;
+    return `${isActive ? '▶ ' : ''}${label}`;
+  });
+  const remaining = queue.labels.length - (start + visible.length);
+  if (remaining > 0) lines.push(`… +${remaining}`);
+  return lines.join('\n');
 }
 
 function formatRemainingShort(seconds: number): string {
@@ -343,6 +381,16 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       value = 0;
       unavailable = true;
     }
+  } else if (layer.goal_source === 'net') {
+    const raw = tokOk
+      ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? null)
+      : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.64 * 100) / 100;
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'viewers') {
     value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
   } else if (layer.goal_source === 'gifts') {
@@ -466,10 +514,25 @@ export function resolveLayerTemplates(
       ? 2450
       : null;
   const currency = ctx.earningsCard?.currency || ctx.earnings?.currency || 'EUR';
+  const netAmount = tokOk
+    ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? (ctx.sample ? 42.5 : null))
+    : ctx.sample
+      ? 42.5
+      : null;
   const grossAmount = tokOk
     ? (ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? (ctx.sample ? 85 : null))
     : ctx.sample
       ? 85
+      : null;
+  const sessionNetAmount = tokOk
+    ? (ctx.earnings?.session?.net ?? (ctx.sample ? 12.4 : null))
+    : ctx.sample
+      ? 12.4
+      : null;
+  const sessionGrossAmount = tokOk
+    ? (ctx.earnings?.session?.gross ?? (ctx.sample ? 24.8 : null))
+    : ctx.sample
+      ? 24.8
       : null;
   const deltaCoins = tokOk ? (ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null)) : ctx.sample ? 1250 : null;
   const uptime = ctx.sessionStartedAtMs
@@ -495,9 +558,14 @@ export function resolveLayerTemplates(
     viewers: viewers !== null ? formatNumberDe(viewers) : '–',
     coins: coins !== null ? formatNumberDe(coins) : '–',
     money: formatMoney(ctx.earningsCard, ctx.earnings, ctx.sample),
+    net: netAmount !== null ? formatDecimalDe(netAmount) : '–',
+    gross: grossAmount !== null ? formatDecimalDe(grossAmount) : '–',
+    session_net: sessionNetAmount !== null ? formatDecimalDe(sessionNetAmount) : '–',
+    session_gross: sessionGrossAmount !== null ? formatDecimalDe(sessionGrossAmount) : '–',
     money_gross: grossAmount !== null ? formatCurrencyDe(grossAmount, currency) : '–',
     currency,
     earnings_period: ctx.earnings?.period_label || ctx.earningsCard?.periodLabel || 'Heute',
+    period: ctx.earnings?.period_label || ctx.earningsCard?.periodLabel || 'Heute',
     followers: followers !== null ? formatNumberDe(followers) : '–',
     peak_viewers: peakViewers !== null ? formatNumberDe(peakViewers) : '–',
     session_coins: sessionCoins !== null ? formatNumberDe(sessionCoins) : '–',
@@ -532,6 +600,7 @@ export function resolveLayerTemplates(
         ? 'max_live (24)'
         : '–',
     queue: formatCompactQueue(ctx.queue, ctx.sample),
+    queue_lines: formatQueueLines(ctx.queue, ctx.sample),
     queue_current: qCurrent,
     queue_next: qNext,
     queue_count: ctx.queue ? formatNumberDe(ctx.queue.labels.length) : ctx.sample ? '4' : '0',
@@ -557,6 +626,7 @@ export function resolveLayerTemplates(
     music: ctx.music ? (ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name) : ctx.sample ? 'Synthwave Mix' : '–',
     soundboard_sfx: ctx.soundboardSfx?.trim() ? ctx.soundboardSfx : ctx.sample ? 'Airhorn' : '–',
     time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`,
+    time_short: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
     date: `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()}`,
     uptime,
     state: stateLabel(ctx),
@@ -1157,7 +1227,7 @@ export class MultiLayerRenderer {
       if (!isLayerVisible(layer, ctx)) continue;
       if (layer.kind === 'countdown') return true;
       if (
-        /\{\{\s*(time|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
+        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {

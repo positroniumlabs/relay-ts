@@ -463,6 +463,200 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'slide_up', enter_ms: 300, loop: 'none' },
     }),
   },
+  {
+    id: 'clock-badge',
+    label: 'Uhrzeit',
+    description: 'Aktuelle Uhrzeit & Datum als frei platzierbare Pro-Ebene',
+    build: () => ({
+      name: 'Uhrzeit',
+      kind: 'text',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 78,
+      y: 4,
+      width: 18,
+      height: 8,
+      opacity: 1,
+      text: '{{time}}',
+      subtext: '{{date}}',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(0,0,0,0.55)',
+        bg_gradient_end: '',
+        border_color: 'rgba(59,130,246,0.45)',
+        border_width: 1,
+        border_radius: 8,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 26,
+        subtext_size: 13,
+        font_weight: 'bold',
+        align: 'right',
+        padding: 10,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
+    id: 'earnings-text',
+    label: 'Einnahmen-Text',
+    description: 'Mehrzeilige TokTracker-Einnahmen (Coins, Umsatz, Queue)',
+    build: () => ({
+      name: 'Einnahmen-Text',
+      kind: 'text',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 4,
+      y: 4,
+      width: 34,
+      height: 11,
+      opacity: 1,
+      text: '{{net}} € · {{coins}} Coins',
+      subtext: '{{earnings_period}} · {{viewers}} Zuschauer',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'net',
+      goal_target: 250,
+      goal_value: 0,
+      goal_unit: '€',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(0,0,0,0.55)',
+        bg_gradient_end: '',
+        border_color: 'rgba(59,130,246,0.45)',
+        border_width: 1,
+        border_radius: 8,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 22,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 10,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
+    id: 'system-logo',
+    label: 'System-Logo (logo.png)',
+    description: 'Zeigt das eingebaute RELAY-Logo frei positionierbar an',
+    build: () => ({
+      name: 'Logo',
+      kind: 'media',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 4,
+      y: 4,
+      width: 12,
+      height: 16,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      media_id: 'logo.png',
+      media_fit: 'contain',
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 0,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'center',
+        padding: 0,
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    }),
+  },
+  {
+    id: 'version-badge',
+    label: 'Version-Badge',
+    description: 'Kompaktes RELAY-Versionsbadge',
+    build: () => ({
+      name: 'Version',
+      kind: 'text',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 80,
+      y: 92,
+      width: 17,
+      height: 5,
+      opacity: 1,
+      text: 'RELAY v{{version}}',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(0,0,0,0.4)',
+        bg_gradient_end: '',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 6,
+        glow_color: '',
+        text_color: 'rgba(255,255,255,0.75)',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'right',
+        padding: 6,
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    }),
+  },
 ];
 
 type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'tech';
@@ -502,8 +696,12 @@ const VARIABLES: LayerVariableItem[] = [
   { token: '{{coins}}', label: 'Coins', category: 'earnings', sample: '42.505', hint: 'Coins im ausgewählten Zeitraum' },
   { token: '{{session_coins}}', label: 'Session-Coins', category: 'earnings', sample: '2.450', hint: 'Coins der laufenden TikTok-Session' },
   { token: '{{coins_delta}}', label: 'Coins-Delta', category: 'earnings', sample: '+1.250', hint: 'Coin-Zuwachs aus dem Verlauf' },
-  { token: '{{money}}', label: 'Netto-Umsatz', category: 'earnings', sample: '42,50 €', hint: 'Formatierter Nettoumsatz' },
-  { token: '{{money_gross}}', label: 'Brutto-Umsatz', category: 'earnings', sample: '85,00 €', hint: 'Formatierter Bruttoumsatz' },
+  { token: '{{money}}', label: 'Netto-Umsatz', category: 'earnings', sample: '42,50 €', hint: 'Formatierter Nettoumsatz mit Währung' },
+  { token: '{{net}}', label: 'Netto (Zahl)', category: 'earnings', sample: '42,50', hint: 'Nettoumsatz ohne Währungssymbol' },
+  { token: '{{gross}}', label: 'Brutto (Zahl)', category: 'earnings', sample: '85,00', hint: 'Bruttoumsatz ohne Währungssymbol' },
+  { token: '{{session_net}}', label: 'Session-Netto', category: 'earnings', sample: '12,40', hint: 'Nettoumsatz der laufenden Session' },
+  { token: '{{session_gross}}', label: 'Session-Brutto', category: 'earnings', sample: '24,80', hint: 'Bruttoumsatz der laufenden Session' },
+  { token: '{{money_gross}}', label: 'Brutto-Umsatz', category: 'earnings', sample: '85,00 €', hint: 'Formatierter Bruttoumsatz mit Währung' },
   { token: '{{currency}}', label: 'Währung', category: 'earnings', sample: 'EUR', hint: 'Aktive Währung (EUR/USD)' },
   { token: '{{earnings_period}}', label: 'Zeitraum', category: 'earnings', sample: 'Heute', hint: 'Gewählter Einnahmen-Zeitraum' },
   { token: '{{gifts}}', label: 'Gifts', category: 'earnings', sample: '148', hint: 'Gift-Events im Zeitraum' },
@@ -526,6 +724,7 @@ const VARIABLES: LayerVariableItem[] = [
 
   // Regie & Audio
   { token: '{{queue}}', label: 'Regie-Queue', category: 'regie', sample: '▶ Live-Stream → Highlight Clip', hint: 'Kompakte Vorschau der nächsten Einträge' },
+  { token: '{{queue_lines}}', label: 'Queue (Mehrzeilig)', category: 'regie', sample: '▶ Live-Stream\nHighlight Clip', hint: 'Laufender und nächste Einträge mehrzeilig (max. 5)' },
   { token: '{{queue_current}}', label: 'Regie aktuell', category: 'regie', sample: 'Live-Stream', hint: 'Aktueller Eintrag der Regie-Queue' },
   { token: '{{queue_next}}', label: 'Regie nächster', category: 'regie', sample: 'Highlight Clip', hint: 'Nächster Eintrag in der Regie-Queue' },
   { token: '{{queue_index}}', label: 'Queue-Pos', category: 'regie', sample: '1', hint: 'Aktuelle Position (1-basiert)' },
@@ -538,6 +737,7 @@ const VARIABLES: LayerVariableItem[] = [
 
   // Technik & Goal
   { token: '{{time}}', label: 'Uhrzeit', category: 'tech', sample: '21:45:00', hint: 'Aktuelle Uhrzeit (HH:MM:SS)' },
+  { token: '{{time_short}}', label: 'Uhrzeit (kurz)', category: 'tech', sample: '21:45', hint: 'Aktuelle Uhrzeit ohne Sekunden (HH:MM)' },
   { token: '{{date}}', label: 'Datum', category: 'tech', sample: '07.12.2026', hint: 'Aktuelles Datum (TT.MM.JJJJ)' },
   { token: '{{countdown}}', label: 'Timer', category: 'tech', sample: '05:00', hint: 'Aktueller Countdown / Timer-Wert' },
   { token: '{{goal_value}}', label: 'Goal-Stand', category: 'tech', sample: '6.400', hint: 'Aktueller Wert des Goal-Balkens' },
@@ -678,7 +878,7 @@ const selectedMediaEntry = computed<OverlayMediaEntry | null>(() => {
 });
 
 const oldSingleMediaLayers = computed(() =>
-  props.layers.filter((l) => l.kind === 'media' && Boolean(l.media_id)),
+  props.layers.filter((l) => l.kind === 'media' && Boolean(l.media_id) && l.media_id !== 'logo.png'),
 );
 
 const isUnifiedMediaSelected = computed(
@@ -1248,8 +1448,31 @@ function onPackFile(event: Event): void {
         </div>
 
         <div v-else-if="selectedLayer.kind === 'media'" class="layers-media-panel">
-          <p class="field-hint">
-            Einzelbild-Ebene. Oben über „In Medien-Layer bündeln“ kannst du alle Medien in einem gemeinsamen Medien-Layer verwalten.
+          <div class="studio-grid">
+            <div class="field">
+              <label for="layer-media-source">Bild-Quelle</label>
+              <select id="layer-media-source" v-model="selectedLayer.media_id">
+                <option value="">Alle gepinnten Medien (Sammel-Ebene)</option>
+                <option value="logo.png">System-Logo (logo.png)</option>
+                <option v-for="entry in mediaEntries" :key="entry.id" :value="entry.id">
+                  {{ entry.name }} ({{ entry.animated ? 'GIF' : 'Bild' }})
+                </option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="layer-media-fit">Einpassung</label>
+              <select id="layer-media-fit" v-model="selectedLayer.media_fit">
+                <option value="contain">Einpassen (Seitenverhältnis)</option>
+                <option value="cover">Ausfüllen (Cover)</option>
+                <option value="fill">Strecken (Fill)</option>
+              </select>
+            </div>
+          </div>
+          <p v-if="selectedLayer.media_id === 'logo.png'" class="field-hint">
+            Lädt <code class="mono">web/dist/logo.png</code> direkt über die Pro-Engine ohne Sink-Neustart.
+          </p>
+          <p v-else class="field-hint">
+            Einzelbild-Ebene. Oben über „In Medien-Layer bündeln“ kannst du hochgeladene Medien gemeinsam verwalten.
           </p>
         </div>
 
@@ -1258,6 +1481,7 @@ function onPackFile(event: Event): void {
             <label for="layer-goal-source">Datenquelle</label>
             <select id="layer-goal-source" v-model="selectedLayer.goal_source">
               <option value="coins">Live Coins (Zeitraum)</option>
+              <option value="net">Netto-Umsatz (EUR/USD)</option>
               <option value="session_coins">Session Coins (aktueller Stream)</option>
               <option value="gifts">Live Gifts (TokTracker)</option>
               <option value="viewers">Live Zuschauer</option>

@@ -210,20 +210,19 @@ test.describe('mobile layout and navigation', () => {
     await page.goto('/#/overlays');
     await expect(page.getByRole('heading', { level: 1, name: 'Overlay-Studio' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Live-Vorschau' })).toBeVisible();
-    await clickStudioTab(page, 'Einnahmen-Text');
-    await expect(page.getByLabel('Template')).toBeVisible();
-    await expect(page.getByLabel('Feinjustierung X (px)')).toBeVisible();
-    await expect(page.locator('#studio-earnings-font-color')).toBeVisible();
-    const templateValue = `{net} € · Studio-${Date.now()}`;
-    await page.getByLabel('Template').fill(templateValue);
+    await clickStudioTab(page, 'Ebenen Pro');
+    await page.getByRole('button', { name: '+ Einnahmen-Text' }).click();
+    await expect(page.locator('#layer-text')).toBeVisible();
+    const templateValue = `{{net}} € · Studio-${Date.now()}`;
+    await page.locator('#layer-text').fill(templateValue);
     // Header and sticky footer both offer "Speichern"; use the header one.
     await page.getByRole('button', { name: 'Speichern', exact: true }).first().click();
     await expect(
       page.getByText('Globale Overlay- und Video-Einstellungen gespeichert.').first(),
     ).toBeVisible();
     await page.reload();
-    await clickStudioTab(page, 'Einnahmen-Text');
-    await expect(page.getByLabel('Template')).toHaveValue(templateValue);
+    await clickStudioTab(page, 'Ebenen Pro');
+    await expect(page.locator('#layer-text')).toHaveValue(templateValue);
 
     await clickStudioTab(page, 'Video');
     const videoToggle = page.getByRole('switch', { name: /Video-Layout/ });

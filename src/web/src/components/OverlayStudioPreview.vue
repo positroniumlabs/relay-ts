@@ -497,7 +497,6 @@ function onDragMove(event: PointerEvent): void {
     return;
   }
 
-  const isLogo = props.section === 'logo';
   if (props.section === 'chat' && drag.baseWidth > 0 && drag.baseHeight > 0) {
     emit('overlay-patch', {
       width: Math.round(clamp(drag.baseWidth + dx, 180, 1400)),
@@ -506,9 +505,7 @@ function onDragMove(event: PointerEvent): void {
     return;
   }
   const patch: Partial<OverlayGeometry> = {
-    font_size: Math.round(
-      clamp(drag.baseSize + dy * (isLogo ? 0.6 : 0.15), isLogo ? 32 : 8, isLogo ? 1024 : 96),
-    ),
+    font_size: Math.round(clamp(drag.baseSize + dy * 0.15, 8, 96)),
   };
   if (props.section === 'queue' && drag.baseWidth > 0 && Math.abs(dx) >= Math.abs(dy)) {
     patch.width = Math.round(clamp(drag.baseWidth + dx, 160, 1400));

@@ -82,8 +82,8 @@ test.describe('accessibility smoke checks', () => {
     const chatTab = tablist.getByRole('tab', { name: 'Chat' });
     const queueTab = tablist.getByRole('tab', { name: 'Queue' });
     const videoTab = tablist.getByRole('tab', { name: 'Video' });
-    const earningsTab = tablist.getByRole('tab', { name: 'Einnahmen-Text' });
-    const versionTab = tablist.getByRole('tab', { name: 'Version' });
+    const crtTab = tablist.getByRole('tab', { name: 'CRT Nachtsicht' });
+    const giftAlertsTab = tablist.getByRole('tab', { name: 'Gift Alerts' });
 
     await expect(chatTab).toHaveAttribute('aria-selected', 'true');
     await expect(chatTab).toHaveAttribute('tabindex', '0');
@@ -103,24 +103,24 @@ test.describe('accessibility smoke checks', () => {
     await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-queue');
 
     await page.keyboard.press('End');
-    await expect(versionTab).toBeFocused();
-    await expect(versionTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-version');
+    await expect(giftAlertsTab).toBeFocused();
+    await expect(giftAlertsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-gift_alerts');
 
     await page.keyboard.press('Home');
     await expect(videoTab).toBeFocused();
     await expect(videoTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-video');
 
-    // ArrowLeft from the first tab wraps to the last one (Version).
+    // ArrowLeft from the first tab wraps to the last one (Gift Alerts).
     await page.keyboard.press('ArrowLeft');
-    await expect(versionTab).toBeFocused();
-    await expect(versionTab).toHaveAttribute('aria-selected', 'true');
+    await expect(giftAlertsTab).toBeFocused();
+    await expect(giftAlertsTab).toHaveAttribute('aria-selected', 'true');
 
-    // ArrowLeft again moves one tab back to Einnahmen.
+    // ArrowLeft again moves one tab back to CRT Nachtsicht.
     await page.keyboard.press('ArrowLeft');
-    await expect(earningsTab).toBeFocused();
-    await expect(earningsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(crtTab).toBeFocused();
+    await expect(crtTab).toHaveAttribute('aria-selected', 'true');
   });
 
   test('unsaved changes guard prompts only when dirty on route leave and modal close', async ({

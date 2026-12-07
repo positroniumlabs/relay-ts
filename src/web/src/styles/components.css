@@ -5335,6 +5335,7 @@ body.studio-positioning {
 
 @media (min-width: 641px) and (max-width: 1024px) {
   .overlay-preview-card {
+    grid-row: span 2;
     position: sticky;
     top: calc(var(--header-h) + 42px);
     z-index: 20;

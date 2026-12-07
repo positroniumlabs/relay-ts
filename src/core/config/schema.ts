@@ -228,6 +228,7 @@ export const OverlayLayerLoopSchema = z.enum(['none', 'pulse', 'glow']);
 export const OverlayLayerGoalSourceSchema = z.enum([
   'manual',
   'coins',
+  'net',
   'viewers',
   'gifts',
   'followers',

@@ -18,7 +18,6 @@ interface CoreModuleRow {
   tag: string;
   enabled: boolean;
   canToggle: boolean;
-  promotable?: 'clock' | 'text' | 'earnings';
 }
 
 const KIND_BADGES: Record<OverlayLayerKind, string> = {
@@ -65,11 +64,11 @@ const emit = defineEmits<{
   (e: 'selectSection', section: Section): void;
   (e: 'selectLayer', id: string, multi: boolean): void;
   (e: 'addKind', kind: OverlayLayerKind): void;
+  (e: 'addQuickPreset', preset: 'clock' | 'logo' | 'earnings' | 'version'): void;
   (e: 'duplicate', id: string): void;
   (e: 'remove', id: string): void;
   (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
   (e: 'toggleCoreModule', section: Section): void;
-  (e: 'promoteCoreModule', target: 'clock' | 'text' | 'earnings'): void;
 }>();
 
 const orderedProLayers = computed(() =>
@@ -108,35 +107,18 @@ const coreModules = computed<CoreModuleRow[]>(() => {
       canToggle: true,
     },
     {
-      section: 'logo',
-      label: 'Logo',
-      tag: `${props.draft.logo.width}px`,
-      enabled: Boolean(props.draft.logo.enabled),
+      section: 'earnings_hud',
+      label: 'Einnahmen-HUD',
+      tag: 'HUD',
+      enabled: Boolean(c.enabled && c.banner_show_stats !== false),
       canToggle: true,
     },
     {
-      section: 'clock',
-      label: 'Uhrzeit (Klassik)',
-      tag: 'Legacy',
-      enabled: Boolean(props.draft.clock.enabled),
+      section: 'music',
+      label: 'Musik-HUD',
+      tag: 'HUD',
+      enabled: Boolean(c.enabled && c.music_overlay_enabled !== false),
       canToggle: true,
-      promotable: 'clock',
-    },
-    {
-      section: 'text',
-      label: 'Text (Klassik)',
-      tag: 'Legacy',
-      enabled: Boolean(props.draft.text.enabled),
-      canToggle: true,
-      promotable: 'text',
-    },
-    {
-      section: 'earnings',
-      label: 'Einnahmen-Text',
-      tag: 'Legacy',
-      enabled: Boolean(props.earnings?.overlay_enabled),
-      canToggle: Boolean(props.earnings),
-      promotable: 'earnings',
     },
     {
       section: 'crt',
@@ -151,13 +133,6 @@ const coreModules = computed<CoreModuleRow[]>(() => {
       tag: `ab ${props.draft.gift_alerts?.min_coins ?? 1} Coins`,
       enabled: Boolean(props.draft.gift_alerts?.enabled),
       canToggle: Boolean(props.draft.gift_alerts),
-    },
-    {
-      section: 'version',
-      label: 'Version-Badge',
-      tag: 'HUD',
-      enabled: Boolean(props.draft.version?.enabled),
-      canToggle: Boolean(props.draft.version),
     },
   ];
 });
@@ -201,6 +176,18 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'media'); $emit('selectSection', 'layers')">
           + Medien
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'clock'); $emit('selectSection', 'layers')">
+          + Uhr
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'logo'); $emit('selectSection', 'layers')">
+          + Logo
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'earnings'); $emit('selectSection', 'layers')">
+          + Einnahmen
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'version'); $emit('selectSection', 'layers')">
+          + Version
         </button>
       </div>
     </div>
@@ -276,15 +263,6 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
           </button>
           <span v-else class="studio-core-dot" aria-hidden="true">{{ mod.enabled ? '●' : '○' }}</span>
           <span class="studio-core-label">{{ mod.label }}</span>
-          <button
-            v-if="mod.promotable"
-            type="button"
-            class="studio-core-promote"
-            title="Als frei platzierbare Pro-Ebene übernehmen"
-            @click.stop="$emit('promoteCoreModule', mod.promotable)"
-          >
-            → Pro
-          </button>
         </div>
       </div>
     </div>
@@ -386,21 +364,12 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
   color: var(--success, #22c55e);
 }
 
-.studio-core-eye,
-.studio-core-promote {
+.studio-core-eye {
   background: transparent;
   border: 0;
   padding: 0;
   color: inherit;
   cursor: pointer;
   font: inherit;
-}
-
-.studio-core-promote {
-  font-size: 0.72rem;
-  color: var(--accent);
-  font-weight: 600;
-  padding-left: 3px;
-  border-left: 1px solid var(--border);
 }
 </style>

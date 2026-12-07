@@ -20,6 +20,7 @@ import { ConfigError } from '../../utils/errors.js';
 import { ensureDir, readYamlFile, writeFileAtomic, writeYamlFile } from '../../utils/fs.js';
 import { deepMerge, parseBoolean, parseNumber } from '../../utils/format.js';
 import type { LogLevel } from '../../utils/logger.js';
+import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
 
 export interface AppPaths {
   root: string;
@@ -295,7 +296,13 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
   if (!settingsResult.success) {
     throw new ConfigError(`Ungültige Einstellungen: ${formatZodError(settingsResult.error)}`);
   }
-  if (migratedOverlays) {
+  const settingsFileExisted = existsSync(paths.settingsFile);
+  const legacyMigration = migrateLegacyOverlaysToLayers({
+    overlays: settingsResult.data.overlays,
+    earnings: settingsResult.data.earnings,
+    resolution: settingsResult.data.video.resolution,
+  });
+  if (migratedOverlays || (legacyMigration.changed && settingsFileExisted)) {
     writeYamlFile(paths.settingsFile, settingsResult.data);
   }
 

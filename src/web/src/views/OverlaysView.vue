@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api, errorMessage } from '@/src/api/client';
 import type {
   ChatOverlay,
-  ClockOverlay,
   GiftAlertOverlay,
   OverlayLayer,
   OverlayLayerKind,
@@ -15,23 +14,17 @@ import type {
   SettingsUpdate,
   StreamerOverlays,
   StreamerOverlaysInput,
-  TextOverlay,
-  VersionOverlay,
   VideoLayout,
 } from '@/src/api/types';
 import OverlayStudioPreview from '@/src/components/OverlayStudioPreview.vue';
 import StudioChatTab from '@/src/components/studio/StudioChatTab.vue';
-import StudioClockTab from '@/src/components/studio/StudioClockTab.vue';
-import StudioEarningsTab from '@/src/components/studio/StudioEarningsTab.vue';
 import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
 import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
-import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
-import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
-import StudioVersionTab from '@/src/components/studio/StudioVersionTab.vue';
 import StudioCrtTab from '@/src/components/studio/StudioCrtTab.vue';
 import StudioGiftAlertsTab from '@/src/components/studio/StudioGiftAlertsTab.vue';
 import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
+import { migrateDraftLegacyOverlays } from '@/src/utils/legacy-overlay-migration';
 import { confirmAction } from '@/src/composables/useConfirm';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
 import { useStore } from '@/src/composables/useStore';
@@ -198,6 +191,90 @@ function addLayerFromTemplate(tpl: Omit<OverlayLayer, 'id' | 'z_index'>): void {
 
 function addLayerKind(kind: OverlayLayerKind): void {
   addLayerFromTemplate(makeLayerDefaults(kind));
+}
+
+function addQuickPreset(preset: 'clock' | 'logo' | 'earnings' | 'version'): void {
+  if (preset === 'clock') {
+    const base = makeLayerDefaults('text');
+    addLayerFromTemplate({
+      ...base,
+      name: 'Uhrzeit',
+      x: 78,
+      y: 4,
+      width: 18,
+      height: 8,
+      text: '{{time}}',
+      subtext: '{{date}}',
+      style: {
+        ...base.style,
+        font_size: 26,
+        subtext_size: 13,
+        align: 'right',
+        padding: 10,
+      },
+    });
+  } else if (preset === 'logo') {
+    const base = makeLayerDefaults('media');
+    addLayerFromTemplate({
+      ...base,
+      name: 'Logo',
+      x: 4,
+      y: 4,
+      width: 12,
+      height: 16,
+      media_id: 'logo.png',
+      media_fit: 'contain',
+      style: {
+        ...base.style,
+        border_radius: 0,
+      },
+    });
+  } else if (preset === 'earnings') {
+    const base = makeLayerDefaults('text');
+    addLayerFromTemplate({
+      ...base,
+      name: 'Einnahmen-Text',
+      x: 4,
+      y: 4,
+      width: 34,
+      height: 11,
+      text: '{{net}} € · {{coins}} Coins',
+      subtext: '{{earnings_period}} · {{viewers}} Zuschauer',
+      goal_source: 'net',
+      goal_target: 250,
+      goal_unit: '€',
+      style: {
+        ...base.style,
+        font_size: 22,
+        subtext_size: 14,
+        padding: 10,
+      },
+    });
+  } else if (preset === 'version') {
+    const base = makeLayerDefaults('text');
+    addLayerFromTemplate({
+      ...base,
+      name: 'Version',
+      x: 80,
+      y: 92,
+      width: 17,
+      height: 5,
+      text: 'RELAY v{{version}}',
+      subtext: '',
+      style: {
+        ...base.style,
+        bg_color: 'rgba(0,0,0,0.4)',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 6,
+        text_color: 'rgba(255,255,255,0.75)',
+        font_size: 16,
+        align: 'right',
+        padding: 6,
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    });
+  }
 }
 
 async function onMediaPatch(
@@ -401,14 +478,11 @@ function toggleCoreModule(section: Section): void {
     case 'queue':
       draft.value.chat.queue_enabled = !draft.value.chat.queue_enabled;
       break;
-    case 'clock':
-      draft.value.clock.enabled = !draft.value.clock.enabled;
+    case 'earnings_hud':
+      draft.value.chat.banner_show_stats = !(draft.value.chat.banner_show_stats !== false);
       break;
-    case 'text':
-      draft.value.text.enabled = !draft.value.text.enabled;
-      break;
-    case 'logo':
-      draft.value.logo.enabled = !draft.value.logo.enabled;
+    case 'music':
+      draft.value.chat.music_overlay_enabled = !(draft.value.chat.music_overlay_enabled !== false);
       break;
     case 'crt':
       if (draft.value.crt) draft.value.crt.enabled = !draft.value.crt.enabled;
@@ -416,96 +490,9 @@ function toggleCoreModule(section: Section): void {
     case 'gift_alerts':
       if (draft.value.gift_alerts) draft.value.gift_alerts.enabled = !draft.value.gift_alerts.enabled;
       break;
-    case 'version':
-      if (draft.value.version) draft.value.version.enabled = !draft.value.version.enabled;
-      break;
-    case 'earnings':
-      if (settings.value?.earnings) {
-        settings.value.earnings.overlay_enabled = !settings.value.earnings.overlay_enabled;
-      }
-      break;
   }
   pushHistory();
   schedulePreview(true);
-}
-
-function positionToPercent(pos: OverlayPosition): { x: number; y: number } {
-  return {
-    x: pos.endsWith('right') ? 60 : 4,
-    y: pos.startsWith('bottom') ? 84 : 4,
-  };
-}
-
-function promoteCoreModule(target: 'clock' | 'text' | 'earnings'): void {
-  if (!draft.value) return;
-  if (target === 'clock') {
-    const c = draft.value.clock;
-    const coords = positionToPercent(c.position);
-    const tpl = makeLayerDefaults('text');
-    addLayerFromTemplate({
-      ...tpl,
-      name: 'Uhrzeit (Pro)',
-      text: '{{time}}',
-      subtext: '{{date}}',
-      x: coords.x,
-      y: coords.y,
-      width: 22,
-      height: 9,
-      style: {
-        ...tpl.style,
-        font_size: c.font_size,
-        text_color: c.font_color,
-        bg_color: c.show_box ? c.box_color : '#000000@0',
-      },
-    });
-    c.enabled = false;
-  } else if (target === 'text') {
-    const t = draft.value.text;
-    const coords = positionToPercent(t.position);
-    const isTicker = Boolean(t.marquee);
-    const tpl = makeLayerDefaults(isTicker ? 'ticker' : 'text');
-    addLayerFromTemplate({
-      ...tpl,
-      name: isTicker ? 'Ticker (Pro)' : 'Freitext (Pro)',
-      text: t.text || 'Text',
-      subtext: '',
-      speed: t.speed || 90,
-      x: isTicker ? 0 : coords.x,
-      y: coords.y,
-      width: isTicker ? 100 : 38,
-      height: isTicker ? 7 : 10,
-      style: {
-        ...tpl.style,
-        font_size: t.font_size,
-        text_color: t.font_color,
-        bg_color: t.show_box ? t.box_color : '#000000@0',
-      },
-    });
-    t.enabled = false;
-  } else if (target === 'earnings' && settings.value?.earnings) {
-    const e = settings.value.earnings;
-    const coords = positionToPercent(e.overlay_position);
-    const tpl = makeLayerDefaults('card');
-    addLayerFromTemplate({
-      ...tpl,
-      name: 'Einnahmen (Pro)',
-      text: '{{coins}} Coins · {{money}}',
-      subtext: 'Zuschauer: {{viewers}}',
-      x: coords.x,
-      y: coords.y,
-      width: 34,
-      height: 11,
-      style: {
-        ...tpl.style,
-        font_size: e.overlay_font_size,
-        text_color: e.overlay_font_color,
-        bg_color: e.overlay_show_box ? e.overlay_box_color : '#000000@0',
-      },
-    });
-    e.overlay_enabled = false;
-  }
-  selectSection('layers', { focus: false, announce: true });
-  pushToast('Als frei platzierbare Pro-Ebene übernommen.', 'success');
 }
 
 const history = ref<string[]>([]);
@@ -524,10 +511,6 @@ let previewObjectUrl = '';
 
 const chatStatus = computed(() => store.status?.chat ?? null);
 const chat = computed(() => draft.value?.chat ?? null);
-const clock = computed(() => draft.value?.clock ?? null);
-const text = computed(() => draft.value?.text ?? null);
-const logo = computed(() => draft.value?.logo ?? null);
-const versionOverlay = computed(() => draft.value?.version ?? null);
 const crtOverlay = computed(() => draft.value?.crt ?? null);
 const giftAlerts = computed(() => draft.value?.gift_alerts ?? null);
 const earnings = computed(() => settings.value?.earnings ?? null);
@@ -593,11 +576,8 @@ function onTabKeydown(event: KeyboardEvent): void {
   if (target) selectSection(target.id, { focus: true, announce: true });
 }
 
-const activeConfig = computed<ChatOverlay | ClockOverlay | TextOverlay | VersionOverlay | null>(() => {
+const activeConfig = computed<ChatOverlay | null>(() => {
   if (activeSection.value === 'chat') return chat.value;
-  if (activeSection.value === 'clock') return clock.value;
-  if (activeSection.value === 'text') return text.value;
-  if (activeSection.value === 'version') return versionOverlay.value;
   return null;
 });
 
@@ -659,29 +639,6 @@ function geometryForSection(section: Section): OverlayGeometry | null {
       width: c.queue_width ?? 0,
     };
   }
-  if (section === 'earnings') {
-    const config = earnings.value;
-    if (!config) return null;
-    return {
-      position: config.overlay_position,
-      font_size: config.overlay_font_size,
-      offset_x: config.overlay_offset_x,
-      offset_y: config.overlay_offset_y,
-      margin: config.overlay_margin,
-    };
-  }
-  if (section === 'logo') {
-    const config = logo.value;
-    if (!config) return null;
-    return {
-      position: config.position,
-      font_size: config.width,
-      offset_x: config.offset_x,
-      offset_y: config.offset_y,
-      margin: config.margin,
-      width: config.width,
-    };
-  }
   if (section === 'gift_alerts') {
     const config = giftAlerts.value;
     if (!config) return null;
@@ -694,41 +651,26 @@ function geometryForSection(section: Section): OverlayGeometry | null {
       width: config.width,
     };
   }
-  const config =
-    section === 'chat'
-      ? chat.value
-      : section === 'clock'
-        ? clock.value
-        : section === 'text'
-          ? text.value
-          : section === 'version'
-            ? versionOverlay.value
-            : null;
+  const config = section === 'chat' ? chat.value : null;
   if (!config) return null;
   const [width, height] = resolution.value.split('x').map(Number) as [number, number];
-  const isChat = section === 'chat' && 'panel_width' in config;
   const isBroadcast =
-    isChat &&
-    ((config as ChatOverlay).layout_mode === 'glass_minimal' ||
-      (config as ChatOverlay).layout_mode === 'ultra_clean');
-  const autoW = isChat
-    ? isBroadcast && width >= height
+    config.layout_mode === 'glass_minimal' || config.layout_mode === 'ultra_clean';
+  const autoW =
+    isBroadcast && width >= height
       ? Math.max(200, Math.floor((width - (height * 9) / 16) / 2) - broadcastMargin * 2)
-      : Math.round(width * (width >= height ? 0.6 : 0.92))
-    : undefined;
-  const autoH = isChat
-    ? isBroadcast
-      ? Math.round(height * (width >= height ? 0.68 : 0.38))
-      : Math.round(height * 0.34)
-    : undefined;
+      : Math.round(width * (width >= height ? 0.6 : 0.92));
+  const autoH = isBroadcast
+    ? Math.round(height * (width >= height ? 0.68 : 0.38))
+    : Math.round(height * 0.34);
   return {
     position: config.position,
     font_size: config.font_size,
     offset_x: config.offset_x,
     offset_y: config.offset_y,
-    margin: isBroadcast ? broadcastMargin : overlayMargin(config),
-    width: isChat ? ((config as ChatOverlay).panel_width > 0 ? (config as ChatOverlay).panel_width : autoW) : undefined,
-    height: isChat ? ((config as ChatOverlay).panel_height > 0 ? (config as ChatOverlay).panel_height : autoH) : undefined,
+    margin: isBroadcast ? broadcastMargin : 32,
+    width: config.panel_width > 0 ? config.panel_width : autoW,
+    height: config.panel_height > 0 ? config.panel_height : autoH,
   };
 }
 
@@ -736,9 +678,7 @@ const activeGeometry = computed<OverlayGeometry | null>(() => geometryForSection
 
 const overlayLabel = computed(() => {
   const section = activeSection.value;
-  if (section === 'logo') return `Logo · ${logo.value?.width ?? 0} px`;
   if (section === 'gift_alerts') return `Gift Alerts · ${giftAlerts.value?.font_size ?? 22} px`;
-  if (section === 'earnings') return `Einnahmen-Text · ${earnings.value?.overlay_font_size ?? 0} px`;
   const geo = activeGeometry.value;
   if (!geo) return 'Overlay';
   const label = SECTIONS.find((entry) => entry.id === section)?.label ?? 'Overlay';
@@ -767,10 +707,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function overlayMargin(config: ChatOverlay | ClockOverlay | TextOverlay | VersionOverlay): number {
-  return 'margin' in config ? config.margin : 32;
-}
-
 function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string, string> {
   const [width, height] = resolution.value.split('x').map(Number) as [number, number];
   const isLandscape = width >= height;
@@ -781,10 +717,7 @@ function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string
 
   let boxWidth: number;
   let boxHeight: number;
-  if (section === 'logo') {
-    boxWidth = geometry.width ?? 120;
-    boxHeight = boxWidth;
-  } else if (section === 'chat') {
+  if (section === 'chat') {
     boxWidth = geometry.width ?? pillarW;
     boxHeight = geometry.height ?? Math.round(height * 0.68);
   } else if (section === 'queue') {
@@ -799,18 +732,9 @@ function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string
   } else if (section === 'music') {
     boxWidth = Math.min(width - 48, Math.max(180, Math.round(geometry.font_size * 15)));
     boxHeight = Math.max(28, Math.round(geometry.font_size * 2.1));
-  } else if (section === 'earnings') {
-    const earningsLines = earnings.value
-      ? Math.max(1, earnings.value.overlay_template.replace(/\r\n?/g, '\n').split('\n').length)
-      : 1;
-    boxWidth = Math.round(width * 0.45);
-    boxHeight = Math.round(geometry.font_size * 1.8 * earningsLines);
   } else if (section === 'gift_alerts') {
     boxWidth = Math.max(200, Math.min(width - geometry.margin * 2, geometry.width ?? 440));
     boxHeight = Math.max(54, Math.round(geometry.font_size * 3.1));
-  } else if (section === 'version' || section === 'clock') {
-    boxWidth = Math.min(width - 48, Math.max(120, Math.round(geometry.font_size * 10)));
-    boxHeight = Math.max(28, Math.round(geometry.font_size * 1.9));
   } else {
     boxWidth = Math.round(width * 0.35);
     boxHeight = Math.round(geometry.font_size * 1.8);
@@ -858,12 +782,7 @@ const previewItems = computed<StudioPreviewItem[]>(() => {
   push('queue', Boolean(c?.enabled && c.queue_enabled), 'Queue');
   push('earnings_hud', Boolean(c?.enabled && isBroadcast && c.banner_show_stats !== false), 'Einnahmen-HUD');
   push('music', Boolean(c?.enabled && isBroadcast && c.music_overlay_enabled !== false), 'Musik');
-  push('clock', Boolean(clock.value?.enabled), `Uhr · ${clock.value?.font_size ?? 28} px`);
-  push('text', Boolean(text.value?.enabled), `Text · ${text.value?.font_size ?? 28} px`);
-  push('logo', Boolean(logo.value?.enabled), `Logo · ${logo.value?.width ?? 120} px`);
   push('gift_alerts', Boolean(giftAlerts.value?.enabled), `Gift Alerts · ab ${giftAlerts.value?.min_coins ?? 1} Coins`);
-  push('earnings', Boolean(earnings.value?.overlay_enabled), `Einnahmen-Text · ${earnings.value?.overlay_font_size ?? 24} px`);
-  push('version', Boolean(versionOverlay.value?.enabled), `Version · ${versionOverlay.value?.font_size ?? 20} px`);
   return items;
 });
 
@@ -915,27 +834,6 @@ function setGeometry(patch: Partial<OverlayGeometry>): void {
     if (patch.width !== undefined) c.queue_width = patch.width;
     return;
   }
-  if (activeSection.value === 'earnings') {
-    const config = earnings.value;
-    if (!config) return;
-    if (patch.position !== undefined) config.overlay_position = patch.position;
-    if (patch.font_size !== undefined) config.overlay_font_size = patch.font_size;
-    if (patch.offset_x !== undefined) config.overlay_offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) config.overlay_offset_y = patch.offset_y;
-    if (patch.margin !== undefined) config.overlay_margin = patch.margin;
-    return;
-  }
-  if (activeSection.value === 'logo') {
-    const config = logo.value;
-    if (!config) return;
-    if (patch.position !== undefined) config.position = patch.position;
-    if (patch.offset_x !== undefined) config.offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) config.offset_y = patch.offset_y;
-    if (patch.font_size !== undefined) {
-      config.width = Math.round(clamp(patch.font_size, 32, 1024));
-    }
-    return;
-  }
   if (activeSection.value === 'gift_alerts') {
     const config = giftAlerts.value;
     if (!config) return;
@@ -947,19 +845,14 @@ function setGeometry(patch: Partial<OverlayGeometry>): void {
     if (patch.width !== undefined) config.width = Math.round(clamp(patch.width, 200, 1400));
     return;
   }
-  const config = activeConfig.value as ChatOverlay | ClockOverlay | TextOverlay | null;
+  const config = activeConfig.value;
   if (!config) return;
   if (patch.position !== undefined) config.position = patch.position;
   if (patch.font_size !== undefined) config.font_size = patch.font_size;
   if (patch.offset_x !== undefined) config.offset_x = patch.offset_x;
   if (patch.offset_y !== undefined) config.offset_y = patch.offset_y;
-  if (patch.margin !== undefined && 'margin' in config) config.margin = patch.margin;
-  if (patch.width !== undefined && 'panel_width' in config) {
-    config.panel_width = patch.width;
-  }
-  if (patch.height !== undefined && 'panel_height' in config) {
-    config.panel_height = patch.height;
-  }
+  if (patch.width !== undefined) config.panel_width = patch.width;
+  if (patch.height !== undefined) config.panel_height = patch.height;
 }
 
 function isBroadcastConfig(
@@ -1044,7 +937,7 @@ async function importFile(file: File): Promise<void> {
     if (!parsed || typeof parsed !== 'object' || !parsed.chat || !parsed.clock || !parsed.text) {
       throw new Error('Das JSON enthält keine vollständige Overlay-Konfiguration.');
     }
-    draft.value = normalizeOverlays(parsed as StreamerOverlays);
+    draft.value = normalizeOverlays(parsed as StreamerOverlays, true);
     pushHistory();
     schedulePreview(true);
     pushToast('Preset geladen – noch nicht gespeichert.', 'success');
@@ -1132,7 +1025,7 @@ function defaultGiftAlerts(): GiftAlertOverlay {
   );
 }
 
-function normalizeOverlays(value: StreamerOverlays): StreamerOverlays {
+function normalizeOverlays(value: StreamerOverlays, migrateLegacy = false): StreamerOverlays {
   const result = clone(value);
   result.logo ??= clone(defaultLogo());
   result.version ??= clone(defaultVersion());
@@ -1142,6 +1035,9 @@ function normalizeOverlays(value: StreamerOverlays): StreamerOverlays {
   for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
     result[key]!.offset_x ??= 0;
     result[key]!.offset_y ??= 0;
+  }
+  if (migrateLegacy) {
+    migrateDraftLegacyOverlays(result, settings.value?.earnings, resolution.value);
   }
   return result;
 }
@@ -1637,11 +1533,11 @@ onBeforeUnmount(() => {
         @select-section="selectSection($event, { focus: false, announce: true })"
         @select-layer="selectLayer"
         @add-kind="addLayerKind"
+        @add-quick-preset="addQuickPreset"
         @duplicate="duplicateLayer"
         @remove="removeLayer"
         @move-z="moveLayerZ"
         @toggle-core-module="toggleCoreModule"
-        @promote-core-module="promoteCoreModule"
       />
 
       <section class="card overlay-settings-card">
@@ -1675,12 +1571,8 @@ onBeforeUnmount(() => {
                 (section.id === 'queue' && chat?.enabled && chat.queue_enabled) ||
                 (section.id === 'earnings_hud' && chat?.enabled && chat.banner_show_stats !== false) ||
                 (section.id === 'music' && chat?.enabled && chat.music_overlay_enabled !== false) ||
-                (section.id === 'clock' && clock?.enabled) ||
-                (section.id === 'text' && text?.enabled) ||
-                (section.id === 'logo' && logo?.enabled) ||
                 (section.id === 'crt' && crtOverlay?.enabled) ||
-                (section.id === 'earnings' && earnings?.overlay_enabled) ||
-                (section.id === 'version' && versionOverlay?.enabled)
+                (section.id === 'gift_alerts' && giftAlerts?.enabled)
               "
               class="studio-tab-dot"
               aria-hidden="true"
@@ -1731,6 +1623,7 @@ onBeforeUnmount(() => {
           "
           :section="activeSection"
           :chat="chat"
+          :earnings="earnings"
           :panel-id="studioPanelId(activeSection)"
           :tab-id="studioTabId(activeSection)"
           :group-open="groupOpen"
@@ -1748,32 +1641,6 @@ onBeforeUnmount(() => {
           :group-open="groupOpen"
           @set-group-open="setGroupOpen"
           @send-test="sendTest"
-        />
-
-        <StudioClockTab
-          v-else-if="activeSection === 'clock' && clock"
-          :clock="clock"
-          :positions="POSITIONS"
-          :panel-id="studioPanelId('clock')"
-          :tab-id="studioTabId('clock')"
-        />
-
-        <StudioTextTab
-          v-else-if="activeSection === 'text' && text"
-          :text="text"
-          :positions="POSITIONS"
-          :panel-id="studioPanelId('text')"
-          :tab-id="studioTabId('text')"
-          :group-open="groupOpen"
-          @set-group-open="setGroupOpen"
-        />
-
-        <StudioLogoTab
-          v-else-if="activeSection === 'logo' && logo"
-          :logo="logo"
-          :positions="POSITIONS"
-          :panel-id="studioPanelId('logo')"
-          :tab-id="studioTabId('logo')"
         />
 
         <StudioCrtTab
@@ -1794,24 +1661,6 @@ onBeforeUnmount(() => {
           :group-open="groupOpen"
           @set-group-open="setGroupOpen"
           @send-test="sendTestGiftAlert"
-        />
-
-        <StudioEarningsTab
-          v-else-if="activeSection === 'earnings' && earnings"
-          :earnings="earnings"
-          :positions="POSITIONS"
-          :panel-id="studioPanelId('earnings')"
-          :tab-id="studioTabId('earnings')"
-          :group-open="groupOpen"
-          @set-group-open="setGroupOpen"
-        />
-
-        <StudioVersionTab
-          v-else-if="activeSection === 'version' && versionOverlay"
-          :version-overlay="versionOverlay"
-          :positions="POSITIONS"
-          :panel-id="studioPanelId('version')"
-          :tab-id="studioTabId('version')"
         />
       </section>
     </div>
