@@ -59,3 +59,5 @@
 {"title":"Overlays: Mehr Variablen & Goal-Quellen in Ebenen Pro exponieren","file":"59-ebenen-pro-variablen-ausbauen.md","labels":["overlays","ui","api","P2"]}
 {"title":"Overlays: Overlay-Studio stückweise komplett auf das Ebenen-Pro-Modell übertragen","file":"60-overlay-studio-migration-to-ebenen-pro.md","labels":["architecture","overlays","ui","api","P2"]}
 {"title":"UI: Cockpit-UX, visuelle Hierarchie, Farbsemantik & Bediensicherheit schärfen","file":"62-ui-cockpit-ux-overhaul.md","labels":["ui","ux","frontend","P2"]}
+{"title":"YouTube & Monitor: Echte Programmvorschau im Dashboard mit minimalem Overhead","file":"63-youtube-program-preview.md","labels":["youtube","streaming","ui","performance","api","P2"]}
+{"title":"feat: Mehrere TikTok-Lives gleichzeitig abspielen (Splitscreen / PiP / Multi-Slot)","file":"64-multi-tiktok-live-splitscreen.md","labels":["streaming","architecture","ui","api","overlays","P2"]}
