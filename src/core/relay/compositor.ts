@@ -68,11 +68,13 @@ export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
 const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
-const MAX_PREROLL_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 150; // 3s max A/V source startup skew buffer
-const PREROLL_GRACE_MS = 2_000;
+const LIVE_TARGET_BUFFER_MS = 240;
+const MAX_PREROLL_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 300; // 6s max A/V source startup skew buffer
+const MAX_PREROLL_VIDEO_SECONDS = 6;
+const AV_SELF_HEAL_SKEW_MULTIPLIER = 2;
 const SOURCE_TIMELINE_JITTER_MS = 350;
-const SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS = 1_000;
-const SYNC_GATE_STREAM_TIMEOUT_MS = 2_500;
+const SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS = 1_500;
+const SYNC_GATE_STREAM_TIMEOUT_MS = 5_000;
 const MAX_VIDEO_BACKPRESSURE_FRAMES = 120; // ~8s @ 15fps (absorbs loudnorm/RTMP startup without frame drops)
 const MAX_AUDIO_BACKPRESSURE_FRAMES = 400; // 8s @ 20ms (matches video backpressure headroom)
 
@@ -128,8 +130,6 @@ export class CompositorEngine {
   private awaitingFirstVideoFrame = false;
   private awaitingFirstAudioChunk = false;
   private syncGateStartedAt = 0;
-  private prerollAudioOffsetBytes = 0;
-  private prerollGraceUntil = 0;
   private sourceEpochId = 0;
   private sourceClockOriginMs = 0;
   private sourceVideoFrames = 0;
@@ -812,8 +812,6 @@ export class CompositorEngine {
     this.awaitingFirstVideoFrame = false;
     this.awaitingFirstAudioChunk = false;
     this.syncGateStartedAt = 0;
-    this.prerollAudioOffsetBytes = 0;
-    this.prerollGraceUntil = 0;
     this.sourceEpochId += 1;
     this.sourceClockOriginMs = 0;
     this.sourceVideoFrames = 0;
@@ -823,15 +821,33 @@ export class CompositorEngine {
     this.delayedAudio.length = 0;
   }
 
+  private dropFrontAudioBytes(bytesToDrop: number): void {
+    let remaining = bytesToDrop;
+    while (remaining > 0 && this.audioQueue.length > 0) {
+      const head = this.audioQueue[0]!;
+      if (head.length <= remaining) {
+        this.audioQueue.shift();
+        this.audioQueueBytes -= head.length;
+        remaining -= head.length;
+      } else {
+        this.audioQueue[0] = head.subarray(remaining);
+        this.audioQueueBytes -= remaining;
+        remaining = 0;
+      }
+    }
+  }
+
   private trimAudioQueueTo(maxBytes: number): void {
     while (this.audioQueueBytes > maxBytes && this.audioQueue.length > 1) {
       const dropped = this.audioQueue.shift()!;
       this.audioQueueBytes -= dropped.length;
     }
     if (this.audioQueueBytes > maxBytes && this.audioQueue.length === 1) {
-      const excess = this.audioQueueBytes - maxBytes;
-      this.audioQueue[0] = this.audioQueue[0]!.subarray(excess);
-      this.audioQueueBytes = maxBytes;
+      const excess = (this.audioQueueBytes - maxBytes) & ~3;
+      if (excess > 0) {
+        this.audioQueue[0] = this.audioQueue[0]!.subarray(excess);
+        this.audioQueueBytes -= excess;
+      }
     }
   }
 
@@ -845,10 +861,9 @@ export class CompositorEngine {
       this.latestFrame = last;
       this.delayedVideo.length = 0;
     }
-    const now = monotonicNow();
     while (this.delayedAudio.length > 0) {
       const item = this.delayedAudio.shift()!;
-      this.pushAudioBytes(item.data, now);
+      this.pushAudioBytes(item.data);
     }
   }
 
@@ -871,7 +886,8 @@ export class CompositorEngine {
     this.rebuildLayoutPlan();
     this.clearLiveVideoQueue();
     const now = monotonicNow();
-    if (!this.audioSource || this.sourceAudioBytes === 0) {
+    const noActiveAudio = !this.audioSource || this.audioSource.destroyed || this.sourceAudioBytes === 0;
+    if (noActiveAudio) {
       this.sourceEpochId += 1;
       this.sourceClockOriginMs = 0;
       this.sourceAudioBytes = 0;
@@ -879,9 +895,7 @@ export class CompositorEngine {
     }
     this.sourceVideoFrames = 0;
     this.awaitingFirstVideoFrame = true;
-    this.awaitingFirstAudioChunk = !this.audioSource || this.sourceAudioBytes === 0;
-    this.prerollAudioOffsetBytes = 0;
-    this.prerollGraceUntil = 0;
+    this.awaitingFirstAudioChunk = noActiveAudio;
     if (this.delaySeconds > 0 && this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES) {
       this.trimAudioQueueTo(MAX_LIVE_AUDIO_BYTES);
     }
@@ -905,7 +919,8 @@ export class CompositorEngine {
     }
     this.audioSource = socket;
     const now = monotonicNow();
-    if (!this.videoSource || this.sourceVideoFrames === 0) {
+    const noActiveVideo = !this.videoSource || this.videoSource.destroyed || this.sourceVideoFrames === 0;
+    if (noActiveVideo) {
       this.sourceEpochId += 1;
       this.sourceClockOriginMs = 0;
       this.sourceVideoFrames = 0;
@@ -918,10 +933,8 @@ export class CompositorEngine {
     } else if (this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES) {
       this.trimAudioQueueTo(MAX_LIVE_AUDIO_BYTES);
     }
-    this.prerollAudioOffsetBytes = 0;
-    this.prerollGraceUntil = 0;
     this.awaitingFirstAudioChunk = true;
-    if (!this.videoSource) {
+    if (!this.videoSource || this.videoSource.destroyed) {
       this.awaitingFirstVideoFrame = true;
     }
     socket.on('data', (chunk: Buffer) => this.ingestAudio(chunk));
@@ -962,10 +975,104 @@ export class CompositorEngine {
     return Math.round(this.sourceClockOriginMs + mediaOffsetMs);
   }
 
+  private hasSyncedLiveStreams(): boolean {
+    return Boolean(
+      this.delaySeconds === 0 &&
+        this.videoSource &&
+        !this.videoSource.destroyed &&
+        this.audioSource &&
+        !this.audioSource.destroyed &&
+        !this.awaitingFirstVideoFrame &&
+        !this.awaitingFirstAudioChunk &&
+        this.sourceVideoFrames > 0 &&
+        this.sourceAudioBytes > 0,
+    );
+  }
+
+  private videoHeadMs(): number {
+    return (this.sourceVideoFrames - this.liveVideoQueue.length) * (1000 / this.fps);
+  }
+
+  private videoTailMs(): number {
+    return this.sourceVideoFrames * (1000 / this.fps);
+  }
+
+  private audioHeadMs(): number {
+    return (this.sourceAudioBytes - this.audioQueueBytes) / AUDIO_BYTES_PER_MS;
+  }
+
+  private audioTailMs(): number {
+    return this.sourceAudioBytes / AUDIO_BYTES_PER_MS;
+  }
+
+  private trimLiveVideoToHeadMs(targetHeadMs: number, minKeep = 1): void {
+    const frameMs = 1000 / this.fps;
+    while (
+      this.liveVideoQueue.length > minKeep &&
+      (this.sourceVideoFrames - this.liveVideoQueue.length + 1) * frameMs <= targetHeadMs
+    ) {
+      this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
+    }
+  }
+
+  private trimAudioToHeadMs(targetHeadMs: number): void {
+    const currentHeadBytes = this.sourceAudioBytes - this.audioQueueBytes;
+    const rawTargetBytes = Math.min(
+      this.sourceAudioBytes,
+      Math.max(0, Math.floor((targetHeadMs * AUDIO_BYTES_PER_MS) / 4) * 4),
+    );
+    const dropBytes = (rawTargetBytes - currentHeadBytes) & ~3;
+    if (dropBytes <= 0) return;
+    this.dropFrontAudioBytes(Math.min(this.audioQueueBytes, dropBytes));
+  }
+
+  private alignLiveQueuesOnSync(): void {
+    if (!this.hasSyncedLiveStreams()) return;
+    const commonTailMs = Math.min(this.videoTailMs(), this.audioTailMs());
+    const targetHeadMs = Math.max(0, commonTailMs - LIVE_TARGET_BUFFER_MS);
+    this.trimLiveVideoToHeadMs(targetHeadMs);
+    this.trimAudioToHeadMs(targetHeadMs);
+  }
+
+  private balanceLiveQueues(): void {
+    if (!this.hasSyncedLiveStreams()) return;
+    const maxLiveFrames = Math.max(4, Math.round(this.fps * 0.25));
+    const hardMaxFrames = Math.max(maxLiveFrames, this.fps * MAX_PREROLL_VIDEO_SECONDS);
+    const frameMs = 1000 / this.fps;
+    const commonTailMs = Math.min(this.videoTailMs(), this.audioTailMs());
+    const targetHeadMs = Math.max(0, commonTailMs - LIVE_TARGET_BUFFER_MS);
+
+    if (this.liveVideoQueue.length > maxLiveFrames && this.videoHeadMs() < targetHeadMs) {
+      this.trimLiveVideoToHeadMs(targetHeadMs);
+    }
+    if (this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES && this.audioHeadMs() < targetHeadMs) {
+      this.trimAudioToHeadMs(targetHeadMs);
+    }
+
+    while (this.liveVideoQueue.length > hardMaxFrames) {
+      this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
+    }
+    if (this.audioQueueBytes > MAX_PREROLL_AUDIO_BYTES) {
+      this.trimAudioQueueTo(MAX_PREROLL_AUDIO_BYTES);
+    }
+
+    if (this.liveVideoQueue.length > 0 && this.audioQueueBytes >= COMPOSITOR_AUDIO_FRAME_BYTES) {
+      const skewThreshold = Math.max(100, frameMs * AV_SELF_HEAL_SKEW_MULTIPLIER);
+      const vHead = this.videoHeadMs();
+      const aHead = this.audioHeadMs();
+      if (aHead - vHead > skewThreshold && this.liveVideoQueue.length > 1) {
+        this.trimLiveVideoToHeadMs(aHead);
+      } else if (vHead - aHead > skewThreshold) {
+        this.trimAudioToHeadMs(vHead);
+      }
+    }
+  }
+
   /** Exposed for deterministic unit tests. */
   pushVideoBytes(chunk: Buffer, now = monotonicNow()): void {
     if (chunk.length === 0) return;
     this.lastVideoDataAt = new Date();
+    let justSynced = false;
     let srcOffset = 0;
     while (srcOffset < chunk.length) {
       const remainingInFrame = this.frameBytes - this.videoFill;
@@ -981,12 +1088,11 @@ export class CompositorEngine {
         const mediaOffsetMs = frameIdx * (1000 / this.fps);
         if (this.awaitingFirstVideoFrame) {
           this.awaitingFirstVideoFrame = false;
-          if (!this.awaitingFirstAudioChunk && this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
-            this.establishSourceEpoch(now);
-          }
-          if (this.delaySeconds === 0) {
-            this.prerollAudioOffsetBytes = Math.min(this.audioQueueBytes, MAX_PREROLL_AUDIO_BYTES);
-            this.prerollGraceUntil = now + PREROLL_GRACE_MS;
+          if (!this.awaitingFirstAudioChunk) {
+            justSynced = true;
+            if (this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
+              this.establishSourceEpoch(now);
+            }
           }
         }
         if (this.delaySeconds > 0) {
@@ -1000,16 +1106,23 @@ export class CompositorEngine {
             this.freeVideoPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
         } else {
           this.liveVideoQueue.push(this.activeScratch);
-          const maxLiveFrames = this.awaitingFirstAudioChunk
-            ? Math.max(8, this.fps * 3)
-            : Math.max(4, Math.round(this.fps * 0.25));
-          if (this.liveVideoQueue.length > maxLiveFrames) {
-            this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
-          }
           this.activeScratch =
             this.freeVideoPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
+          if (!this.hasSyncedLiveStreams()) {
+            const maxLiveFrames = this.awaitingFirstAudioChunk
+              ? Math.max(10, this.fps * MAX_PREROLL_VIDEO_SECONDS)
+              : Math.max(4, Math.round(this.fps * 0.25));
+            while (this.liveVideoQueue.length > maxLiveFrames) {
+              this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
+            }
+          }
         }
       }
+    }
+    if (justSynced) {
+      this.alignLiveQueuesOnSync();
+    } else if (this.delaySeconds === 0) {
+      this.balanceLiveQueues();
     }
   }
 
@@ -1019,10 +1132,14 @@ export class CompositorEngine {
     this.lastAudioDataAt = new Date();
     const mediaOffsetMs = this.sourceAudioBytes / AUDIO_BYTES_PER_MS;
     this.sourceAudioBytes += chunk.length;
+    let justSynced = false;
     if (this.awaitingFirstAudioChunk) {
       this.awaitingFirstAudioChunk = false;
-      if (!this.awaitingFirstVideoFrame && this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
-        this.establishSourceEpoch(now);
+      if (!this.awaitingFirstVideoFrame) {
+        justSynced = true;
+        if (this.sourceClockOriginMs === 0 && (this.videoSource || this.audioSource)) {
+          this.establishSourceEpoch(now);
+        }
       }
     }
     if (this.delaySeconds > 0) {
@@ -1034,7 +1151,12 @@ export class CompositorEngine {
       }
       return;
     }
-    this.pushAudioBytes(chunk, now);
+    this.pushAudioBytes(chunk);
+    if (justSynced) {
+      this.alignLiveQueuesOnSync();
+    } else {
+      this.balanceLiveQueues();
+    }
   }
 
   private isSourceSyncGated(now: number): boolean {
@@ -1062,15 +1184,16 @@ export class CompositorEngine {
     return true;
   }
 
-  private pushAudioBytes(chunk: Buffer, now = monotonicNow()): void {
+  private pushAudioBytes(chunk: Buffer): void {
     this.audioQueue.push(chunk);
     this.audioQueueBytes += chunk.length;
-    const graceExtra = now < this.prerollGraceUntil ? this.prerollAudioOffsetBytes : 0;
-    const maxBytes =
-      this.delaySeconds === 0 && this.awaitingFirstVideoFrame
-        ? MAX_PREROLL_AUDIO_BYTES
-        : MAX_LIVE_AUDIO_BYTES + graceExtra;
-    this.trimAudioQueueTo(maxBytes);
+    if (!this.hasSyncedLiveStreams()) {
+      const maxBytes =
+        this.delaySeconds === 0 && this.awaitingFirstVideoFrame
+          ? MAX_PREROLL_AUDIO_BYTES
+          : MAX_LIVE_AUDIO_BYTES;
+      this.trimAudioQueueTo(maxBytes);
+    }
   }
 
   private hasVideoBackpressure(): boolean {
@@ -1182,6 +1305,7 @@ export class CompositorEngine {
         this.framesHeld += 1;
       }
     } else if (!syncGated && this.liveVideoQueue.length > 0) {
+      this.balanceLiveQueues();
       const prevLatest = this.latestFrame;
       this.latestFrame = this.liveVideoQueue.shift()!;
       if (prevLatest && prevLatest !== this.latestFrame) this.recycleVideoBuffer(prevLatest);
@@ -1225,7 +1349,7 @@ export class CompositorEngine {
     if (this.delaySeconds > 0 && !syncGated) {
       const delayMs = this.delaySeconds * 1000;
       while (this.delayedAudio.length > 0 && now - this.delayedAudio[0]!.at >= delayMs) {
-        this.pushAudioBytes(this.delayedAudio.shift()!.data, now);
+        this.pushAudioBytes(this.delayedAudio.shift()!.data);
       }
     }
     const stream = this.sinkAudio;
@@ -1272,9 +1396,11 @@ export class CompositorEngine {
       this.audioUnderruns += 1;
       return this.silenceFrame;
     }
+    if (this.delaySeconds === 0) {
+      this.balanceLiveQueues();
+    }
     if (this.audioQueueBytes < COMPOSITOR_AUDIO_FRAME_BYTES) {
       this.audioUnderruns += 1;
-      this.prerollAudioOffsetBytes = 0;
       if (this.audioQueueBytes === 0) return this.silenceFrame;
       // Drain partial tail padded with silence
       const out = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
@@ -1313,9 +1439,6 @@ export class CompositorEngine {
         }
       }
       this.audioQueueBytes -= COMPOSITOR_AUDIO_FRAME_BYTES;
-    }
-    if (this.audioQueueBytes <= MAX_LIVE_AUDIO_BYTES) {
-      this.prerollAudioOffsetBytes = 0;
     }
     return out;
   }

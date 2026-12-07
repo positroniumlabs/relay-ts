@@ -539,4 +539,135 @@ describe('CompositorEngine', () => {
       await compositor.stop();
     }
   });
+
+  it('aligns video and audio head timestamps on streamer switch when audio arrives 1.2s before video burst', async () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 20,
+      logger,
+      autoTick: false,
+    });
+    await compositor.start();
+    try {
+      const videoOut: Buffer[] = [];
+      const audioOut: Buffer[] = [];
+      const vs = new PassThrough();
+      const as = new PassThrough();
+      vs.on('data', (c: Buffer) => videoOut.push(c));
+      as.on('data', (c: Buffer) => audioOut.push(c));
+      compositor.attachSink(vs, as);
+
+      // Streamer A sends 1 frame + 1 chunk, then disconnects
+      const aSock1 = createConnection(compositor.audioPort, '127.0.0.1');
+      const vSock1 = createConnection(compositor.videoPort, '127.0.0.1');
+      await Promise.all([
+        new Promise<void>((r) => aSock1.once('connect', () => r())),
+        new Promise<void>((r) => vSock1.once('connect', () => r())),
+      ]);
+      vSock1.write(Buffer.alloc(24, 1));
+      aSock1.write(Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 1));
+      await new Promise((r) => setTimeout(r, 30));
+      compositor.tickVideo();
+      compositor.tickAudio();
+      vSock1.destroy();
+      aSock1.destroy();
+      await new Promise((r) => setTimeout(r, 30));
+
+      // Streamer B connects: audio bursts 1.5s (75 x 20ms chunks, each tagged with chunk index % 200)
+      const aSock2 = createConnection(compositor.audioPort, '127.0.0.1');
+      const vSock2 = createConnection(compositor.videoPort, '127.0.0.1');
+      await Promise.all([
+        new Promise<void>((r) => aSock2.once('connect', () => r())),
+        new Promise<void>((r) => vSock2.once('connect', () => r())),
+      ]);
+      for (let i = 0; i < 75; i += 1) {
+        // Chunk i = i*20ms; tag bytes in chunks [0..199] with Math.floor((i*20)/50) (matching 20fps frame index!)
+        aSock2.write(Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, Math.min(250, Math.floor((i * 20) / 50) + 10)));
+      }
+      await new Promise((r) => setTimeout(r, 60));
+
+      // Video IDR arrives later and bursts 24 frames (1.2s = frames 0..23, tagged i + 10)
+      for (let f = 0; f < 24; f += 1) {
+        vSock2.write(Buffer.alloc(24, f + 10));
+      }
+      await new Promise((r) => setTimeout(r, 60));
+
+      const vLenBefore = videoOut.length;
+      const aLenBefore = audioOut.length;
+      compositor.tickVideo();
+      compositor.tickAudio();
+      const vTag = videoOut[vLenBefore]![0]! - 10; // video frame index
+      const aTag = audioOut[aLenBefore]![0]! - 10; // matching frame index for audio chunk
+      // Both video and audio must advance together near frame ~19-20 (skew <= 2 frames = 100ms)
+      expect(vTag).toBeGreaterThanOrEqual(15);
+      expect(Math.abs(vTag - aTag)).toBeLessThanOrEqual(2);
+
+      vSock2.destroy();
+      aSock2.destroy();
+    } finally {
+      await compositor.stop();
+    }
+  });
+
+  it('aligns video and audio head timestamps when video bursts 1.2s before audio arrives', async () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 20,
+      logger,
+      autoTick: false,
+    });
+    await compositor.start();
+    try {
+      const videoOut: Buffer[] = [];
+      const audioOut: Buffer[] = [];
+      const vs = new PassThrough();
+      const as = new PassThrough();
+      vs.on('data', (c: Buffer) => videoOut.push(c));
+      as.on('data', (c: Buffer) => audioOut.push(c));
+      compositor.attachSink(vs, as);
+
+      const vSock = createConnection(compositor.videoPort, '127.0.0.1');
+      const aSock = createConnection(compositor.audioPort, '127.0.0.1');
+      await Promise.all([
+        new Promise<void>((r) => vSock.once('connect', () => r())),
+        new Promise<void>((r) => aSock.once('connect', () => r())),
+      ]);
+
+      // Video arrives first for 24 frames (1.2s)
+      for (let f = 0; f < 24; f += 1) {
+        vSock.write(Buffer.alloc(24, f + 10));
+      }
+      await new Promise((r) => setTimeout(r, 60));
+      compositor.tickVideo();
+      compositor.tickAudio();
+
+      // Audio arrives late with 60 chunks (1.2s)
+      for (let i = 0; i < 60; i += 1) {
+        aSock.write(Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, Math.min(250, Math.floor((i * 20) / 50) + 10)));
+      }
+      await new Promise((r) => setTimeout(r, 60));
+
+      const vLenBefore = videoOut.length;
+      const aLenBefore = audioOut.length;
+      compositor.tickVideo();
+      compositor.tickAudio();
+      const vTag = videoOut[vLenBefore]![0]! - 10;
+      const aTag = audioOut[aLenBefore]![0]! - 10;
+      expect(vTag).toBeGreaterThanOrEqual(15);
+      expect(Math.abs(vTag - aTag)).toBeLessThanOrEqual(2);
+
+      vSock.destroy();
+      aSock.destroy();
+    } finally {
+      await compositor.stop();
+    }
+  });
 });
