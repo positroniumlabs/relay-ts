@@ -23,6 +23,7 @@ const ColorSchema = z
   .string()
   .regex(/^(#?[0-9a-fA-F]{6}(@[0-9.]+)?|[a-zA-Z]+(@[0-9.]+)?)$/, 'Ungültige Farbe');
 
+/** @deprecated Visual chat fields migrated to Ebenen Pro (`kind: 'chat'`, HUD layers). Connection settings remain active. */
 export const ChatOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   engine: z.enum(['canvas', 'drawtext']).default('canvas'),
@@ -86,6 +87,7 @@ export const ChatOverlaySchema = z.object({
   delay: z.number().min(0).max(300).default(0),
 });
 
+/** @deprecated Migrated to Ebenen Pro (`legacy-clock`, `kind: 'text'`). */
 export const ClockOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   position: PositionSchema.default('top-right'),
@@ -99,6 +101,7 @@ export const ClockOverlaySchema = z.object({
   offset_y: z.number().int().min(-1080).max(1080).default(0),
 });
 
+/** @deprecated Migrated to Ebenen Pro (`legacy-text`, `kind: 'text' | 'ticker'`). */
 export const TextOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   position: PositionSchema.default('top-left'),
@@ -114,6 +117,7 @@ export const TextOverlaySchema = z.object({
   offset_y: z.number().int().min(-1080).max(1080).default(0),
 });
 
+/** @deprecated Migrated to Ebenen Pro (`legacy-logo`, `kind: 'media'`). */
 export const LogoOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   position: PositionSchema.default('top-left'),
@@ -124,6 +128,7 @@ export const LogoOverlaySchema = z.object({
   offset_y: z.number().int().min(-1080).max(1080).default(0),
 });
 
+/** @deprecated Migrated to Ebenen Pro (`legacy-version`, `kind: 'text'`). */
 export const VersionOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   position: PositionSchema.default('bottom-right'),
@@ -152,6 +157,7 @@ export const CrtOverlaySchema = z.object({
   osd: z.boolean().default(true),
 });
 
+/** @deprecated Migrated to Ebenen Pro (`legacy-gift-alerts`, `kind: 'gift_alerts'`). */
 export const GiftAlertOverlaySchema = z.object({
   enabled: z.boolean().default(false),
   min_coins: z.number().int().min(1).max(1_000_000).default(1),
@@ -187,6 +193,8 @@ export const OverlayLayerKindSchema = z.enum([
   'earnings_hud',
   'music_hud',
   'queue_hud',
+  'chat',
+  'gift_alerts',
 ]);
 
 export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
@@ -295,6 +303,19 @@ export const OverlayLayerSchema = z.object({
   show_percent: z.boolean().default(true),
   show_goal_bar: z.boolean().default(false),
   queue_max_entries: z.number().int().min(1).max(10).default(5),
+  chat_style: z.enum(['bubbles', 'panel', 'minimal']).default('bubbles'),
+  chat_max_lines: z.number().int().min(1).max(30).default(8),
+  chat_show_timestamps: z.boolean().default(false),
+  chat_show_tiers: z.boolean().default(true),
+  chat_show_stats: z.boolean().default(false),
+  chat_name_colors: z.boolean().default(true),
+  gift_min_coins: z.number().int().min(1).max(1_000_000).default(1),
+  gift_duration_ms: z.number().int().min(1000).max(30_000).default(4500),
+  gift_combo_window_ms: z.number().int().min(0).max(15_000).default(3000),
+  gift_show_icon: z.boolean().default(true),
+  gift_match_all_streamers: z.boolean().default(false),
+  gift_soundboard_sound_id: z.string().max(64).default(''),
+  gift_animation: z.enum(['fade', 'slide_up', 'scale']).default('slide_up'),
   countdown_mode: OverlayLayerCountdownModeSchema.default('duration'),
   countdown_seconds: z.number().int().min(0).max(86400).default(300),
   countdown_started_at: z.string().max(64).default(''),

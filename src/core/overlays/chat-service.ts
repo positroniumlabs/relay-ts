@@ -73,7 +73,10 @@ export class ChatService {
   }
 
   start(): void {
-    if (!this.config.enabled) return;
+    const hasProChat = (this.options.settings.overlays.layers ?? []).some(
+      (layer) => layer.enabled && layer.kind === 'chat',
+    );
+    if (!this.config.enabled && !hasProChat) return;
 
     this.stopped = false;
 

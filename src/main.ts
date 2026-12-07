@@ -324,7 +324,11 @@ async function main(): Promise<void> {
               earnings_period: current.earnings.period,
               earnings_view: current.earnings.view,
               youtube_auto_transition: current.youtube.auto_transition,
-              overlay_chat: current.overlays.chat.enabled,
+              overlay_chat: Boolean(
+                current.overlays.layers?.find(
+                  (l) => l.id === LEGACY_LAYER_IDS.chat || (l.kind === 'chat' && l.enabled),
+                )?.enabled ?? current.overlays.chat.enabled,
+              ),
               overlay_clock: Boolean(
                 current.overlays.layers?.find((l) => l.id === LEGACY_LAYER_IDS.clock)?.enabled ??
                   current.overlays.clock.enabled,
@@ -388,24 +392,27 @@ async function main(): Promise<void> {
           toggleOverlay: async (key) => {
             const current = settingsService.get();
             const overlays = structuredClone(current.overlays);
-            if (key === 'chat') {
-              overlays.chat.enabled = !overlays.chat.enabled;
+            const targetId =
+              key === 'chat'
+                ? LEGACY_LAYER_IDS.chat
+                : key === 'clock'
+                  ? LEGACY_LAYER_IDS.clock
+                  : LEGACY_LAYER_IDS.text;
+            overlays.layers ??= [];
+            const existing =
+              overlays.layers.find((l) => l.id === targetId) ??
+              (key === 'chat' ? overlays.layers.find((l) => l.kind === 'chat') : undefined);
+            if (existing) {
+              existing.enabled = !existing.enabled;
+              overlays[key].enabled = false;
             } else {
-              const targetId = key === 'clock' ? LEGACY_LAYER_IDS.clock : LEGACY_LAYER_IDS.text;
-              overlays.layers ??= [];
-              const existing = overlays.layers.find((l) => l.id === targetId);
-              if (existing) {
-                existing.enabled = !existing.enabled;
-                overlays[key].enabled = false;
-              } else {
-                const wasEnabled = overlays[key].enabled;
-                overlays[key].enabled = !wasEnabled;
-                if (overlays[key].enabled) {
-                  migrateLegacyOverlaysToLayers({
-                    overlays,
-                    resolution: current.video.resolution,
-                  });
-                }
+              const wasEnabled = overlays[key].enabled;
+              overlays[key].enabled = !wasEnabled;
+              if (overlays[key].enabled) {
+                migrateLegacyOverlaysToLayers({
+                  overlays,
+                  resolution: current.video.resolution,
+                });
               }
             }
             const { previous, next } = settingsService.update({ overlays });

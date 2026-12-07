@@ -1,37 +1,12 @@
 import type { OverlayPosition } from '@/src/api/types';
 
 export type { OverlayPosition };
-export type Section =
-  | 'video'
-  | 'layers'
-  | 'chat'
-  | 'crt'
-  | 'gift_alerts';
+export type Section = 'layers' | 'video';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
 
-export interface OverlayGeometry {
-  position: OverlayPosition;
-  font_size: number;
-  offset_x: number;
-  offset_y: number;
-  margin: number;
-  width?: number;
-  height?: number;
-}
-
-export interface StudioPreviewItem {
-  section: Section;
-  label: string;
-  style: Record<string, string>;
-  geometry: OverlayGeometry;
-}
-
 export const SECTIONS: { id: Section; label: string }[] = [
-  { id: 'video', label: 'Video' },
   { id: 'layers', label: 'Ebenen Pro' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'crt', label: 'CRT Nachtsicht' },
-  { id: 'gift_alerts', label: 'Gift Alerts' },
+  { id: 'video', label: 'Video & CRT' },
 ];
 
 export const PREVIEW_ASPECTS: { value: PreviewAspect; label: string }[] = [

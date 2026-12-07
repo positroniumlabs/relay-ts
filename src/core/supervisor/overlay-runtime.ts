@@ -530,7 +530,14 @@ export class OverlayRuntime {
   }
 
   previewPng(sample = false): Buffer {
-    return (this.chatEngine ?? this.getPreviewEngine()).previewPng(sample);
+    if (this.chatEngine) return this.chatEngine.previewPng(sample);
+    const hasProChat = (this.settings.overlays.layers ?? []).some(
+      (layer) => layer.enabled && layer.kind === 'chat',
+    );
+    if (hasProChat && !this.settings.overlays.chat.enabled) {
+      return this.studioPreviewPng(this.settings.overlays, sample, 720, this.currentMessages);
+    }
+    return this.getPreviewEngine().previewPng(sample);
   }
 
   private resolveStudioMediaImages(overlays: Settings['overlays']): Map<string, Image> {
@@ -696,8 +703,11 @@ export class OverlayRuntime {
 
   chatStatus(): StatusSnapshot['chat'] {
     const chat = this.settings.overlays.chat;
+    const hasProChat = (this.settings.overlays.layers ?? []).some(
+      (layer) => layer.enabled && layer.kind === 'chat',
+    );
     return {
-      enabled: Boolean(chat?.enabled),
+      enabled: Boolean(chat?.enabled || hasProChat),
       engine: chat?.engine ?? null,
       messages: this.currentMessages.length,
       last_message_at: isoOrNull(this.lastMessageAt),

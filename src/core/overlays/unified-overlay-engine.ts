@@ -8,6 +8,7 @@ import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
 import {
   ChatOverlayEngine,
+  SAMPLE_MESSAGES,
   type ChatEarningsCard,
   type ChatPanelSpec,
   type ChatQueueInput,
@@ -41,7 +42,11 @@ import {
   type LayerStreamTelemetry,
   type VideoRect,
 } from './layer-renderer.js';
-import { drawGiftAlertCard, GiftAlertQueue } from './gift-alert-renderer.js';
+import {
+  drawGiftAlertCard,
+  GiftAlertQueue,
+  resolveEffectiveGiftAlertConfig,
+} from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 
 export interface UnifiedOverlayEngineOptions {
@@ -227,7 +232,7 @@ export class UnifiedOverlayEngine {
     } else {
       this.chatEngine.updateConfig(settings, overlays);
     }
-    if (!overlays.gift_alerts?.enabled) {
+    if (!resolveEffectiveGiftAlertConfig(overlays)) {
       this.giftAlerts.clear();
     }
     this.dirty = true;
@@ -273,6 +278,17 @@ export class UnifiedOverlayEngine {
 
   previewPng(sample = false): Buffer {
     if (this.chatEngine) return this.chatEngine.previewPng(sample);
+    if (sample && this.messages.length === 0) {
+      const prevMessages = this.messages;
+      this.messages = [...SAMPLE_MESSAGES];
+      this.dirty = true;
+      this.renderFrame();
+      this.messages = prevMessages;
+      this.dirty = true;
+      return this.canvas.toBuffer('image/png');
+    }
+    this.dirty = true;
+    this.renderFrame();
     return this.canvas.toBuffer('image/png');
   }
 
@@ -402,6 +418,9 @@ export class UnifiedOverlayEngine {
       telemetry: this.getTelemetry?.() ?? null,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       videoLayout: this.settings.video.layout,
+      chatMessages: this.messages,
+      activeGiftAlert: this.giftAlerts.getActive(),
+      resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
       pinnedMedia: (this.mediaStore?.list() ?? [])
         .filter((entry) => entry.mode === 'pinned' && entry.visible)
         .map((entry) => ({
@@ -537,7 +556,7 @@ export class UnifiedOverlayEngine {
       coins: event.coins,
     };
     this.dirty = true;
-    const cfg = this.overlays.gift_alerts;
+    const cfg = resolveEffectiveGiftAlertConfig(this.overlays);
     if (!cfg) return false;
     const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);
     if (!accepted) return false;
@@ -718,7 +737,8 @@ export class UnifiedOverlayEngine {
 
   renderFrame(nowMs = Date.now()): Buffer {
     this.advanceTriggerState(nowMs);
-    if (this.overlays.gift_alerts && this.giftAlerts.advance(nowMs, this.overlays.gift_alerts)) {
+    const effectiveGiftCfg = resolveEffectiveGiftAlertConfig(this.overlays);
+    if (effectiveGiftCfg && this.giftAlerts.advance(nowMs, effectiveGiftCfg)) {
       this.dirty = true;
     }
     const secondBucket = Math.floor(nowMs / 1000);

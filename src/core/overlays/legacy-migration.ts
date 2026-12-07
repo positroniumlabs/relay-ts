@@ -4,6 +4,7 @@ import {
   type Settings,
 } from '../config/schema.js';
 import type { OverlayPosition } from './drawtext.js';
+import { DEFAULT_GIFT_ALERT_TEMPLATE } from './gift-alert-renderer.js';
 import { BUILTIN_LOGO_MEDIA_ID } from './layer-renderer.js';
 import { parseResolutionSize } from './resolution-scale.js';
 
@@ -17,6 +18,8 @@ export const LEGACY_LAYER_IDS = {
   earningsHud: 'legacy-earnings-hud',
   music: 'legacy-music',
   queue: 'legacy-queue',
+  chat: 'legacy-chat',
+  giftAlerts: 'legacy-gift-alerts',
 } as const;
 
 export interface LegacyMigrationInput {
@@ -586,6 +589,132 @@ export function migrateLegacyOverlaysToLayers(
       chat.queue_enabled = false;
       changed = true;
     }
+
+    if (!isBroadcast || chat.chat_monitor_enabled !== false) {
+      if (!existingIds.has(LEGACY_LAYER_IDS.chat)) {
+        const panelMargin = isBroadcast ? margin : Math.max(16, Math.round(resW * 0.03));
+        const isLandscape = resW >= resH;
+        const centerFeedW = isLandscape ? Math.round((resH * 9) / 16) : resW;
+        const autoW = isBroadcast
+          ? isLandscape
+            ? Math.max(220, Math.floor((resW - centerFeedW) / 2) - panelMargin * 2)
+            : Math.round(resW * 0.62)
+          : Math.round(resW * (isLandscape ? 0.6 : 0.92));
+        const boxW = Math.max(
+          200,
+          Math.min(resW - panelMargin * 2, chat.panel_width > 0 ? chat.panel_width : autoW),
+        );
+        const fontSize = clamp(chat.font_size || 22, 8, 96);
+        const lineH = Math.round(fontSize * 1.55);
+        const nameLineH = Math.round(fontSize * 0.82 * 1.3);
+        const autoH = isBroadcast
+          ? Math.round(resH * 0.44)
+          : chat.max_lines * (32 + nameLineH + lineH * 2) + 32;
+        const boxH =
+          chat.panel_height > 0
+            ? Math.max(80, Math.min(resH - panelMargin * 2, chat.panel_height))
+            : Math.min(resH - panelMargin * 2, Math.max(120, autoH));
+        const bounds = computeAnchoredBoxPercent({
+          resW,
+          resH,
+          position: chat.position,
+          margin: panelMargin,
+          offsetX: chat.offset_x,
+          offsetY: chat.offset_y,
+          boxW,
+          boxH,
+        });
+        const layer = OverlayLayerSchema.parse({
+          id: LEGACY_LAYER_IDS.chat,
+          name: 'Live-Chat',
+          kind: 'chat',
+          enabled: true,
+          visible_when: 'always',
+          z_index: 35,
+          ...bounds,
+          opacity: clamp(chat.bubble_opacity ?? 1, 0, 1),
+          chat_style: chat.style,
+          chat_max_lines: clamp(chat.max_lines || 8, 1, 30),
+          chat_show_timestamps: Boolean(chat.show_timestamps),
+          chat_show_tiers: Boolean(chat.show_badges && chat.show_tiers),
+          chat_show_stats: Boolean(chat.show_stats),
+          chat_name_colors: chat.name_colors !== false,
+          style: {
+            bg_color: chat.box_color || 'black@0.45',
+            border_color: 'rgba(255,255,255,0.12)',
+            border_width: 0,
+            border_radius: chat.style === 'panel' ? 12 : 10,
+            text_color: chat.font_color || '#ffffff',
+            font_size: fontSize,
+            padding: 12,
+          },
+          animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+        });
+        addLayerIfSlotFree(layers, layer, migratedIds);
+        existingIds.add(layer.id);
+      }
+      chat.chat_monitor_enabled = false;
+    }
+
+    chat.enabled = false;
+    changed = true;
+  }
+
+  const ga = overlays.gift_alerts;
+  if (ga?.enabled) {
+    if (!existingIds.has(LEGACY_LAYER_IDS.giftAlerts)) {
+      const fontSize = clamp(ga.font_size || 22, 10, 72);
+      const kickerSize = Math.max(10, Math.round(fontSize * 0.58));
+      const padY = Math.max(10, Math.round(fontSize * 0.52));
+      const iconSize = ga.show_icon ? Math.round(fontSize * 1.95) : 0;
+      const textAreaH = Math.round(kickerSize * 1.3 + fontSize * 1.32 + 4);
+      const boxH = padY * 2 + Math.max(iconSize, textAreaH);
+      const boxW = Math.max(200, Math.min(Math.max(200, resW - ga.margin * 2), ga.width));
+      const bounds = computeAnchoredBoxPercent({
+        resW,
+        resH,
+        position: ga.position,
+        margin: ga.margin,
+        offsetX: ga.offset_x,
+        offsetY: ga.offset_y,
+        boxW,
+        boxH,
+      });
+      const layer = OverlayLayerSchema.parse({
+        id: LEGACY_LAYER_IDS.giftAlerts,
+        name: 'Gift-Alerts',
+        kind: 'gift_alerts',
+        enabled: true,
+        visible_when: 'always',
+        z_index: 60,
+        ...bounds,
+        opacity: 1,
+        text: ga.template || DEFAULT_GIFT_ALERT_TEMPLATE,
+        gift_min_coins: clamp(ga.min_coins || 1, 1, 1_000_000),
+        gift_duration_ms: clamp(ga.duration_ms || 4500, 1000, 30_000),
+        gift_combo_window_ms: clamp(ga.combo_window_ms ?? 3000, 0, 15_000),
+        gift_show_icon: Boolean(ga.show_icon),
+        gift_match_all_streamers: Boolean(ga.match_all_streamers),
+        gift_soundboard_sound_id: ga.soundboard_sound_id || '',
+        gift_animation: ga.animation || 'slide_up',
+        style: {
+          bg_color: ga.bg_color,
+          border_color: ga.border_color,
+          border_width: 1.5,
+          border_radius: 12,
+          glow_color: ga.glow_color,
+          accent_color: ga.accent_color,
+          text_color: ga.text_color,
+          font_size: fontSize,
+          padding: Math.max(10, Math.round(fontSize * 0.65)),
+        },
+        animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+      });
+      addLayerIfSlotFree(layers, layer, migratedIds);
+      existingIds.add(layer.id);
+    }
+    ga.enabled = false;
+    changed = true;
   }
 
   return { changed, migratedIds };

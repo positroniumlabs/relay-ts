@@ -22,6 +22,7 @@ import { OnlineMonitor } from '../online/monitor.js';
 import { resolveStreamerSession } from '../account/tiktok-session.js';
 import { EarningsHistoryStore } from '../earnings/history.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
+import { resolveEffectiveGiftAlertConfig } from '../overlays/gift-alert-renderer.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { OverlayRuntime } from './overlay-runtime.js';
 import { ScreenPlaybackController } from './screen-controller.js';
@@ -421,7 +422,8 @@ export async function createSupervisorSubsystems(
       overlayRuntimeRef?.updateEarnings(snapshot);
       host.deps.bus.emit({ type: 'earnings', data: snapshot });
     },
-    giftMatchAll: () => Boolean(host.settings.overlays.gift_alerts?.match_all_streamers),
+    giftMatchAll: () =>
+      Boolean(resolveEffectiveGiftAlertConfig(host.settings.overlays)?.match_all_streamers),
     onGiftAlert: (event) => {
       host.triggerGiftAlert(event);
     },

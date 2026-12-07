@@ -169,7 +169,9 @@ export type OverlayLayerKind =
   | 'status_hud'
   | 'earnings_hud'
   | 'music_hud'
-  | 'queue_hud';
+  | 'queue_hud'
+  | 'chat'
+  | 'gift_alerts';
 export type OverlayLayerMediaFit = 'contain' | 'cover' | 'fill';
 export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
@@ -260,6 +262,19 @@ export interface OverlayLayer {
   show_percent: boolean;
   show_goal_bar?: boolean;
   queue_max_entries?: number;
+  chat_style?: 'bubbles' | 'panel' | 'minimal';
+  chat_max_lines?: number;
+  chat_show_timestamps?: boolean;
+  chat_show_tiers?: boolean;
+  chat_show_stats?: boolean;
+  chat_name_colors?: boolean;
+  gift_min_coins?: number;
+  gift_duration_ms?: number;
+  gift_combo_window_ms?: number;
+  gift_show_icon?: boolean;
+  gift_match_all_streamers?: boolean;
+  gift_soundboard_sound_id?: string;
+  gift_animation?: 'fade' | 'slide_up' | 'scale';
   countdown_mode: OverlayLayerCountdownMode;
   countdown_seconds: number;
   countdown_started_at: string;

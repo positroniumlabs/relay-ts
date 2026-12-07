@@ -13,6 +13,7 @@ import type {
 import type { Section } from '@/src/overlay-studio';
 
 interface CoreModuleRow {
+  id: 'video' | 'crt';
   section: Section;
   label: string;
   tag: string;
@@ -32,6 +33,8 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   earnings_hud: 'Einnahmen',
   music_hud: 'Musik',
   queue_hud: 'Queue',
+  chat: 'Chat',
+  gift_alerts: 'Gift-Alerts',
 };
 
 const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
@@ -72,46 +75,31 @@ const emit = defineEmits<{
   (e: 'duplicate', id: string): void;
   (e: 'remove', id: string): void;
   (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
-  (e: 'toggleCoreModule', section: Section): void;
+  (e: 'toggleCoreModule', module: 'video' | 'crt'): void;
 }>();
 
 const orderedProLayers = computed(() =>
   [...(props.draft.layers ?? [])].sort((a, b) => b.z_index - a.z_index),
 );
 
-const coreModules = computed<CoreModuleRow[]>(() => {
-  const c = props.draft.chat;
-  return [
-    {
-      section: 'video',
-      label: 'Video-Layout',
-      tag: props.videoLayout?.enabled ? `${props.videoLayout.scale}%` : 'Vollbild',
-      enabled: Boolean(props.videoLayout?.enabled),
-      canToggle: Boolean(props.videoLayout),
-    },
-    {
-      section: 'chat',
-      label: 'Chat-Panel',
-      tag: c.layout_mode ?? 'standard',
-      enabled: Boolean(c.enabled),
-      canToggle: true,
-    },
-    {
-      section: 'crt',
-      label: 'CRT Nachtsicht',
-      tag: props.draft.crt?.preset ?? 'nvg_green',
-      enabled: Boolean(props.draft.crt?.enabled),
-      canToggle: Boolean(props.draft.crt),
-    },
-    {
-      section: 'gift_alerts',
-      label: 'Gift Alerts',
-      tag: `ab ${props.draft.gift_alerts?.min_coins ?? 1} Coins`,
-      enabled: Boolean(props.draft.gift_alerts?.enabled),
-      canToggle: Boolean(props.draft.gift_alerts),
-    },
-  ];
-});
+const coreModules = computed<CoreModuleRow[]>(() => [
+  {
+    id: 'video',
+    section: 'video',
+    label: 'Video-Layout',
+    tag: props.videoLayout?.enabled ? `${props.videoLayout.scale}%` : 'Vollbild',
+    enabled: Boolean(props.videoLayout?.enabled),
+    canToggle: Boolean(props.videoLayout),
+  },
+  {
+    id: 'crt',
+    section: 'video',
+    label: 'CRT Nachtsicht',
+    tag: props.draft.crt?.preset ?? 'nvg_green',
+    enabled: Boolean(props.draft.crt?.enabled),
+    canToggle: Boolean(props.draft.crt),
+  },
+]);
 
 function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
   emit('selectLayer', layer.id, event.shiftKey);
@@ -164,6 +152,12 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'queue_hud'); $emit('selectSection', 'layers')">
           + Queue
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'chat'); $emit('selectSection', 'layers')">
+          + Chat
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'gift_alerts'); $emit('selectSection', 'layers')">
+          + Gift-Alerts
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'clock'); $emit('selectSection', 'layers')">
           + Uhr
@@ -234,7 +228,7 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
       <div class="studio-core-chips" role="list" aria-label="Basis-Module">
         <div
           v-for="mod in coreModules"
-          :key="mod.section"
+          :key="mod.id"
           role="listitem"
           class="studio-core-pill"
           :class="{ 'is-active': activeSection === mod.section, 'is-enabled': mod.enabled }"
@@ -245,7 +239,7 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
             type="button"
             class="studio-core-eye"
             :title="mod.enabled ? `${mod.label} ausblenden` : `${mod.label} einblenden`"
-            @click.stop="$emit('toggleCoreModule', mod.section)"
+            @click.stop="$emit('toggleCoreModule', mod.id)"
           >
             {{ mod.enabled ? '●' : '○' }}
           </button>

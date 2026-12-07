@@ -2,7 +2,21 @@ import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi
 import { VERSION } from '../../version.js';
 import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
-import { buildQueueWindow, type ChatEarningsCard, type ChatQueueInput } from './chat-engine.js';
+import {
+  buildQueueWindow,
+  computeChatStatsLabel,
+  renderStandardChatPanel,
+  SAMPLE_MESSAGES,
+  type ChatEarningsCard,
+  type ChatQueueInput,
+} from './chat-engine.js';
+import type { ChatMessage } from './chat-service.js';
+import {
+  createSampleGiftAlert,
+  DEFAULT_GIFT_ALERT_TEMPLATE,
+  drawGiftAlertCard,
+  type ActiveGiftAlert,
+} from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { VideoRect } from './layer-bounds.js';
 import {
@@ -133,6 +147,12 @@ export interface LayerRenderContext {
   videoAspect?: string;
   /** Pinned media items rendered inside a unified `kind: 'media'` container layer. */
   pinnedMedia?: readonly PinnedMediaItem[];
+  /** Live chat messages for `chat` Pro layers. */
+  chatMessages?: readonly ChatMessage[];
+  /** Currently active gift alert for `gift_alerts` Pro layers. */
+  activeGiftAlert?: ActiveGiftAlert | null;
+  /** Icon resolver for active gift alert cards. */
+  resolveGiftIcon?: (url: string) => Image | null;
   /** Static image lookup for `media` layers (used in Studio preview). */
   mediaImages?: Map<string, Canvas | Image>;
   /** Frame resolver for static & animated `media` layers (used in live render loop). */
@@ -283,6 +303,11 @@ function stateLabel(ctx: LayerRenderContext): string {
 
 export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): boolean {
   if (!layer.enabled) return false;
+  if (layer.kind === 'gift_alerts' && !ctx.forceVisibleInStudio) {
+    const active = ctx.activeGiftAlert;
+    if (!active) return false;
+    if (!active.event.is_test && active.event.coins < layer.gift_min_coins) return false;
+  }
   if (ctx.forceVisibleInStudio) return true;
   switch (layer.visible_when) {
     case 'always':
@@ -1587,6 +1612,94 @@ function drawQueueHud(
   ctx.restore();
 }
 
+function resolveChatMessagesForLayer(
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+): readonly ChatMessage[] {
+  const incoming = ctx.chatMessages ?? [];
+  if (incoming.length > 0) return incoming.slice(-Math.max(1, layer.chat_max_lines));
+  if (ctx.sample || ctx.forceVisibleInStudio) {
+    return SAMPLE_MESSAGES.slice(-Math.max(1, layer.chat_max_lines));
+  }
+  return [];
+}
+
+function drawChatLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  messages: readonly ChatMessage[],
+  statsLabel: string | null,
+): void {
+  renderStandardChatPanel(ctx, w, h, messages, {
+    style: layer.chat_style,
+    fontSize: Math.max(10, layer.style.font_size),
+    fontColor: layer.style.text_color,
+    boxColor: layer.style.bg_color,
+    bubbleOpacity: 1,
+    maxLines: layer.chat_max_lines,
+    showTimestamps: layer.chat_show_timestamps,
+    showTiers: layer.chat_show_tiers,
+    showStats: layer.chat_show_stats,
+    nameColors: layer.chat_name_colors,
+    padding: Math.max(4, Math.min(24, layer.style.padding || 12)),
+    borderRadius: layer.style.border_radius,
+    borderColor: layer.style.border_color,
+    borderWidth: layer.style.border_width,
+    statsLabel,
+  });
+}
+
+function drawGiftAlertLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  ctxData: LayerRenderContext,
+  active: ActiveGiftAlert,
+): void {
+  const iconUrl = active.event.gift_icon_url;
+  drawGiftAlertCard(ctx, {
+    width: ctxData.width,
+    height: ctxData.height,
+    nowMs: ctxData.nowMs,
+    icon: iconUrl ? (ctxData.resolveGiftIcon?.(iconUrl) ?? null) : null,
+    sample: Boolean(ctxData.forceVisibleInStudio && !ctxData.activeGiftAlert),
+    active,
+    rect: {
+      x: 0,
+      y: 0,
+      width: w,
+      height: h,
+      radius: layer.style.border_radius,
+      padding: layer.style.padding,
+    },
+    config: {
+      enabled: true,
+      min_coins: layer.gift_min_coins,
+      duration_ms: layer.gift_duration_ms,
+      combo_window_ms: layer.gift_combo_window_ms,
+      position: 'top-right',
+      offset_x: 0,
+      offset_y: 0,
+      width: w,
+      font_size: layer.style.font_size,
+      margin: 0,
+      bg_color: layer.style.bg_color,
+      border_color: layer.style.border_color,
+      accent_color: layer.style.accent_color,
+      text_color: layer.style.text_color,
+      glow_color: layer.style.glow_color,
+      show_icon: layer.gift_show_icon,
+      match_all_streamers: layer.gift_match_all_streamers,
+      animation: layer.gift_animation,
+      template: layer.text.trim() || DEFAULT_GIFT_ALERT_TEMPLATE,
+      soundboard_sound_id: layer.gift_soundboard_sound_id,
+    },
+  });
+}
+
 /**
  * Renders and caches user-defined vector/widget overlay layers (#105).
  * Designed for zero-browser CPU/RAM footprint via per-layer offscreen bitmap caching.
@@ -1621,6 +1734,7 @@ export class MultiLayerRenderer {
     for (const layer of layers) {
       if (!isLayerVisible(layer, ctx)) continue;
       if (layer.kind === 'ticker') return true;
+      if (layer.kind === 'gift_alerts' && ctx.activeGiftAlert) return true;
       if (layer.animation.loop !== 'none') return true;
       const enterStart = this.enterStartedAt.get(layer.id);
       if (
@@ -1733,13 +1847,37 @@ export class MultiLayerRenderer {
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
+      const chatMessages = layer.kind === 'chat' ? resolveChatMessagesForLayer(layer, ctx) : [];
+      const chatStatsLabel =
+        layer.kind === 'chat' && layer.chat_show_stats && chatMessages.length > 0
+          ? computeChatStatsLabel(chatMessages, ctx.nowMs)
+          : null;
+      const activeGiftForLayer =
+        layer.kind === 'gift_alerts'
+          ? (ctx.activeGiftAlert ??
+              (ctx.forceVisibleInStudio
+                ? createSampleGiftAlert({
+                    streamer: ctx.streamer,
+                    nowMs: ctx.nowMs,
+                    durationMs: layer.gift_duration_ms,
+                  })
+                : null))
+          : null;
+      const chatKey =
+        layer.kind === 'chat'
+          ? `${layer.chat_style}:${layer.chat_max_lines}:${layer.chat_show_timestamps}:${layer.chat_show_tiers}:${layer.chat_show_stats}:${layer.chat_name_colors}:${chatStatsLabel ?? ''}:${chatMessages.map((m) => `${m.id}:${m.text}`).join('|')}`
+          : '';
+      const giftKey =
+        layer.kind === 'gift_alerts' && activeGiftForLayer
+          ? `${activeGiftForLayer.event.id}:${activeGiftForLayer.event.count}:${activeGiftForLayer.event.coins}:${layer.gift_show_icon}:${layer.text}`
+          : '';
       const hudKey =
         statusData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
         (queueHudData
           ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
-          : '');
+          : chatKey || giftKey);
       let mediaFrame: LayerMediaFrame | null = null;
       if (layer.kind === 'media' && layer.media_id) {
         mediaFrame = ctx.resolveMediaFrame?.(layer.media_id, w, h, ctx.nowMs) ?? null;
@@ -1760,16 +1898,19 @@ export class MultiLayerRenderer {
 
       const isVideoFrame = layer.kind === 'video_frame';
       const bleed =
-        isVideoFrame && (layer.style.glow_color.trim() || layer.frame_style === 'neon_pulse')
+        (isVideoFrame && (layer.style.glow_color.trim() || layer.frame_style === 'neon_pulse')) ||
+        layer.kind === 'gift_alerts'
           ? 28
           : 0;
       const canvasW = w + bleed * 2;
       const canvasH = h + bleed * 2;
 
-      const isDynamicTicker = layer.kind === 'ticker';
+      const isDynamicLayer =
+        layer.kind === 'ticker' ||
+        (layer.kind === 'gift_alerts' && Boolean(ctx.activeGiftAlert));
       const glowBucket = Math.round(glowBoost * 12);
-      const isGlowAnimated = !isDynamicTicker && !ctx.forceVisibleInStudio && layer.animation.loop === 'glow';
-      const cacheKey = isDynamicTicker
+      const isGlowAnimated = !isDynamicLayer && !ctx.forceVisibleInStudio && layer.animation.loop === 'glow';
+      const cacheKey = isDynamicLayer
         ? ''
         : JSON.stringify([
             w,
@@ -1822,6 +1963,10 @@ export class MultiLayerRenderer {
 
         if (isVideoFrame) {
           drawVideoFrame(lctx, w, h, layer, mainText, subText, glowBoost);
+        } else if (layer.kind === 'chat') {
+          drawChatLayer(lctx, w, h, layer, chatMessages, chatStatsLabel);
+        } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {
+          drawGiftAlertLayer(lctx, w, h, layer, ctx, activeGiftForLayer);
         } else {
           drawLayerBackground(lctx, w, h, layer, glowBoost);
           if (layer.kind === 'media') {

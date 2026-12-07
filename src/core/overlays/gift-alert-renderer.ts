@@ -1,9 +1,76 @@
 import type { Image, SKRSContext2D } from '@napi-rs/canvas';
-import type { Settings } from '../config/schema.js';
+import type { OverlayLayer, Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { overlayFontFamily, parseColor, rgba, roundedRect } from './canvas-utils.js';
 
 export type GiftAlertConfig = NonNullable<Settings['overlays']['gift_alerts']>;
+export const DEFAULT_GIFT_ALERT_TEMPLATE = '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)';
+
+export function findActiveGiftAlertLayer(overlays: Settings['overlays']): OverlayLayer | undefined {
+  return (overlays.layers ?? []).find((layer) => layer.enabled && layer.kind === 'gift_alerts');
+}
+
+export function resolveEffectiveGiftAlertConfig(
+  overlays: Settings['overlays'],
+): GiftAlertConfig | undefined {
+  const layer = findActiveGiftAlertLayer(overlays);
+  if (layer) {
+    return {
+      enabled: true,
+      min_coins: layer.gift_min_coins,
+      duration_ms: layer.gift_duration_ms,
+      combo_window_ms: layer.gift_combo_window_ms,
+      position: 'top-right',
+      offset_x: 0,
+      offset_y: 0,
+      width: 440,
+      font_size: layer.style.font_size,
+      margin: 0,
+      bg_color: layer.style.bg_color,
+      border_color: layer.style.border_color,
+      accent_color: layer.style.accent_color,
+      text_color: layer.style.text_color,
+      glow_color: layer.style.glow_color,
+      show_icon: layer.gift_show_icon,
+      match_all_streamers: layer.gift_match_all_streamers,
+      animation: layer.gift_animation,
+      template: layer.text.trim() || DEFAULT_GIFT_ALERT_TEMPLATE,
+      soundboard_sound_id: layer.gift_soundboard_sound_id,
+    };
+  }
+  return overlays.gift_alerts?.enabled ? overlays.gift_alerts : undefined;
+}
+
+export function createSampleGiftAlert(options: {
+  streamer?: { name: string; tiktok: string } | null;
+  nowMs?: number;
+  durationMs?: number;
+} = {}): ActiveGiftAlert {
+  const now = options.nowMs ?? Date.now();
+  const durationMs = Math.max(1000, options.durationMs ?? 4500);
+  return {
+    startedAtMs: now - 500,
+    endsAtMs: now + durationMs,
+    lastComboAtMs: now - 500,
+    event: {
+      id: 'studio-sample-gift',
+      streamer_username: options.streamer?.tiktok?.replace(/^@/, '') || 'beispiel',
+      streamer_display_name: options.streamer?.name || 'Beispiel-Streamer',
+      user: 'max_live',
+      display_name: 'Max Live',
+      gift: 'Galaxy',
+      gift_id: 7121,
+      gift_icon_url: null,
+      count: 1,
+      combo_count: 3,
+      diamond_count: 1000,
+      coins: 1000,
+      group_id: null,
+      created_at: new Date(now).toISOString(),
+      is_test: true,
+    },
+  };
+}
 
 export interface ActiveGiftAlert {
   event: GiftAlertEvent;
@@ -218,26 +285,31 @@ export function drawGiftAlertCard(
     nowMs: number;
     icon?: Image | null;
     sample?: boolean;
+    rect?: { x: number; y: number; width: number; height: number; radius?: number; padding?: number };
   },
 ): void {
-  const { width, height, config, active, nowMs, icon, sample } = options;
+  const { width, height, config, active, nowMs, icon, sample, rect } = options;
   if (!config.enabled) return;
 
   const fontSize = Math.max(10, config.font_size);
   const kickerSize = Math.max(10, Math.round(fontSize * 0.58));
-  const cardWidth = Math.max(200, Math.min(Math.max(200, width - config.margin * 2), config.width));
-  const padX = Math.max(14, Math.round(fontSize * 0.72));
-  const padY = Math.max(10, Math.round(fontSize * 0.52));
+  const cardWidth = rect
+    ? Math.max(120, rect.width)
+    : Math.max(200, Math.min(Math.max(200, width - config.margin * 2), config.width));
+  const padX = rect?.padding !== undefined ? Math.max(8, rect.padding) : Math.max(14, Math.round(fontSize * 0.72));
+  const padY = rect?.padding !== undefined ? Math.max(6, Math.round(rect.padding * 0.75)) : Math.max(10, Math.round(fontSize * 0.52));
   const iconSize = config.show_icon ? Math.round(fontSize * 1.95) : 0;
   const gap = config.show_icon ? Math.max(10, Math.round(fontSize * 0.55)) : 0;
   const textAreaHeight = Math.round(kickerSize * 1.3 + fontSize * 1.32 + 4);
-  const cardHeight = padY * 2 + Math.max(iconSize, textAreaHeight);
+  const cardHeight = rect
+    ? Math.max(40, rect.height)
+    : padY * 2 + Math.max(iconSize, textAreaHeight);
 
   const margin = Math.max(0, config.margin);
   const baseX = config.position.endsWith('right') ? width - cardWidth - margin : margin;
   const baseY = config.position.startsWith('top') ? margin : height - cardHeight - margin;
-  const x = baseX + config.offset_x;
-  const y = baseY + config.offset_y;
+  const x = rect ? rect.x : baseX + config.offset_x;
+  const y = rect ? rect.y : baseY + config.offset_y;
 
   let alpha = 1;
   let slideY = 0;
@@ -274,7 +346,7 @@ export function drawGiftAlertCard(
   ctx.scale(scale, scale);
   ctx.translate(-cx, -cy);
 
-  const radius = Math.min(12, Math.round(cardHeight * 0.22));
+  const radius = rect?.radius !== undefined ? rect.radius : Math.min(12, Math.round(cardHeight * 0.22));
   const drawY = y + slideY;
 
   if (glow.a > 0) {

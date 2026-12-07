@@ -21,7 +21,7 @@ import {
 
 export { overlayFontFamily, parseColor } from './canvas-utils.js';
 
-const SAMPLE_MESSAGES: ChatMessage[] = [
+export const SAMPLE_MESSAGES: ChatMessage[] = [
   {
     id: 'sample-1',
     username: 'sophie',
@@ -113,6 +113,205 @@ const SAMPLE_QUEUE: ChatQueueInput = {
   labels: ['Streamer 1', 'Streamer 2', 'Streamer 3', 'Streamer 4', 'Streamer 5'],
   activeIndex: 2,
 };
+
+export interface StandardChatRenderOptions {
+  style: 'bubbles' | 'panel' | 'minimal';
+  fontSize: number;
+  fontColor: string;
+  boxColor: string;
+  bubbleOpacity: number;
+  maxLines: number;
+  showTimestamps: boolean;
+  showTiers: boolean;
+  showStats: boolean;
+  nameColors: boolean;
+  padding?: number;
+  gap?: number;
+  borderRadius?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  bottomReserve?: number;
+  earningsCard?: ChatEarningsCard | null;
+  statsLabel?: string | null;
+}
+
+export function computeChatStatsLabel(messages: readonly ChatMessage[], nowMs = Date.now()): string {
+  const cutoff = nowMs - 10 * 60_000;
+  const recent = messages.filter((message) => {
+    const at = (message.timestamp ?? message.receivedAt).getTime();
+    return Number.isFinite(at) ? at >= cutoff : true;
+  });
+  const counts = new Map<string, number>();
+  for (const message of recent) {
+    const name = message.displayName || message.username || 'Chat';
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const topChatter = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return [
+    `${recent.length} MSG`,
+    `${counts.size} CHATTER`,
+    `${(recent.length / 10).toFixed(1)}/MIN`,
+    ...(topChatter ? [`TOP ${topChatter}`] : []),
+  ]
+    .join(' · ')
+    .toUpperCase();
+}
+
+export function renderStandardChatPanel(
+  ctx: SKRSContext2D,
+  width: number,
+  height: number,
+  messages: readonly ChatMessage[],
+  options: StandardChatRenderOptions,
+): void {
+  const card = options.earningsCard ?? null;
+  const bottomReserve = Math.max(0, options.bottomReserve ?? 0);
+  if (messages.length === 0 && !card) return;
+
+  const padding = Math.max(4, options.padding ?? 12);
+  const gap = options.gap ?? 6;
+  const innerWidth = Math.max(40, width - padding * 2);
+  const nameSize = Math.max(10, Math.round(options.fontSize * 0.82));
+  const textSize = Math.max(10, options.fontSize);
+  const textLineHeight = Math.round(textSize * 1.28);
+  const nameLineHeight = Math.round(nameSize * 1.3);
+  const box = parseColor(options.boxColor, { r: 0, g: 0, b: 0, a: 0.55 });
+  const textColor = rgba(parseColor(options.fontColor, { r: 255, g: 255, b: 255, a: 1 }));
+  const opacity = Math.max(0, Math.min(1, options.bubbleOpacity));
+  const showTiers = options.showTiers;
+  const showTimestamps = options.showTimestamps;
+  const useNameColors = options.nameColors;
+  const style = options.style;
+  const visible = messages.slice(-Math.max(1, options.maxLines));
+  let topLimit = padding;
+
+  if (style === 'panel' && visible.length > 0) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = rgba(box);
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 2;
+    const panelRadius = options.borderRadius ?? 12;
+    roundedRect(ctx, padding, padding, innerWidth, Math.max(24, height - padding * 2), panelRadius);
+    ctx.fill();
+    if (options.borderWidth && options.borderWidth > 0 && options.borderColor) {
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = rgba(parseColor(options.borderColor, { r: 255, g: 255, b: 255, a: 0.25 }));
+      ctx.lineWidth = options.borderWidth;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (options.showStats && visible.length > 0) {
+    const label = options.statsLabel || computeChatStatsLabel(messages);
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillText(label, padding * 2, topLimit + 2, Math.max(20, innerWidth - padding * 2));
+    topLimit += nameLineHeight + 6;
+  }
+
+  if (card) {
+    const symbol = card.currency === 'USD' ? '$' : '€';
+    const netText = card.net !== null ? `${card.net.toFixed(2)} ${symbol}` : '–';
+    const coinsText = card.coins !== null ? `${Math.round(card.coins).toLocaleString('de-DE')} Coins` : '';
+    const hasGoal = Boolean(card.goalAmount && card.goalAmount > 0 && card.net !== null);
+    const cardHeight = hasGoal ? nameLineHeight + textLineHeight + 22 : nameLineHeight + textLineHeight + 12;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.75, opacity);
+    ctx.fillStyle = 'rgba(13, 21, 32, 0.9)';
+    roundedRect(ctx, padding, topLimit, innerWidth, cardHeight, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 211, 153, 0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textBaseline = 'top';
+    ctx.font = `700 ${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
+    ctx.fillStyle = '#38d399';
+    ctx.fillText(
+      `EINNAHMEN · ${card.periodLabel.toUpperCase()}`,
+      padding * 2,
+      topLimit + 7,
+      Math.max(20, innerWidth - padding * 2),
+    );
+
+    ctx.font = `700 ${textSize}px ${overlayFontFamily()}`;
+    ctx.fillStyle = '#ffffff';
+    const summary = coinsText ? `${netText} · ${coinsText}` : netText;
+    ctx.fillText(summary, padding * 2, topLimit + 7 + nameLineHeight, Math.max(20, innerWidth - padding * 2));
+
+    if (hasGoal && card.goalAmount && card.net !== null) {
+      const ratio = Math.max(0, Math.min(1, card.net / card.goalAmount));
+      const barY = topLimit + cardHeight - 8;
+      const barW = Math.max(20, innerWidth - padding * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      roundedRect(ctx, padding * 2, barY, barW, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = '#38d399';
+      if (ratio > 0) {
+        roundedRect(ctx, padding * 2, barY, Math.max(4, barW * ratio), 4, 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    topLimit += cardHeight + gap;
+  }
+
+  let bottom = height - padding - bottomReserve;
+  const bubbleRadius = options.borderRadius ?? 10;
+
+  for (let index = visible.length - 1; index >= 0; index -= 1) {
+    const message = visible[index]!;
+    const name = (message.displayName || message.username || 'Chat').slice(0, 46);
+    const nameLabel = `${name}${showTiers && message.tier ? ` · ${message.tier.toUpperCase()}` : ''}`;
+    const timeLabel = showTimestamps ? formatTime(message) : '';
+    ctx.font = `600 ${nameSize}px ${overlayFontFamily()}`;
+    const timeWidth = timeLabel ? ctx.measureText(timeLabel).width + 8 : 0;
+    ctx.font = `${textSize}px ${overlayFontFamily()}`;
+    const lines = wrapText(ctx, message.text, Math.max(24, innerWidth - padding * 2), 4);
+    const bubbleHeight = padding * 2 + nameLineHeight + lines.length * textLineHeight;
+    if (bottom - bubbleHeight < topLimit) break;
+    const top = bottom - bubbleHeight;
+
+    if (style === 'bubbles') {
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = rgba(box);
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      roundedRect(ctx, padding, top, innerWidth, bubbleHeight, bubbleRadius);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${nameSize}px ${overlayFontFamily()}`;
+    ctx.fillStyle = useNameColors ? nameColor(name) : textColor;
+    ctx.fillText(nameLabel, padding * 2, top + padding, Math.max(20, innerWidth - padding * 4 - timeWidth));
+    if (timeLabel) {
+      ctx.font = `${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.textAlign = 'right';
+      ctx.fillText(timeLabel, width - padding * 2, top + padding + 1);
+      ctx.textAlign = 'left';
+    }
+
+    ctx.font = `${textSize}px ${overlayFontFamily()}`;
+    ctx.fillStyle = textColor;
+    let lineY = top + padding + nameLineHeight;
+    for (const line of lines) {
+      ctx.fillText(line, padding * 2, lineY, Math.max(20, innerWidth - padding * 4));
+      lineY += textLineHeight;
+    }
+    bottom = top - gap;
+  }
+}
 
 export interface ChatPanelSpec {
   width: number;
@@ -669,162 +868,26 @@ export class ChatOverlayEngine {
     const queue = this.queueFor(isPreviewSample);
     if (messages.length === 0 && !card && !(cfg.queue_enabled && queue.labels.length > 0)) return;
 
-    const padding = 12;
-    const gap = 6;
-    const innerWidth = width - padding * 2;
-    const nameSize = Math.max(10, Math.round(cfg.font_size * 0.82));
-    const textSize = cfg.font_size;
-    const textLineHeight = Math.round(textSize * 1.28);
-    const nameLineHeight = Math.round(nameSize * 1.3);
-    const box = parseColor(cfg.box_color, { r: 0, g: 0, b: 0, a: 0.55 });
-    const textColor = rgba(parseColor(cfg.font_color, { r: 255, g: 255, b: 255, a: 1 }));
-    const opacity = Math.max(0, Math.min(1, cfg.bubble_opacity));
-    const showTiers = cfg.show_badges && cfg.show_tiers;
-    const showTimestamps = cfg.show_timestamps;
-    const useNameColors = cfg.name_colors;
-    const style = cfg.style;
-    const visible = messages.slice(-cfg.max_lines);
-    let topLimit = padding;
-
-    if (style === 'panel' && visible.length > 0) {
-      ctx.save();
-      ctx.globalAlpha = opacity;
-      ctx.fillStyle = rgba(box);
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetY = 2;
-      roundedRect(ctx, padding, padding, innerWidth, height - padding * 2, 12);
-      ctx.fill();
-      ctx.restore();
+    if (cfg.show_stats && !this.cachedStatsLabel) {
+      this.cachedStatsLabel = computeChatStatsLabel(messages);
     }
 
-    if (cfg.show_stats && visible.length > 0) {
-      if (!this.cachedStatsLabel) {
-        const cutoff = Date.now() - 10 * 60_000;
-        const recent = messages.filter((message) => {
-          const at = (message.timestamp ?? message.receivedAt).getTime();
-          return Number.isFinite(at) ? at >= cutoff : true;
-        });
-        const counts = new Map<string, number>();
-        for (const message of recent) {
-          const name = message.displayName || message.username || 'Chat';
-          counts.set(name, (counts.get(name) ?? 0) + 1);
-        }
-        const topChatter = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-        this.cachedStatsLabel = [
-          `${recent.length} MSG`,
-          `${counts.size} CHATTER`,
-          `${(recent.length / 10).toFixed(1)}/MIN`,
-          ...(topChatter ? [`TOP ${topChatter}`] : []),
-        ].join(' · ').toUpperCase();
-      }
-      ctx.textBaseline = 'top';
-      ctx.font = `600 ${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
-      ctx.fillStyle = 'rgba(255,255,255,0.72)';
-      ctx.fillText(this.cachedStatsLabel, padding * 2, topLimit + 2, innerWidth - padding * 2);
-      topLimit += nameLineHeight + 6;
-    }
-
-    if (card) {
-      const symbol = card.currency === 'USD' ? '$' : '€';
-      const netText = card.net !== null ? `${card.net.toFixed(2)} ${symbol}` : '–';
-      const coinsText = card.coins !== null ? `${Math.round(card.coins).toLocaleString('de-DE')} Coins` : '';
-      const hasGoal = Boolean(card.goalAmount && card.goalAmount > 0 && card.net !== null);
-      const cardHeight = hasGoal ? nameLineHeight + textLineHeight + 22 : nameLineHeight + textLineHeight + 12;
-
-      ctx.save();
-      ctx.globalAlpha = Math.max(0.75, opacity);
-      ctx.fillStyle = 'rgba(13, 21, 32, 0.9)';
-      roundedRect(ctx, padding, topLimit, innerWidth, cardHeight, 8);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 211, 153, 0.65)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.textBaseline = 'top';
-      ctx.font = `700 ${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
-      ctx.fillStyle = '#38d399';
-      ctx.fillText(
-        `EINNAHMEN · ${card.periodLabel.toUpperCase()}`,
-        padding * 2,
-        topLimit + 7,
-        innerWidth - padding * 2,
-      );
-
-      ctx.font = `700 ${textSize}px ${overlayFontFamily()}`;
-      ctx.fillStyle = '#ffffff';
-      const summary = coinsText ? `${netText} · ${coinsText}` : netText;
-      ctx.fillText(summary, padding * 2, topLimit + 7 + nameLineHeight, innerWidth - padding * 2);
-
-      if (hasGoal && card.goalAmount && card.net !== null) {
-        const ratio = Math.max(0, Math.min(1, card.net / card.goalAmount));
-        const barY = topLimit + cardHeight - 8;
-        const barW = innerWidth - padding * 2;
-        ctx.fillStyle = 'rgba(255,255,255,0.16)';
-        roundedRect(ctx, padding * 2, barY, barW, 4, 2);
-        ctx.fill();
-        ctx.fillStyle = '#38d399';
-        if (ratio > 0) {
-          roundedRect(ctx, padding * 2, barY, Math.max(4, barW * ratio), 4, 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-      topLimit += cardHeight + gap;
-    }
-
-    // Keep the queue strip clear so the newest bubble never runs into it (#97).
     const queueReserve = cfg.queue_enabled ? queueBarHeight(cfg, 'standard') + 8 : 0;
-    let bottom = height - padding - queueReserve;
-
-    for (let index = visible.length - 1; index >= 0; index -= 1) {
-      const message = visible[index]!;
-      const name = (message.displayName || message.username || 'Chat').slice(0, 46);
-      const nameLabel = `${name}${showTiers && message.tier ? ` · ${message.tier.toUpperCase()}` : ''}`;
-      const timeLabel = showTimestamps ? formatTime(message) : '';
-      ctx.font = `600 ${nameSize}px ${overlayFontFamily()}`;
-      const timeWidth = timeLabel
-        ? ctx.measureText(timeLabel).width + 8
-        : 0;
-      ctx.font = `${textSize}px ${overlayFontFamily()}`;
-      const lines = wrapText(ctx, message.text, innerWidth - padding * 2, 4);
-      const bubbleHeight = padding * 2 + nameLineHeight + lines.length * textLineHeight;
-      if (bottom - bubbleHeight < topLimit) break;
-      const top = bottom - bubbleHeight;
-
-      if (style === 'bubbles') {
-        ctx.save();
-        ctx.globalAlpha = opacity;
-        ctx.fillStyle = rgba(box);
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 2;
-        roundedRect(ctx, padding, top, innerWidth, bubbleHeight, 10);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      ctx.textBaseline = 'top';
-      ctx.font = `600 ${nameSize}px ${overlayFontFamily()}`;
-      ctx.fillStyle = useNameColors ? nameColor(name) : textColor;
-      ctx.fillText(nameLabel, padding * 2, top + padding, innerWidth - padding * 4 - timeWidth);
-      if (timeLabel) {
-        ctx.font = `${Math.round(nameSize * 0.85)}px ${overlayFontFamily()}`;
-        ctx.fillStyle = 'rgba(255,255,255,0.58)';
-        ctx.textAlign = 'right';
-        ctx.fillText(timeLabel, width - padding * 2, top + padding + 1);
-        ctx.textAlign = 'left';
-      }
-
-      ctx.font = `${textSize}px ${overlayFontFamily()}`;
-      ctx.fillStyle = textColor;
-      let lineY = top + padding + nameLineHeight;
-      for (const line of lines) {
-        ctx.fillText(line, padding * 2, lineY, innerWidth - padding * 4);
-        lineY += textLineHeight;
-      }
-      bottom = top - gap;
-    }
+    renderStandardChatPanel(ctx, width, height, messages, {
+      style: cfg.style,
+      fontSize: cfg.font_size,
+      fontColor: cfg.font_color,
+      boxColor: cfg.box_color,
+      bubbleOpacity: cfg.bubble_opacity,
+      maxLines: cfg.max_lines,
+      showTimestamps: cfg.show_timestamps,
+      showTiers: cfg.show_badges && cfg.show_tiers,
+      showStats: cfg.show_stats,
+      nameColors: cfg.name_colors,
+      bottomReserve: queueReserve,
+      earningsCard: card,
+      statsLabel: this.cachedStatsLabel,
+    });
 
     if (cfg.queue_enabled) {
       this.renderQueueBar(ctx, width, height, isPreviewSample);

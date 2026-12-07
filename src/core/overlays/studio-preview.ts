@@ -6,6 +6,7 @@ import {
   ChatOverlayEngine,
   overlayFontFamily,
   parseColor,
+  SAMPLE_MESSAGES,
   type ChatEarningsCard,
   type ChatQueueInput,
 } from './chat-engine.js';
@@ -13,7 +14,7 @@ import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
 import { drawCrtOverlay } from './crt-renderer.js';
 import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
-import { drawGiftAlertCard } from './gift-alert-renderer.js';
+import { createSampleGiftAlert, drawGiftAlertCard } from './gift-alert-renderer.js';
 import {
   computeAspectVideoRect,
   MultiLayerRenderer,
@@ -367,6 +368,13 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,
+      chatMessages:
+        options.chatMessages && options.chatMessages.length > 0
+          ? options.chatMessages
+          : sample
+            ? SAMPLE_MESSAGES
+            : [],
+      activeGiftAlert: sample ? createSampleGiftAlert({ streamer: options.streamer }) : null,
       mediaImages: options.mediaImages,
       pinnedMedia: options.pinnedMedia,
     });
@@ -380,28 +388,11 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       config: overlays.gift_alerts,
       nowMs: now,
       sample: true,
-      active: {
-        startedAtMs: now - 500,
-        endsAtMs: now + overlays.gift_alerts.duration_ms,
-        lastComboAtMs: now - 500,
-        event: {
-          id: 'studio-sample-gift',
-          streamer_username: options.streamer?.tiktok?.replace(/^@/, '') || 'beispiel',
-          streamer_display_name: options.streamer?.name || 'Beispiel-Streamer',
-          user: 'max_live',
-          display_name: 'Max Live',
-          gift: 'Galaxy',
-          gift_id: 7121,
-          gift_icon_url: null,
-          count: 1,
-          combo_count: 3,
-          diamond_count: 1000,
-          coins: 1000,
-          group_id: null,
-          created_at: new Date(now).toISOString(),
-          is_test: true,
-        },
-      },
+      active: createSampleGiftAlert({
+        streamer: options.streamer,
+        nowMs: now,
+        durationMs: overlays.gift_alerts.duration_ms,
+      }),
     });
   }
 

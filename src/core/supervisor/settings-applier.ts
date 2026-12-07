@@ -213,8 +213,15 @@ export async function applySupervisorSettings(
   }
 
   if (diff.overlaysChanged && overlayCarrier) {
+    const prevHasProChat = (previous.overlays.layers ?? []).some(
+      (layer) => layer.enabled && layer.kind === 'chat',
+    );
+    const nextHasProChat = (next.overlays.layers ?? []).some(
+      (layer) => layer.enabled && layer.kind === 'chat',
+    );
     const chatOverlayChanged =
-      JSON.stringify(previous.overlays.chat) !== JSON.stringify(next.overlays.chat);
+      JSON.stringify(previous.overlays.chat) !== JSON.stringify(next.overlays.chat) ||
+      prevHasProChat !== nextHasProChat;
     if (!liveCanvasOnly) {
       host.sinkController.filters = [];
       host.rebuildChatEngineLocked();

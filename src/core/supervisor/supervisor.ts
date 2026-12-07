@@ -25,6 +25,7 @@ import {
   mergeOverlayLayerPatch,
   reorderOverlayLayers,
 } from '../overlays/layer-ops.js';
+import { resolveEffectiveGiftAlertConfig } from '../overlays/gift-alert-renderer.js';
 import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
@@ -1385,7 +1386,7 @@ export class Supervisor {
     this.overlayRuntime.triggerGiftAlert(event);
     this.deps.bus.emit({ type: 'gift_alert', data: event });
 
-    const cfg = this.settings.overlays.gift_alerts;
+    const cfg = resolveEffectiveGiftAlertConfig(this.settings.overlays);
     const soundId = cfg?.soundboard_sound_id?.trim();
     if (
       cfg?.enabled &&
