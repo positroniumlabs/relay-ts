@@ -210,4 +210,48 @@ describe('WebcastLiveRoomClient', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('backs off WebSocket reconnects when EulerStream responds with Rate Limited', async () => {
+    listeners.clear();
+    let connectCalls = 0;
+    vi.resetModules();
+    vi.doMock('tiktok-live-connector', () => ({
+      TikTokLiveConnection: class {
+        on(event: string, cb: (...args: unknown[]) => void) {
+          listeners.set(event, cb);
+        }
+        removeAllListeners() {}
+        connect = vi.fn().mockImplementation(() => {
+          connectCalls += 1;
+          return Promise.reject(
+            new Error('[Rate Limited] (rate_limit_account_day) Too many connections started'),
+          );
+        });
+        disconnect = vi.fn().mockResolvedValue(undefined);
+      },
+    }));
+
+    const { WebcastLiveRoomClient: FreshClient } = await import(
+      '../src/core/source/webcast/live-room-client.js'
+    );
+    const client = new FreshClient({
+      handle: 'rate_limited_creator',
+      logger,
+    });
+    (client as unknown as { running: boolean }).running = true;
+    (client as unknown as { isLive: boolean }).isLive = true;
+
+    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('999');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(1);
+    expect((client as unknown as { wsCooldownUntil: number }).wsCooldownUntil).toBeGreaterThan(
+      Date.now(),
+    );
+
+    // Subsequent poll ticks during cooldown must not spam EulerStream
+    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('999');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(1);
+    client.stop();
+  });
 });

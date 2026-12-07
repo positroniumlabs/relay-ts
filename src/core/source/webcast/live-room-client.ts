@@ -32,6 +32,8 @@ export class WebcastLiveRoomClient {
   private static readonly OFFLINE_POLL_THRESHOLD = 3;
   /** A webcast socket with an event inside this window is considered live. */
   private static readonly WEBCAST_EVENT_GRACE_MS = 120_000;
+  private static readonly RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
+  private static readonly DAILY_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 
   private readonly handle: string;
   private readonly logger: Logger;
@@ -49,6 +51,7 @@ export class WebcastLiveRoomClient {
   private authWsDisabled = false;
   private lastWsErrorLogAt = 0;
   private ageWarningLogged = false;
+  private wsCooldownUntil = 0;
 
   private onChatMessage?: (msg: ChatMessage) => void;
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -72,6 +75,7 @@ export class WebcastLiveRoomClient {
     this.lastWebcastEventAt = null;
     this.authWsDisabled = false;
     this.ageWarningLogged = false;
+    this.wsCooldownUntil = 0;
     void this.pollRoomInfo();
     // Poll room info every 15 seconds to update viewer counts / title / live status reliably
     this.pollTimer = setInterval(() => void this.pollRoomInfo(), 15_000);
@@ -233,6 +237,7 @@ export class WebcastLiveRoomClient {
 
   private connectWebSocket(roomId: string | null): void {
     if (!this.running || this.liveConnection) return;
+    if (Date.now() < this.wsCooldownUntil) return;
 
     try {
       const cookieSession = this.cookiesFile ? readCookieSession(this.cookiesFile) : null;
@@ -340,7 +345,7 @@ export class WebcastLiveRoomClient {
         this.logger.debug({ handle: this.handle }, 'TikTok Live WebSocket getrennt');
         this.disconnectLiveConnection();
         // Reconnect after delay if still marked live and running
-        if (this.running && this.isLive && !this.reconnectTimer) {
+        if (this.running && this.isLive && !this.reconnectTimer && Date.now() >= this.wsCooldownUntil) {
           this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = undefined;
             if (this.running && this.isLive) {
@@ -363,15 +368,27 @@ export class WebcastLiveRoomClient {
             return;
           }
           if (state?.roomId) this.roomId = String(state.roomId);
+          this.wsCooldownUntil = 0;
           this.logger.info({ handle: this.handle, roomId: this.roomId }, 'TikTok Live Room verbunden (WebSocket)');
         })
         .catch((err) => {
           const message = err instanceof Error ? err.message : String(err);
+          const isRateLimit = /rate.?limit|429|Too many connections/i.test(message);
+          if (isRateLimit) {
+            const cooldownMs = /rate_limit_account_day|daily/i.test(message)
+              ? WebcastLiveRoomClient.DAILY_RATE_LIMIT_COOLDOWN_MS
+              : WebcastLiveRoomClient.RATE_LIMIT_COOLDOWN_MS;
+            this.wsCooldownUntil = Date.now() + cooldownMs;
+          }
           const now = Date.now();
           if (now - this.lastWsErrorLogAt > 120_000) {
             this.lastWsErrorLogAt = now;
             this.logger.warn(
-              { handle: this.handle, err: message },
+              {
+                handle: this.handle,
+                err: message,
+                ...(isRateLimit ? { cooldownMinutes: Math.round((this.wsCooldownUntil - now) / 60_000) } : {}),
+              },
               'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen',
             );
           } else {
