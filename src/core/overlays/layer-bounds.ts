@@ -46,24 +46,17 @@ export function computeForbiddenVideoRects(
   const enabledFrames = layers.filter((l) => l.enabled && l.kind === 'video_frame');
 
   if (videoRect && videoRect.w > 0 && videoRect.h > 0) {
-    let maxPad = 0;
-    for (const frame of enabledFrames) {
-      if (frame.frame_follow_video === false) continue;
-      const bw = Math.max(0, Math.ceil((frame.style?.border_width ?? 4) / 2));
-      const fp = Math.max(0, frame.frame_padding ?? 0);
-      maxPad = Math.max(maxPad, fp + bw);
-    }
-    const left = Math.max(0, Math.round(videoRect.x - maxPad));
-    const top = Math.max(0, Math.round(videoRect.y - maxPad));
-    const right = Math.min(canvasW, Math.round(videoRect.x + videoRect.w + maxPad));
-    const bottom = Math.min(canvasH, Math.round(videoRect.y + videoRect.h + maxPad));
+    const left = Math.max(0, Math.round(videoRect.x));
+    const top = Math.max(0, Math.round(videoRect.y));
+    const right = Math.min(canvasW, Math.round(videoRect.x + videoRect.w));
+    const bottom = Math.min(canvasH, Math.round(videoRect.y + videoRect.h));
     if (right > left && bottom > top) {
       forbidden.push({ x: left, y: top, w: right - left, h: bottom - top });
     }
   }
 
   for (const frame of enabledFrames) {
-    if (frame.frame_follow_video !== false && videoRect && videoRect.w > 0 && videoRect.h > 0) {
+    if (frame.frame_follow_video !== false) {
       continue;
     }
     const bw = Math.max(0, Math.ceil((frame.style?.border_width ?? 4) / 2));

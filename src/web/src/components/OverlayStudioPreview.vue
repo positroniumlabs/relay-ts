@@ -148,13 +148,13 @@ function isAutoVideoFrame(layer: OverlayLayer): boolean {
 }
 
 function layerBoxStyle(layer: OverlayLayer): Record<string, string> {
-  if (isAutoVideoFrame(layer) && videoRect.value) {
+  if (isAutoVideoFrame(layer)) {
     const [resW, resH] = resolutionSize();
     const pad = layer.frame_padding ?? 0;
-    const left = Math.max(0, videoRect.value.x - pad);
-    const top = Math.max(0, videoRect.value.y - pad);
-    const right = Math.min(resW, videoRect.value.x + videoRect.value.width + pad);
-    const bottom = Math.min(resH, videoRect.value.y + videoRect.value.height + pad);
+    const left = Math.max(0, -pad);
+    const top = Math.max(0, -pad);
+    const right = Math.min(resW, resW + pad);
+    const bottom = Math.min(resH, resH + pad);
     return {
       left: `${(left / resW) * 100}%`,
       top: `${(top / resH) * 100}%`,

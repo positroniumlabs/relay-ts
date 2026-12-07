@@ -370,7 +370,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     await app.close();
   });
 
-  it('renders video_frame styles with transparent center and follows videoRect updates live', () => {
+  it('renders video_frame styles with transparent center and frames the full canvas edge', () => {
     const renderer = new MultiLayerRenderer();
     const followed = OverlayLayerSchema.parse({
       id: 'vf-1',
@@ -396,7 +396,13 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       nowMs: 1000,
       videoRect: { x: 200, y: 40, w: 200, h: 280 },
     };
-    expect(resolveLayerBounds(followed, ctx)).toEqual({ x: 190, y: 30, w: 220, h: 300 });
+    expect(resolveLayerBounds(followed, ctx)).toEqual({ x: 0, y: 0, w: 640, h: 360 });
+    expect(resolveLayerBounds({ ...followed, frame_padding: -10 }, ctx)).toEqual({
+      x: 10,
+      y: 10,
+      w: 620,
+      h: 340,
+    });
 
     for (const styleName of ['solid', 'gradient', 'corners', 'double', 'neon_pulse'] as const) {
       const canvas = createCanvas(640, 360);
@@ -406,8 +412,8 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       expect(stats.activeLayers).toBe(1);
 
       const img = c2d.getImageData(0, 0, 640, 360).data;
-      const centerAlpha = img[(180 * 640 + 300) * 4 + 3]!;
-      const cornerEdgeAlpha = img[(32 * 640 + 195) * 4 + 3]!;
+      const centerAlpha = img[(180 * 640 + 320) * 4 + 3]!;
+      const cornerEdgeAlpha = img[(2 * 640 + 12) * 4 + 3]!;
       expect(centerAlpha).toBe(0);
       expect(cornerEdgeAlpha).toBeGreaterThan(0);
     }
@@ -440,15 +446,15 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       getVideoRect: () => activeBox,
     });
     const frameA = Buffer.from(engine.renderFrame(1000));
-    // Border at left=102, y=360 should be non-transparent; left=702 should be transparent
-    expect(frameA[(360 * 1280 + 102) * 4 + 3]!).toBeGreaterThan(0);
-    expect(frameA[(360 * 1280 + 702) * 4 + 3]!).toBe(0);
+    // Border at full canvas edge (left=2, y=360) should be non-transparent; inner video edge (left=102) transparent
+    expect(frameA[(360 * 1280 + 2) * 4 + 3]!).toBeGreaterThan(0);
+    expect(frameA[(360 * 1280 + 102) * 4 + 3]!).toBe(0);
 
-    // Move live video box horizontally -> UnifiedOverlayEngine marks dirty & shifts frame automatically
+    // Moving videoRect does not shrink or shift the full-canvas frame
     activeBox = { x: 700, y: 40, w: 360, h: 640 };
     const frameB = Buffer.from(engine.renderFrame(1033));
-    expect(frameB[(360 * 1280 + 102) * 4 + 3]!).toBe(0);
-    expect(frameB[(360 * 1280 + 702) * 4 + 3]!).toBeGreaterThan(0);
+    expect(frameB[(360 * 1280 + 2) * 4 + 3]!).toBeGreaterThan(0);
+    expect(frameB[(360 * 1280 + 702) * 4 + 3]!).toBe(0);
     engine.stop();
   });
 

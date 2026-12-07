@@ -847,13 +847,12 @@ export function resolveLayerBounds(
   ctx: LayerRenderContext,
   _allLayers?: readonly OverlayLayer[],
 ): VideoRect {
-  const activeVideoRect = activeVideoRectForContext(ctx);
   if (layer.kind === 'video_frame' && layer.frame_follow_video !== false) {
     const pad = layer.frame_padding ?? 0;
-    const left = Math.max(0, Math.round(activeVideoRect.x - pad));
-    const top = Math.max(0, Math.round(activeVideoRect.y - pad));
-    const right = Math.min(ctx.width, Math.round(activeVideoRect.x + activeVideoRect.w + pad));
-    const bottom = Math.min(ctx.height, Math.round(activeVideoRect.y + activeVideoRect.h + pad));
+    const left = Math.max(0, Math.round(-pad));
+    const top = Math.max(0, Math.round(-pad));
+    const right = Math.min(ctx.width, Math.round(ctx.width + pad));
+    const bottom = Math.min(ctx.height, Math.round(ctx.height + pad));
     return {
       x: left,
       y: top,

@@ -1325,7 +1325,7 @@ function onPackFile(event: Event): void {
             </select>
           </div>
           <div class="field">
-            <label for="layer-frame-padding">Abstand zum Video (px)</label>
+            <label for="layer-frame-padding">Abstand zum Bildrand (px)</label>
             <input
               id="layer-frame-padding"
               v-model.number="selectedLayer.frame_padding"
@@ -1337,7 +1337,7 @@ function onPackFile(event: Event): void {
           <div class="field">
             <ToggleField
               :model-value="selectedLayer.frame_follow_video !== false"
-              label="Video-Layout automatisch folgen"
+              label="Gesamtbildrand automatisch umrahmen"
               @update:model-value="selectedLayer.frame_follow_video = $event"
             />
           </div>
@@ -1356,8 +1356,8 @@ function onPackFile(event: Event): void {
             class="field-hint"
             style="grid-column: 1 / -1; margin-top: 0"
           >
-            Position &amp; Größe folgen automatisch dem aktiven Video-Layout. Für freie Positionierung oben
-            „Video-Layout automatisch folgen“ deaktivieren.
+            Position &amp; Größe umrahmen automatisch den gesamten Bildrand. Für freie Positionierung oben
+            „Gesamtbildrand automatisch umrahmen“ deaktivieren.
           </p>
           <div class="field">
             <label for="layer-x">X (%)</label>

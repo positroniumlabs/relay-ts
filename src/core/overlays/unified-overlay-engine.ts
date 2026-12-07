@@ -724,20 +724,7 @@ export class UnifiedOverlayEngine {
       : (this.mediaStore?.list() ?? [])
           .filter((entry) => entry.mode === 'pinned' && entry.visible && !proMediaIds.has(entry.id))
           .sort((a, b) => a.z_index - b.z_index);
-    const trackVideoRect = layers.some(
-      (item) => item.enabled && item.kind === 'video_frame' && item.frame_follow_video !== false,
-    );
-    const activeVideoRect = trackVideoRect ? (this.getVideoRect?.() ?? null) : null;
-    if (trackVideoRect) {
-      const rectKey = activeVideoRect
-        ? `${activeVideoRect.x}:${activeVideoRect.y}:${activeVideoRect.w}:${activeVideoRect.h}`
-        : '';
-      if (rectKey !== this.lastTrackedVideoRectKey) {
-        this.lastTrackedVideoRectKey = rectKey;
-        this.dirty = true;
-      }
-    }
-    const layerCtx = this.buildLayerContext(nowMs, activeVideoRect);
+    const layerCtx = this.buildLayerContext(nowMs);
 
     const timeSensitiveVisible =
       this.overlays.clock.enabled ||
