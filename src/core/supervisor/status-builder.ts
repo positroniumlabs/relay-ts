@@ -62,8 +62,12 @@ export function buildStatusSnapshot(context: StatusBuilderContext): StatusSnapsh
     media,
     secondarySink,
     recording,
+    rtmpIngest,
   } = context;
   const now = Date.now();
+  const sourceIngestActive = source
+    ? source.running || Boolean(media) || Boolean(rtmpIngest?.active_client)
+    : true;
   return {
     state,
     active_streamer_id: activeStreamer?.id ?? null,
@@ -84,7 +88,7 @@ export function buildStatusSnapshot(context: StatusBuilderContext): StatusSnapsh
     source: {
       online: activeStreamer ? (state === 'live' ? true : monitorOnline) : null,
       resolving,
-      connected: relay?.connected ?? false,
+      connected: Boolean(relay?.connected && sourceIngestActive),
       pid: source?.pid ?? null,
       last_data_at: isoOrNull(relay?.lastDataAt ?? null),
       bitrate_kbps: source?.bitrateKbps ?? delay?.pacingKbps ?? null,

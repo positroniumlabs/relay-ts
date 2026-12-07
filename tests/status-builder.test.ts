@@ -78,6 +78,44 @@ describe('status builder', () => {
     });
   });
 
+  it('reports source.connected=false while only a pause/startup screen feeds the relay', () => {
+    const relay = {
+      ingestClients: 1,
+      connected: true,
+      lastDataAt: new Date(),
+      totalBytes: 4096,
+      uptimeSeconds: 5,
+    };
+    const stoppedSource = {
+      pid: null,
+      running: false,
+      bitrateKbps: null,
+      lastError: null,
+      forceReencode: false,
+      fps: null,
+      lastProgressAt: null,
+    };
+    const pausedStatus = buildStatusSnapshot(
+      context({
+        state: 'paused',
+        manualScreen: 'pause',
+        source: stoppedSource,
+        relay,
+      }),
+    );
+    expect(pausedStatus.source.connected).toBe(false);
+
+    const liveStatus = buildStatusSnapshot(
+      context({
+        state: 'live',
+        manualScreen: null,
+        source: { ...stoppedSource, pid: 1234, running: true },
+        relay,
+      }),
+    );
+    expect(liveStatus.source.connected).toBe(true);
+  });
+
   it('maps sink stats and paused screens without an active streamer', () => {    const status = buildStatusSnapshot(
       context({
         state: 'paused',
