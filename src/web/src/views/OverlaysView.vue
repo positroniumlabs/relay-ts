@@ -1300,7 +1300,7 @@ watch(
 );
 watch(
   () => store.overlayMedia?.entries,
-  () => schedulePreview(true),
+  () => schedulePreview(),
   { deep: true },
 );
 watch(previewAspect, () => schedulePreview(true));

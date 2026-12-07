@@ -458,20 +458,23 @@ export class UnifiedOverlayEngine {
 
   invalidateMedia(id?: string): void {
     if (id) {
-      for (const key of this.decodedCache.keys()) {
-        if (key === id || key.startsWith(`${id}:`)) {
+      const latest = this.mediaStore?.get(id);
+      const keepKey = latest ? `${latest.filename}:${latest.render_width}` : null;
+      for (const [key, cached] of this.decodedCache.entries()) {
+        if ((key === id || key.startsWith(`${id}:`)) && (!keepKey || cached.key !== keepKey)) {
           this.decodedCache.delete(key);
         }
       }
       if (this.activeTrigger?.entry.id === id) {
-        const latest = this.mediaStore?.get(id);
         if (latest) {
           this.activeTrigger.entry = latest;
         } else {
           this.activeTrigger = null;
         }
       }
-      this.triggerQueue = this.triggerQueue.filter((item) => item.id !== id);
+      if (!latest) {
+        this.triggerQueue = this.triggerQueue.filter((item) => item.id !== id);
+      }
     } else {
       this.decodedCache.clear();
     }

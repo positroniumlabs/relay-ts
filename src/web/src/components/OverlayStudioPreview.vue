@@ -441,14 +441,12 @@ function onDragMove(event: PointerEvent): void {
         ...mediaLivePos.value,
         [drag.mediaId]: { x: nextX, y: nextY, width: drag.baseWidth },
       };
-      emit('media-patch', drag.mediaId, { position_x: nextX, position_y: nextY }, false);
     } else {
       const nextWidth = Math.round(clamp(drag.baseWidth + dx, 48, 1280));
       mediaLivePos.value = {
         ...mediaLivePos.value,
         [drag.mediaId]: { x: drag.baseX, y: drag.baseY, width: nextWidth },
       };
-      emit('media-patch', drag.mediaId, { render_width: nextWidth }, false);
     }
     return;
   }
