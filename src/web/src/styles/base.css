@@ -101,7 +101,8 @@ samp,
   font-family: var(--mono);
 }
 
-.mono {
+.mono,
+.tabular {
   font-variant-numeric: tabular-nums;
 }
 

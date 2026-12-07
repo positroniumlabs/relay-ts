@@ -100,7 +100,18 @@ function onVisibilityChange(): void {
 
 const chatTest = reactive({ username: 'Regie', text: '' });
 const sendingChat = ref(false);
+const chatFeedback = ref<{ kind: 'ok' | 'err'; text: string } | null>(null);
+let chatFeedbackTimer: number | null = null;
 const titlePreview = ref<TitlePreview | null>(null);
+
+function setChatFeedback(kind: 'ok' | 'err', text: string): void {
+  chatFeedback.value = { kind, text };
+  if (chatFeedbackTimer !== null) window.clearTimeout(chatFeedbackTimer);
+  chatFeedbackTimer = window.setTimeout(() => {
+    chatFeedback.value = null;
+    chatFeedbackTimer = null;
+  }, 4000);
+}
 
 async function sendChatTest(): Promise<void> {
   if (!chatTest.text.trim()) return;
@@ -109,9 +120,12 @@ async function sendChatTest(): Promise<void> {
     await api.chat.test(chatTest.username.trim() || 'Regie', chatTest.text.trim());
     chatTest.text = '';
     void refreshPreview();
+    setChatFeedback('ok', 'Gesendet ans Overlay');
     pushToast('Regie-Nachricht ans Overlay gesendet.', 'success');
   } catch (error) {
-    pushToast(errorMessage(error), 'error');
+    const msg = errorMessage(error);
+    setChatFeedback('err', msg);
+    pushToast(msg, 'error');
   } finally {
     sendingChat.value = false;
   }
@@ -228,6 +242,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
   if (previewTimer !== null) window.clearInterval(previewTimer);
+  if (chatFeedbackTimer !== null) window.clearTimeout(chatFeedbackTimer);
   if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
 });
 </script>
@@ -239,157 +254,219 @@ onBeforeUnmount(() => {
     aria-label="Telemetrie und Live Chat"
   >
     <div class="pane-head">
-      <span>TELEMETRY &amp; LIVE CHAT</span>
-      <span class="mono">{{ status?.watchdog.stall_count ?? 0 }} STALLS</span>
+      <span>System-Health &amp; Regie</span>
+      <span
+        class="tally-pill mono tabular"
+        :class="{ 'is-warn': (status?.watchdog.stall_count ?? 0) > 0 }"
+      >
+        {{ status?.watchdog.stall_count ?? 0 }} Stalls
+      </span>
     </div>
 
     <div class="pane-scroll">
-      <!-- Signal Pipeline 2x2 OLED -->
+      <!-- 1. Signal Pipeline 2x2 (Core Health, immer im Fokus) -->
       <section class="rack-section" aria-label="Signal Pipeline">
         <div class="rack-label">
-          <span>SIGNAL PIPELINE</span>
-          <span>CFR · 2S IDR</span>
+          <span>Signal-Pipeline</span>
+          <span class="mono">CFR · 2s IDR</span>
         </div>
         <div class="telem-grid">
           <div class="telem-cell">
-            <span class="t-k">Ingest Source</span>
-            <span class="t-v" :class="status?.source.connected ? 'good' : ''">
-              {{ status?.source.connected ? formatBitrate(status.source.bitrate_kbps) : 'OFFLINE' }}
+            <span class="t-k">
+              <span class="t-dot" :class="status?.source.connected ? 'is-ok' : 'is-off'" aria-hidden="true"></span>
+              Ingest Source
             </span>
-            <span class="t-s mono">Rec: {{ status?.source.reconnects ?? 0 }} · yt-dlp</span>
+            <span class="t-v mono tabular" :class="status?.source.connected ? 'is-active' : 'is-muted'">
+              {{ status?.source.connected ? formatBitrate(status.source.bitrate_kbps) : 'Offline' }}
+            </span>
+            <span class="t-s mono tabular">Rec: {{ status?.source.reconnects ?? 0 }} · yt-dlp</span>
           </div>
           <div class="telem-cell">
-            <span class="t-k">Delay Buffer</span>
-            <span class="t-v" :class="(status?.relay.buffer_seconds ?? 0) > 0 ? 'accent' : ''">
+            <span class="t-k">
+              <span class="t-dot" :class="(status?.relay.buffer_seconds ?? 0) > 0 ? 'is-info' : 'is-off'" aria-hidden="true"></span>
+              Delay Buffer
+            </span>
+            <span class="t-v mono tabular" :class="(status?.relay.buffer_seconds ?? 0) > 0 ? 'accent' : ''">
               {{ (status?.relay.buffer_seconds ?? 0).toFixed(1) }} s
             </span>
-            <span class="t-s mono">
+            <span class="t-s mono tabular">
               {{ status?.relay.catching_up ? `Catchup ${status.relay.pacing_multiplier ?? 1.01}×` : `Ziel ${status?.relay.delay_seconds ?? 0}s` }}
             </span>
           </div>
           <div class="telem-cell">
-            <span class="t-k">YouTube Sink</span>
-            <span class="t-v" :class="status?.sink.running ? 'good' : ''">
-              {{ status?.sink.running ? formatBitrate(status.sink.bitrate_kbps) : 'AUS' }}
+            <span class="t-k">
+              <span class="t-dot" :class="status?.sink.running ? 'is-ok' : 'is-off'" aria-hidden="true"></span>
+              YouTube Sink
             </span>
-            <span class="t-s mono">{{ formatFps(status?.sink.fps) }} · Speed {{ status?.sink.speed ?? '–' }}</span>
+            <span class="t-v mono tabular" :class="status?.sink.running ? 'is-active' : 'is-muted'">
+              {{ status?.sink.running ? formatBitrate(status.sink.bitrate_kbps) : 'Aus' }}
+            </span>
+            <span class="t-s mono tabular">{{ formatFps(status?.sink.fps) }} · Speed {{ status?.sink.speed ?? '–' }}</span>
           </div>
           <div class="telem-cell">
-            <span class="t-k">Dropped / DTS</span>
+            <span class="t-k">
+              <span
+                class="t-dot"
+                :class="(status?.sink.dts_errors ?? 0) > 0 || (status?.watchdog.stall_count ?? 0) > 0 || status?.sink.silence_active ? 'is-warn' : 'is-ok'"
+                aria-hidden="true"
+              ></span>
+              Dropped / DTS
+            </span>
             <span
-              class="t-v"
-              :class="(status?.sink.dts_errors ?? 0) > 0 || (status?.watchdog.stall_count ?? 0) > 0 ? 'warn' : 'good'"
+              class="t-v mono tabular"
+              :class="(status?.sink.dts_errors ?? 0) > 0 || (status?.watchdog.stall_count ?? 0) > 0 ? 'warn' : 'is-active'"
             >
               {{ status?.sink.dropped_frames ?? 0 }} / {{ status?.sink.dts_errors ?? 0 }}
             </span>
             <span class="t-s mono">
-              {{ status?.sink.silence_active ? 'STILLE WARN' : 'Signal OK' }}
+              {{ status?.sink.silence_active ? 'Stille-Warnung' : 'Signal OK' }}
             </span>
           </div>
         </div>
       </section>
 
-      <!-- Compact Einnahmen Bar -->
-      <section class="rack-section" aria-label="Einnahmen Kurzansicht">
+      <!-- 2. Live Chat & Overlay-Einblendung -->
+      <section class="rack-section" aria-label="Live Chat und Overlay-Nachricht">
         <div class="rack-label">
-          <span>EINNAHMEN</span>
-          <button
-            type="button"
-            class="hw-link-btn mono"
-            :disabled="refreshingEarnings"
-            @click="refreshEarnings"
-          >
-            {{ refreshingEarnings ? 'LÄDT…' : '↻ SYNC' }}
-          </button>
-        </div>
-        <div class="wb-period-row">
-          <button
-            v-for="p in EARNINGS_PERIODS"
-            :key="p.value"
-            type="button"
-            class="hw-btn xs"
-            :class="{ 'is-active': currentEarningsPeriod === p.value }"
-            :disabled="refreshingEarnings"
-            @click="changeEarningsPeriod(p.value)"
-          >
-            {{ p.label }}
-          </button>
-        </div>
-        <div class="oled wb-earnings-oled">
-          <span class="wb-earn-val mono">{{ earningsAmountText }}</span>
-          <span class="wb-earn-sub mono">{{ earningsCoinsText }} · {{ earningsGiftsText }}</span>
-        </div>
-      </section>
-
-      <!-- Live Chat Monitor & Wartung -->
-      <section class="rack-section" aria-label="Live Chat Monitor und Wartung">
-        <div class="rack-label">
-          <span>LIVE CHAT MONITOR</span>
-          <span>{{ status?.chat.enabled ? 'CANVAS ON' : 'AUS' }}</span>
+          <span>Live Chat &amp; Overlay</span>
+          <span class="mono">{{ status?.chat.enabled ? 'Canvas Ein' : 'Aus' }}</span>
         </div>
 
-        <div class="oled wb-chat-status mono">
-          <span>{{ status?.chat.viewers != null ? `${formatNumber(status.chat.viewers)} Zuschauer` : '0 Zuschauer' }}</span>
+        <div class="oled wb-chat-status mono tabular">
+          <span>{{ status?.chat.viewers != null ? `${formatNumber(status.chat.viewers)} Zuschauer` : '– Zuschauer' }}</span>
           <span>{{ chatAnalytics?.total_messages ?? status?.chat.messages ?? 0 }} Nachr.</span>
         </div>
 
-        <div class="wb-overlay-thumb">
-          <img :src="previewUrl" alt="Chat-Overlay-Vorschau" />
-        </div>
-
-        <form class="wb-chat-send" @submit.prevent="sendChatTest">
-          <label class="sr-only" for="dash-chat-text">Testnachricht ins Overlay</label>
-          <input
-            id="dash-chat-text"
-            v-model="chatTest.text"
-            type="text"
-            class="hw-input mono"
-            maxlength="300"
-            placeholder="Regie-Nachricht ins Overlay…"
-          />
-          <button
-            type="submit"
-            class="hw-btn sm primary"
-            :disabled="sendingChat || !chatTest.text.trim()"
-          >
-            SEND
-          </button>
+        <form class="wb-chat-form" @submit.prevent="sendChatTest">
+          <div class="wb-chat-send">
+            <label class="sr-only" for="dash-chat-text">Nachricht ins Overlay senden</label>
+            <input
+              id="dash-chat-text"
+              v-model="chatTest.text"
+              type="text"
+              class="hw-input"
+              maxlength="300"
+              placeholder="Regie-Nachricht ins Overlay…"
+            />
+            <button
+              type="submit"
+              class="hw-btn sm primary"
+              :disabled="sendingChat || !chatTest.text.trim()"
+            >
+              {{ sendingChat ? '…' : 'Senden' }}
+            </button>
+          </div>
+          <div class="wb-chat-meta">
+            <span
+              v-if="chatFeedback"
+              class="wb-chat-feedback"
+              :class="`is-${chatFeedback.kind}`"
+              role="status"
+            >
+              {{ chatFeedback.kind === 'ok' ? '✓' : '!' }} {{ chatFeedback.text }}
+            </span>
+            <span v-else class="wb-chat-hint">Direkt ins Overlay (Canvas)</span>
+            <span class="wb-chat-count mono tabular">{{ chatTest.text.length }}/300</span>
+          </div>
         </form>
 
         <div v-if="titlePreview" class="wb-title-row">
           <input
             aria-label="YouTube-Titel"
-            class="hw-input mono"
+            class="hw-input"
             :value="titlePreview.title"
             type="text"
             readonly
           />
-          <button type="button" class="hw-btn sm" @click="copyTitle">COPY</button>
+          <button type="button" class="hw-btn sm" @click="copyTitle">Kopieren</button>
         </div>
 
-        <div class="wb-maint-row">
-          <button type="button" class="hw-btn sm" :disabled="busy !== null" @click="emit('reloadYaml')">
-            YAML RELOAD
-          </button>
-          <RouterLink to="/settings" class="hw-btn sm">SYSTEM →</RouterLink>
-        </div>
+        <details class="wb-drawer">
+          <summary class="wb-drawer-sum">
+            <span>Overlay-Vorschau</span>
+            <span class="wb-drawer-badge mono">Canvas Live</span>
+          </summary>
+          <div class="wb-drawer-body">
+            <div class="wb-overlay-thumb">
+              <img :src="previewUrl" alt="Chat-Overlay-Vorschau" />
+            </div>
+          </div>
+        </details>
+      </section>
 
-        <details class="wb-quick-acc">
-          <summary class="mono">Schnellstart &amp; Playlist</summary>
-          <form class="wb-quick-form" @submit.prevent="submitQuickStart">
-            <input v-model="quick.tiktok" type="text" class="hw-input mono" placeholder="@username" autocomplete="off" aria-label="TikTok Handle" />
-            <input v-model="quick.youtube_key" type="password" class="hw-input mono" placeholder="YouTube Stream-Key" autocomplete="new-password" aria-label="YouTube Stream-Key" />
-            <button type="submit" class="hw-btn sm primary" :disabled="busy === 'quickstart'">Jetzt starten</button>
-          </form>
-          <div v-if="store.playlists.length > 0" class="wb-quick-pl">
-            <select v-model="selectedPlaylist" class="hw-input mono" aria-label="Playlist auswählen">
-              <option v-for="pl in store.playlists" :key="pl.id" :value="pl.id">
-                {{ pl.name }} ({{ pl.channels.length }})
-              </option>
-            </select>
-            <button type="button" class="hw-btn sm" :disabled="busy === 'playlist' || !selectedPlaylist" @click="playSelectedPlaylist">
-              Play PL
-            </button>
+      <!-- 3. Sekundäre Module (einklappbar) -->
+      <section class="rack-section" aria-label="Einnahmen">
+        <details class="wb-drawer">
+          <summary class="wb-drawer-sum">
+            <span>Einnahmen</span>
+            <span class="wb-drawer-badge mono tabular">{{ earningsAmountText }} · {{ currentEarningsPeriod.toUpperCase() }}</span>
+          </summary>
+          <div class="wb-drawer-body">
+            <div class="wb-period-row">
+              <button
+                v-for="p in EARNINGS_PERIODS"
+                :key="p.value"
+                type="button"
+                class="hw-btn xs"
+                :class="{ 'is-active': currentEarningsPeriod === p.value }"
+                :disabled="refreshingEarnings"
+                @click="changeEarningsPeriod(p.value)"
+              >
+                {{ p.label }}
+              </button>
+              <button
+                type="button"
+                class="hw-btn xs"
+                :disabled="refreshingEarnings"
+                title="Einnahmen aktualisieren"
+                @click="refreshEarnings"
+              >
+                {{ refreshingEarnings ? '…' : '↻' }}
+              </button>
+            </div>
+            <div class="oled wb-earnings-oled">
+              <span class="wb-earn-val mono tabular">{{ earningsAmountText }}</span>
+              <span class="wb-earn-sub mono tabular">{{ earningsCoinsText }} · {{ earningsGiftsText }}</span>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="rack-section" aria-label="Schnellstart, Playlist und Systemwartung">
+        <details class="wb-drawer">
+          <summary class="wb-drawer-sum">
+            <span>Schnellstart &amp; Playlist</span>
+          </summary>
+          <div class="wb-drawer-body">
+            <form class="wb-quick-form" @submit.prevent="submitQuickStart">
+              <input v-model="quick.tiktok" type="text" class="hw-input mono" placeholder="@username" autocomplete="off" aria-label="TikTok Handle" />
+              <input v-model="quick.youtube_key" type="password" class="hw-input mono" placeholder="YouTube Stream-Key" autocomplete="new-password" aria-label="YouTube Stream-Key" />
+              <button type="submit" class="hw-btn sm primary" :disabled="busy === 'quickstart'">Jetzt starten</button>
+            </form>
+            <div v-if="store.playlists.length > 0" class="wb-quick-pl">
+              <select v-model="selectedPlaylist" class="hw-input" aria-label="Playlist auswählen">
+                <option v-for="pl in store.playlists" :key="pl.id" :value="pl.id">
+                  {{ pl.name }} ({{ pl.channels.length }})
+                </option>
+              </select>
+              <button type="button" class="hw-btn sm" :disabled="busy === 'playlist' || !selectedPlaylist" @click="playSelectedPlaylist">
+                Playlist abspielen
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <details class="wb-drawer wb-drawer-mt">
+          <summary class="wb-drawer-sum">
+            <span>System &amp; Wartung</span>
+          </summary>
+          <div class="wb-drawer-body">
+            <div class="wb-maint-row">
+              <button type="button" class="hw-btn sm" :disabled="busy !== null" @click="emit('reloadYaml')">
+                YAML neu laden
+              </button>
+              <RouterLink to="/settings" class="hw-btn sm">Einstellungen →</RouterLink>
+            </div>
           </div>
         </details>
       </section>
@@ -400,54 +477,73 @@ onBeforeUnmount(() => {
 <style scoped>
 .telem-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 6px;
 }
 .telem-cell {
-  background: var(--oled, #07080a);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  padding: 7px 9px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .t-k {
-  font-family: var(--mono);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
+.t-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-dim);
+}
+.t-dot.is-ok { background: var(--accent); }
+.t-dot.is-info { background: var(--accent-hover); }
+.t-dot.is-warn { background: var(--warning); }
+.t-dot.is-off { background: var(--text-dim); }
+
 .t-v {
-  font-family: var(--mono);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--text-strong);
 }
-.t-v.good { color: var(--success); }
+.t-v.is-muted { color: var(--text-dim); font-weight: 600; }
 .t-v.warn { color: var(--warning); }
 .t-v.accent { color: var(--accent-text); }
 .t-s {
-  font-size: 9.5px;
+  font-size: 10.5px;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.tally-pill.is-warn {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 .oled {
-  background: var(--oled, #07080a);
+  background: var(--oled, #060709);
   border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  padding: 7px 9px;
 }
 
 .wb-period-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
-  gap: 3px;
-  margin-bottom: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .wb-earnings-oled {
@@ -459,10 +555,10 @@ onBeforeUnmount(() => {
 .wb-earn-val {
   font-size: 16px;
   font-weight: 800;
-  color: var(--success);
+  color: var(--text-strong);
 }
 .wb-earn-sub {
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -470,18 +566,55 @@ onBeforeUnmount(() => {
 .wb-chat-status {
   display: flex;
   justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.wb-chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+.wb-chat-send,
+.wb-title-row {
+  display: flex;
+  gap: 5px;
+}
+.wb-title-row {
+  margin-bottom: 8px;
+}
+.wb-chat-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
   font-size: 10.5px;
-  color: var(--accent-text);
-  margin-bottom: 5px;
+}
+.wb-chat-hint {
+  color: var(--text-dim);
+}
+.wb-chat-count {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+.wb-chat-feedback {
+  font-weight: 600;
+}
+.wb-chat-feedback.is-ok {
+  color: var(--success);
+}
+.wb-chat-feedback.is-err {
+  color: var(--danger);
 }
 
 .wb-overlay-thumb {
   border: 1px solid var(--border);
-  border-radius: 2px;
+  border-radius: var(--radius-control);
   background: #000;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  margin-bottom: 6px;
 }
 .wb-overlay-thumb img {
   width: 100%;
@@ -490,32 +623,60 @@ onBeforeUnmount(() => {
   display: block;
 }
 
-.wb-chat-send,
-.wb-title-row {
+.wb-drawer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.wb-drawer-mt {
+  margin-top: 7px;
+}
+.wb-drawer-sum {
   display: flex;
-  gap: 4px;
-  margin-bottom: 5px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+.wb-drawer-sum::-webkit-details-marker {
+  display: none;
+}
+.wb-drawer-sum::after {
+  content: '▾';
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-left: auto;
+}
+.wb-drawer[open] > .wb-drawer-sum::after {
+  content: '▴';
+}
+.wb-drawer-badge {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.wb-drawer-body {
+  padding: 0 9px 9px;
 }
 
 .wb-maint-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-bottom: 6px;
+  gap: 6px;
 }
 
-.wb-quick-acc summary {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px 0;
-}
 .wb-quick-form,
 .wb-quick-pl {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: 5px;
+  gap: 6px;
+}
+.wb-quick-pl {
+  margin-top: 8px;
 }
 </style>

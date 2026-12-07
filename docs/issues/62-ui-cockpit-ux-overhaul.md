@@ -63,9 +63,9 @@ Das **RELAY Cockpit** (`DashboardView.vue`, `DashboardTelemetryPane.vue`, `Workb
 
 ## Akzeptanzkriterien
 
-- [ ] Tally-Farben (PGM / PVW / Hold) sind eindeutig von Status- und destruktiven Aktionsfarben getrennt; `STOP` und `SINK NEU` sind räumlich abgesetzt und bei aktivem Stream gegen Fehlklicks geschützt.
-- [ ] `SFX STOPP`, `YAML RELOAD` und `SYSTEM →` liegen in ihrem jeweiligen fachlichen Kontext; redundante Doppelanzeigen von Telemetrie- und Transport-Controls sind reduziert.
-- [ ] UI-Labels nutzen lesbare Schriftgrößen ohne unnötige `...`-Truncation; Messwerte/Timer verwenden `tabular-nums` ohne horizontales Springen.
-- [ ] Sekundäre Widgets (Einnahmen, Overlay-Thumb, Schnellstart/Wartung) lassen sich einklappen/ausblenden, während PVW/PGM und Core-Health (Ingest, Buffer, Drops/DTS) im Fokus stehen.
-- [ ] Idle-/Offline-Zustände und `viewers == null` sind eindeutig unterscheidbar und bieten sinnvolle Folgeaktionen; das Overlay-Chat-Eingabefeld zeigt Zeichenlimit und Sendestatus.
-- [ ] `npm run check`, `npm run build` und `npm run test:e2e` sind grün (Dark & Light Theme gesichtet).
+- [x] Tally-Farben (PGM / PVW / Hold) sind eindeutig von Status- und destruktiven Aktionsfarben getrennt; `STOP` und `SINK NEU` sind räumlich abgesetzt und bei aktivem Stream gegen Fehlklicks geschützt.
+- [x] `SFX STOPP`, `YAML RELOAD` und `SYSTEM →` liegen in ihrem jeweiligen fachlichen Kontext; redundante Doppelanzeigen von Telemetrie- und Transport-Controls sind reduziert.
+- [x] UI-Labels nutzen lesbare Schriftgrößen ohne unnötige `...`-Truncation; Messwerte/Timer verwenden `tabular-nums` ohne horizontales Springen; lange Streamer-Listen in „Quellen & Zapper“ scrollen sauber innerhalb des Viewports (`.ws-f1` mit `align-items: stretch` & `grid-auto-rows: minmax(0, 1fr)` statt Clipping durch `.cockpit-grid` `align-items: start`).
+- [x] Sekundäre Widgets (Einnahmen, Overlay-Thumb, Schnellstart/Wartung) lassen sich einklappen/ausblenden, während PVW/PGM und Core-Health (Ingest, Buffer, Drops/DTS) im Fokus stehen.
+- [x] Idle-/Offline-Zustände und `viewers == null` sind eindeutig unterscheidbar und bieten sinnvolle Folgeaktionen; das Overlay-Chat-Eingabefeld zeigt Zeichenlimit und Sendestatus.
+- [x] `npm run check`, `npm run build` und `npm run test:e2e` sind grün (Dark & Light Theme gesichtet).

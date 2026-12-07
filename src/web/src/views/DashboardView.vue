@@ -14,6 +14,7 @@ import LivePreview from '@/src/components/LivePreview.vue';
 import RegieQueue from '@/src/components/RegieQueue.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
 import { useActions } from '@/src/composables/useActions';
+import { confirmAction } from '@/src/composables/useConfirm';
 import { useDiscoveryFeed } from '@/src/composables/useDiscoveryFeed';
 import { useDiscoveryPanel } from '@/src/composables/useDiscoveryPanel';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
@@ -45,14 +46,14 @@ const queueOpen = ref(false);
 const queueLoopMode = computed<'off' | 'all' | 'one'>(
   () => store.queue?.loop_mode ?? (store.queue?.loop ? 'all' : 'off'),
 );
-const queueLoopLabel = computed(() => {
+const queueLoopBadge = computed(() => {
   switch (queueLoopMode.value) {
     case 'all':
-      return '🔁 LOOP: ALLE';
+      return 'Loop: Alle';
     case 'one':
-      return '🔂 LOOP: EINS';
+      return 'Loop: Eins';
     default:
-      return '🔁 LOOP: AUS';
+      return null;
   }
 });
 
@@ -164,9 +165,13 @@ const switchActionEnabled = computed(() => {
   return act ? isEnabled(act) : false;
 });
 
+const firstLiveStandby = computed<Streamer | null>(
+  () => streamers.value.find((s) => s.status.online && !s.status.active) ?? null,
+);
 const busStreamers = computed(() => streamers.value.slice(0, 2));
 const soundboardPads = computed(() => (store.soundboard?.sounds ?? []).slice(0, 3));
 const activeSoundboardIds = computed(() => new Set((store.soundboard?.playing ?? []).map((p) => p.id)));
+const activeSoundboardCount = computed(() => store.soundboard?.playing?.length ?? 0);
 const overlayMediaPads = computed(() => (store.overlayMedia?.entries ?? []).slice(0, 4));
 const activeOverlayMediaIds = computed(() => {
   const ids = new Set(store.overlayMedia?.active_pinned_ids ?? []);
@@ -253,6 +258,13 @@ async function run(
 }
 
 async function restartSink(): Promise<void> {
+  if (status.value?.sink.running) {
+    const ok = await confirmAction(
+      'YouTube-Sink wirklich neu starten? Bei laufender Sendung entsteht ein kurzer Reconnect.',
+      { title: 'Sink neu starten', confirmLabel: 'Neu starten', tone: 'danger' },
+    );
+    if (!ok) return;
+  }
   await run('sink', () => api.system.restartSink(), 'YouTube-Sink wird neu gestartet.');
 }
 
@@ -260,16 +272,10 @@ async function reloadYaml(): Promise<void> {
   await run('reload', () => api.system.reload(), 'Konfiguration neu geladen.');
 }
 
-async function cycleQueueLoop(): Promise<void> {
-  const next =
-    queueLoopMode.value === 'off' ? 'all' : queueLoopMode.value === 'all' ? 'one' : 'off';
-  const msg =
-    next === 'all'
-      ? 'Regie-Queue: Loop über alle Einträge.'
-      : next === 'one'
-        ? 'Regie-Queue: Aktueller Eintrag wird wiederholt.'
-        : 'Regie-Queue: Loop deaktiviert.';
-  await run('queue-loop', () => api.playback.loop(next), msg);
+function loadFirstLiveInPvw(): void {
+  if (firstLiveStandby.value) {
+    selectedPvwId.value = firstLiveStandby.value.id;
+  }
 }
 
 async function toggleManualScreen(kind: 'pause' | 'startup'): Promise<void> {
@@ -372,10 +378,10 @@ onMounted(() => {
       <!-- ==================== LEFT PANE: QUELLEN & ZAPPER ==================== -->
       <aside class="pane mob-pane" :class="{ 'is-mob-active': mobileTab === 'sources' }" aria-label="Quellen und Zapper">
         <div class="pane-head">
-          <span>QUELLEN &amp; ZAPPER</span>
-          <span class="tally-pill mono" :class="{ 'is-live': liveStreamersCount > 0 }">
+          <span>Quellen &amp; Zapper</span>
+          <span class="tally-pill mono tabular" :class="{ 'is-live': liveStreamersCount > 0 }">
             <span class="led" aria-hidden="true"></span>
-            {{ liveStreamersCount }} LIVE
+            {{ liveStreamersCount }} Live
           </span>
         </div>
 
@@ -383,8 +389,8 @@ onMounted(() => {
           <!-- Konfigurierte Streamer -->
           <section class="rack-section" aria-label="Konfigurierte Streamer">
             <div class="rack-label">
-              <span>KONFIGURIERTE STREAMER</span>
-              <span>TAKE / +Q</span>
+              <span>Konfigurierte Streamer</span>
+              <span>Take / +Q</span>
             </div>
 
             <div class="wb-filter-bar">
@@ -393,7 +399,7 @@ onMounted(() => {
                 id="wb-source-filter"
                 v-model="streamerSearch"
                 type="search"
-                class="hw-input mono"
+                class="hw-input"
                 placeholder="Quelle filtern…"
               />
               <button
@@ -402,7 +408,7 @@ onMounted(() => {
                 :class="{ 'is-active': streamerFilter === 'live' }"
                 @click="streamerFilter = streamerFilter === 'live' ? 'all' : 'live'"
               >
-                {{ streamerFilter === 'live' ? `LIVE (${liveStreamersCount})` : `ALLE (${streamers.length})` }}
+                {{ streamerFilter === 'live' ? `Live (${liveStreamersCount})` : `Alle (${streamers.length})` }}
               </button>
             </div>
 
@@ -429,7 +435,7 @@ onMounted(() => {
                     aria-hidden="true"
                   ></span>
                   <span class="row-info">
-                    <span class="name">{{ s.name }}</span>
+                    <span class="name" :title="s.name">{{ s.name }}</span>
                     <span class="sub mono">@{{ s.tiktok.replace(/^@/, '') }} · Prio {{ s.priority }}</span>
                   </span>
                 </button>
@@ -464,9 +470,9 @@ onMounted(() => {
           <!-- Discovery Zapper (Live) -->
           <section class="rack-section" aria-label="Discovery Zapper Live">
             <div class="rack-label">
-              <span>DISCOVERY ZAPPER (LIVE)</span>
-              <button type="button" class="hw-link-btn mono" @click="openDiscoveryPanel()">
-                ALLE ({{ discoveryFeed.totalLive.value }}) →
+              <span>Discovery Zapper (Live)</span>
+              <button type="button" class="hw-link-btn" @click="openDiscoveryPanel()">
+                Alle ({{ discoveryFeed.totalLive.value }}) →
               </button>
             </div>
 
@@ -519,7 +525,7 @@ onMounted(() => {
       <!-- ==================== CENTER PANE: DIRECTOR MONITOR BUS ==================== -->
       <section class="pane dark mob-pane" :class="{ 'is-mob-active': mobileTab === 'monitor' || mobileTab === 'queue' }" aria-label="Director Monitor Bus">
         <div class="pane-head">
-          <span>DIRECTOR MONITOR BUS · DUAL PVW / PGM</span>
+          <span>Monitor Bus · PVW / PGM</span>
           <div class="wb-head-actions">
             <button
               type="button"
@@ -527,16 +533,7 @@ onMounted(() => {
               :disabled="busy !== null || pvwTarget.kind === 'empty'"
               @click="cutToPvw"
             >
-              CUT → PVW
-            </button>
-            <button
-              type="button"
-              class="hw-btn sm amber"
-              :class="{ 'is-lit': manualScreen === 'pause' }"
-              :disabled="busy !== null"
-              @click="toggleManualScreen('pause')"
-            >
-              HOLD SLATE
+              Cut → PVW
             </button>
             <button
               type="button"
@@ -544,55 +541,118 @@ onMounted(() => {
               :disabled="!switchActionEnabled || busyId !== null"
               @click="runAction('stream.switch')"
             >
-              UMSCHALTEN
-            </button>
-            <button
-              type="button"
-              class="hw-btn sm"
-              :disabled="busy !== null || !status?.sink.running"
-              @click="restartSink"
-            >
-              SINK NEU
+              Umschalten
             </button>
             <RouterLink to="/deck" class="hw-btn sm">Stream-Deck</RouterLink>
+            <span class="wb-head-sep" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="hw-btn sm danger-action"
+              :disabled="busy !== null || !status?.sink.running"
+              title="YouTube-Sink neu starten (erfordert Bestätigung)"
+              @click="restartSink"
+            >
+              Sink neu
+            </button>
           </div>
         </div>
 
         <div class="pane-scroll wb-stage-scroll">
+          <!-- Unmissverständliches ON AIR / OFF AIR Master-Banner -->
+          <div class="wb-master-banner" :class="`is-${pgmTallyMode}`" role="status" aria-live="polite">
+            <div class="wb-master-left">
+              <span class="wb-master-pill mono" :class="`is-${pgmTallyMode}`">
+                <span class="led" aria-hidden="true"></span>
+                {{ pgmTallyMode === 'pgm' ? 'ON AIR' : pgmTallyMode === 'hold' ? 'HOLD · SLATE' : 'OFF AIR' }}
+              </span>
+              <span class="wb-master-source" :title="pgmLabel">{{ pgmLabel }}</span>
+              <span v-if="activeStreamer" class="wb-master-qual mono">{{ activeStreamer.quality }}</span>
+            </div>
+            <div class="wb-master-right">
+              <template v-if="pgmTallyMode === 'idle'">
+                <button
+                  type="button"
+                  class="hw-btn sm amber"
+                  :disabled="busy !== null"
+                  @click="toggleManualScreen('pause')"
+                >
+                  Pausenscreen
+                </button>
+                <button
+                  type="button"
+                  class="hw-btn sm"
+                  :disabled="busy !== null"
+                  @click="toggleManualScreen('startup')"
+                >
+                  Startbild
+                </button>
+              </template>
+              <span v-else class="wb-master-metrics mono tabular">
+                {{ formatUptime(status?.uptime_seconds) }} · {{ formatBitrate(status?.sink.bitrate_kbps) }} · {{ formatFps(status?.sink.fps) }}
+              </span>
+            </div>
+          </div>
+
           <!-- Dual PVW / PGM Monitor Pair -->
           <div v-show="!isMobile || mobileTab === 'monitor'" class="dual-monitors">
             <!-- PVW · NEXT UP -->
             <section class="mon-box is-pvw" aria-label="Preview Monitor">
               <div class="mon-head">
-                <span class="mon-tag pvw">PVW · NEXT UP</span>
+                <span class="mon-tag pvw">PVW · VORSCHAU</span>
                 <span class="mono">{{ pvwTarget.tag }}</span>
               </div>
               <div class="mon-pvw-body">
                 <span class="mon-pvw-title">{{ pvwTarget.title }}</span>
-                <span class="mon-pvw-sub mono">{{ pvwTarget.sub }}</span>
+                <span class="mon-pvw-sub">{{ pvwTarget.sub }}</span>
                 <div class="mon-pvw-btns">
-                  <button
-                    type="button"
-                    class="hw-btn sm pvw"
-                    :disabled="busy !== null || pvwTarget.kind === 'empty'"
-                    @click="cutToPvw"
-                  >
-                    ▶ TAKE ON AIR
-                  </button>
-                  <button
-                    v-if="pvwTarget.streamer"
-                    type="button"
-                    class="hw-btn sm"
-                    :disabled="busy !== null"
-                    @click="queueStreamer(pvwTarget.streamer, 'next')"
-                  >
-                    + NEXT
-                  </button>
+                  <template v-if="pvwTarget.kind !== 'empty'">
+                    <button
+                      type="button"
+                      class="hw-btn sm pvw"
+                      :disabled="busy !== null"
+                      @click="cutToPvw"
+                    >
+                      ▶ Take On Air
+                    </button>
+                    <button
+                      v-if="pvwTarget.streamer"
+                      type="button"
+                      class="hw-btn sm"
+                      :disabled="busy !== null"
+                      @click="queueStreamer(pvwTarget.streamer, 'next')"
+                    >
+                      + Next
+                    </button>
+                  </template>
+                  <template v-else>
+                    <button
+                      v-if="firstLiveStandby"
+                      type="button"
+                      class="hw-btn sm pvw"
+                      @click="loadFirstLiveInPvw"
+                    >
+                      {{ firstLiveStandby.name }} laden
+                    </button>
+                    <button
+                      type="button"
+                      class="hw-btn sm"
+                      @click="queueOpen = true"
+                    >
+                      Queue öffnen
+                    </button>
+                    <button
+                      type="button"
+                      class="hw-btn sm"
+                      @click="openDiscoveryPanel()"
+                    >
+                      Discovery
+                    </button>
+                  </template>
                 </div>
               </div>
               <div class="mon-foot mono">
-                <span>{{ pvwTarget.kind === 'empty' ? 'NO CUE LOADED' : 'READY FOR TAKE' }}</span>
-                <span>PRIO AUTO</span>
+                <span>{{ pvwTarget.kind === 'empty' ? 'Bereit für Auswahl' : 'Bereit für Take' }}</span>
+                <span>Prio Auto</span>
               </div>
             </section>
 
@@ -600,19 +660,18 @@ onMounted(() => {
             <section class="mon-box" :class="`is-${pgmTallyMode}`" aria-label="Program Monitor">
               <div class="mon-head">
                 <span class="mon-tag" :class="pgmTallyMode">
-                  {{ pgmTallyMode === 'pgm' ? 'PGM · ON AIR' : pgmTallyMode === 'hold' ? 'HOLD · SLATE' : 'IDLE · STANDBY' }}
+                  {{ pgmTallyMode === 'pgm' ? 'PGM · ON AIR' : pgmTallyMode === 'hold' ? 'HOLD · SLATE' : 'PGM · OFF AIR' }}
                 </span>
                 <span class="mono">
-                  {{ status?.sink.running ? 'YOUTUBE RTMP' : 'SINK BEREIT' }}
-                  <template v-if="activeStreamer"> · {{ activeStreamer.quality }}</template>
+                  {{ status?.sink.running ? 'YouTube RTMP' : 'Sink bereit' }}
                 </span>
               </div>
               <div class="mon-pgm-stage">
                 <LivePreview :state="state" :embedded="true" />
               </div>
               <div class="mon-foot mono">
-                <span>{{ pgmLabel }} · {{ formatUptime(status?.uptime_seconds) }}</span>
-                <span>{{ formatBitrate(status?.sink.bitrate_kbps) }} · {{ formatFps(status?.sink.fps) }}</span>
+                <span>{{ pgmLabel }}</span>
+                <span>{{ status?.sink.running ? `${formatBitrate(status?.sink.bitrate_kbps)} · ${formatFps(status?.sink.fps)}` : 'Kein Ausgangssignal' }}</span>
               </div>
             </section>
           </div>
@@ -620,8 +679,20 @@ onMounted(() => {
           <!-- Quick-Bus & Soundboard-Pads -->
           <section v-show="!isMobile || mobileTab === 'monitor'" class="bus-deck" aria-label="Quick-Bus und Soundboard">
             <div class="rack-label">
-              <span>QUICK-BUS &amp; SOUNDBOARD-PADS</span>
-              <span>DIRECT TRIGGER</span>
+              <span>Quick-Bus &amp; Soundboard</span>
+              <div class="wb-queue-rack-tools">
+                <button
+                  v-if="soundboardPads.length > 0"
+                  type="button"
+                  class="hw-btn sm danger-action"
+                  :class="{ 'is-lit-warn': activeSoundboardCount > 0 }"
+                  :disabled="activeSoundboardCount === 0"
+                  title="Alle laufenden Soundboard-Sounds stoppen"
+                  @click="api.soundboard.stop('all')"
+                >
+                  SFX Stopp{{ activeSoundboardCount > 0 ? ` (${activeSoundboardCount})` : '' }}
+                </button>
+              </div>
             </div>
             <div class="bus-grid">
               <button
@@ -637,7 +708,7 @@ onMounted(() => {
                 @click="playStreamerNow(s)"
               >
                 <span class="bus-k-idx mono">BUS 0{{ idx + 1 }} · {{ s.status.active ? 'PGM' : s.status.online ? 'LIVE' : 'OFF' }}</span>
-                <span class="bus-k-name">{{ s.name }}</span>
+                <span class="bus-k-name" :title="s.name">{{ s.name }}</span>
               </button>
 
               <button
@@ -686,7 +757,7 @@ onMounted(() => {
                 @click="triggerSoundboardPad(pad.id)"
               >
                 <span class="bus-k-idx mono">SFX 0{{ idx + 1 }} · {{ pad.kind.toUpperCase() }}</span>
-                <span class="bus-k-name">{{ pad.name }}</span>
+                <span class="bus-k-name" :title="pad.name">{{ pad.name }}</span>
               </button>
 
               <RouterLink v-if="soundboardPads.length === 0" to="/soundboard" class="bus-key">
@@ -703,7 +774,7 @@ onMounted(() => {
                 @click="triggerOverlayMediaPad(mediaItem.id)"
               >
                 <span class="bus-k-idx mono">GFX 0{{ idx + 1 }} · {{ mediaItem.mode === 'pinned' ? 'PIN' : 'ALERT' }}</span>
-                <span class="bus-k-name">{{ mediaItem.name }}</span>
+                <span class="bus-k-name" :title="mediaItem.name">{{ mediaItem.name }}</span>
               </button>
             </div>
           </section>
@@ -715,26 +786,9 @@ onMounted(() => {
             aria-label="Regie-Queue Verwaltung"
           >
             <div class="rack-label">
-              <span>REGIE-QUEUE ({{ store.queue?.entries.length ?? 0 }} EINTRÄGE)</span>
+              <span>Regie-Queue ({{ store.queue?.entries.length ?? 0 }} Einträge)</span>
               <div class="wb-queue-rack-tools">
-                <button
-                  type="button"
-                  class="hw-btn sm"
-                  :class="{ 'is-loop-active': queueLoopMode !== 'off' }"
-                  :disabled="busy !== null"
-                  title="Regie-Queue Loop-Modus wechseln (Aus → Alle → Eins)"
-                  @click="cycleQueueLoop"
-                >
-                  {{ queueLoopLabel }}
-                </button>
-                <button
-                  v-if="soundboardPads.length > 0"
-                  type="button"
-                  class="hw-btn sm pgm"
-                  @click="api.soundboard.stop('all')"
-                >
-                  SFX STOPP
-                </button>
+                <span v-if="queueLoopBadge" class="tally-pill mono">{{ queueLoopBadge }}</span>
                 <button type="button" class="hw-btn sm" @click="queueOpen = !queueOpen">
                   {{ queueOpen ? 'Zuklappen ▲' : 'Queue bearbeiten ▼' }}
                 </button>
@@ -764,6 +818,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow: hidden;
 }
 
 .ws-f1 {
@@ -771,6 +826,8 @@ onMounted(() => {
   min-height: 0;
   display: grid;
   grid-template-columns: clamp(220px, 19vw, 320px) minmax(0, 1fr) clamp(250px, 22vw, 360px);
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: stretch;
   gap: 1px;
   background: var(--border);
   overflow: hidden;
@@ -782,25 +839,26 @@ onMounted(() => {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .pane.dark {
   background: var(--bg);
 }
 
 :deep(.pane-head ){
-  min-height: 30px;
+  min-height: 34px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
-  padding: 4px 10px;
+  padding: 5px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 8px;
-  font-family: var(--mono);
-  font-size: 10.5px;
+  font-family: var(--sans);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
   flex-shrink: 0;
@@ -849,27 +907,31 @@ onMounted(() => {
 }
 
 :deep(.rack-section ){
-  border-bottom: 1px solid var(--border);
-  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 12px;
 }
 :deep(.rack-label ){
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 6px;
-  font-family: var(--mono);
-  font-size: 10px;
+  margin-bottom: 8px;
+  font-family: var(--sans);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
 }
 
 .wb-filter-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
+  gap: 5px;
+  padding: 2px 0 6px;
+  margin-bottom: 4px;
+  background: var(--surface-1);
 }
 
 :deep(.hw-input ){
@@ -950,7 +1012,7 @@ onMounted(() => {
   flex-direction: column;
 }
 .row-info .name {
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-strong);
   white-space: nowrap;
@@ -958,7 +1020,7 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 .row-info .sub {
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -993,20 +1055,19 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 0 8px;
+  padding: 0 9px;
   height: 28px;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
   border-top-color: var(--border-top);
-  border-radius: 2px;
+  border-radius: var(--radius-control);
   color: var(--text);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
 :deep(.hw-btn:hover:not(:disabled) ){
   background: var(--surface-hover);
@@ -1018,14 +1079,14 @@ onMounted(() => {
   cursor: not-allowed;
 }
 :deep(.hw-btn.sm ){
-  height: 24px;
-  padding: 0 7px;
-  font-size: 10px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
 }
 :deep(.hw-btn.xs ){
-  height: 20px;
-  padding: 0 6px;
-  font-size: 9.5px;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10.5px;
 }
 :deep(.hw-btn.full-w ){
   width: 100%;
@@ -1043,6 +1104,21 @@ onMounted(() => {
   border-color: var(--danger-border);
   background: var(--danger-soft);
   color: var(--danger);
+}
+:deep(.hw-btn.danger-action ){
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+  color: var(--text);
+}
+:deep(.hw-btn.danger-action:hover:not(:disabled) ){
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+:deep(.hw-btn.danger-action.is-lit-warn ){
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 :deep(.hw-btn.amber ){
   border-color: var(--warning-border);
@@ -1076,9 +1152,99 @@ onMounted(() => {
 
 .wb-head-actions {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
   align-items: center;
+}
+.wb-head-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 4px;
+}
+
+/* Master ON AIR / OFF AIR Banner */
+.wb-master-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.wb-master-banner.is-pgm {
+  border-color: var(--danger-border);
+  background: linear-gradient(90deg, var(--tally-red-soft), var(--surface-2) 55%);
+}
+.wb-master-banner.is-hold {
+  border-color: var(--warning-border);
+  background: linear-gradient(90deg, var(--tally-amber-soft), var(--surface-2) 55%);
+}
+.wb-master-left,
+.wb-master-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.wb-master-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+}
+.wb-master-pill .led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.wb-master-pill.is-pgm {
+  background: var(--tally-red);
+  border-color: var(--tally-red);
+  color: #fff;
+}
+.wb-master-pill.is-pgm .led {
+  background: #fff;
+}
+.wb-master-pill.is-hold {
+  background: var(--tally-amber);
+  border-color: var(--tally-amber);
+  color: #1a1000;
+}
+.wb-master-pill.is-hold .led {
+  background: #1a1000;
+}
+.wb-master-source {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-master-qual {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.wb-master-metrics {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 /* Dual Monitors */
@@ -1148,19 +1314,21 @@ onMounted(() => {
   background: radial-gradient(circle at 50% 40%, rgba(16, 185, 129, 0.1), transparent 70%);
 }
 .mon-pvw-title {
-  font-family: var(--mono);
-  font-size: 15px;
-  font-weight: 800;
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 700;
   color: var(--text-strong);
 }
 .mon-pvw-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 .mon-pvw-btns {
   display: flex;
-  gap: 5px;
-  margin-top: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .mon-pgm-stage {
@@ -1222,12 +1390,13 @@ onMounted(() => {
   background: var(--warning-soft);
 }
 .bus-k-idx {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--text-dim);
 }
 .bus-k-name {
-  font-size: 11px;
-  font-weight: 700;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-strong);
   white-space: nowrap;
   overflow: hidden;
@@ -1280,9 +1449,15 @@ onMounted(() => {
 @media (max-width: 960px) {
   .wb-director {
     height: auto;
+    overflow: visible;
   }
   .ws-f1 {
     grid-template-columns: minmax(210px, 34%) minmax(0, 1fr);
+    grid-auto-rows: auto;
+    align-items: start;
+    overflow: visible;
+  }
+  .pane {
     overflow: visible;
   }
   .ws-f1 > aside:last-child {

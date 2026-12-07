@@ -27,21 +27,21 @@
   color-scheme: dark;
 
   /* Surfaces — Industrial Broadcast Workbench */
-  --bg: #0c0d10;
-  --bg-soft: #121419;
-  --surface: #121419;
-  --surface-1: #121419;
-  --surface-2: #161920;
-  --surface-3: #1b1f28;
-  --surface-hover: #222733;
-  --oled: #07080a;
+  --bg: #0a0b0e;
+  --bg-soft: #101217;
+  --surface: #12151b;
+  --surface-1: #12151b;
+  --surface-2: #181c24;
+  --surface-3: #202530;
+  --surface-hover: #272d3b;
+  --oled: #060709;
 
   /* Borders */
-  --border: #232730;
-  --border-subtle: #1c2029;
+  --border: #252a36;
+  --border-subtle: #1c202a;
   --border-top: rgba(255, 255, 255, 0.08);
-  --border-strong: #323846;
-  --border-input: #323846;
+  --border-strong: #363e4f;
+  --border-input: #363e4f;
 
   /* Text */
   --text: #eef1f6;
@@ -186,6 +186,12 @@
   --accent-text: #78350f;
   --on-accent: #ffffff;
 
+  --tally-red: #b91c1c;
+  --tally-red-soft: rgba(185, 28, 28, 0.12);
+  --tally-green: #15803d;
+  --tally-green-soft: rgba(21, 128, 61, 0.11);
+  --tally-amber: #b45309;
+  --tally-amber-soft: rgba(180, 83, 9, 0.12);
   --success: #15803d;
   --success-soft: rgba(21, 128, 61, 0.1);
   --success-border: rgba(21, 128, 61, 0.35);

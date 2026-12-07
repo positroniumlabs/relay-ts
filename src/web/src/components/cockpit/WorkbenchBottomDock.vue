@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
+import { confirmAction } from '@/src/composables/useConfirm';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { formatBitrate, formatFps, formatSeconds } from '@/src/utils/format';
@@ -104,6 +105,19 @@ function nudgeSeek(delta: number): void {
   const target = Math.max(0, Math.min(dur - 0.5, Math.round(pos + delta)));
   void runDockAction(() => api.playback.seek(target));
 }
+
+async function stopWithConfirm(): Promise<void> {
+  const st = status.value?.state;
+  const isActiveLive = st === 'live' || st === 'reconnecting' || st === 'starting';
+  if (isActiveLive) {
+    const ok = await confirmAction(
+      'Aktiven Live-Stream wirklich stoppen? Der Ausgang wird beendet.',
+      { title: 'Stream stoppen', confirmLabel: 'Jetzt stoppen', tone: 'danger' },
+    );
+    if (!ok) return;
+  }
+  await runDockAction(() => api.playback.stop(), 'Wiedergabe gestoppt.');
+}
 </script>
 
 <template>
@@ -118,7 +132,7 @@ function nudgeSeek(delta: number): void {
         <span class="wb-oled-title mono" :title="currentLabel">
           {{ tallyState === 'pgm' ? 'PGM:' : tallyState === 'hold' ? 'HOLD:' : 'IDLE:' }} {{ currentLabel }}
         </span>
-        <span class="wb-oled-remain mono" :class="`is-${tallyState}`">{{ remainingText }}</span>
+        <span class="wb-oled-remain mono tabular" :class="`is-${tallyState}`">{{ remainingText }}</span>
       </div>
       <div class="wb-tp-keys">
         <button
@@ -137,7 +151,7 @@ function nudgeSeek(delta: number): void {
           :disabled="busy"
           @click="runDockAction(() => api.playback.pause(), 'Hold / Pausenscreen aktiv.')"
         >
-          ❚❚ HOLD
+          ❚❚ Hold
         </button>
         <button
           type="button"
@@ -146,7 +160,7 @@ function nudgeSeek(delta: number): void {
           :disabled="busy"
           @click="runDockAction(() => (playback?.paused ? api.playback.resume() : api.playback.play()))"
         >
-          ▶ TAKE
+          ▶ Take
         </button>
         <button
           type="button"
@@ -156,15 +170,6 @@ function nudgeSeek(delta: number): void {
           @click="runDockAction(() => api.playback.next())"
         >
           ⏭
-        </button>
-        <button
-          type="button"
-          class="hw-btn sm hw-pgm"
-          title="Stream stoppen"
-          :disabled="busy"
-          @click="runDockAction(() => api.playback.stop(), 'Wiedergabe gestoppt.')"
-        >
-          ⏹ STOP
         </button>
         <button
           type="button"
@@ -193,6 +198,16 @@ function nudgeSeek(delta: number): void {
           @click="nudgeSeek(10)"
         >
           +10s
+        </button>
+        <span class="wb-tp-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="hw-btn sm hw-stop"
+          title="Stream stoppen (erfordert Bestätigung im Live-Betrieb)"
+          :disabled="busy"
+          @click="stopWithConfirm"
+        >
+          ⏹ Stopp
         </button>
       </div>
     </div>
@@ -229,7 +244,7 @@ function nudgeSeek(delta: number): void {
                     : entry.kind.toUpperCase()
             }}
           </small>
-          <strong>{{ entry.label }}</strong>
+          <strong :title="entry.label">{{ entry.label }}</strong>
           <div v-if="queue?.index === idx && queue?.playing && hasDuration" class="wb-clip-prog">
             <i :style="{ width: `${clipProgressPct}%` }"></i>
           </div>
@@ -247,7 +262,7 @@ function nudgeSeek(delta: number): void {
           @click="runDockAction(() => api.playback.enqueue(streamer.id, 'now'), `${streamer.name} gestartet.`)"
         >
           <small class="mono">{{ String(idx + 1).padStart(2, '0') }} · {{ streamer.status.online ? 'LIVE BEREIT' : 'STANDBY' }}</small>
-          <strong>{{ streamer.name }}</strong>
+          <strong :title="streamer.name">{{ streamer.name }}</strong>
         </button>
       </div>
       <div v-else class="wb-nle-track">
@@ -360,21 +375,35 @@ function nudgeSeek(delta: number): void {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+  align-items: center;
+}
+.wb-tp-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 3px;
 }
 
 .hw-btn.sm {
-  height: 24px;
-  padding: 0 7px;
-  font-size: 10.5px;
+  height: 26px;
+  padding: 0 8px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
   border-radius: var(--radius-control);
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
   color: var(--text);
 }
-.hw-btn.hw-pgm {
-  background: var(--tally-red, #ef4444);
-  border-color: var(--tally-red);
-  color: #fff;
+.hw-btn.hw-stop {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.hw-btn.hw-stop:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 .hw-btn.hw-pvw {
   background: var(--tally-green, #10b981);
@@ -455,7 +484,8 @@ function nudgeSeek(delta: number): void {
   letter-spacing: 0.04em;
 }
 .wb-nle-clip strong {
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
