@@ -329,7 +329,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   target: number;
   ratio: number;
   percent: number;
-  unavailable: boolean;
+  unavailable?: boolean;
 } {
   const target = Math.max(1, layer.goal_target || 100);
   const tokOk = hasToktrackerData(ctx);
@@ -385,13 +385,20 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
     value = ctx.chat?.uniqueChatters ?? (ctx.sample ? Math.round(target * 0.38) : 0);
   }
   const ratio = Math.max(0, Math.min(1, value / target));
-  return {
-    value,
-    target,
-    ratio,
-    percent: Math.round(ratio * 100),
-    unavailable,
-  };
+  return unavailable
+    ? {
+        value,
+        target,
+        ratio,
+        percent: Math.round(ratio * 100),
+        unavailable: true,
+      }
+    : {
+        value,
+        target,
+        ratio,
+        percent: Math.round(ratio * 100),
+      };
 }
 
 export function resolveLayerTemplates(

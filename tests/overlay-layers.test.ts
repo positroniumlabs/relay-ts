@@ -957,7 +957,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       },
     };
     expect(isLayerVisible(coinLayer, okCtx)).toBe(true);
-    expect(resolveGoalMetrics(coinLayer, okCtx).unavailable).toBe(false);
+    expect(resolveGoalMetrics(coinLayer, okCtx).unavailable).toBeUndefined();
     expect(resolveLayerTemplates('{{coins}} | {{session_coins}} | {{goal_percent}}', coinLayer, okCtx)).toBe(
       '5.200 | 900 | 52%',
     );
