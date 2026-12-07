@@ -4248,7 +4248,11 @@
                                 "progress_bar",
                                 "countdown",
                                 "video_frame",
-                                "media"
+                                "media",
+                                "status_hud",
+                                "earnings_hud",
+                                "music_hud",
+                                "queue_hud"
                               ]
                             },
                             "enabled": {
@@ -4374,6 +4378,16 @@
                             "show_percent": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "show_goal_bar": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "queue_max_entries": {
+                              "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -6900,7 +6914,11 @@
                                 "progress_bar",
                                 "countdown",
                                 "video_frame",
-                                "media"
+                                "media",
+                                "status_hud",
+                                "earnings_hud",
+                                "music_hud",
+                                "queue_hud"
                               ]
                             },
                             "enabled": {
@@ -7026,6 +7044,16 @@
                             "show_percent": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "show_goal_bar": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "queue_max_entries": {
+                              "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -8216,7 +8244,11 @@
                                 "progress_bar",
                                 "countdown",
                                 "video_frame",
-                                "media"
+                                "media",
+                                "status_hud",
+                                "earnings_hud",
+                                "music_hud",
+                                "queue_hud"
                               ]
                             },
                             "enabled": {
@@ -8342,6 +8374,16 @@
                             "show_percent": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "show_goal_bar": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "queue_max_entries": {
+                              "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -15522,7 +15564,11 @@
                         "progress_bar",
                         "countdown",
                         "video_frame",
-                        "media"
+                        "media",
+                        "status_hud",
+                        "earnings_hud",
+                        "music_hud",
+                        "queue_hud"
                       ]
                     },
                     "enabled": {
@@ -15648,6 +15694,16 @@
                     "show_percent": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "show_goal_bar": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "queue_max_entries": {
+                      "default": 5,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
                     },
                     "countdown_mode": {
                       "default": "duration",
@@ -18044,7 +18100,11 @@
                         "progress_bar",
                         "countdown",
                         "video_frame",
-                        "media"
+                        "media",
+                        "status_hud",
+                        "earnings_hud",
+                        "music_hud",
+                        "queue_hud"
                       ]
                     },
                     "enabled": {
@@ -18170,6 +18230,16 @@
                     "show_percent": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "show_goal_bar": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "queue_max_entries": {
+                      "default": 5,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
                     },
                     "countdown_mode": {
                       "default": "duration",

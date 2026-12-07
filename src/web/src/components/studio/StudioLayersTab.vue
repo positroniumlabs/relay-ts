@@ -657,6 +657,206 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     }),
   },
+  {
+    id: 'status-hud',
+    label: 'Status-HUD',
+    description: 'Live-Pill mit Stream-Status, Handle, Zuschauerzahl und Uptime',
+    build: () => ({
+      name: 'Status-HUD',
+      kind: 'status_hud',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 2,
+      y: 2,
+      width: 26,
+      height: 5,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.64)',
+        bg_gradient_end: '',
+        border_color: 'rgba(255,255,255,0.12)',
+        border_width: 1,
+        border_radius: 18,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#22d3ee',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
+    id: 'earnings-hud',
+    label: 'Einnahmen-HUD',
+    description: 'Kompakte TokTracker-Pill mit Coins, Betrag und optionalem Zielbalken',
+    build: () => ({
+      name: 'Einnahmen-HUD',
+      kind: 'earnings_hud',
+      enabled: true,
+      locked: false,
+      visible_when: 'earnings_available',
+      x: 74,
+      y: 2,
+      width: 24,
+      height: 6,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'net',
+      goal_target: 250,
+      goal_value: 0,
+      goal_unit: '€',
+      show_percent: true,
+      show_goal_bar: true,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.64)',
+        bg_gradient_end: '',
+        border_color: 'rgba(255,255,255,0.12)',
+        border_width: 1,
+        border_radius: 14,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#22d3ee',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
+    id: 'music-hud',
+    label: 'Musik-HUD',
+    description: 'Zeigt den aktiven Soundboard-Track automatisch während der Wiedergabe',
+    build: () => ({
+      name: 'Musik-HUD',
+      kind: 'music_hud',
+      enabled: true,
+      locked: false,
+      visible_when: 'music_playing',
+      x: 74,
+      y: 10,
+      width: 24,
+      height: 5,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.64)',
+        bg_gradient_end: '',
+        border_color: 'rgba(255,255,255,0.12)',
+        border_width: 1,
+        border_radius: 18,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#22d3ee',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
+    id: 'queue-hud',
+    label: 'Queue-HUD',
+    description: 'Regie-Queue Leiste mit aktivem Eintrag und Zähler',
+    build: () => ({
+      name: 'Regie-Queue',
+      kind: 'queue_hud',
+      enabled: true,
+      locked: false,
+      visible_when: 'queue_active',
+      x: 72,
+      y: 88,
+      width: 26,
+      height: 8,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.64)',
+        bg_gradient_end: '',
+        border_color: 'rgba(255,255,255,0.12)',
+        border_width: 1,
+        border_radius: 14,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#22d3ee',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
 ];
 
 type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'tech';
@@ -801,6 +1001,10 @@ const KIND_LABELS: Record<OverlayLayerKind, string> = {
   countdown: 'Timer / Countdown',
   video_frame: 'Videoframe-Rahmen',
   media: 'Medien-Ebene (GIFs & Bilder)',
+  status_hud: 'Status-HUD (Live · Streamer · Uptime)',
+  earnings_hud: 'Einnahmen-HUD (Coins · Umsatz · Ziel)',
+  music_hud: 'Musik-HUD (Now Playing)',
+  queue_hud: 'Queue-HUD (Regie-Leiste)',
 };
 
 const props = defineProps<{
@@ -1138,7 +1342,15 @@ function onPackFile(event: Event): void {
           label="Position auf Vorschau sperren"
         />
 
-        <div v-if="!isUnifiedMediaSelected" class="field">
+        <div
+          v-if="
+            !isUnifiedMediaSelected &&
+            selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'music_hud' &&
+            selectedLayer.kind !== 'queue_hud'
+          "
+          class="field"
+        >
           <label for="layer-text">
             {{
               selectedLayer.kind === 'ticker'
@@ -1147,7 +1359,9 @@ function onPackFile(event: Event): void {
                   ? 'Rahmen-Badge oben (optional, leer = nur Rahmen)'
                   : selectedLayer.kind === 'media'
                     ? 'Bildunterschrift (optional, leer = nur Bild)'
-                    : 'Haupttext / Label'
+                    : selectedLayer.kind === 'status_hud'
+                      ? 'Eigenes Label (optional, leer = Live-Status-Pill)'
+                      : 'Haupttext / Label'
             }}
           </label>
           <textarea
@@ -1204,7 +1418,16 @@ function onPackFile(event: Event): void {
           </div>
         </div>
 
-        <div v-if="!isUnifiedMediaSelected" class="field">
+        <div
+          v-if="
+            !isUnifiedMediaSelected &&
+            selectedLayer.kind !== 'status_hud' &&
+            selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'music_hud' &&
+            selectedLayer.kind !== 'queue_hud'
+          "
+          class="field"
+        >
           <label for="layer-subtext">Untertext (optional)</label>
           <input
             id="layer-subtext"
@@ -1222,7 +1445,9 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'progress_bar' ||
           selectedLayer.kind === 'ticker' ||
           selectedLayer.kind === 'countdown' ||
-          selectedLayer.kind === 'video_frame'
+          selectedLayer.kind === 'video_frame' ||
+          selectedLayer.kind === 'earnings_hud' ||
+          selectedLayer.kind === 'queue_hud'
         "
         title="Widget-Einstellungen"
         :open="groupOpen('layers', 'widget', 1)"
@@ -1564,6 +1789,49 @@ function onPackFile(event: Event): void {
               label="Gesamtbildrand automatisch umrahmen"
               @update:model-value="selectedLayer.frame_follow_video = $event"
             />
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'earnings_hud'" class="studio-grid">
+          <div class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="Boolean(selectedLayer.show_goal_bar)"
+              label="Spendenziel-Balken im Einnahmen-HUD anzeigen"
+              @update:model-value="selectedLayer.show_goal_bar = $event"
+            />
+          </div>
+          <template v-if="selectedLayer.show_goal_bar">
+            <div class="field">
+              <label for="layer-ehud-goal-source">Ziel-Quelle</label>
+              <select id="layer-ehud-goal-source" v-model="selectedLayer.goal_source">
+                <option value="net">Netto-Umsatz (EUR/USD)</option>
+                <option value="coins">Live Coins (Zeitraum)</option>
+                <option value="session_coins">Session Coins</option>
+                <option value="gifts">Live Gifts</option>
+                <option value="viewers">Live Zuschauer</option>
+                <option value="manual">Manueller Zähler</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="layer-ehud-goal-target">Zielwert</label>
+              <input id="layer-ehud-goal-target" v-model.number="selectedLayer.goal_target" type="number" min="1" />
+            </div>
+          </template>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'queue_hud'" class="studio-grid">
+          <div class="field">
+            <label for="layer-queue-max">Max. Einträge</label>
+            <input
+              id="layer-queue-max"
+              v-model.number="selectedLayer.queue_max_entries"
+              type="number"
+              min="1"
+              max="10"
+            />
+            <p class="field-hint">
+              Laufender Eintrag wird mit <code class="mono">▶</code> in der Akzentfarbe hervorgehoben.
+            </p>
           </div>
         </div>
       </StudioGroup>

@@ -80,7 +80,7 @@ test.describe('accessibility smoke checks', () => {
     await expect(tablist).toBeVisible();
 
     const chatTab = tablist.getByRole('tab', { name: 'Chat' });
-    const queueTab = tablist.getByRole('tab', { name: 'Queue' });
+    const layersTab = tablist.getByRole('tab', { name: 'Ebenen Pro' });
     const videoTab = tablist.getByRole('tab', { name: 'Video' });
     const crtTab = tablist.getByRole('tab', { name: 'CRT Nachtsicht' });
     const giftAlertsTab = tablist.getByRole('tab', { name: 'Gift Alerts' });
@@ -88,19 +88,19 @@ test.describe('accessibility smoke checks', () => {
     await expect(chatTab).toHaveAttribute('aria-selected', 'true');
     await expect(chatTab).toHaveAttribute('tabindex', '0');
     await expect(chatTab).toHaveAttribute('aria-controls', 'studio-panel-chat');
-    await expect(queueTab).toHaveAttribute('aria-selected', 'false');
-    await expect(queueTab).toHaveAttribute('tabindex', '-1');
+    await expect(layersTab).toHaveAttribute('aria-selected', 'false');
+    await expect(layersTab).toHaveAttribute('tabindex', '-1');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-chat');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-chat');
 
     await chatTab.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(queueTab).toBeFocused();
-    await expect(queueTab).toHaveAttribute('aria-selected', 'true');
-    await expect(queueTab).toHaveAttribute('tabindex', '0');
+    await expect(crtTab).toBeFocused();
+    await expect(crtTab).toHaveAttribute('aria-selected', 'true');
+    await expect(crtTab).toHaveAttribute('tabindex', '0');
     await expect(chatTab).toHaveAttribute('tabindex', '-1');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-queue');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-queue');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-crt');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-crt');
 
     await page.keyboard.press('End');
     await expect(giftAlertsTab).toBeFocused();

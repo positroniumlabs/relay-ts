@@ -359,3 +359,181 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
     expect(previewPng.length).toBeGreaterThan(1000);
   });
 });
+
+describe('Phase 2 HUD widget migration & rendering (#60)', () => {
+  it('migrates broadcast HUD widgets (status, earnings_hud, music, queue) idempotently', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1920x1080';
+    settings.earnings.goal_amount = 300;
+    settings.overlays.chat = {
+      ...settings.overlays.chat,
+      enabled: true,
+      engine: 'canvas',
+      layout_mode: 'glass_minimal',
+      top_banner_enabled: true,
+      banner_show_stats: true,
+      banner_show_goal: true,
+      music_overlay_enabled: true,
+      queue_enabled: true,
+      queue_max_entries: 7,
+      queue_active_color: '#ff00aa',
+    };
+
+    const res = migrateLegacyOverlaysToLayers({
+      overlays: settings.overlays,
+      earnings: settings.earnings,
+      resolution: settings.video.resolution,
+    });
+    expect(res.changed).toBe(true);
+    expect(res.migratedIds).toEqual([
+      LEGACY_LAYER_IDS.status,
+      LEGACY_LAYER_IDS.earningsHud,
+      LEGACY_LAYER_IDS.music,
+      LEGACY_LAYER_IDS.queue,
+    ]);
+
+    expect(settings.overlays.chat.top_banner_enabled).toBe(false);
+    expect(settings.overlays.chat.banner_show_stats).toBe(false);
+    expect(settings.overlays.chat.music_overlay_enabled).toBe(false);
+    expect(settings.overlays.chat.queue_enabled).toBe(false);
+
+    const statusLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.status)!;
+    expect(statusLayer.kind).toBe('status_hud');
+    expect(statusLayer.style.bg_color).toBe('rgba(12,15,22,0.64)');
+
+    const earningsHud = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.earningsHud)!;
+    expect(earningsHud.kind).toBe('earnings_hud');
+    expect(earningsHud.visible_when).toBe('earnings_available');
+    expect(earningsHud.show_goal_bar).toBe(true);
+    expect(earningsHud.goal_source).toBe('net');
+    expect(earningsHud.goal_target).toBe(300);
+
+    const musicLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.music)!;
+    expect(musicLayer.kind).toBe('music_hud');
+    expect(musicLayer.visible_when).toBe('music_playing');
+
+    const queueLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.queue)!;
+    expect(queueLayer.kind).toBe('queue_hud');
+    expect(queueLayer.visible_when).toBe('queue_active');
+    expect(queueLayer.queue_max_entries).toBe(7);
+    expect(queueLayer.style.accent_color).toBe('#ff00aa');
+
+    // Second pass is an idempotent no-op.
+    const second = migrateLegacyOverlaysToLayers({
+      overlays: settings.overlays,
+      earnings: settings.earnings,
+      resolution: settings.video.resolution,
+    });
+    expect(second.changed).toBe(false);
+    expect(second.migratedIds).toEqual([]);
+  });
+
+  it('migrates only queue in standard layout mode and skips disabled chat', () => {
+    const standard = structuredClone(DEFAULT_SETTINGS);
+    standard.overlays.chat = {
+      ...standard.overlays.chat,
+      enabled: true,
+      layout_mode: 'standard',
+      queue_enabled: true,
+    };
+    const stdRes = migrateLegacyOverlaysToLayers({
+      overlays: standard.overlays,
+      resolution: standard.video.resolution,
+    });
+    expect(stdRes.changed).toBe(true);
+    expect(stdRes.migratedIds).toEqual([LEGACY_LAYER_IDS.queue]);
+    expect(standard.overlays.chat.queue_enabled).toBe(false);
+
+    const disabled = structuredClone(DEFAULT_SETTINGS);
+    disabled.overlays.chat.enabled = false;
+    disabled.overlays.chat.layout_mode = 'glass_minimal';
+    const offRes = migrateLegacyOverlaysToLayers({
+      overlays: disabled.overlays,
+      resolution: disabled.video.resolution,
+    });
+    expect(offRes.changed).toBe(false);
+    expect(offRes.migratedIds).toEqual([]);
+  });
+
+  it('renders status_hud, earnings_hud, music_hud and queue_hud in MultiLayerRenderer and UnifiedOverlayEngine', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1280x720';
+    settings.earnings.goal_amount = 200;
+    settings.overlays.chat = {
+      ...settings.overlays.chat,
+      enabled: true,
+      layout_mode: 'glass_minimal',
+      top_banner_enabled: true,
+      banner_show_stats: true,
+      banner_show_goal: true,
+      music_overlay_enabled: true,
+      queue_enabled: true,
+    };
+    migrateLegacyOverlaysToLayers({
+      overlays: settings.overlays,
+      earnings: settings.earnings,
+      resolution: settings.video.resolution,
+    });
+
+    const renderer = new MultiLayerRenderer();
+    const ctx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: 1_700_000_000_000,
+      streamState: 'live',
+      sessionStartedAtMs: 1_700_000_000_000 - 90_000,
+      streamer: { name: 'Alpha', tiktok: '@alphalive', status: 'LIVE' },
+      viewers: 320,
+      earningsCard: {
+        periodLabel: 'Heute',
+        currency: 'EUR',
+        net: 110,
+        gross: 220,
+        coins: 12500,
+        goalAmount: 200,
+        goalLabel: 'Ziel',
+      },
+      music: { name: 'Midnight Synth', paused: false },
+      queue: { labels: ['Alpha', 'Clip 1', 'Beta'], activeIndex: 1 },
+    };
+
+    expect(renderer.hasTimeSensitiveLayer(settings.overlays.layers, ctx)).toBe(true);
+
+    const canvas = createCanvas(1280, 720);
+    const stats = renderer.render(canvas.getContext('2d'), settings.overlays.layers, ctx);
+    expect(stats.activeLayers).toBe(4);
+    expect(stats.renderedLayers).toBe(4);
+
+    // Second render at the exact same second hits the bitmap cache for all 4 HUD widgets.
+    const stats2 = renderer.render(canvas.getContext('2d'), settings.overlays.layers, ctx);
+    expect(stats2.cachedLayers).toBe(4);
+
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+    });
+    engine.setStreamContext({
+      streamState: 'live',
+      sessionStartedAtMs: 1_700_000_000_000 - 90_000,
+    });
+    engine.setStreamer({ name: 'Alpha', tiktok: '@alphalive', status: 'LIVE' });
+    engine.setViewers(320);
+    engine.setEarningsCard(ctx.earningsCard!);
+    engine.setMusic(ctx.music!);
+    engine.setQueue(ctx.queue!);
+    const frame = engine.renderFrame(1_700_000_000_000);
+    expect(frame.length).toBe(1280 * 720 * 4);
+    expect(frame.some((v) => v > 0)).toBe(true);
+    engine.stop();
+
+    const previewPng = renderStudioPreview({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      sample: true,
+      maxDimension: 640,
+    });
+    expect(previewPng.subarray(1, 4).toString()).toBe('PNG');
+  });
+});

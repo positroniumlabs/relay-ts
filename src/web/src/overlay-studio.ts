@@ -4,11 +4,7 @@ export type { OverlayPosition };
 export type Section =
   | 'video'
   | 'layers'
-  | 'status'
   | 'chat'
-  | 'queue'
-  | 'earnings_hud'
-  | 'music'
   | 'crt'
   | 'gift_alerts';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -33,11 +29,7 @@ export interface StudioPreviewItem {
 export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'video', label: 'Video' },
   { id: 'layers', label: 'Ebenen Pro' },
-  { id: 'status', label: 'Status' },
   { id: 'chat', label: 'Chat' },
-  { id: 'queue', label: 'Queue' },
-  { id: 'earnings_hud', label: 'Einnahmen-HUD' },
-  { id: 'music', label: 'Musik' },
   { id: 'crt', label: 'CRT Nachtsicht' },
   { id: 'gift_alerts', label: 'Gift Alerts' },
 ];

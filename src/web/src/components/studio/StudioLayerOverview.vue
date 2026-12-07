@@ -28,6 +28,10 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   countdown: 'Timer',
   video_frame: 'Rahmen',
   media: 'Medien',
+  status_hud: 'Status',
+  earnings_hud: 'Einnahmen',
+  music_hud: 'Musik',
+  queue_hud: 'Queue',
 };
 
 const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
@@ -89,35 +93,7 @@ const coreModules = computed<CoreModuleRow[]>(() => {
       section: 'chat',
       label: 'Chat-Panel',
       tag: c.layout_mode ?? 'standard',
-      enabled: Boolean(c.enabled && c.chat_monitor_enabled !== false),
-      canToggle: true,
-    },
-    {
-      section: 'status',
-      label: 'Statusleiste',
-      tag: 'HUD',
-      enabled: Boolean(c.enabled && c.top_banner_enabled !== false),
-      canToggle: true,
-    },
-    {
-      section: 'queue',
-      label: 'Regie-Queue',
-      tag: 'HUD',
-      enabled: Boolean(c.enabled && c.queue_enabled),
-      canToggle: true,
-    },
-    {
-      section: 'earnings_hud',
-      label: 'Einnahmen-HUD',
-      tag: 'HUD',
-      enabled: Boolean(c.enabled && c.banner_show_stats !== false),
-      canToggle: true,
-    },
-    {
-      section: 'music',
-      label: 'Musik-HUD',
-      tag: 'HUD',
-      enabled: Boolean(c.enabled && c.music_overlay_enabled !== false),
+      enabled: Boolean(c.enabled),
       canToggle: true,
     },
     {
@@ -176,6 +152,18 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'media'); $emit('selectSection', 'layers')">
           + Medien
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'status_hud'); $emit('selectSection', 'layers')">
+          + Status
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'earnings_hud'); $emit('selectSection', 'layers')">
+          + Einnahmen-HUD
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'music_hud'); $emit('selectSection', 'layers')">
+          + Musik
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'queue_hud'); $emit('selectSection', 'layers')">
+          + Queue
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'clock'); $emit('selectSection', 'layers')">
           + Uhr

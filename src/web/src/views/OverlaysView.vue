@@ -18,7 +18,6 @@ import type {
 } from '@/src/api/types';
 import OverlayStudioPreview from '@/src/components/OverlayStudioPreview.vue';
 import StudioChatTab from '@/src/components/studio/StudioChatTab.vue';
-import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
 import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioCrtTab from '@/src/components/studio/StudioCrtTab.vue';
@@ -72,26 +71,96 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     countdown: 'Countdown',
     video_frame: 'Video-Rahmen',
     media: 'Medien',
+    status_hud: 'Status-HUD',
+    earnings_hud: 'Einnahmen-HUD',
+    music_hud: 'Musik-HUD',
+    queue_hud: 'Regie-Queue',
   };
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
+  const isHud =
+    kind === 'status_hud' ||
+    kind === 'earnings_hud' ||
+    kind === 'music_hud' ||
+    kind === 'queue_hud';
   return {
     name: names[kind],
     kind,
     enabled: true,
     locked: false,
-    visible_when: 'always',
-    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : isMedia ? 0 : 6,
-    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : isMedia ? 0 : 10,
-    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : isMedia ? 100 : kind === 'progress_bar' ? 42 : 34,
-    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : isMedia ? 100 : kind === 'progress_bar' ? 12 : 10,
+    visible_when:
+      kind === 'music_hud'
+        ? 'music_playing'
+        : kind === 'queue_hud'
+          ? 'queue_active'
+          : kind === 'earnings_hud'
+            ? 'earnings_available'
+            : 'always',
+    x:
+      kind === 'ticker'
+        ? 0
+        : isVideoFrame
+          ? 10
+          : isMedia
+            ? 0
+            : kind === 'status_hud'
+              ? 2
+              : kind === 'earnings_hud' || kind === 'music_hud'
+                ? 74
+                : kind === 'queue_hud'
+                  ? 72
+                  : 6,
+    y:
+      kind === 'ticker'
+        ? 93
+        : isVideoFrame
+          ? 5
+          : isMedia
+            ? 0
+            : kind === 'status_hud' || kind === 'earnings_hud'
+              ? 2
+              : kind === 'music_hud'
+                ? 10
+                : kind === 'queue_hud'
+                  ? 88
+                  : 10,
+    width:
+      kind === 'ticker'
+        ? 100
+        : isVideoFrame
+          ? 80
+          : isMedia
+            ? 100
+            : kind === 'progress_bar'
+              ? 42
+              : kind === 'status_hud' || kind === 'queue_hud'
+                ? 26
+                : kind === 'earnings_hud' || kind === 'music_hud'
+                  ? 24
+                  : 34,
+    height:
+      kind === 'ticker'
+        ? 7
+        : isVideoFrame
+          ? 90
+          : isMedia
+            ? 100
+            : kind === 'progress_bar'
+              ? 12
+              : kind === 'status_hud' || kind === 'music_hud'
+                ? 5
+                : kind === 'earnings_hud'
+                  ? 6
+                  : kind === 'queue_hud'
+                    ? 8
+                    : 10,
     opacity: 1,
     text:
       kind === 'progress_bar'
         ? 'Ziel'
         : kind === 'ticker'
           ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-          : kind === 'countdown' || isVideoFrame || isMedia
+          : kind === 'countdown' || isVideoFrame || isMedia || isHud
             ? ''
             : kind === 'card'
               ? '{{streamer}}'
@@ -99,11 +168,13 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     subtext: kind === 'card' ? '{{title}}' : '',
     speed: 90,
     separator: '   •   ',
-    goal_source: 'coins',
-    goal_target: 10000,
+    goal_source: kind === 'earnings_hud' ? 'net' : 'coins',
+    goal_target: kind === 'earnings_hud' ? 250 : 10000,
     goal_value: 0,
-    goal_unit: 'Coins',
+    goal_unit: kind === 'earnings_hud' ? '€' : 'Coins',
     show_percent: true,
+    show_goal_bar: kind === 'earnings_hud',
+    queue_max_entries: 5,
     countdown_mode: 'duration',
     countdown_seconds: 300,
     countdown_started_at: '',
@@ -115,17 +186,32 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     media_fit: 'contain',
     avoid_video: false,
     style: {
-      bg_color: isVideoFrame || isMedia ? 'rgba(0,0,0,0)' : '#0f172a@0.82',
+      bg_color: isVideoFrame || isMedia ? 'rgba(0,0,0,0)' : isHud ? 'rgba(12,15,22,0.64)' : '#0f172a@0.82',
       bg_gradient_end: '',
-      border_color: isVideoFrame ? '#3b82f6' : isMedia ? 'rgba(0,0,0,0)' : '#3b82f6@0.45',
+      border_color: isVideoFrame
+        ? '#3b82f6'
+        : isMedia
+          ? 'rgba(0,0,0,0)'
+          : isHud
+            ? 'rgba(255,255,255,0.12)'
+            : '#3b82f6@0.45',
       border_width: isVideoFrame ? 5 : isMedia ? 0 : 1,
-      border_radius: kind === 'ticker' ? 0 : isVideoFrame ? 14 : isMedia ? 10 : 8,
+      border_radius:
+        kind === 'ticker'
+          ? 0
+          : isVideoFrame || kind === 'earnings_hud' || kind === 'queue_hud'
+            ? 14
+            : kind === 'status_hud' || kind === 'music_hud'
+              ? 18
+              : isMedia
+                ? 10
+                : 8,
       glow_color: isVideoFrame ? '#3b82f6@0.75' : '',
       text_color: '#ffffff',
       subtext_color: '#e2e8f0@0.8',
-      accent_color: isVideoFrame ? '#38bdf8' : '#3b82f6',
+      accent_color: isVideoFrame ? '#38bdf8' : isHud ? '#22d3ee' : '#3b82f6',
       track_color: '#ffffff@0.14',
-      font_size: isVideoFrame || isMedia ? 16 : 24,
+      font_size: isVideoFrame || isMedia || isHud ? 16 : 24,
       subtext_size: 16,
       font_weight: 'bold',
       align: 'left',
@@ -470,19 +556,7 @@ function toggleCoreModule(section: Section): void {
       }
       break;
     case 'chat':
-      draft.value.chat.chat_monitor_enabled = !(draft.value.chat.chat_monitor_enabled !== false);
-      break;
-    case 'status':
-      draft.value.chat.top_banner_enabled = !(draft.value.chat.top_banner_enabled !== false);
-      break;
-    case 'queue':
-      draft.value.chat.queue_enabled = !draft.value.chat.queue_enabled;
-      break;
-    case 'earnings_hud':
-      draft.value.chat.banner_show_stats = !(draft.value.chat.banner_show_stats !== false);
-      break;
-    case 'music':
-      draft.value.chat.music_overlay_enabled = !(draft.value.chat.music_overlay_enabled !== false);
+      draft.value.chat.enabled = !draft.value.chat.enabled;
       break;
     case 'crt':
       if (draft.value.crt) draft.value.crt.enabled = !draft.value.crt.enabled;
@@ -584,61 +658,6 @@ const activeConfig = computed<ChatOverlay | null>(() => {
 function geometryForSection(section: Section): OverlayGeometry | null {
   const [resW, resH] = resolution.value.split('x').map(Number) as [number, number];
   const broadcastMargin = Math.max(16, Math.round(Math.min(resW || 1280, resH || 720) * 0.022));
-  if (section === 'status') {
-    const c = chat.value;
-    if (!c) return null;
-    const base = Math.max(12, Math.min(48, c.font_size || 18));
-    return {
-      position: c.status_position ?? 'top-left',
-      font_size: c.status_font_size && c.status_font_size > 0 ? c.status_font_size : Math.round(base * 0.72),
-      offset_x: c.status_offset_x ?? 0,
-      offset_y: c.status_offset_y ?? 0,
-      margin: broadcastMargin,
-    };
-  }
-  if (section === 'earnings_hud') {
-    const c = chat.value;
-    if (!c) return null;
-    const base = Math.max(12, Math.min(48, c.font_size || 18));
-    return {
-      position: c.earnings_hud_position ?? 'top-right',
-      font_size:
-        c.earnings_hud_font_size && c.earnings_hud_font_size > 0
-          ? c.earnings_hud_font_size
-          : Math.round(base * 0.72),
-      offset_x: c.earnings_hud_offset_x ?? 0,
-      offset_y: c.earnings_hud_offset_y ?? 0,
-      margin: broadcastMargin,
-    };
-  }
-  if (section === 'music') {
-    const c = chat.value;
-    if (!c) return null;
-    const base = Math.max(12, Math.min(48, c.font_size || 18));
-    return {
-      position: c.music_position ?? 'top-right',
-      font_size:
-        c.music_font_size && c.music_font_size > 0
-          ? c.music_font_size
-          : Math.round(base * 0.72),
-      offset_x: c.music_offset_x ?? 0,
-      offset_y: c.music_offset_y ?? 54,
-      margin: broadcastMargin,
-    };
-  }
-  if (section === 'queue') {
-    const c = chat.value;
-    if (!c) return null;
-    const base = Math.max(12, Math.min(48, c.font_size || 18));
-    return {
-      position: c.queue_position ?? 'bottom-right',
-      font_size: c.queue_font_size > 0 ? c.queue_font_size : Math.round(base * 0.72),
-      offset_x: c.queue_offset_x,
-      offset_y: c.queue_offset_y,
-      margin: broadcastMargin,
-      width: c.queue_width ?? 0,
-    };
-  }
   if (section === 'gift_alerts') {
     const config = giftAlerts.value;
     if (!config) return null;
@@ -720,18 +739,6 @@ function boxStyleFor(section: Section, geometry: OverlayGeometry): Record<string
   if (section === 'chat') {
     boxWidth = geometry.width ?? pillarW;
     boxHeight = geometry.height ?? Math.round(height * 0.68);
-  } else if (section === 'queue') {
-    boxWidth = geometry.width && geometry.width > 0 ? geometry.width : pillarW;
-    boxHeight = Math.max(46, Math.round(geometry.font_size * 3.1));
-  } else if (section === 'status') {
-    boxWidth = Math.min(width - 48, Math.max(220, Math.round(geometry.font_size * 18)));
-    boxHeight = Math.max(28, Math.round(geometry.font_size * 2.1));
-  } else if (section === 'earnings_hud') {
-    boxWidth = Math.min(width - 48, Math.max(180, Math.round(geometry.font_size * 14)));
-    boxHeight = Math.max(36, Math.round(geometry.font_size * 2.6));
-  } else if (section === 'music') {
-    boxWidth = Math.min(width - 48, Math.max(180, Math.round(geometry.font_size * 15)));
-    boxHeight = Math.max(28, Math.round(geometry.font_size * 2.1));
   } else if (section === 'gift_alerts') {
     boxWidth = Math.max(200, Math.min(width - geometry.margin * 2, geometry.width ?? 440));
     boxHeight = Math.max(54, Math.round(geometry.font_size * 3.1));
@@ -776,12 +783,7 @@ const previewItems = computed<StudioPreviewItem[]>(() => {
     });
   };
   const c = chat.value;
-  const isBroadcast = isBroadcastConfig(draft.value);
-  push('status', Boolean(c?.enabled && isBroadcast && c.top_banner_enabled !== false), 'Status');
-  push('chat', Boolean(c?.enabled && (!isBroadcast || c.chat_monitor_enabled !== false)), `Chat · ${c?.font_size ?? 18} px`);
-  push('queue', Boolean(c?.enabled && c.queue_enabled), 'Queue');
-  push('earnings_hud', Boolean(c?.enabled && isBroadcast && c.banner_show_stats !== false), 'Einnahmen-HUD');
-  push('music', Boolean(c?.enabled && isBroadcast && c.music_overlay_enabled !== false), 'Musik');
+  push('chat', Boolean(c?.enabled), `Chat · ${c?.font_size ?? 18} px`);
   push('gift_alerts', Boolean(giftAlerts.value?.enabled), `Gift Alerts · ab ${giftAlerts.value?.min_coins ?? 1} Coins`);
   return items;
 });
@@ -797,43 +799,6 @@ function resetVideoLayout(): void {
 }
 
 function setGeometry(patch: Partial<OverlayGeometry>): void {
-  if (activeSection.value === 'status') {
-    const c = chat.value;
-    if (!c) return;
-    if (patch.position !== undefined) c.status_position = patch.position;
-    if (patch.offset_x !== undefined) c.status_offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) c.status_offset_y = patch.offset_y;
-    if (patch.font_size !== undefined) c.status_font_size = patch.font_size;
-    return;
-  }
-  if (activeSection.value === 'earnings_hud') {
-    const c = chat.value;
-    if (!c) return;
-    if (patch.position !== undefined) c.earnings_hud_position = patch.position;
-    if (patch.offset_x !== undefined) c.earnings_hud_offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) c.earnings_hud_offset_y = patch.offset_y;
-    if (patch.font_size !== undefined) c.earnings_hud_font_size = patch.font_size;
-    return;
-  }
-  if (activeSection.value === 'music') {
-    const c = chat.value;
-    if (!c) return;
-    if (patch.position !== undefined) c.music_position = patch.position;
-    if (patch.offset_x !== undefined) c.music_offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) c.music_offset_y = patch.offset_y;
-    if (patch.font_size !== undefined) c.music_font_size = patch.font_size;
-    return;
-  }
-  if (activeSection.value === 'queue') {
-    const c = chat.value;
-    if (!c) return;
-    if (patch.position !== undefined) c.queue_position = patch.position;
-    if (patch.offset_x !== undefined) c.queue_offset_x = patch.offset_x;
-    if (patch.offset_y !== undefined) c.queue_offset_y = patch.offset_y;
-    if (patch.font_size !== undefined) c.queue_font_size = patch.font_size;
-    if (patch.width !== undefined) c.queue_width = patch.width;
-    return;
-  }
   if (activeSection.value === 'gift_alerts') {
     const config = giftAlerts.value;
     if (!config) return;
@@ -855,17 +820,6 @@ function setGeometry(patch: Partial<OverlayGeometry>): void {
   if (patch.height !== undefined) config.panel_height = patch.height;
 }
 
-function isBroadcastConfig(
-  overlays: StreamerOverlays | null | undefined,
-): boolean {
-  const c = overlays?.chat;
-  return Boolean(
-    c?.enabled &&
-      c.engine === 'canvas' &&
-      (c.layout_mode === 'glass_minimal' || c.layout_mode === 'ultra_clean'),
-  );
-}
-
 const isLiveCanvasSave = computed(() => {
   if (!settingsBaseline.value || !draft.value || !settings.value) return false;
   return (
@@ -880,6 +834,31 @@ function applyQuickMode(mode: 'glass_minimal' | 'ultra_clean' | 'standard'): voi
   draft.value.chat.enabled = true;
   draft.value.chat.engine = 'canvas';
   draft.value.chat.layout_mode = mode;
+  draft.value.chat.top_banner_enabled = false;
+  draft.value.chat.banner_show_stats = false;
+  draft.value.chat.music_overlay_enabled = false;
+  draft.value.chat.queue_enabled = false;
+  if (mode === 'glass_minimal' || mode === 'ultra_clean') {
+    draft.value.layers ??= [];
+    const isGlass = mode === 'glass_minimal';
+    const bg = isGlass ? 'rgba(12,15,22,0.64)' : 'rgba(0,0,0,0)';
+    const border = isGlass ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0)';
+    const bw = isGlass ? 1 : 0;
+    for (const kind of ['status_hud', 'earnings_hud', 'music_hud'] as const) {
+      const existing = draft.value.layers.find((l) => l.kind === kind);
+      if (existing) {
+        existing.style.bg_color = bg;
+        existing.style.border_color = border;
+        existing.style.border_width = bw;
+      } else {
+        const base = makeLayerDefaults(kind);
+        base.style.bg_color = bg;
+        base.style.border_color = border;
+        base.style.border_width = bw;
+        addLayerFromTemplate(base);
+      }
+    }
+  }
   pushHistory();
   schedulePreview(true);
 }
@@ -1566,11 +1545,7 @@ onBeforeUnmount(() => {
               v-if="
                 (section.id === 'video' && videoLayout?.enabled) ||
                 (section.id === 'layers' && (draft.layers ?? []).some((l) => l.enabled)) ||
-                (section.id === 'status' && chat?.enabled && chat.top_banner_enabled !== false) ||
-                (section.id === 'chat' && chat?.enabled && chat.chat_monitor_enabled !== false) ||
-                (section.id === 'queue' && chat?.enabled && chat.queue_enabled) ||
-                (section.id === 'earnings_hud' && chat?.enabled && chat.banner_show_stats !== false) ||
-                (section.id === 'music' && chat?.enabled && chat.music_overlay_enabled !== false) ||
+                (section.id === 'chat' && chat?.enabled) ||
                 (section.id === 'crt' && crtOverlay?.enabled) ||
                 (section.id === 'gift_alerts' && giftAlerts?.enabled)
               "
@@ -1611,23 +1586,6 @@ onBeforeUnmount(() => {
           @align-selected="alignSelectedLayers"
           @export-pack="exportLayerPack"
           @import-pack="importLayerPack"
-        />
-
-        <StudioHudTab
-          v-else-if="
-            (activeSection === 'status' ||
-              activeSection === 'queue' ||
-              activeSection === 'earnings_hud' ||
-              activeSection === 'music') &&
-            chat
-          "
-          :section="activeSection"
-          :chat="chat"
-          :earnings="earnings"
-          :panel-id="studioPanelId(activeSection)"
-          :tab-id="studioTabId(activeSection)"
-          :group-open="groupOpen"
-          @set-group-open="setGroupOpen"
         />
 
         <StudioChatTab

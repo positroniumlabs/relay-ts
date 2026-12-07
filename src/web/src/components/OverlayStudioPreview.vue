@@ -507,9 +507,6 @@ function onDragMove(event: PointerEvent): void {
   const patch: Partial<OverlayGeometry> = {
     font_size: Math.round(clamp(drag.baseSize + dy * 0.15, 8, 96)),
   };
-  if (props.section === 'queue' && drag.baseWidth > 0 && Math.abs(dx) >= Math.abs(dy)) {
-    patch.width = Math.round(clamp(drag.baseWidth + dx, 160, 1400));
-  }
   emit('overlay-patch', patch);
 }
 
