@@ -857,6 +857,119 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
     }),
   },
+  {
+    id: 'live-chat',
+    label: 'Live-Chat',
+    description: 'Frei skalierbares Chat-Panel mit Blasen, Timestamps & Badges',
+    build: () => ({
+      name: 'Live-Chat',
+      kind: 'chat',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 3,
+      y: 44,
+      width: 34,
+      height: 50,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      chat_style: 'bubbles',
+      chat_max_lines: 8,
+      chat_show_timestamps: false,
+      chat_show_tiers: true,
+      chat_show_stats: false,
+      chat_name_colors: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'black@0.45',
+        bg_gradient_end: '',
+        border_color: 'rgba(255,255,255,0.12)',
+        border_width: 0,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 20,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    }),
+  },
+  {
+    id: 'gift-alerts',
+    label: 'Gift-Alerts',
+    description: 'Live-Popup für eingegangene TikTok-Gifts mit Combo-Zähler & SFX',
+    build: () => ({
+      name: 'Gift-Alerts',
+      kind: 'gift_alerts',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 63,
+      y: 8,
+      width: 34,
+      height: 10,
+      opacity: 1,
+      text: '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      gift_min_coins: 1,
+      gift_duration_ms: 4500,
+      gift_combo_window_ms: 3000,
+      gift_show_icon: true,
+      gift_match_all_streamers: false,
+      gift_soundboard_sound_id: '',
+      gift_animation: 'slide_up',
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(15,23,42,0.92)',
+        bg_gradient_end: '',
+        border_color: 'rgba(59,130,246,0.7)',
+        border_width: 1.5,
+        border_radius: 12,
+        glow_color: '#3b82f6@0.55',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#f59e0b',
+        track_color: '#ffffff@0.14',
+        font_size: 22,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    }),
+  },
 ];
 
 type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'tech';
@@ -1005,6 +1118,8 @@ const KIND_LABELS: Record<OverlayLayerKind, string> = {
   earnings_hud: 'Einnahmen-HUD (Coins · Umsatz · Ziel)',
   music_hud: 'Musik-HUD (Now Playing)',
   queue_hud: 'Queue-HUD (Regie-Leiste)',
+  chat: 'Live-Chat Panel',
+  gift_alerts: 'Gift-Alerts (TokTracker)',
 };
 
 const props = defineProps<{
@@ -1013,6 +1128,10 @@ const props = defineProps<{
   selectedIds: string[];
   selectedMediaId?: string | null;
   layerStats: OverlayLayerStats | null;
+  chatTest?: { username: string; text: string };
+  sounds?: { id: string; name: string }[];
+  sendingTest?: boolean;
+  sendingGiftTest?: boolean;
   panelId: string;
   tabId: string;
   groupOpen: (section: Section, name: string, fallbackIdx: number) => boolean;
@@ -1027,6 +1146,8 @@ const emit = defineEmits<{
   (e: 'alignSelected', edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void;
   (e: 'exportPack'): void;
   (e: 'importPack', file: File): void;
+  (e: 'sendTestChat'): void;
+  (e: 'sendTestGiftAlert'): void;
 }>();
 
 const { store, applyOverlayMedia, refreshOverlayMedia } = useStore();
@@ -1347,7 +1468,8 @@ function onPackFile(event: Event): void {
             !isUnifiedMediaSelected &&
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'music_hud' &&
-            selectedLayer.kind !== 'queue_hud'
+            selectedLayer.kind !== 'queue_hud' &&
+            selectedLayer.kind !== 'chat'
           "
           class="field"
         >
@@ -1361,7 +1483,9 @@ function onPackFile(event: Event): void {
                     ? 'Bildunterschrift (optional, leer = nur Bild)'
                     : selectedLayer.kind === 'status_hud'
                       ? 'Eigenes Label (optional, leer = Live-Status-Pill)'
-                      : 'Haupttext / Label'
+                      : selectedLayer.kind === 'gift_alerts'
+                        ? 'Nachrichten-Vorlage (leer = Standard)'
+                        : 'Haupttext / Label'
             }}
           </label>
           <textarea
@@ -1424,7 +1548,9 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'status_hud' &&
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'music_hud' &&
-            selectedLayer.kind !== 'queue_hud'
+            selectedLayer.kind !== 'queue_hud' &&
+            selectedLayer.kind !== 'chat' &&
+            selectedLayer.kind !== 'gift_alerts'
           "
           class="field"
         >
@@ -1447,7 +1573,9 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'countdown' ||
           selectedLayer.kind === 'video_frame' ||
           selectedLayer.kind === 'earnings_hud' ||
-          selectedLayer.kind === 'queue_hud'
+          selectedLayer.kind === 'queue_hud' ||
+          selectedLayer.kind === 'chat' ||
+          selectedLayer.kind === 'gift_alerts'
         "
         title="Widget-Einstellungen"
         :open="groupOpen('layers', 'widget', 1)"
@@ -1833,6 +1961,152 @@ function onPackFile(event: Event): void {
               Laufender Eintrag wird mit <code class="mono">▶</code> in der Akzentfarbe hervorgehoben.
             </p>
           </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'chat'" class="studio-grid">
+          <div class="field">
+            <label for="layer-chat-style">Darstellung</label>
+            <select id="layer-chat-style" v-model="selectedLayer.chat_style">
+              <option value="bubbles">Bubbles (einzelne Sprechblasen)</option>
+              <option value="panel">Panel (hinterlegte Box)</option>
+              <option value="minimal">Minimal (nur Text)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-chat-max-lines">Max. Nachrichten</label>
+            <input
+              id="layer-chat-max-lines"
+              v-model.number="selectedLayer.chat_max_lines"
+              type="number"
+              min="1"
+              max="30"
+            />
+          </div>
+          <div class="field" style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px">
+            <ToggleField
+              :model-value="Boolean(selectedLayer.chat_show_timestamps)"
+              label="Zeitstempel"
+              @update:model-value="selectedLayer.chat_show_timestamps = $event"
+            />
+            <ToggleField
+              :model-value="selectedLayer.chat_show_tiers !== false"
+              label="Badges / Tiers"
+              @update:model-value="selectedLayer.chat_show_tiers = $event"
+            />
+            <ToggleField
+              :model-value="Boolean(selectedLayer.chat_show_stats)"
+              label="Chat-Statistik"
+              @update:model-value="selectedLayer.chat_show_stats = $event"
+            />
+            <ToggleField
+              :model-value="selectedLayer.chat_name_colors !== false"
+              label="Farbige Namen"
+              @update:model-value="selectedLayer.chat_name_colors = $event"
+            />
+          </div>
+          <template v-if="chatTest">
+            <div class="field">
+              <label for="layer-chat-test-user">Test-Nutzername</label>
+              <input id="layer-chat-test-user" v-model="chatTest.username" type="text" maxlength="64" />
+            </div>
+            <div class="field">
+              <label for="layer-chat-test-text">Testnachricht</label>
+              <div style="display: flex; gap: 6px">
+                <input id="layer-chat-test-text" v-model="chatTest.text" type="text" maxlength="300" />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="sendingTest || !chatTest.text.trim()"
+                  @click="$emit('sendTestChat')"
+                >
+                  {{ sendingTest ? 'Sendet…' : 'Test' }}
+                </button>
+              </div>
+            </div>
+          </template>
+          <p class="field-hint" style="grid-column: 1 / -1">
+            Chat-API URL &amp; Key werden global unter <strong>Einstellungen → Chat-Overlay</strong> gepflegt.
+          </p>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'gift_alerts'" class="studio-grid">
+          <div class="field">
+            <label for="layer-gift-min-coins">Mindest-Coins</label>
+            <input
+              id="layer-gift-min-coins"
+              v-model.number="selectedLayer.gift_min_coins"
+              type="number"
+              min="1"
+              max="1000000"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-gift-duration">Anzeigedauer (ms)</label>
+            <input
+              id="layer-gift-duration"
+              v-model.number="selectedLayer.gift_duration_ms"
+              type="number"
+              min="1000"
+              max="30000"
+              step="250"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-gift-combo">Combo-Fenster (ms)</label>
+            <input
+              id="layer-gift-combo"
+              v-model.number="selectedLayer.gift_combo_window_ms"
+              type="number"
+              min="0"
+              max="15000"
+              step="250"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-gift-anim">Popup-Animation</label>
+            <select id="layer-gift-anim" v-model="selectedLayer.gift_animation">
+              <option value="slide_up">Hochgleiten</option>
+              <option value="scale">Aufpoppen</option>
+              <option value="fade">Einblenden</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-gift-sound">Soundboard-Effekt</label>
+            <select id="layer-gift-sound" v-model="selectedLayer.gift_soundboard_sound_id">
+              <option value="">Kein Sound</option>
+              <option v-for="s in sounds ?? []" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select>
+          </div>
+          <div class="field" style="display: flex; align-items: flex-end">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="sendingGiftTest"
+              @click="$emit('sendTestGiftAlert')"
+            >
+              {{ sendingGiftTest ? 'Sendet…' : 'Test-Gift-Alert senden' }}
+            </button>
+          </div>
+          <div class="field" style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px">
+            <ToggleField
+              :model-value="selectedLayer.gift_show_icon !== false"
+              label="Gift-Icon anzeigen"
+              @update:model-value="selectedLayer.gift_show_icon = $event"
+            />
+            <ToggleField
+              :model-value="Boolean(selectedLayer.gift_match_all_streamers)"
+              label="Alerts aller Streamer anzeigen"
+              @update:model-value="selectedLayer.gift_match_all_streamers = $event"
+            />
+          </div>
+          <p class="field-hint" style="grid-column: 1 / -1">
+            Vorlagen-Variablen im Haupttext: <code class="mono">&#123;&#123;user&#125;&#125;</code>,
+            <code class="mono">&#123;&#123;count&#125;&#125;</code>,
+            <code class="mono">&#123;&#123;gift&#125;&#125;</code>,
+            <code class="mono">&#123;&#123;coins&#125;&#125;</code>,
+            <code class="mono">&#123;&#123;combo&#125;&#125;</code>,
+            <code class="mono">&#123;&#123;streamer&#125;&#125;</code>.
+          </p>
         </div>
       </StudioGroup>
 

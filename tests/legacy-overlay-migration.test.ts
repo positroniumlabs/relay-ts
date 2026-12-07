@@ -14,6 +14,10 @@ import {
   type LayerRenderContext,
 } from '../src/core/overlays/layer-renderer.js';
 import {
+  DEFAULT_GIFT_ALERT_TEMPLATE,
+  resolveEffectiveGiftAlertConfig,
+} from '../src/core/overlays/gift-alert-renderer.js';
+import {
   LEGACY_LAYER_IDS,
   convertLegacyClockFormat,
   convertLegacyEarningsTemplate,
@@ -390,8 +394,10 @@ describe('Phase 2 HUD widget migration & rendering (#60)', () => {
       LEGACY_LAYER_IDS.earningsHud,
       LEGACY_LAYER_IDS.music,
       LEGACY_LAYER_IDS.queue,
+      LEGACY_LAYER_IDS.chat,
     ]);
 
+    expect(settings.overlays.chat.enabled).toBe(false);
     expect(settings.overlays.chat.top_banner_enabled).toBe(false);
     expect(settings.overlays.chat.banner_show_stats).toBe(false);
     expect(settings.overlays.chat.music_overlay_enabled).toBe(false);
@@ -441,8 +447,9 @@ describe('Phase 2 HUD widget migration & rendering (#60)', () => {
       resolution: standard.video.resolution,
     });
     expect(stdRes.changed).toBe(true);
-    expect(stdRes.migratedIds).toEqual([LEGACY_LAYER_IDS.queue]);
+    expect(stdRes.migratedIds).toEqual([LEGACY_LAYER_IDS.queue, LEGACY_LAYER_IDS.chat]);
     expect(standard.overlays.chat.queue_enabled).toBe(false);
+    expect(standard.overlays.chat.enabled).toBe(false);
 
     const disabled = structuredClone(DEFAULT_SETTINGS);
     disabled.overlays.chat.enabled = false;
@@ -501,12 +508,12 @@ describe('Phase 2 HUD widget migration & rendering (#60)', () => {
 
     const canvas = createCanvas(1280, 720);
     const stats = renderer.render(canvas.getContext('2d'), settings.overlays.layers, ctx);
-    expect(stats.activeLayers).toBe(4);
-    expect(stats.renderedLayers).toBe(4);
+    expect(stats.activeLayers).toBe(5);
+    expect(stats.renderedLayers).toBe(5);
 
-    // Second render at the exact same second hits the bitmap cache for all 4 HUD widgets.
+    // Second render at the exact same second hits the bitmap cache for all 5 HUD/chat layers.
     const stats2 = renderer.render(canvas.getContext('2d'), settings.overlays.layers, ctx);
-    expect(stats2.cachedLayers).toBe(4);
+    expect(stats2.cachedLayers).toBe(5);
 
     const engine = new UnifiedOverlayEngine({
       settings,
@@ -535,5 +542,178 @@ describe('Phase 2 HUD widget migration & rendering (#60)', () => {
       maxDimension: 640,
     });
     expect(previewPng.subarray(1, 4).toString()).toBe('PNG');
+  });
+});
+
+describe('Phase 3 chat & gift_alerts Pro layers (#60)', () => {
+  it('migrates chat panel and gift_alerts idempotently while keeping API connection settings', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1920x1080';
+    settings.overlays.chat = {
+      ...settings.overlays.chat,
+      enabled: true,
+      engine: 'canvas',
+      layout_mode: 'standard',
+      style: 'panel',
+      max_lines: 12,
+      font_size: 26,
+      show_timestamps: true,
+      show_stats: true,
+      api_url: 'https://example.test/chat',
+      poll_interval: 5,
+    };
+    settings.overlays.gift_alerts = {
+      ...settings.overlays.gift_alerts,
+      enabled: true,
+      min_coins: 100,
+      duration_ms: 6000,
+      combo_window_ms: 2500,
+      match_all_streamers: true,
+      soundboard_sound_id: 'horn',
+      template: '{{user}} schickt {{gift}}!',
+    };
+
+    const res = migrateLegacyOverlaysToLayers({
+      overlays: settings.overlays,
+      resolution: settings.video.resolution,
+    });
+    expect(res.changed).toBe(true);
+    expect(res.migratedIds).toEqual([LEGACY_LAYER_IDS.chat, LEGACY_LAYER_IDS.giftAlerts]);
+    expect(settings.overlays.chat.enabled).toBe(false);
+    expect(settings.overlays.chat.api_url).toBe('https://example.test/chat');
+    expect(settings.overlays.chat.poll_interval).toBe(5);
+    expect(settings.overlays.gift_alerts.enabled).toBe(false);
+
+    const chatLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.chat)!;
+    expect(chatLayer.kind).toBe('chat');
+    expect(chatLayer.chat_style).toBe('panel');
+    expect(chatLayer.chat_max_lines).toBe(12);
+    expect(chatLayer.chat_show_timestamps).toBe(true);
+    expect(chatLayer.chat_show_stats).toBe(true);
+    expect(chatLayer.style.font_size).toBe(26);
+
+    const giftLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.giftAlerts)!;
+    expect(giftLayer.kind).toBe('gift_alerts');
+    expect(giftLayer.gift_min_coins).toBe(100);
+    expect(giftLayer.gift_duration_ms).toBe(6000);
+    expect(giftLayer.gift_combo_window_ms).toBe(2500);
+    expect(giftLayer.gift_match_all_streamers).toBe(true);
+    expect(giftLayer.gift_soundboard_sound_id).toBe('horn');
+    expect(giftLayer.text).toBe('{{user}} schickt {{gift}}!');
+
+    const effective = resolveEffectiveGiftAlertConfig(settings.overlays);
+    expect(effective?.enabled).toBe(true);
+    expect(effective?.min_coins).toBe(100);
+    expect(effective?.soundboard_sound_id).toBe('horn');
+    expect(effective?.match_all_streamers).toBe(true);
+
+    // Second pass is an idempotent no-op.
+    const second = migrateLegacyOverlaysToLayers({
+      overlays: settings.overlays,
+      resolution: settings.video.resolution,
+    });
+    expect(second.changed).toBe(false);
+    expect(second.migratedIds).toEqual([]);
+  });
+
+  it('triggers and renders Pro chat & gift_alerts layers in UnifiedOverlayEngine and StudioPreview', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1280x720';
+    settings.overlays.chat.enabled = false;
+    settings.overlays.gift_alerts.enabled = false;
+    settings.overlays.layers = [
+      OverlayLayerSchema.parse({
+        id: 'pro-chat',
+        name: 'Chat',
+        kind: 'chat',
+        enabled: true,
+        z_index: 20,
+        x: 4,
+        y: 20,
+        width: 40,
+        height: 60,
+        chat_style: 'bubbles',
+      }),
+      OverlayLayerSchema.parse({
+        id: 'pro-gift',
+        name: 'Gifts',
+        kind: 'gift_alerts',
+        enabled: true,
+        z_index: 50,
+        x: 50,
+        y: 10,
+        width: 42,
+        height: 12,
+        gift_min_coins: 10,
+        text: DEFAULT_GIFT_ALERT_TEMPLATE,
+      }),
+    ];
+
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+    });
+    engine.addLocalMessage('sophie', 'Live Test Nachricht!');
+    const belowMinAccepted = engine.triggerGiftAlert(
+      {
+        id: 'g1',
+        streamer_username: 'alpha',
+        streamer_display_name: 'Alpha',
+        user: 'fan1',
+        display_name: 'Fan 1',
+        gift: 'Rose',
+        gift_id: 1,
+        gift_icon_url: null,
+        count: 1,
+        combo_count: 1,
+        diamond_count: 1,
+        coins: 5,
+        group_id: null,
+        created_at: new Date().toISOString(),
+        is_test: false,
+      },
+      1_700_000_000_000,
+    );
+    expect(belowMinAccepted).toBe(false);
+
+    const accepted = engine.triggerGiftAlert(
+      {
+        id: 'g2',
+        streamer_username: 'alpha',
+        streamer_display_name: 'Alpha',
+        user: 'fan2',
+        display_name: 'Fan 2',
+        gift: 'Galaxy',
+        gift_id: 7121,
+        gift_icon_url: null,
+        count: 1,
+        combo_count: 2,
+        diamond_count: 1000,
+        coins: 1000,
+        group_id: null,
+        created_at: new Date().toISOString(),
+        is_test: false,
+      },
+      1_700_000_000_000,
+    );
+    expect(accepted).toBe(true);
+
+    const frame = engine.renderFrame(1_700_000_000_400);
+    expect(frame.length).toBe(1280 * 720 * 4);
+    expect(frame.some((v) => v > 0)).toBe(true);
+
+    const png = engine.previewPng(true);
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    engine.stop();
+
+    const studioPng = renderStudioPreview({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      sample: true,
+      maxDimension: 640,
+    });
+    expect(studioPng.subarray(1, 4).toString()).toBe('PNG');
   });
 });

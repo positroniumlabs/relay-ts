@@ -4252,7 +4252,9 @@
                                 "status_hud",
                                 "earnings_hud",
                                 "music_hud",
-                                "queue_hud"
+                                "queue_hud",
+                                "chat",
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -4388,6 +4390,77 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
+                            },
+                            "chat_style": {
+                              "default": "bubbles",
+                              "type": "string",
+                              "enum": [
+                                "bubbles",
+                                "panel",
+                                "minimal"
+                              ]
+                            },
+                            "chat_max_lines": {
+                              "default": 8,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "chat_show_timestamps": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_show_tiers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "chat_show_stats": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_name_colors": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_min_coins": {
+                              "default": 1,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            "gift_duration_ms": {
+                              "default": 4500,
+                              "type": "integer",
+                              "minimum": 1000,
+                              "maximum": 30000
+                            },
+                            "gift_combo_window_ms": {
+                              "default": 3000,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 15000
+                            },
+                            "gift_show_icon": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_match_all_streamers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "gift_soundboard_sound_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "gift_animation": {
+                              "default": "slide_up",
+                              "type": "string",
+                              "enum": [
+                                "fade",
+                                "slide_up",
+                                "scale"
+                              ]
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -6918,7 +6991,9 @@
                                 "status_hud",
                                 "earnings_hud",
                                 "music_hud",
-                                "queue_hud"
+                                "queue_hud",
+                                "chat",
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -7054,6 +7129,77 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
+                            },
+                            "chat_style": {
+                              "default": "bubbles",
+                              "type": "string",
+                              "enum": [
+                                "bubbles",
+                                "panel",
+                                "minimal"
+                              ]
+                            },
+                            "chat_max_lines": {
+                              "default": 8,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "chat_show_timestamps": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_show_tiers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "chat_show_stats": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_name_colors": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_min_coins": {
+                              "default": 1,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            "gift_duration_ms": {
+                              "default": 4500,
+                              "type": "integer",
+                              "minimum": 1000,
+                              "maximum": 30000
+                            },
+                            "gift_combo_window_ms": {
+                              "default": 3000,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 15000
+                            },
+                            "gift_show_icon": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_match_all_streamers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "gift_soundboard_sound_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "gift_animation": {
+                              "default": "slide_up",
+                              "type": "string",
+                              "enum": [
+                                "fade",
+                                "slide_up",
+                                "scale"
+                              ]
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -8248,7 +8394,9 @@
                                 "status_hud",
                                 "earnings_hud",
                                 "music_hud",
-                                "queue_hud"
+                                "queue_hud",
+                                "chat",
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -8384,6 +8532,77 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
+                            },
+                            "chat_style": {
+                              "default": "bubbles",
+                              "type": "string",
+                              "enum": [
+                                "bubbles",
+                                "panel",
+                                "minimal"
+                              ]
+                            },
+                            "chat_max_lines": {
+                              "default": 8,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "chat_show_timestamps": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_show_tiers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "chat_show_stats": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "chat_name_colors": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_min_coins": {
+                              "default": 1,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            "gift_duration_ms": {
+                              "default": 4500,
+                              "type": "integer",
+                              "minimum": 1000,
+                              "maximum": 30000
+                            },
+                            "gift_combo_window_ms": {
+                              "default": 3000,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 15000
+                            },
+                            "gift_show_icon": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "gift_match_all_streamers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "gift_soundboard_sound_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "gift_animation": {
+                              "default": "slide_up",
+                              "type": "string",
+                              "enum": [
+                                "fade",
+                                "slide_up",
+                                "scale"
+                              ]
                             },
                             "countdown_mode": {
                               "default": "duration",
@@ -15568,7 +15787,9 @@
                         "status_hud",
                         "earnings_hud",
                         "music_hud",
-                        "queue_hud"
+                        "queue_hud",
+                        "chat",
+                        "gift_alerts"
                       ]
                     },
                     "enabled": {
@@ -15704,6 +15925,77 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 10
+                    },
+                    "chat_style": {
+                      "default": "bubbles",
+                      "type": "string",
+                      "enum": [
+                        "bubbles",
+                        "panel",
+                        "minimal"
+                      ]
+                    },
+                    "chat_max_lines": {
+                      "default": 8,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    },
+                    "chat_show_timestamps": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "chat_show_tiers": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "chat_show_stats": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "chat_name_colors": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "gift_min_coins": {
+                      "default": 1,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    "gift_duration_ms": {
+                      "default": 4500,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 30000
+                    },
+                    "gift_combo_window_ms": {
+                      "default": 3000,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 15000
+                    },
+                    "gift_show_icon": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "gift_match_all_streamers": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "gift_soundboard_sound_id": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "gift_animation": {
+                      "default": "slide_up",
+                      "type": "string",
+                      "enum": [
+                        "fade",
+                        "slide_up",
+                        "scale"
+                      ]
                     },
                     "countdown_mode": {
                       "default": "duration",
@@ -18104,7 +18396,9 @@
                         "status_hud",
                         "earnings_hud",
                         "music_hud",
-                        "queue_hud"
+                        "queue_hud",
+                        "chat",
+                        "gift_alerts"
                       ]
                     },
                     "enabled": {
@@ -18240,6 +18534,77 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 10
+                    },
+                    "chat_style": {
+                      "default": "bubbles",
+                      "type": "string",
+                      "enum": [
+                        "bubbles",
+                        "panel",
+                        "minimal"
+                      ]
+                    },
+                    "chat_max_lines": {
+                      "default": 8,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    },
+                    "chat_show_timestamps": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "chat_show_tiers": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "chat_show_stats": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "chat_name_colors": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "gift_min_coins": {
+                      "default": 1,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    "gift_duration_ms": {
+                      "default": 4500,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 30000
+                    },
+                    "gift_combo_window_ms": {
+                      "default": 3000,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 15000
+                    },
+                    "gift_show_icon": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "gift_match_all_streamers": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "gift_soundboard_sound_id": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "gift_animation": {
+                      "default": "slide_up",
+                      "type": "string",
+                      "enum": [
+                        "fade",
+                        "slide_up",
+                        "scale"
+                      ]
                     },
                     "countdown_mode": {
                       "default": "duration",

@@ -79,48 +79,44 @@ test.describe('accessibility smoke checks', () => {
     const tablist = page.getByRole('tablist', { name: 'Overlay-Bereich' });
     await expect(tablist).toBeVisible();
 
-    const chatTab = tablist.getByRole('tab', { name: 'Chat' });
     const layersTab = tablist.getByRole('tab', { name: 'Ebenen Pro' });
-    const videoTab = tablist.getByRole('tab', { name: 'Video' });
-    const crtTab = tablist.getByRole('tab', { name: 'CRT Nachtsicht' });
-    const giftAlertsTab = tablist.getByRole('tab', { name: 'Gift Alerts' });
+    const videoTab = tablist.getByRole('tab', { name: 'Video & CRT' });
 
-    await expect(chatTab).toHaveAttribute('aria-selected', 'true');
-    await expect(chatTab).toHaveAttribute('tabindex', '0');
-    await expect(chatTab).toHaveAttribute('aria-controls', 'studio-panel-chat');
-    await expect(layersTab).toHaveAttribute('aria-selected', 'false');
-    await expect(layersTab).toHaveAttribute('tabindex', '-1');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-chat');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-chat');
+    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
+    await expect(layersTab).toHaveAttribute('tabindex', '0');
+    await expect(layersTab).toHaveAttribute('aria-controls', 'studio-panel-layers');
+    await expect(videoTab).toHaveAttribute('aria-selected', 'false');
+    await expect(videoTab).toHaveAttribute('tabindex', '-1');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-layers');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-layers');
 
-    await chatTab.focus();
+    await layersTab.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(crtTab).toBeFocused();
-    await expect(crtTab).toHaveAttribute('aria-selected', 'true');
-    await expect(crtTab).toHaveAttribute('tabindex', '0');
-    await expect(chatTab).toHaveAttribute('tabindex', '-1');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-crt');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-crt');
-
-    await page.keyboard.press('End');
-    await expect(giftAlertsTab).toBeFocused();
-    await expect(giftAlertsTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-gift_alerts');
-
-    await page.keyboard.press('Home');
     await expect(videoTab).toBeFocused();
     await expect(videoTab).toHaveAttribute('aria-selected', 'true');
+    await expect(videoTab).toHaveAttribute('tabindex', '0');
+    await expect(layersTab).toHaveAttribute('tabindex', '-1');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-video');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-video');
 
-    // ArrowLeft from the first tab wraps to the last one (Gift Alerts).
-    await page.keyboard.press('ArrowLeft');
-    await expect(giftAlertsTab).toBeFocused();
-    await expect(giftAlertsTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(layersTab).toBeFocused();
+    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-layers');
 
-    // ArrowLeft again moves one tab back to CRT Nachtsicht.
+    // ArrowLeft from the first tab wraps to the last one (Video & CRT).
     await page.keyboard.press('ArrowLeft');
-    await expect(crtTab).toBeFocused();
-    await expect(crtTab).toHaveAttribute('aria-selected', 'true');
+    await expect(videoTab).toBeFocused();
+    await expect(videoTab).toHaveAttribute('aria-selected', 'true');
+
+    // ArrowLeft again moves back to Ebenen Pro.
+    await page.keyboard.press('ArrowLeft');
+    await expect(layersTab).toBeFocused();
+    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
+
+    await page.keyboard.press('End');
+    await expect(videoTab).toBeFocused();
+    await expect(videoTab).toHaveAttribute('aria-selected', 'true');
   });
 
   test('unsaved changes guard prompts only when dirty on route leave and modal close', async ({
