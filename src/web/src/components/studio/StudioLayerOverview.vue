@@ -27,6 +27,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   progress_bar: 'Goal',
   countdown: 'Timer',
   video_frame: 'Rahmen',
+  media: 'Bild/GIF',
 };
 
 const props = defineProps<{
@@ -57,7 +58,6 @@ const orderedProLayers = computed(() =>
 
 const coreModules = computed<CoreModuleRow[]>(() => {
   const c = props.draft.chat;
-  const activeMediaCount = props.mediaEntries.filter((m) => m.mode === 'pinned' && m.visible).length;
   return [
     {
       section: 'video',
@@ -93,13 +93,6 @@ const coreModules = computed<CoreModuleRow[]>(() => {
       tag: `${props.draft.logo.width}px`,
       enabled: Boolean(props.draft.logo.enabled),
       canToggle: true,
-    },
-    {
-      section: 'media',
-      label: 'GIFs & Medien',
-      tag: `${activeMediaCount} aktiv`,
-      enabled: activeMediaCount > 0,
-      canToggle: false,
     },
     {
       section: 'clock',
@@ -185,6 +178,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'video_frame'); $emit('selectSection', 'layers')">
           + Rahmen
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'media'); $emit('selectSection', 'layers')">
+          + Bild / GIF
         </button>
       </div>
     </div>

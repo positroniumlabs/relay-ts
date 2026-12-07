@@ -164,7 +164,9 @@ export type OverlayLayerKind =
   | 'ticker'
   | 'progress_bar'
   | 'countdown'
-  | 'video_frame';
+  | 'video_frame'
+  | 'media';
+export type OverlayLayerMediaFit = 'contain' | 'cover' | 'fill';
 export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
   | 'always'
@@ -240,6 +242,9 @@ export interface OverlayLayer {
   frame_style?: OverlayLayerFrameStyle;
   frame_follow_video?: boolean;
   frame_padding?: number;
+  media_id?: string;
+  media_fit?: OverlayLayerMediaFit;
+  avoid_video?: boolean;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

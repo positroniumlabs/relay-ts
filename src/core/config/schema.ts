@@ -182,7 +182,10 @@ export const OverlayLayerKindSchema = z.enum([
   'progress_bar',
   'countdown',
   'video_frame',
+  'media',
 ]);
+
+export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
 
 export const OverlayLayerFrameStyleSchema = z.enum([
   'solid',
@@ -273,6 +276,9 @@ export const OverlayLayerSchema = z.object({
   frame_style: OverlayLayerFrameStyleSchema.default('solid'),
   frame_follow_video: z.boolean().default(true),
   frame_padding: z.number().int().min(-40).max(80).default(0),
+  media_id: z.string().max(64).default(''),
+  media_fit: OverlayLayerMediaFitSchema.default('contain'),
+  avoid_video: z.boolean().default(false),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });

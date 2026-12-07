@@ -31,6 +31,7 @@ import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.
 import {
   MultiLayerRenderer,
   type LayerEarningsMetrics,
+  type LayerMediaFrame,
   type LayerRenderContext,
   type LayerRenderStats,
   type VideoRect,
@@ -351,6 +352,34 @@ export class UnifiedOverlayEngine {
       music: this.music,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       videoLayout: this.settings.video.layout,
+      resolveMediaFrame: (mediaId, width, _height, ts) => this.resolveProMediaFrame(mediaId, width, ts),
+    };
+  }
+
+  private resolveProMediaFrame(mediaId: string, targetW: number, nowMs: number): LayerMediaFrame | null {
+    const entry = this.mediaStore?.get(mediaId);
+    if (!entry) return null;
+    const renderWidth = Math.max(48, Math.min(1920, Math.ceil(targetW / 32) * 32));
+    const decoded = this.getOrQueueDecode(entry, renderWidth);
+    if (!decoded || decoded.frames.length === 0) return null;
+
+    let frameIdx = 0;
+    if (decoded.frames.length > 1) {
+      const total = Math.max(1, decoded.totalDurationMs);
+      const cyclePos = Math.max(0, nowMs) % total;
+      let acc = 0;
+      for (let i = 0; i < decoded.frames.length; i += 1) {
+        acc += decoded.frames[i]!.delayMs;
+        if (cyclePos < acc) {
+          frameIdx = i;
+          break;
+        }
+      }
+    }
+    const frame = decoded.frames[frameIdx]!;
+    return {
+      image: frame.canvas,
+      key: `${entry.filename}:${renderWidth}:${frameIdx}`,
     };
   }
 
@@ -366,7 +395,11 @@ export class UnifiedOverlayEngine {
 
   invalidateMedia(id?: string): void {
     if (id) {
-      this.decodedCache.delete(id);
+      for (const key of this.decodedCache.keys()) {
+        if (key === id || key.startsWith(`${id}:`)) {
+          this.decodedCache.delete(key);
+        }
+      }
       if (this.activeTrigger?.entry.id === id) {
         const latest = this.mediaStore?.get(id);
         if (latest) {
@@ -476,10 +509,12 @@ export class UnifiedOverlayEngine {
     };
   }
 
-  private async ensureDecoded(entry: OverlayMediaEntry): Promise<DecodedOverlayAnimation | null> {
+  private async ensureDecoded(entry: OverlayMediaEntry, widthOverride?: number): Promise<DecodedOverlayAnimation | null> {
     if (!this.mediaStore) return null;
-    const cacheKey = `${entry.filename}:${entry.render_width}`;
-    const existing = this.decodedCache.get(entry.id);
+    const targetWidth = widthOverride ?? entry.render_width;
+    const cacheId = `${entry.id}:${targetWidth}`;
+    const cacheKey = `${entry.filename}:${targetWidth}`;
+    const existing = this.decodedCache.get(cacheId);
     if (existing && existing.key === cacheKey) {
       return existing.data;
     }
@@ -492,13 +527,13 @@ export class UnifiedOverlayEngine {
         filePath: this.mediaStore.assetPath(entry),
         extension: `.${entry.filename.split('.').pop() ?? 'png'}`,
         animated: entry.animated,
-        targetWidth: entry.render_width,
+        targetWidth,
         sourceWidth: entry.width,
         sourceHeight: entry.height,
         ffmpegBin: this.ffmpegBin,
         ffprobeBin: this.ffprobeBin,
       });
-      this.decodedCache.set(entry.id, { key: cacheKey, data: decoded });
+      this.decodedCache.set(cacheId, { key: cacheKey, data: decoded });
       this.dirty = true;
       return decoded;
     } catch (error) {
@@ -509,13 +544,15 @@ export class UnifiedOverlayEngine {
     }
   }
 
-  private getOrQueueDecode(entry: OverlayMediaEntry): DecodedOverlayAnimation | null {
-    const cacheKey = `${entry.filename}:${entry.render_width}`;
-    const existing = this.decodedCache.get(entry.id);
+  private getOrQueueDecode(entry: OverlayMediaEntry, widthOverride?: number): DecodedOverlayAnimation | null {
+    const targetWidth = widthOverride ?? entry.render_width;
+    const cacheId = `${entry.id}:${targetWidth}`;
+    const cacheKey = `${entry.filename}:${targetWidth}`;
+    const existing = this.decodedCache.get(cacheId);
     if (existing && existing.key === cacheKey) {
       return existing.data;
     }
-    void this.ensureDecoded(entry);
+    void this.ensureDecoded(entry, targetWidth);
     return existing?.data ?? null;
   }
 
@@ -577,6 +614,17 @@ export class UnifiedOverlayEngine {
     if (this.activeTrigger) return true;
     if (this.giftAlerts.isActive()) return true;
     if (pinnedEntries.some((entry) => entry.animated)) return true;
+    if (
+      (this.overlays.layers ?? []).some(
+        (layer) =>
+          layer.enabled &&
+          layer.kind === 'media' &&
+          layer.media_id &&
+          this.mediaStore?.get(layer.media_id)?.animated,
+      )
+    ) {
+      return true;
+    }
     if (this.layerRenderer.hasContinuousLayer(this.overlays.layers ?? [], layerCtx)) return true;
     const text = this.overlays.text;
     if (!isBroadcastCanvasMode(this.settings) && text.enabled && text.marquee && text.text.trim()) {
@@ -591,15 +639,20 @@ export class UnifiedOverlayEngine {
       this.dirty = true;
     }
     const secondBucket = Math.floor(nowMs / 1000);
-    const pinnedEntries = (this.mediaStore?.list() ?? [])
-      .filter((entry) => entry.mode === 'pinned' && entry.visible)
-      .sort((a, b) => a.z_index - b.z_index);
     const layers = this.overlays.layers ?? [];
-    const hasFollowedFrame = layers.some(
-      (item) => item.enabled && item.kind === 'video_frame' && item.frame_follow_video !== false,
+    const proMediaIds = new Set(
+      layers.filter((l) => l.enabled && l.kind === 'media' && l.media_id).map((l) => l.media_id),
     );
-    const activeVideoRect = hasFollowedFrame ? (this.getVideoRect?.() ?? null) : null;
-    if (hasFollowedFrame) {
+    const pinnedEntries = (this.mediaStore?.list() ?? [])
+      .filter((entry) => entry.mode === 'pinned' && entry.visible && !proMediaIds.has(entry.id))
+      .sort((a, b) => a.z_index - b.z_index);
+    const trackVideoRect = layers.some(
+      (item) =>
+        item.enabled &&
+        ((item.kind === 'video_frame' && item.frame_follow_video !== false) || item.avoid_video),
+    );
+    const activeVideoRect = trackVideoRect ? (this.getVideoRect?.() ?? null) : null;
+    if (trackVideoRect) {
       const rectKey = activeVideoRect
         ? `${activeVideoRect.x}:${activeVideoRect.y}:${activeVideoRect.w}:${activeVideoRect.h}`
         : '';

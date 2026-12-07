@@ -26,7 +26,6 @@ import StudioHudTab from '@/src/components/studio/StudioHudTab.vue';
 import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioLogoTab from '@/src/components/studio/StudioLogoTab.vue';
-import StudioMediaTab from '@/src/components/studio/StudioMediaTab.vue';
 import StudioTextTab from '@/src/components/studio/StudioTextTab.vue';
 import StudioVersionTab from '@/src/components/studio/StudioVersionTab.vue';
 import StudioCrtTab from '@/src/components/studio/StudioCrtTab.vue';
@@ -41,7 +40,7 @@ import { POSITIONS, PREVIEW_ASPECTS, SECTIONS } from '@/src/overlay-studio';
 import type { OverlayGeometry, PreviewAspect, Section, StudioPreviewItem } from '@/src/overlay-studio';
 
 
-const { store, refreshStatus, applyOverlayMedia } = useStore();
+const { store, refreshStatus } = useStore();
 const { pushToast } = useToast();
 
 const loading = ref(true);
@@ -65,7 +64,6 @@ const sendingGiftTest = ref(false);
 const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
-const selectedMediaId = ref<string | null>(null);
 const selectedLayerId = ref<string | null>(null);
 const selectedLayerIds = ref<string[]>([]);
 const layerStats = ref<OverlayLayerStats | null>(null);
@@ -78,25 +76,27 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     progress_bar: 'Ziel-Balken',
     countdown: 'Countdown',
     video_frame: 'Video-Rahmen',
+    media: 'Bild / GIF',
   };
   const isVideoFrame = kind === 'video_frame';
+  const isMedia = kind === 'media';
   return {
     name: names[kind],
     kind,
     enabled: true,
     locked: false,
     visible_when: 'always',
-    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : 6,
-    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : 10,
-    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : kind === 'progress_bar' ? 42 : 34,
-    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : kind === 'progress_bar' ? 12 : 10,
+    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : isMedia ? 3 : 6,
+    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : isMedia ? 14 : 10,
+    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : isMedia ? 24 : kind === 'progress_bar' ? 42 : 34,
+    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : isMedia ? 26 : kind === 'progress_bar' ? 12 : 10,
     opacity: 1,
     text:
       kind === 'progress_bar'
         ? 'Ziel'
         : kind === 'ticker'
           ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-          : kind === 'countdown' || isVideoFrame
+          : kind === 'countdown' || isVideoFrame || isMedia
             ? ''
             : kind === 'card'
               ? '{{streamer}}'
@@ -116,22 +116,25 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     frame_style: isVideoFrame ? 'neon_pulse' : 'solid',
     frame_follow_video: true,
     frame_padding: 0,
+    media_id: '',
+    media_fit: 'contain',
+    avoid_video: isMedia,
     style: {
-      bg_color: isVideoFrame ? 'rgba(0,0,0,0)' : '#0f172a@0.82',
+      bg_color: isVideoFrame || isMedia ? 'rgba(0,0,0,0)' : '#0f172a@0.82',
       bg_gradient_end: '',
-      border_color: isVideoFrame ? '#3b82f6' : '#3b82f6@0.45',
-      border_width: isVideoFrame ? 5 : 1,
-      border_radius: kind === 'ticker' ? 0 : isVideoFrame ? 14 : 8,
+      border_color: isVideoFrame ? '#3b82f6' : isMedia ? 'rgba(0,0,0,0)' : '#3b82f6@0.45',
+      border_width: isVideoFrame ? 5 : isMedia ? 0 : 1,
+      border_radius: kind === 'ticker' ? 0 : isVideoFrame ? 14 : isMedia ? 10 : 8,
       glow_color: isVideoFrame ? '#3b82f6@0.75' : '',
       text_color: '#ffffff',
       subtext_color: '#e2e8f0@0.8',
       accent_color: isVideoFrame ? '#38bdf8' : '#3b82f6',
       track_color: '#ffffff@0.14',
-      font_size: isVideoFrame ? 16 : 24,
+      font_size: isVideoFrame || isMedia ? 16 : 24,
       subtext_size: 16,
       font_weight: 'bold',
       align: 'left',
-      padding: 14,
+      padding: isMedia ? 0 : 14,
     },
     animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
   };
@@ -433,28 +436,6 @@ function promoteCoreModule(target: 'clock' | 'text' | 'earnings'): void {
   pushToast('Als frei platzierbare Pro-Ebene übernommen.', 'success');
 }
 
-async function onMediaPatch(
-  id: string,
-  patch: { position_x?: number; position_y?: number; render_width?: number },
-  commit: boolean,
-): Promise<void> {
-  const state = store.overlayMedia;
-  if (state) {
-    const idx = state.entries.findIndex((e) => e.id === id);
-    if (idx >= 0) {
-      const updatedEntries = [...state.entries];
-      updatedEntries[idx] = { ...updatedEntries[idx]!, ...patch };
-      applyOverlayMedia({ ...state, entries: updatedEntries });
-    }
-  }
-  if (!commit) return;
-  try {
-    const res = await api.overlayMedia.update(id, patch);
-    applyOverlayMedia(res.state);
-  } catch (error) {
-    pushToast(errorMessage(error), 'error');
-  }
-}
 const history = ref<string[]>([]);
 const historyIndex = ref(-1);
 const canUndo = computed(() => historyIndex.value > 0);
@@ -1245,6 +1226,11 @@ watch(
   () => schedulePreview(),
   { deep: true },
 );
+watch(
+  () => store.overlayMedia?.entries,
+  () => schedulePreview(true),
+  { deep: true },
+);
 watch(previewAspect, () => schedulePreview(true));
 watch(sample, () => schedulePreview(true));
 
@@ -1538,8 +1524,6 @@ onBeforeUnmount(() => {
         :items="previewItems"
         :video-layout="videoLayout"
         :preview-aspect="previewAspect"
-        :media-entries="store.overlayMedia?.entries ?? []"
-        :selected-media-id="selectedMediaId"
         :custom-layers="draft.layers ?? []"
         :selected-layer-id="selectedLayerId"
         :selected-layer-ids="selectedLayerIds"
@@ -1555,8 +1539,6 @@ onBeforeUnmount(() => {
         @select-section="selectSection($event, { focus: false, announce: true })"
         @overlay-patch="setGeometry"
         @video-patch="setVideoLayout"
-        @media-patch="onMediaPatch"
-        @select-media="selectedMediaId = $event"
         @layer-patch="onLayerPatch"
         @select-layer="selectLayer"
         @position="setPosition"
@@ -1620,9 +1602,6 @@ onBeforeUnmount(() => {
                 (section.id === 'clock' && clock?.enabled) ||
                 (section.id === 'text' && text?.enabled) ||
                 (section.id === 'logo' && logo?.enabled) ||
-                (section.id === 'media' &&
-                  ((store.overlayMedia?.active_pinned_ids.length ?? 0) > 0 ||
-                    Boolean(store.overlayMedia?.active_trigger))) ||
                 (section.id === 'crt' && crtOverlay?.enabled) ||
                 (section.id === 'earnings' && earnings?.overlay_enabled) ||
                 (section.id === 'version' && versionOverlay?.enabled)
@@ -1717,13 +1696,6 @@ onBeforeUnmount(() => {
           :positions="POSITIONS"
           :panel-id="studioPanelId('logo')"
           :tab-id="studioTabId('logo')"
-        />
-
-        <StudioMediaTab
-          v-else-if="activeSection === 'media'"
-          v-model:selected-id="selectedMediaId"
-          :panel-id="studioPanelId('media')"
-          :tab-id="studioTabId('media')"
         />
 
         <StudioCrtTab

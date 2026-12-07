@@ -12,7 +12,6 @@ export type Section =
   | 'clock'
   | 'text'
   | 'logo'
-  | 'media'
   | 'crt'
   | 'gift_alerts'
   | 'earnings'
@@ -47,7 +46,6 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'clock', label: 'Uhrzeit' },
   { id: 'text', label: 'Text' },
   { id: 'logo', label: 'Logo' },
-  { id: 'media', label: 'GIFs & Medien' },
   { id: 'crt', label: 'CRT Nachtsicht' },
   { id: 'gift_alerts', label: 'Gift Alerts' },
   { id: 'earnings', label: 'Einnahmen-Text' },

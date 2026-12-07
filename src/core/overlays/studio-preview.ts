@@ -1,4 +1,4 @@
-import { createCanvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import { VERSION } from '../../version.js';
 import type { Settings } from '../config/schema.js';
@@ -45,6 +45,7 @@ export interface StudioPreviewOptions {
   logoImage?: Image;
   maxDimension?: number;
   videoAspect?: PreviewAspect;
+  mediaImages?: Map<string, Canvas | Image>;
 }
 
 /** Splits overlay text into rendered lines, ignoring trailing blank lines. */
@@ -327,6 +328,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,
+      mediaImages: options.mediaImages,
     });
   }
 

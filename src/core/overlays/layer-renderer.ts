@@ -1,8 +1,14 @@
-import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
 import type { PauseSituation } from './pause-screen.js';
+import {
+  computeForbiddenVideoRects,
+  rectsOverlap,
+  resolveAvoidVideoBounds,
+  type VideoRect,
+} from './layer-bounds.js';
 import {
   formatUptime,
   overlayFontFamily,
@@ -13,11 +19,11 @@ import {
   wrapText,
 } from './canvas-utils.js';
 
-export interface VideoRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+export type { VideoRect };
+
+export interface LayerMediaFrame {
+  image: Canvas | Image;
+  key: string;
 }
 
 export interface LayerEarningsMetrics {
@@ -59,6 +65,15 @@ export interface LayerRenderContext {
   } | null;
   /** Preview source aspect ratio (defaults to `'9:16'` on landscape outputs). */
   videoAspect?: string;
+  /** Static image lookup for `media` layers (used in Studio preview). */
+  mediaImages?: Map<string, Canvas | Image>;
+  /** Frame resolver for static & animated `media` layers (used in live render loop). */
+  resolveMediaFrame?: (
+    mediaId: string,
+    width: number,
+    height: number,
+    nowMs: number,
+  ) => LayerMediaFrame | null;
 }
 
 export interface LayerRenderStats {
@@ -503,16 +518,25 @@ export function computeAspectVideoRect(
   };
 }
 
-export function resolveLayerBounds(layer: OverlayLayer, ctx: LayerRenderContext): VideoRect {
+export function activeVideoRectForContext(ctx: LayerRenderContext): VideoRect {
+  const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
+  return (
+    ctx.videoRect ?? computeAspectVideoRect(ctx.width, ctx.height, ctx.videoLayout, defaultAspect)
+  );
+}
+
+export function resolveLayerBounds(
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+  allLayers?: readonly OverlayLayer[],
+): VideoRect {
+  const activeVideoRect = activeVideoRectForContext(ctx);
   if (layer.kind === 'video_frame' && layer.frame_follow_video !== false) {
-    const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
-    const base =
-      ctx.videoRect ?? computeAspectVideoRect(ctx.width, ctx.height, ctx.videoLayout, defaultAspect);
     const pad = layer.frame_padding ?? 0;
-    const left = Math.max(0, Math.round(base.x - pad));
-    const top = Math.max(0, Math.round(base.y - pad));
-    const right = Math.min(ctx.width, Math.round(base.x + base.w + pad));
-    const bottom = Math.min(ctx.height, Math.round(base.y + base.h + pad));
+    const left = Math.max(0, Math.round(activeVideoRect.x - pad));
+    const top = Math.max(0, Math.round(activeVideoRect.y - pad));
+    const right = Math.min(ctx.width, Math.round(activeVideoRect.x + activeVideoRect.w + pad));
+    const bottom = Math.min(ctx.height, Math.round(activeVideoRect.y + activeVideoRect.h + pad));
     return {
       x: left,
       y: top,
@@ -520,12 +544,17 @@ export function resolveLayerBounds(layer: OverlayLayer, ctx: LayerRenderContext)
       h: Math.max(24, bottom - top),
     };
   }
-  return {
+  const desired: VideoRect = {
     x: Math.round((ctx.width * layer.x) / 100),
     y: Math.round((ctx.height * layer.y) / 100),
     w: Math.max(20, Math.round((ctx.width * layer.width) / 100)),
     h: Math.max(16, Math.round((ctx.height * layer.height) / 100)),
   };
+  if (layer.avoid_video) {
+    const forbidden = computeForbiddenVideoRects(ctx.width, ctx.height, activeVideoRect, allLayers ?? []);
+    return resolveAvoidVideoBounds(desired, ctx.width, ctx.height, forbidden, 6);
+  }
+  return desired;
 }
 
 function drawCornerBrackets(
@@ -719,6 +748,84 @@ function drawVideoFrame(
   ctx.restore();
 }
 
+function drawMediaLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  image: Canvas | Image | null,
+  mainText: string,
+  studioPlaceholder: boolean,
+): void {
+  const { style } = layer;
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 4));
+  const innerW = Math.max(8, w - pad * 2);
+  const innerH = Math.max(8, h - pad * 2);
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+
+  if (image && image.width > 0 && image.height > 0) {
+    const fit = layer.media_fit ?? 'contain';
+    let drawX = pad;
+    let drawY = pad;
+    let drawW = innerW;
+    let drawH = innerH;
+
+    if (fit === 'contain') {
+      const scale = Math.min(innerW / image.width, innerH / image.height);
+      drawW = Math.max(1, Math.round(image.width * scale));
+      drawH = Math.max(1, Math.round(image.height * scale));
+      drawX = pad + Math.round((innerW - drawW) / 2);
+      drawY = pad + Math.round((innerH - drawH) / 2);
+    } else if (fit === 'cover') {
+      const scale = Math.max(innerW / image.width, innerH / image.height);
+      drawW = Math.max(1, Math.round(image.width * scale));
+      drawH = Math.max(1, Math.round(image.height * scale));
+      drawX = pad + Math.round((innerW - drawW) / 2);
+      drawY = pad + Math.round((innerH - drawH) / 2);
+    }
+    ctx.drawImage(image, drawX, drawY, drawW, drawH);
+  } else if (studioPlaceholder) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = rgba(parseColor(style.accent_color, { r: 59, g: 130, b: 246, a: 0.75 }));
+    ctx.lineWidth = 2;
+    roundedRect(ctx, 4, 4, Math.max(8, w - 8), Math.max(8, h - 8), Math.max(0, radius - 3));
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = `700 ${Math.max(12, Math.min(18, Math.round(Math.min(w, h) * 0.14)))}px ${overlayFontFamily()}`;
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Bild / GIF wählen', Math.round(w / 2), Math.round(h / 2), Math.max(20, w - 16));
+  }
+
+  const caption = mainText.trim();
+  if (caption && image) {
+    const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.18)));
+    ctx.font = `700 ${fontSize}px ${overlayFontFamily()}`;
+    const padX = Math.max(8, Math.round(fontSize * 0.55));
+    const pillH = Math.round(fontSize * 1.45);
+    const pillW = Math.min(w - 12, Math.ceil(ctx.measureText(caption).width + padX * 2));
+    const pillX = Math.round((w - pillW) / 2);
+    const pillY = Math.max(4, h - pillH - 6);
+    roundedRect(ctx, pillX, pillY, pillW, pillH, Math.min(8, Math.round(pillH / 2)));
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.82)';
+    ctx.fill();
+    ctx.fillStyle = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(caption, pillX + pillW / 2, pillY + pillH / 2, pillW - padX);
+  }
+
+  ctx.restore();
+}
+
 /**
  * Renders and caches user-defined vector/widget overlay layers (#105).
  * Designed for zero-browser CPU/RAM footprint via per-layer offscreen bitmap caching.
@@ -795,7 +902,7 @@ export class MultiLayerRenderer {
         }
       }
 
-      const { x, y, w, h } = resolveLayerBounds(layer, ctx);
+      const { x, y, w, h } = resolveLayerBounds(layer, ctx, layers);
 
       const mainText =
         layer.kind === 'countdown'
@@ -805,6 +912,14 @@ export class MultiLayerRenderer {
           : resolveLayerTemplates(layer.text, layer, ctx);
       const subText = resolveLayerTemplates(layer.subtext, layer, ctx);
       const goal = layer.kind === 'progress_bar' ? resolveGoalMetrics(layer, ctx) : null;
+      let mediaFrame: LayerMediaFrame | null = null;
+      if (layer.kind === 'media' && layer.media_id) {
+        mediaFrame = ctx.resolveMediaFrame?.(layer.media_id, w, h, ctx.nowMs) ?? null;
+        if (!mediaFrame) {
+          const staticImg = ctx.mediaImages?.get(layer.media_id);
+          if (staticImg) mediaFrame = { image: staticImg, key: layer.media_id };
+        }
+      }
 
       let loopAlpha = 1;
       let glowBoost = 0;
@@ -835,6 +950,10 @@ export class MultiLayerRenderer {
             layer.frame_style,
             layer.frame_follow_video,
             layer.frame_padding,
+            layer.media_id,
+            layer.media_fit,
+            layer.avoid_video,
+            mediaFrame?.key ?? (ctx.forceVisibleInStudio ? 'studio-empty' : ''),
             mainText,
             subText,
             goal?.value,
@@ -864,7 +983,17 @@ export class MultiLayerRenderer {
           drawVideoFrame(lctx, w, h, layer, mainText, subText, glowBoost);
         } else {
           drawLayerBackground(lctx, w, h, layer, glowBoost);
-          if (layer.kind === 'progress_bar' && goal) {
+          if (layer.kind === 'media') {
+            drawMediaLayer(
+              lctx,
+              w,
+              h,
+              layer,
+              mediaFrame?.image ?? null,
+              mainText,
+              Boolean(ctx.forceVisibleInStudio),
+            );
+          } else if (layer.kind === 'progress_bar' && goal) {
             drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
           } else if (layer.kind === 'ticker') {
             drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
@@ -923,6 +1052,24 @@ export class MultiLayerRenderer {
       const drawY = y - Math.round(bleed * scale) + offsetY + Math.round((h - h * scale) / 2);
 
       targetCtx.save();
+      if (layer.avoid_video && layer.kind !== 'video_frame') {
+        const forbidden = computeForbiddenVideoRects(
+          ctx.width,
+          ctx.height,
+          activeVideoRectForContext(ctx),
+          layers,
+        );
+        const layerRect = { x, y, w, h };
+        const overlapping = forbidden.filter((f) => rectsOverlap(layerRect, f, 0));
+        if (overlapping.length > 0) {
+          targetCtx.beginPath();
+          targetCtx.rect(0, 0, ctx.width, ctx.height);
+          for (const f of overlapping) {
+            targetCtx.rect(f.x, f.y, f.w, f.h);
+          }
+          targetCtx.clip('evenodd');
+        }
+      }
       targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * loopAlpha * enterAlpha));
       targetCtx.drawImage(layerCanvas, drawX, drawY, drawW, drawH);
       targetCtx.restore();

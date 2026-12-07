@@ -4247,7 +4247,8 @@
                                 "ticker",
                                 "progress_bar",
                                 "countdown",
-                                "video_frame"
+                                "video_frame",
+                                "media"
                               ]
                             },
                             "enabled": {
@@ -4404,6 +4405,24 @@
                               "type": "integer",
                               "minimum": -40,
                               "maximum": 80
+                            },
+                            "media_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "media_fit": {
+                              "default": "contain",
+                              "type": "string",
+                              "enum": [
+                                "contain",
+                                "cover",
+                                "fill"
+                              ]
+                            },
+                            "avoid_video": {
+                              "default": false,
+                              "type": "boolean"
                             },
                             "style": {
                               "default": {
@@ -6865,7 +6884,8 @@
                                 "ticker",
                                 "progress_bar",
                                 "countdown",
-                                "video_frame"
+                                "video_frame",
+                                "media"
                               ]
                             },
                             "enabled": {
@@ -7022,6 +7042,24 @@
                               "type": "integer",
                               "minimum": -40,
                               "maximum": 80
+                            },
+                            "media_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "media_fit": {
+                              "default": "contain",
+                              "type": "string",
+                              "enum": [
+                                "contain",
+                                "cover",
+                                "fill"
+                              ]
+                            },
+                            "avoid_video": {
+                              "default": false,
+                              "type": "boolean"
                             },
                             "style": {
                               "default": {
@@ -8147,7 +8185,8 @@
                                 "ticker",
                                 "progress_bar",
                                 "countdown",
-                                "video_frame"
+                                "video_frame",
+                                "media"
                               ]
                             },
                             "enabled": {
@@ -8304,6 +8343,24 @@
                               "type": "integer",
                               "minimum": -40,
                               "maximum": 80
+                            },
+                            "media_id": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "media_fit": {
+                              "default": "contain",
+                              "type": "string",
+                              "enum": [
+                                "contain",
+                                "cover",
+                                "fill"
+                              ]
+                            },
+                            "avoid_video": {
+                              "default": false,
+                              "type": "boolean"
                             },
                             "style": {
                               "default": {
@@ -15419,7 +15476,8 @@
                         "ticker",
                         "progress_bar",
                         "countdown",
-                        "video_frame"
+                        "video_frame",
+                        "media"
                       ]
                     },
                     "enabled": {
@@ -15576,6 +15634,24 @@
                       "type": "integer",
                       "minimum": -40,
                       "maximum": 80
+                    },
+                    "media_id": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "media_fit": {
+                      "default": "contain",
+                      "type": "string",
+                      "enum": [
+                        "contain",
+                        "cover",
+                        "fill"
+                      ]
+                    },
+                    "avoid_video": {
+                      "default": false,
+                      "type": "boolean"
                     },
                     "style": {
                       "default": {
@@ -17907,7 +17983,8 @@
                         "ticker",
                         "progress_bar",
                         "countdown",
-                        "video_frame"
+                        "video_frame",
+                        "media"
                       ]
                     },
                     "enabled": {
@@ -18064,6 +18141,24 @@
                       "type": "integer",
                       "minimum": -40,
                       "maximum": 80
+                    },
+                    "media_id": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "media_fit": {
+                      "default": "contain",
+                      "type": "string",
+                      "enum": [
+                        "contain",
+                        "cover",
+                        "fill"
+                      ]
+                    },
+                    "avoid_video": {
+                      "default": false,
+                      "type": "boolean"
                     },
                     "style": {
                       "default": {

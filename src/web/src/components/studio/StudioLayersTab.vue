@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { api, errorMessage } from '@/src/api/client';
 import ColorInput from '@/src/components/ColorInput.vue';
 import StudioGroup from '@/src/components/StudioGroup.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
+import { useStore } from '@/src/composables/useStore';
+import { useToast } from '@/src/composables/useToast';
 import type {
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
   OverlayLayerVisibility,
+  OverlayMediaEntry,
 } from '@/src/api/types';
 import type { Section } from '@/src/overlay-studio';
 
@@ -359,6 +363,108 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'slide_left', enter_ms: 300, loop: 'glow' },
     }),
   },
+  {
+    id: 'media-left',
+    label: 'Bild / GIF Links',
+    description: 'Bild- oder GIF-Ebene links neben dem Video (abstandssicher)',
+    build: () => ({
+      name: 'Bild Links',
+      kind: 'media',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 3,
+      y: 14,
+      width: 24,
+      height: 28,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      media_id: '',
+      media_fit: 'contain',
+      avoid_video: true,
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'center',
+        padding: 0,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+    }),
+  },
+  {
+    id: 'media-right',
+    label: 'Bild / GIF Rechts',
+    description: 'Bild- oder GIF-Ebene rechts neben dem Video (abstandssicher)',
+    build: () => ({
+      name: 'Bild Rechts',
+      kind: 'media',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: 73,
+      y: 14,
+      width: 24,
+      height: 28,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      media_id: '',
+      media_fit: 'contain',
+      avoid_video: true,
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'center',
+        padding: 0,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+    }),
+  },
 ];
 
 const VARIABLES: { token: string; label: string }[] = [
@@ -399,6 +505,7 @@ const KIND_LABELS: Record<OverlayLayerKind, string> = {
   progress_bar: 'Ziel-Balken (Goal)',
   countdown: 'Timer / Countdown',
   video_frame: 'Videoframe-Rahmen',
+  media: 'Bild / GIF',
 };
 
 const props = defineProps<{
@@ -420,7 +527,127 @@ const emit = defineEmits<{
   (e: 'importPack', file: File): void;
 }>();
 
+const { store, applyOverlayMedia } = useStore();
+const { pushToast } = useToast();
+
 const packInput = ref<HTMLInputElement | null>(null);
+const mediaUploadInput = ref<HTMLInputElement | null>(null);
+const uploadingMedia = ref(false);
+const mediaEntries = computed(() => store.overlayMedia?.entries ?? []);
+
+const legacyPinnedEntries = computed(() => {
+  const assignedIds = new Set(
+    props.layers.filter((l) => l.kind === 'media' && l.media_id).map((l) => l.media_id!),
+  );
+  return mediaEntries.value.filter(
+    (entry) => entry.mode === 'pinned' && entry.visible && !assignedIds.has(entry.id),
+  );
+});
+
+async function onMediaFileSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  uploadingMedia.value = true;
+  try {
+    const res = await api.overlayMedia.upload(file, { mode: 'pinned' });
+    applyOverlayMedia(res.state);
+    if (selectedLayer.value && selectedLayer.value.kind === 'media') {
+      selectedLayer.value.media_id = res.entry.id;
+      if (/^(Bild|Neue Ebene)/i.test(selectedLayer.value.name)) {
+        selectedLayer.value.name = res.entry.name;
+      }
+      if (selectedLayer.value.avoid_video === undefined) {
+        selectedLayer.value.avoid_video = true;
+      }
+    }
+    pushToast(`„${res.entry.name}“ hochgeladen und der Ebene zugewiesen.`, 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  } finally {
+    uploadingMedia.value = false;
+  }
+}
+
+async function deleteMediaAsset(entry: OverlayMediaEntry): Promise<void> {
+  try {
+    const res = await api.overlayMedia.remove(entry.id);
+    applyOverlayMedia(res.state);
+    for (const layer of props.layers) {
+      if (layer.kind === 'media' && layer.media_id === entry.id) {
+        layer.media_id = '';
+      }
+    }
+    pushToast(`„${entry.name}“ gelöscht.`, 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
+
+async function migrateLegacyPinnedMedia(): Promise<void> {
+  const list = [...legacyPinnedEntries.value];
+  for (const entry of list) {
+    const aspect = entry.width > 0 ? entry.height / entry.width : 1;
+    const widthPct = Math.min(35, Math.max(12, Math.round((entry.render_width / 1920) * 100)));
+    const heightPct = Math.min(45, Math.max(10, Math.round(widthPct * (16 / 9) * aspect)));
+    const xPct = Math.max(0, Math.min(100 - widthPct, Math.round(entry.position_x - widthPct / 2)));
+    const yPct = Math.max(0, Math.min(100 - heightPct, Math.round(entry.position_y - heightPct / 2)));
+    emit('addTemplate', {
+      name: entry.name,
+      kind: 'media',
+      enabled: true,
+      locked: false,
+      visible_when: 'always',
+      x: xPct,
+      y: yPct,
+      width: widthPct,
+      height: heightPct,
+      opacity: entry.opacity,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      media_id: entry.id,
+      media_fit: 'contain',
+      avoid_video: true,
+      style: {
+        bg_color: 'rgba(0,0,0,0)',
+        bg_gradient_end: '',
+        border_color: 'rgba(0,0,0,0)',
+        border_width: 0,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#3b82f6',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 14,
+        font_weight: 'bold',
+        align: 'center',
+        padding: 0,
+      },
+      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
+    });
+    try {
+      const res = await api.overlayMedia.update(entry.id, { visible: false });
+      applyOverlayMedia(res.state);
+    } catch {
+      /* optional cleanup */
+    }
+  }
+  pushToast(`${list.length} Medium/Medien in Ebenen Pro übernommen.`, 'success');
+}
 
 const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
@@ -455,6 +682,22 @@ function onPackFile(event: Event): void {
       accept="application/json,.json"
       @change="onPackFile"
     />
+    <input
+      ref="mediaUploadInput"
+      class="sr-only"
+      type="file"
+      accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/*"
+      @change="onMediaFileSelected"
+    />
+
+    <div v-if="legacyPinnedEntries.length > 0" class="layers-migrate-bar">
+      <span class="small">
+        {{ legacyPinnedEntries.length }} gepinnte(s) Alt-Medium/Medien gefunden.
+      </span>
+      <button type="button" class="btn btn-primary btn-xs" @click="migrateLegacyPinnedMedia">
+        In Ebenen Pro übernehmen
+      </button>
+    </div>
 
     <div class="layers-pro-presets">
       <span class="muted small">Starter-Vorlagen:</span>
@@ -540,7 +783,9 @@ function onPackFile(event: Event): void {
                 ? 'Ticker-Texte (eine Zeile = ein Eintrag)'
                 : selectedLayer.kind === 'video_frame'
                   ? 'Rahmen-Badge oben (optional, leer = nur Rahmen)'
-                  : 'Haupttext / Label'
+                  : selectedLayer.kind === 'media'
+                    ? 'Bildunterschrift (optional, leer = nur Bild)'
+                    : 'Haupttext / Label'
             }}
           </label>
           <textarea
@@ -575,6 +820,7 @@ function onPackFile(event: Event): void {
 
       <StudioGroup
         v-if="
+          selectedLayer.kind === 'media' ||
           selectedLayer.kind === 'progress_bar' ||
           selectedLayer.kind === 'ticker' ||
           selectedLayer.kind === 'countdown' ||
@@ -584,7 +830,70 @@ function onPackFile(event: Event): void {
         :open="groupOpen('layers', 'widget', 1)"
         @update:open="$emit('setGroupOpen', 'layers', 'widget', $event)"
       >
-        <div v-if="selectedLayer.kind === 'progress_bar'" class="studio-grid">
+        <div v-if="selectedLayer.kind === 'media'" class="layers-media-panel">
+          <div class="layers-media-bar">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="uploadingMedia"
+              @click="mediaUploadInput?.click()"
+            >
+              {{ uploadingMedia ? 'Lädt hoch…' : '+ Neues Bild / GIF hochladen' }}
+            </button>
+            <div class="field" style="min-width: 170px; margin: 0">
+              <select
+                aria-label="Bild-Anpassung"
+                :value="selectedLayer.media_fit ?? 'contain'"
+                @change="selectedLayer.media_fit = ($event.target as HTMLSelectElement).value as 'contain' | 'cover' | 'fill'"
+              >
+                <option value="contain">Einpassen (Contain)</option>
+                <option value="cover">Ausfüllen (Cover)</option>
+                <option value="fill">Strecken (Fill)</option>
+              </select>
+            </div>
+          </div>
+
+          <ToggleField
+            :model-value="Boolean(selectedLayer.avoid_video)"
+            label="Nicht mit Videorahmen schneiden (Abstand halten)"
+            @update:model-value="selectedLayer.avoid_video = $event"
+          />
+
+          <p v-if="mediaEntries.length === 0" class="field-hint">
+            Noch keine Bilder oder GIFs vorhanden. Lade oben direkt PNG, JPG, WebP, SVG oder animiertes GIF hoch.
+          </p>
+
+          <div v-else class="layers-media-grid" role="list" aria-label="Medien-Bibliothek">
+            <div
+              v-for="entry in mediaEntries"
+              :key="entry.id"
+              role="listitem"
+              class="layers-media-card"
+              :class="{ 'is-selected': selectedLayer.media_id === entry.id }"
+              @click="selectedLayer.media_id = entry.id"
+            >
+              <img
+                :src="api.overlayMedia.fileUrl(entry.id)"
+                :alt="entry.name"
+                class="layers-media-thumb"
+              />
+              <div class="layers-media-meta">
+                <strong>{{ entry.name }}</strong>
+                <span class="mono muted">{{ entry.animated ? 'GIF/ANIM' : `${entry.width}×${entry.height}` }}</span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                title="Medium aus Bibliothek löschen"
+                @click.stop="deleteMediaAsset(entry)"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'progress_bar'" class="studio-grid">
           <div class="field">
             <label for="layer-goal-source">Datenquelle</label>
             <select id="layer-goal-source" v-model="selectedLayer.goal_source">
@@ -784,6 +1093,13 @@ function onPackFile(event: Event): void {
             <label for="layer-glow-color">Glow-Farbe</label>
             <ColorInput id="layer-glow-color" v-model="selectedLayer.style.glow_color" alpha />
           </div>
+          <div v-if="selectedLayer.kind !== 'video_frame'" class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="Boolean(selectedLayer.avoid_video)"
+              label="Nicht mit Videorahmen schneiden"
+              @update:model-value="selectedLayer.avoid_video = $event"
+            />
+          </div>
         </div>
       </StudioGroup>
 
@@ -894,5 +1210,77 @@ function onPackFile(event: Event): void {
   padding: 12px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-control, 3px);
+}
+
+.layers-migrate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control, 3px);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.layers-media-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.layers-media-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.layers-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.layers-media-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control, 3px);
+  background: var(--surface-2, var(--bg));
+  cursor: pointer;
+}
+
+.layers-media-card.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.layers-media-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  background: #000;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.layers-media-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.78rem;
+}
+
+.layers-media-meta strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

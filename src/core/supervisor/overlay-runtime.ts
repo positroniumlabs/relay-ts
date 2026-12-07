@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
-import { loadImage, type Image } from '@napi-rs/canvas';
+import { Image as CanvasImage, loadImage, type Image } from '@napi-rs/canvas';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
@@ -84,6 +85,7 @@ export class OverlayRuntime {
   private sessionStartedAtMs: number | null = null;
   private activeTitle = '';
   private readonly analytics = new ChatAnalytics();
+  private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
 
   constructor(deps: OverlayRuntimeDeps) {
     this.settings = deps.settings;
@@ -178,6 +180,8 @@ export class OverlayRuntime {
   }
 
   invalidateMedia(id?: string): void {
+    if (id) this.studioMediaCache.delete(id);
+    else this.studioMediaCache.clear();
     this.chatEngine?.invalidateMedia(id);
     this.onMediaStateChange?.();
   }
@@ -461,6 +465,31 @@ export class OverlayRuntime {
     return (this.chatEngine ?? this.getPreviewEngine()).previewPng(sample);
   }
 
+  private resolveStudioMediaImages(overlays: Settings['overlays']): Map<string, Image> {
+    const map = new Map<string, Image>();
+    if (!this.mediaStore) return map;
+    for (const layer of overlays.layers ?? []) {
+      if (layer.kind !== 'media' || !layer.media_id) continue;
+      if (map.has(layer.media_id)) continue;
+      const entry = this.mediaStore.get(layer.media_id);
+      if (!entry) continue;
+      const cached = this.studioMediaCache.get(entry.id);
+      if (cached && cached.filename === entry.filename) {
+        map.set(entry.id, cached.image);
+        continue;
+      }
+      try {
+        const img = new CanvasImage();
+        img.src = readFileSync(this.mediaStore.assetPath(entry));
+        this.studioMediaCache.set(entry.id, { filename: entry.filename, image: img });
+        map.set(entry.id, img);
+      } catch {
+        // ignore unreadable asset in preview
+      }
+    }
+    return map;
+  }
+
   studioPreviewPng(
     overlays: Settings['overlays'],
     sample = true,
@@ -502,6 +531,7 @@ export class OverlayRuntime {
       earnings: sample ? null : this.earnings.get(),
       maxDimension,
       videoAspect,
+      mediaImages: this.resolveStudioMediaImages(overlays),
     });
   }
 
