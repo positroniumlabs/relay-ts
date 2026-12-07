@@ -56,3 +56,4 @@
 {"title":"Docs: Dokumentation in Wiki spiegeln und langfristig ablösen","file":"56-docs-wiki-mirror-and-migration.md","labels":["docs","tech-debt","P3"]}
 {"title":"Overlays: Overlay-Studio Pro & Skia Multi-Layer-Engine (Widgets, Goal-Bars, Templates, Animationen)","file":"57-obs-html-overlays-or-studio-pro.md","labels":["architecture","overlays","performance","ui","api","P2"]}
 {"title":"Earnings & Overlays: TokTracker Gift Counter einbauen und Gift-Alerts im Overlay senden","file":"58-toktracker-gift-counter-and-alerts.md","labels":["earnings","overlays","ui","api","P2"]}
+{"title":"Overlays: Mehr Variablen & Goal-Quellen in Ebenen Pro exponieren","file":"59-ebenen-pro-variablen-ausbauen.md","labels":["overlays","ui","api","P2"]}
