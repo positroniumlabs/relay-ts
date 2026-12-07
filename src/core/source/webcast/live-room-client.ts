@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import { TikTokLiveConnection } from 'tiktok-live-connector';
 import type { ChatMessage } from '../../overlays/chat-service.js';
-import { readCookieHeader } from '../resolver.js';
+import { readCookieHeader, readCookieSession } from '../resolver.js';
 
 export interface WebcastLiveRoomStats {
   roomId: string | null;
@@ -46,6 +46,9 @@ export class WebcastLiveRoomClient {
   private currentTitle: string | null = null;
   private notLivePolls = 0;
   private lastWebcastEventAt: number | null = null;
+  private authWsDisabled = false;
+  private lastWsErrorLogAt = 0;
+  private ageWarningLogged = false;
 
   private onChatMessage?: (msg: ChatMessage) => void;
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -67,6 +70,8 @@ export class WebcastLiveRoomClient {
     this.running = true;
     this.notLivePolls = 0;
     this.lastWebcastEventAt = null;
+    this.authWsDisabled = false;
+    this.ageWarningLogged = false;
     void this.pollRoomInfo();
     // Poll room info every 15 seconds to update viewer counts / title / live status reliably
     this.pollTimer = setInterval(() => void this.pollRoomInfo(), 15_000);
@@ -173,6 +178,21 @@ export class WebcastLiveRoomClient {
       const roomId = user?.roomId ? String(user.roomId) : liveRoom?.roomId ? String(liveRoom.roomId) : null;
       if (roomId) this.roomId = roomId;
 
+      const ageRestricted = Boolean(
+        liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data?.ageRestricted ?? data?.age_restricted,
+      );
+      if (
+        ageRestricted &&
+        !this.ageWarningLogged &&
+        !process.env.WHITELIST_AUTHENTICATED_SESSION_ID_HOST?.trim()
+      ) {
+        this.ageWarningLogged = true;
+        this.logger.warn(
+          { handle: this.handle, roomId: this.roomId },
+          'TikTok 18+-Live-Raum erkannt – anonymer Webcast-Chat kann blockiert sein (für authentifizierten WebSocket WHITELIST_AUTHENTICATED_SESSION_ID_HOST + tt-target-idc setzen oder CHAT_API_URL nutzen)',
+        );
+      }
+
       this.onRoomStats?.({
         roomId: this.roomId,
         isLive: this.isLive,
@@ -215,9 +235,29 @@ export class WebcastLiveRoomClient {
     if (!this.running || this.liveConnection) return;
 
     try {
-      const conn = new TikTokLiveConnection(this.handle, {
-        processInitialData: true,
-      }) as unknown as LiveConnectionInstance;
+      const cookieSession = this.cookiesFile ? readCookieSession(this.cookiesFile) : null;
+      const whitelistHost = process.env.WHITELIST_AUTHENTICATED_SESSION_ID_HOST?.trim();
+      const useAuth =
+        !this.authWsDisabled &&
+        Boolean(whitelistHost && cookieSession?.sessionId && cookieSession?.ttTargetIdc);
+
+      const conn = useAuth && cookieSession?.ttTargetIdc
+        ? (new TikTokLiveConnection(this.handle, {
+            processInitialData: true,
+            authenticateWs: true,
+            session: {
+              cookie: {
+                type: 'cookie',
+                value: {
+                  sessionId: cookieSession.sessionId,
+                  ttTargetIdc: cookieSession.ttTargetIdc,
+                },
+              },
+            },
+          }) as unknown as LiveConnectionInstance)
+        : (new TikTokLiveConnection(this.handle, {
+            processInitialData: true,
+          }) as unknown as LiveConnectionInstance);
 
       this.liveConnection = conn;
 
@@ -326,10 +366,31 @@ export class WebcastLiveRoomClient {
           this.logger.info({ handle: this.handle, roomId: this.roomId }, 'TikTok Live Room verbunden (WebSocket)');
         })
         .catch((err) => {
-          this.logger.debug(
-            { handle: this.handle, err: err instanceof Error ? err.message : String(err) },
-            'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen (nutze Polling-Fallback)',
-          );
+          const message = err instanceof Error ? err.message : String(err);
+          const now = Date.now();
+          if (now - this.lastWsErrorLogAt > 120_000) {
+            this.lastWsErrorLogAt = now;
+            this.logger.warn(
+              { handle: this.handle, err: message },
+              'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen',
+            );
+          } else {
+            this.logger.debug(
+              { handle: this.handle, err: message },
+              'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen (nutze Polling-Fallback)',
+            );
+          }
+          if (!this.authWsDisabled && /authenticate_websocket|AuthenticatedWS|InvalidRequestError/i.test(message)) {
+            this.authWsDisabled = true;
+            this.disconnectLiveConnection();
+            if (this.running && this.isLive && !this.reconnectTimer) {
+              this.reconnectTimer = setTimeout(() => {
+                this.reconnectTimer = undefined;
+                if (this.running && this.isLive) this.connectWebSocket(this.roomId);
+              }, 1000);
+            }
+            return;
+          }
           this.disconnectLiveConnection();
         });
     } catch (err) {

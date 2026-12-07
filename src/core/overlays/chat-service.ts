@@ -75,6 +75,8 @@ export class ChatService {
   start(): void {
     if (!this.config.enabled) return;
 
+    this.stopped = false;
+
     // Start direct Webcast client for real-time messages and viewer stats
     this.webcastClient = new WebcastLiveRoomClient({
       handle: this.options.streamer.tiktok,
@@ -93,18 +95,17 @@ export class ChatService {
       },
     });
     this.webcastClient.start();
+    this.pump = setInterval(() => this.publish(), 1000);
 
     if (!this.apiUrl && !this.config.api_url) {
       this.options.logger.info(
         { streamer: this.options.streamer.id },
-        'Chat-Overlay aktiv, aber keine Chat-API-URL konfiguriert',
+        'Chat-Overlay aktiv (Webcast ohne externe Chat-API-URL)',
       );
       return;
     }
-    this.stopped = false;
     void this.poll();
     this.timer = setInterval(() => void this.poll(), Math.max(1, this.config.poll_interval) * 1000);
-    this.pump = setInterval(() => this.publish(), 1000);
     this.options.logger.info(
       { streamer: this.options.streamer.id, interval: this.config.poll_interval },
       'Chat-Overlay gestartet',

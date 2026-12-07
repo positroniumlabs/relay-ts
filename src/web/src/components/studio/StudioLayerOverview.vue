@@ -27,7 +27,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   progress_bar: 'Goal',
   countdown: 'Timer',
   video_frame: 'Rahmen',
-  media: 'Bild/GIF',
+  media: 'Medien',
 };
 
 const props = defineProps<{
@@ -180,7 +180,7 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
           + Rahmen
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'media'); $emit('selectSection', 'layers')">
-          + Bild / GIF
+          + Medien
         </button>
       </div>
     </div>

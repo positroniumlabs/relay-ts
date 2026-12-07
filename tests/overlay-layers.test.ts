@@ -9,11 +9,6 @@ import {
   OverlayLayerSchema,
   type OverlayLayer,
 } from '../src/core/config/schema.js';
-import {
-  computeForbiddenVideoRects,
-  rectsOverlap,
-  resolveAvoidVideoBounds,
-} from '../src/core/overlays/layer-bounds.js';
 import { OverlayMediaStore } from '../src/core/overlays/media-store.js';
 import {
   createOverlayLayer,
@@ -457,7 +452,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     engine.stop();
   });
 
-  it('prevents media and avoid_video layers from intersecting the video frame and renders media layers cleanly', async () => {
+  it('renders unified media Pro layer cleanly across video area without per-image Pro layer bloat', async () => {
     const dir = makeTempDir();
     const mediaStore = new OverlayMediaStore(dir, logger);
     const pngCanvas = createCanvas(80, 80);
@@ -469,80 +464,69 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       originalFilename: 'badge.png',
       mode: 'pinned',
     });
+    mediaStore.update(added.id, {
+      visible: true,
+      position_x: 50,
+      position_y: 50,
+      render_width: 120,
+    });
 
     const frame = OverlayLayerSchema.parse({
       id: 'vf-main',
       name: 'Videorahmen',
       kind: 'video_frame',
+      z_index: 10,
       frame_follow_video: true,
       frame_padding: 10,
       style: { border_width: 6 },
     });
 
-    // Video box centered at 1280x720: x=437..842 (w=405), plus padding=10 + half border=3 -> forbidden x=424..855
-    const forbidden = computeForbiddenVideoRects(1280, 720, { x: 437, y: 0, w: 405, h: 720 }, [frame]);
-    expect(forbidden).toHaveLength(1);
-    expect(forbidden[0]!).toEqual({ x: 424, y: 0, w: 431, h: 720 });
-
-    // Image placed overlapping left side of video frame (x=25% -> 320, width=25% -> 320 => ends at 640!)
-    const resolvedLeft = resolveAvoidVideoBounds(
-      { x: 320, y: 120, w: 320, h: 200 },
-      1280,
-      720,
-      forbidden,
-      6,
-    );
-    expect(rectsOverlap(resolvedLeft, forbidden[0]!, 0)).toBe(false);
-    expect(resolvedLeft.x + resolvedLeft.w).toBeLessThanOrEqual(forbidden[0]!.x - 6);
-
-    // Media layer placed over center via multi-layer renderer stays clipped / pushed clear of video frame
-    const mediaLayer = OverlayLayerSchema.parse({
-      id: 'img-left',
-      name: 'Bild Links',
+    const unifiedMedia = OverlayLayerSchema.parse({
+      id: 'medien',
+      name: 'Medien',
       kind: 'media',
-      media_id: added.id,
-      media_fit: 'cover',
-      avoid_video: true,
-      x: 25,
-      y: 20,
-      width: 25,
-      height: 28,
-      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+      media_id: '',
+      z_index: 20,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
     });
 
-    const resolvedBounds = resolveLayerBounds(
-      mediaLayer,
-      { width: 1280, height: 720, nowMs: 1000, videoRect: { x: 437, y: 0, w: 405, h: 720 } },
-      [frame, mediaLayer],
-    );
-    expect(rectsOverlap(resolvedBounds, forbidden[0]!, 0)).toBe(false);
+    const pinnedItem = {
+      id: added.id,
+      xPct: 50,
+      yPct: 50,
+      renderWidth: 120,
+      opacity: 1,
+      width: 80,
+      height: 80,
+      animated: false,
+      zIndex: 10,
+    };
 
     const previewCanvas = createCanvas(1280, 720);
-    const stats = new MultiLayerRenderer().render(previewCanvas.getContext('2d'), [frame, mediaLayer], {
+    new MultiLayerRenderer().render(previewCanvas.getContext('2d'), [frame, unifiedMedia], {
       width: 1280,
       height: 720,
       nowMs: 1000,
       videoRect: { x: 437, y: 0, w: 405, h: 720 },
+      pinnedMedia: [pinnedItem],
       mediaImages: new Map([[added.id, pngCanvas]]),
     });
-    expect(stats.activeLayers).toBe(2);
     const outImg = previewCanvas.getContext('2d').getImageData(0, 0, 1280, 720).data;
-    // Center of video area must remain completely untouched by the media layer
-    expect(outImg[(250 * 1280 + 640) * 4 + 3]!).toBe(0);
-    // Pixel inside pushed media box (e.g. x = resolvedBounds.x + 20, y = resolvedBounds.y + 20) is drawn
-    const px = ((resolvedBounds.y + 20) * 1280 + (resolvedBounds.x + 20)) * 4;
-    expect(outImg[px + 3]!).toBeGreaterThan(0);
+    // Overlapping center (640, 360) is allowed and rendered
+    expect(outImg[(360 * 1280 + 640) * 4 + 3]!).toBeGreaterThan(0);
 
-    // UnifiedOverlayEngine decodes media layers and skips duplicate Z1 pinned render
+    // UnifiedOverlayEngine renders via unified Medien-Layer and skips Z1 legacy fallback
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.video.resolution = '1280x720';
     settings.overlays.chat.enabled = false;
     settings.overlays.clock.enabled = false;
     settings.overlays.text.enabled = false;
     settings.overlays.logo.enabled = false;
-    settings.overlays.layers = [frame, mediaLayer];
+    settings.overlays.layers = [frame, unifiedMedia];
 
-    mediaStore.update(added.id, { visible: true, position_x: 50, position_y: 50 });
     const engine = new UnifiedOverlayEngine({
       settings,
       overlays: settings.overlays,
@@ -554,8 +538,25 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     await new Promise((r) => setTimeout(r, 40));
     const rendered = Buffer.from(engine.renderFrame(1050));
     expect(rendered.length).toBe(1280 * 720 * 4);
-    // Legacy Z1 pinned media at center (640, 360) must be suppressed since img-left owns added.id
-    expect(rendered[(360 * 1280 + 640) * 4 + 3]!).toBe(0);
+    expect(rendered[(360 * 1280 + 640) * 4 + 3]!).toBeGreaterThan(0);
+
+    // Disabling the unified Medien-Layer hides pinned media cleanly
+    const disabledSettings = structuredClone(settings);
+    disabledSettings.overlays.layers = [frame, { ...unifiedMedia, enabled: false }];
+    engine.updateConfig(disabledSettings, disabledSettings.overlays);
+    const hiddenFrame = Buffer.from(engine.renderFrame(1100));
+    expect(hiddenFrame[(360 * 1280 + 640) * 4 + 3]!).toBe(0);
+
+    // renderStudioPreview displays unified Medien-Layer items cleanly
+    const studioPng = renderStudioPreview({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      sample: true,
+      pinnedMedia: [pinnedItem],
+      mediaImages: new Map([[added.id, pngCanvas]]),
+    });
+    expect(studioPng.subarray(0, 4).toString('hex')).toBe('89504e47');
     engine.stop();
   });
 });

@@ -18,6 +18,7 @@ import {
   computeAspectVideoRect,
   MultiLayerRenderer,
   type LayerEarningsMetrics,
+  type PinnedMediaItem,
 } from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { StreamState } from '../events.js';
@@ -46,6 +47,7 @@ export interface StudioPreviewOptions {
   maxDimension?: number;
   videoAspect?: PreviewAspect;
   mediaImages?: Map<string, Canvas | Image>;
+  pinnedMedia?: PinnedMediaItem[];
 }
 
 /** Splits overlay text into rendered lines, ignoring trailing blank lines. */
@@ -306,6 +308,29 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
     );
   }
 
+  const hasUnifiedMediaLayer = Boolean(
+    overlays.layers?.some((layer) => layer.kind === 'media' && !layer.media_id),
+  );
+  if (!hasUnifiedMediaLayer && options.pinnedMedia && options.pinnedMedia.length > 0) {
+    const orderedPinned = [...options.pinnedMedia].sort((a, b) => a.zIndex - b.zIndex);
+    for (const item of orderedPinned) {
+      const img = options.mediaImages?.get(item.id);
+      if (!img) continue;
+      const aspect = item.width > 0 ? item.height / item.width : 1;
+      const drawW = Math.max(24, Math.round(item.renderWidth));
+      const drawH =
+        img.width > 0 && img.height > 0
+          ? Math.max(24, Math.round(drawW * (img.height / img.width)))
+          : Math.max(24, Math.round(drawW * aspect));
+      const drawX = Math.round((width * item.xPct) / 100 - drawW / 2);
+      const drawY = Math.round((height * item.yPct) / 100 - drawH / 2);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, item.opacity));
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      ctx.restore();
+    }
+  }
+
   if (overlays.layers && overlays.layers.length > 0) {
     const previewAspect = options.videoAspect ?? '9:16';
     new MultiLayerRenderer().render(ctx, overlays.layers, {
@@ -329,6 +354,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,
       mediaImages: options.mediaImages,
+      pinnedMedia: options.pinnedMedia,
     });
   }
 

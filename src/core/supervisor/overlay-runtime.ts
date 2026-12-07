@@ -14,7 +14,7 @@ import {
 } from '../overlays/chat-engine.js';
 import type { LogoOverlayEngine } from '../overlays/logo-engine.js';
 import { UnifiedOverlayEngine } from '../overlays/unified-overlay-engine.js';
-import type { VideoRect } from '../overlays/layer-renderer.js';
+import type { PinnedMediaItem, VideoRect } from '../overlays/layer-renderer.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayMediaLiveState, OverlayMediaTriggerState } from '../overlays/media-types.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
@@ -468,10 +468,16 @@ export class OverlayRuntime {
   private resolveStudioMediaImages(overlays: Settings['overlays']): Map<string, Image> {
     const map = new Map<string, Image>();
     if (!this.mediaStore) return map;
+    const candidateIds = new Set<string>();
     for (const layer of overlays.layers ?? []) {
-      if (layer.kind !== 'media' || !layer.media_id) continue;
-      if (map.has(layer.media_id)) continue;
-      const entry = this.mediaStore.get(layer.media_id);
+      if (layer.kind === 'media' && layer.media_id) candidateIds.add(layer.media_id);
+    }
+    for (const entry of this.mediaStore.list()) {
+      if (entry.mode === 'pinned' && entry.visible) candidateIds.add(entry.id);
+    }
+    for (const id of candidateIds) {
+      if (map.has(id)) continue;
+      const entry = this.mediaStore.get(id);
       if (!entry) continue;
       const cached = this.studioMediaCache.get(entry.id);
       if (cached && cached.filename === entry.filename) {
@@ -488,6 +494,25 @@ export class OverlayRuntime {
       }
     }
     return map;
+  }
+
+  private resolvePinnedMediaItems(): PinnedMediaItem[] {
+    if (!this.mediaStore) return [];
+    return this.mediaStore
+      .list()
+      .filter((entry) => entry.mode === 'pinned' && entry.visible)
+      .sort((a, b) => a.z_index - b.z_index)
+      .map((entry) => ({
+        id: entry.id,
+        xPct: entry.position_x,
+        yPct: entry.position_y,
+        renderWidth: entry.render_width,
+        opacity: entry.opacity,
+        width: entry.width,
+        height: entry.height,
+        animated: entry.animated,
+        zIndex: entry.z_index,
+      }));
   }
 
   studioPreviewPng(
@@ -532,6 +557,7 @@ export class OverlayRuntime {
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),
+      pinnedMedia: this.resolvePinnedMediaItems(),
     });
   }
 

@@ -8,6 +8,7 @@ import type {
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
+  OverlayMediaPatch,
   OverlayPosition,
   OverlayScene,
   Settings,
@@ -40,7 +41,7 @@ import { POSITIONS, PREVIEW_ASPECTS, SECTIONS } from '@/src/overlay-studio';
 import type { OverlayGeometry, PreviewAspect, Section, StudioPreviewItem } from '@/src/overlay-studio';
 
 
-const { store, refreshStatus } = useStore();
+const { store, refreshStatus, applyOverlayMedia } = useStore();
 const { pushToast } = useToast();
 
 const loading = ref(true);
@@ -64,6 +65,7 @@ const sendingGiftTest = ref(false);
 const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
+const selectedMediaId = ref<string | null>(null);
 const selectedLayerId = ref<string | null>(null);
 const selectedLayerIds = ref<string[]>([]);
 const layerStats = ref<OverlayLayerStats | null>(null);
@@ -76,7 +78,7 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     progress_bar: 'Ziel-Balken',
     countdown: 'Countdown',
     video_frame: 'Video-Rahmen',
-    media: 'Bild / GIF',
+    media: 'Medien',
   };
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
@@ -86,10 +88,10 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     enabled: true,
     locked: false,
     visible_when: 'always',
-    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : isMedia ? 3 : 6,
-    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : isMedia ? 14 : 10,
-    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : isMedia ? 24 : kind === 'progress_bar' ? 42 : 34,
-    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : isMedia ? 26 : kind === 'progress_bar' ? 12 : 10,
+    x: kind === 'ticker' ? 0 : isVideoFrame ? 10 : isMedia ? 0 : 6,
+    y: kind === 'ticker' ? 93 : isVideoFrame ? 5 : isMedia ? 0 : 10,
+    width: kind === 'ticker' ? 100 : isVideoFrame ? 80 : isMedia ? 100 : kind === 'progress_bar' ? 42 : 34,
+    height: kind === 'ticker' ? 7 : isVideoFrame ? 90 : isMedia ? 100 : kind === 'progress_bar' ? 12 : 10,
     opacity: 1,
     text:
       kind === 'progress_bar'
@@ -118,7 +120,7 @@ function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z
     frame_padding: 0,
     media_id: '',
     media_fit: 'contain',
-    avoid_video: isMedia,
+    avoid_video: false,
     style: {
       bg_color: isVideoFrame || isMedia ? 'rgba(0,0,0,0)' : '#0f172a@0.82',
       bg_gradient_end: '',
@@ -187,7 +189,70 @@ function addLayerFromTemplate(tpl: Omit<OverlayLayer, 'id' | 'z_index'>): void {
 }
 
 function addLayerKind(kind: OverlayLayerKind): void {
+  if (kind === 'media') {
+    const existing = draft.value?.layers?.find((l) => l.kind === 'media' && !l.media_id);
+    if (existing) {
+      selectLayer(existing.id, false);
+      return;
+    }
+  }
   addLayerFromTemplate(makeLayerDefaults(kind));
+}
+
+async function onMediaPatch(
+  id: string,
+  patch: OverlayMediaPatch,
+  commit: boolean,
+): Promise<void> {
+  const state = store.overlayMedia;
+  if (state) {
+    const idx = state.entries.findIndex((e) => e.id === id);
+    if (idx >= 0) {
+      const updatedEntries = [...state.entries];
+      updatedEntries[idx] = { ...updatedEntries[idx]!, ...patch };
+      applyOverlayMedia({ ...state, entries: updatedEntries });
+    }
+  }
+  if (!commit) return;
+  try {
+    const res = await api.overlayMedia.update(id, patch);
+    applyOverlayMedia(res.state);
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  }
+}
+
+function selectMediaItem(id: string | null): void {
+  selectedMediaId.value = id;
+  if (!id) return;
+  const mediaLayer = draft.value?.layers?.find((l) => l.kind === 'media' && !l.media_id);
+  if (mediaLayer) {
+    selectLayer(mediaLayer.id, false);
+    selectSection('layers', { focus: false, announce: false });
+  }
+}
+
+function consolidateMediaLayers(): void {
+  if (!draft.value) return;
+  const layers = draft.value.layers ?? [];
+  const legacy = layers.filter((l) => l.kind === 'media' && Boolean(l.media_id));
+  if (legacy.length === 0) return;
+
+  let unified = layers.find((l) => l.kind === 'media' && !l.media_id);
+  const kept = layers.filter((l) => !(l.kind === 'media' && Boolean(l.media_id)));
+  if (!unified) {
+    const base = makeLayerDefaults('media');
+    unified = {
+      ...base,
+      id: nextLayerId('medien'),
+      z_index: Math.max(10, ...kept.map((l) => l.z_index), 0) + 10,
+    };
+    kept.push(unified);
+  }
+  draft.value.layers = kept;
+  selectLayer(unified.id, false);
+  pushHistory();
+  schedulePreview(true);
 }
 
 function duplicateLayer(id: string): void {
@@ -1524,6 +1589,8 @@ onBeforeUnmount(() => {
         :items="previewItems"
         :video-layout="videoLayout"
         :preview-aspect="previewAspect"
+        :media-entries="store.overlayMedia?.entries ?? []"
+        :selected-media-id="selectedMediaId"
         :custom-layers="draft.layers ?? []"
         :selected-layer-id="selectedLayerId"
         :selected-layer-ids="selectedLayerIds"
@@ -1539,6 +1606,8 @@ onBeforeUnmount(() => {
         @select-section="selectSection($event, { focus: false, announce: true })"
         @overlay-patch="setGeometry"
         @video-patch="setVideoLayout"
+        @media-patch="onMediaPatch"
+        @select-media="selectMediaItem"
         @layer-patch="onLayerPatch"
         @select-layer="selectLayer"
         @position="setPosition"
@@ -1628,6 +1697,7 @@ onBeforeUnmount(() => {
 
         <StudioLayersTab
           v-else-if="activeSection === 'layers'"
+          v-model:selected-media-id="selectedMediaId"
           :layers="draft.layers ?? []"
           :selected-id="selectedLayerId"
           :selected-ids="selectedLayerIds"
@@ -1638,6 +1708,7 @@ onBeforeUnmount(() => {
           @set-group-open="setGroupOpen"
           @add-kind="addLayerKind"
           @add-template="addLayerFromTemplate"
+          @consolidate-media="consolidateMediaLayers"
           @align-selected="alignSelectedLayers"
           @export-pack="exportLayerPack"
           @import-pack="importLayerPack"

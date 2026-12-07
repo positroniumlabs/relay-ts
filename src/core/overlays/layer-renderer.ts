@@ -3,12 +3,7 @@ import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
 import type { PauseSituation } from './pause-screen.js';
-import {
-  computeForbiddenVideoRects,
-  rectsOverlap,
-  resolveAvoidVideoBounds,
-  type VideoRect,
-} from './layer-bounds.js';
+import type { VideoRect } from './layer-bounds.js';
 import {
   formatUptime,
   overlayFontFamily,
@@ -24,6 +19,18 @@ export type { VideoRect };
 export interface LayerMediaFrame {
   image: Canvas | Image;
   key: string;
+}
+
+export interface PinnedMediaItem {
+  id: string;
+  xPct: number;
+  yPct: number;
+  renderWidth: number;
+  opacity: number;
+  width: number;
+  height: number;
+  animated: boolean;
+  zIndex: number;
 }
 
 export interface LayerEarningsMetrics {
@@ -65,6 +72,8 @@ export interface LayerRenderContext {
   } | null;
   /** Preview source aspect ratio (defaults to `'9:16'` on landscape outputs). */
   videoAspect?: string;
+  /** Pinned media items rendered inside a unified `kind: 'media'` container layer. */
+  pinnedMedia?: readonly PinnedMediaItem[];
   /** Static image lookup for `media` layers (used in Studio preview). */
   mediaImages?: Map<string, Canvas | Image>;
   /** Frame resolver for static & animated `media` layers (used in live render loop). */
@@ -528,7 +537,7 @@ export function activeVideoRectForContext(ctx: LayerRenderContext): VideoRect {
 export function resolveLayerBounds(
   layer: OverlayLayer,
   ctx: LayerRenderContext,
-  allLayers?: readonly OverlayLayer[],
+  _allLayers?: readonly OverlayLayer[],
 ): VideoRect {
   const activeVideoRect = activeVideoRectForContext(ctx);
   if (layer.kind === 'video_frame' && layer.frame_follow_video !== false) {
@@ -544,17 +553,12 @@ export function resolveLayerBounds(
       h: Math.max(24, bottom - top),
     };
   }
-  const desired: VideoRect = {
+  return {
     x: Math.round((ctx.width * layer.x) / 100),
     y: Math.round((ctx.height * layer.y) / 100),
     w: Math.max(20, Math.round((ctx.width * layer.width) / 100)),
     h: Math.max(16, Math.round((ctx.height * layer.height) / 100)),
   };
-  if (layer.avoid_video) {
-    const forbidden = computeForbiddenVideoRects(ctx.width, ctx.height, activeVideoRect, allLayers ?? []);
-    return resolveAvoidVideoBounds(desired, ctx.width, ctx.height, forbidden, 6);
-  }
-  return desired;
 }
 
 function drawCornerBrackets(
@@ -902,6 +906,39 @@ export class MultiLayerRenderer {
         }
       }
 
+      // Unified Medien-Layer (kind: 'media' with empty media_id) composites all
+      // visible pinned media items at this layer's Z-index with its global opacity.
+      if (layer.kind === 'media' && !layer.media_id) {
+        const items = [...(ctx.pinnedMedia ?? [])].sort((a, b) => a.zIndex - b.zIndex);
+        let drewAny = false;
+        for (const item of items) {
+          const aspect = item.width > 0 ? item.height / item.width : 1;
+          const targetW = Math.max(24, Math.round(item.renderWidth));
+          const targetH = Math.max(24, Math.round(targetW * aspect));
+          let frame: LayerMediaFrame | null =
+            ctx.resolveMediaFrame?.(item.id, targetW, targetH, ctx.nowMs) ?? null;
+          if (!frame) {
+            const staticImg = ctx.mediaImages?.get(item.id);
+            if (staticImg) frame = { image: staticImg, key: item.id };
+          }
+          if (!frame) continue;
+          const drawW = frame.image.width > 0 ? targetW : targetW;
+          const drawH =
+            frame.image.width > 0 && frame.image.height > 0
+              ? Math.max(24, Math.round(targetW * (frame.image.height / frame.image.width)))
+              : targetH;
+          const drawX = Math.round((ctx.width * item.xPct) / 100 - drawW / 2);
+          const drawY = Math.round((ctx.height * item.yPct) / 100 - drawH / 2);
+          targetCtx.save();
+          targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * item.opacity));
+          targetCtx.drawImage(frame.image, drawX, drawY, drawW, drawH);
+          targetCtx.restore();
+          drewAny = true;
+        }
+        if (drewAny) renderedLayers += 1;
+        continue;
+      }
+
       const { x, y, w, h } = resolveLayerBounds(layer, ctx, layers);
 
       const mainText =
@@ -1052,24 +1089,6 @@ export class MultiLayerRenderer {
       const drawY = y - Math.round(bleed * scale) + offsetY + Math.round((h - h * scale) / 2);
 
       targetCtx.save();
-      if (layer.avoid_video && layer.kind !== 'video_frame') {
-        const forbidden = computeForbiddenVideoRects(
-          ctx.width,
-          ctx.height,
-          activeVideoRectForContext(ctx),
-          layers,
-        );
-        const layerRect = { x, y, w, h };
-        const overlapping = forbidden.filter((f) => rectsOverlap(layerRect, f, 0));
-        if (overlapping.length > 0) {
-          targetCtx.beginPath();
-          targetCtx.rect(0, 0, ctx.width, ctx.height);
-          for (const f of overlapping) {
-            targetCtx.rect(f.x, f.y, f.w, f.h);
-          }
-          targetCtx.clip('evenodd');
-        }
-      }
       targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * loopAlpha * enterAlpha));
       targetCtx.drawImage(layerCanvas, drawX, drawY, drawW, drawH);
       targetCtx.restore();

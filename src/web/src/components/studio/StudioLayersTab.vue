@@ -12,6 +12,7 @@ import type {
   OverlayLayerStats,
   OverlayLayerVisibility,
   OverlayMediaEntry,
+  OverlayMediaPatch,
 } from '@/src/api/types';
 import type { Section } from '@/src/overlay-studio';
 
@@ -364,19 +365,19 @@ const LAYER_TEMPLATES: {
     }),
   },
   {
-    id: 'media-left',
-    label: 'Bild / GIF Links',
-    description: 'Bild- oder GIF-Ebene links neben dem Video (abstandssicher)',
+    id: 'media-container',
+    label: 'Medien-Layer (GIFs & Bilder)',
+    description: 'Verwaltet alle gepinnten GIFs & Bilder gemeinsam in einer Ebene',
     build: () => ({
-      name: 'Bild Links',
+      name: 'Medien',
       kind: 'media',
       enabled: true,
       locked: false,
       visible_when: 'always',
-      x: 3,
-      y: 14,
-      width: 24,
-      height: 28,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
       opacity: 1,
       text: '',
       subtext: '',
@@ -393,58 +394,7 @@ const LAYER_TEMPLATES: {
       countdown_until: '',
       media_id: '',
       media_fit: 'contain',
-      avoid_video: true,
-      style: {
-        bg_color: 'rgba(0,0,0,0)',
-        bg_gradient_end: '',
-        border_color: 'rgba(0,0,0,0)',
-        border_width: 0,
-        border_radius: 10,
-        glow_color: '',
-        text_color: '#ffffff',
-        subtext_color: '#cbd5e1',
-        accent_color: '#3b82f6',
-        track_color: '#ffffff@0.14',
-        font_size: 16,
-        subtext_size: 14,
-        font_weight: 'bold',
-        align: 'center',
-        padding: 0,
-      },
-      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
-    }),
-  },
-  {
-    id: 'media-right',
-    label: 'Bild / GIF Rechts',
-    description: 'Bild- oder GIF-Ebene rechts neben dem Video (abstandssicher)',
-    build: () => ({
-      name: 'Bild Rechts',
-      kind: 'media',
-      enabled: true,
-      locked: false,
-      visible_when: 'always',
-      x: 73,
-      y: 14,
-      width: 24,
-      height: 28,
-      opacity: 1,
-      text: '',
-      subtext: '',
-      speed: 90,
-      separator: '   •   ',
-      goal_source: 'coins',
-      goal_target: 10000,
-      goal_value: 0,
-      goal_unit: 'Coins',
-      show_percent: true,
-      countdown_mode: 'duration',
-      countdown_seconds: 300,
-      countdown_started_at: '',
-      countdown_until: '',
-      media_id: '',
-      media_fit: 'contain',
-      avoid_video: true,
+      avoid_video: false,
       style: {
         bg_color: 'rgba(0,0,0,0)',
         bg_gradient_end: '',
@@ -505,13 +455,14 @@ const KIND_LABELS: Record<OverlayLayerKind, string> = {
   progress_bar: 'Ziel-Balken (Goal)',
   countdown: 'Timer / Countdown',
   video_frame: 'Videoframe-Rahmen',
-  media: 'Bild / GIF',
+  media: 'Medien-Ebene (GIFs & Bilder)',
 };
 
 const props = defineProps<{
   layers: OverlayLayer[];
   selectedId: string | null;
   selectedIds: string[];
+  selectedMediaId?: string | null;
   layerStats: OverlayLayerStats | null;
   panelId: string;
   tabId: string;
@@ -522,27 +473,35 @@ const emit = defineEmits<{
   (e: 'setGroupOpen', section: Section, name: string, open: boolean): void;
   (e: 'addKind', kind: OverlayLayerKind): void;
   (e: 'addTemplate', template: Omit<OverlayLayer, 'id' | 'z_index'>): void;
+  (e: 'consolidateMedia'): void;
+  (e: 'update:selectedMediaId', id: string | null): void;
   (e: 'alignSelected', edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void;
   (e: 'exportPack'): void;
   (e: 'importPack', file: File): void;
 }>();
 
-const { store, applyOverlayMedia } = useStore();
+const { store, applyOverlayMedia, refreshOverlayMedia } = useStore();
 const { pushToast } = useToast();
 
 const packInput = ref<HTMLInputElement | null>(null);
 const mediaUploadInput = ref<HTMLInputElement | null>(null);
 const uploadingMedia = ref(false);
+const uploadMediaMode = ref<'pinned' | 'alert'>('pinned');
+const busyMediaId = ref<string | null>(null);
 const mediaEntries = computed(() => store.overlayMedia?.entries ?? []);
+const soundboardPads = computed(() => store.soundboard?.sounds ?? []);
+const activeTriggerId = computed(() => store.overlayMedia?.active_trigger?.id ?? null);
+const selectedMediaEntry = computed<OverlayMediaEntry | null>(
+  () => mediaEntries.value.find((e) => e.id === props.selectedMediaId) ?? mediaEntries.value[0] ?? null,
+);
 
-const legacyPinnedEntries = computed(() => {
-  const assignedIds = new Set(
-    props.layers.filter((l) => l.kind === 'media' && l.media_id).map((l) => l.media_id!),
-  );
-  return mediaEntries.value.filter(
-    (entry) => entry.mode === 'pinned' && entry.visible && !assignedIds.has(entry.id),
-  );
-});
+const oldSingleMediaLayers = computed(() =>
+  props.layers.filter((l) => l.kind === 'media' && Boolean(l.media_id)),
+);
+
+const isUnifiedMediaSelected = computed(
+  () => Boolean(selectedLayer.value && selectedLayer.value.kind === 'media' && !selectedLayer.value.media_id),
+);
 
 async function onMediaFileSelected(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
@@ -551,18 +510,15 @@ async function onMediaFileSelected(event: Event): Promise<void> {
   if (!file) return;
   uploadingMedia.value = true;
   try {
-    const res = await api.overlayMedia.upload(file, { mode: 'pinned' });
-    applyOverlayMedia(res.state);
-    if (selectedLayer.value && selectedLayer.value.kind === 'media') {
-      selectedLayer.value.media_id = res.entry.id;
-      if (/^(Bild|Neue Ebene)/i.test(selectedLayer.value.name)) {
-        selectedLayer.value.name = res.entry.name;
-      }
-      if (selectedLayer.value.avoid_video === undefined) {
-        selectedLayer.value.avoid_video = true;
-      }
+    const res = await api.overlayMedia.upload(file, { mode: uploadMediaMode.value });
+    if (uploadMediaMode.value === 'pinned' && !res.entry.visible) {
+      const shown = await api.overlayMedia.show(res.entry.id);
+      applyOverlayMedia(shown.state);
+    } else {
+      applyOverlayMedia(res.state);
     }
-    pushToast(`„${res.entry.name}“ hochgeladen und der Ebene zugewiesen.`, 'success');
+    emit('update:selectedMediaId', res.entry.id);
+    pushToast(`„${res.entry.name}“ hochgeladen.`, 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
   } finally {
@@ -570,83 +526,75 @@ async function onMediaFileSelected(event: Event): Promise<void> {
   }
 }
 
+async function patchMediaEntry(id: string, patch: OverlayMediaPatch): Promise<void> {
+  busyMediaId.value = id;
+  try {
+    const res = await api.overlayMedia.update(id, patch);
+    applyOverlayMedia(res.state);
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+    await refreshOverlayMedia();
+  } finally {
+    busyMediaId.value = null;
+  }
+}
+
+async function triggerMediaEntry(entry: OverlayMediaEntry): Promise<void> {
+  busyMediaId.value = entry.id;
+  try {
+    const res =
+      entry.mode === 'pinned'
+        ? entry.visible
+          ? await api.overlayMedia.hide(entry.id)
+          : await api.overlayMedia.show(entry.id)
+        : await api.overlayMedia.trigger(entry.id);
+    applyOverlayMedia(res.state);
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  } finally {
+    busyMediaId.value = null;
+  }
+}
+
 async function deleteMediaAsset(entry: OverlayMediaEntry): Promise<void> {
+  busyMediaId.value = entry.id;
   try {
     const res = await api.overlayMedia.remove(entry.id);
     applyOverlayMedia(res.state);
-    for (const layer of props.layers) {
-      if (layer.kind === 'media' && layer.media_id === entry.id) {
-        layer.media_id = '';
-      }
-    }
+    if (props.selectedMediaId === entry.id) emit('update:selectedMediaId', null);
     pushToast(`„${entry.name}“ gelöscht.`, 'success');
+  } catch (error) {
+    pushToast(errorMessage(error), 'error');
+  } finally {
+    busyMediaId.value = null;
+  }
+}
+
+async function stopAllMedia(): Promise<void> {
+  try {
+    const res = await api.overlayMedia.stop();
+    applyOverlayMedia(res.state);
+    pushToast('Alle Overlay-Medien ausgeblendet.', 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
   }
 }
 
-async function migrateLegacyPinnedMedia(): Promise<void> {
-  const list = [...legacyPinnedEntries.value];
-  for (const entry of list) {
-    const aspect = entry.width > 0 ? entry.height / entry.width : 1;
-    const widthPct = Math.min(35, Math.max(12, Math.round((entry.render_width / 1920) * 100)));
-    const heightPct = Math.min(45, Math.max(10, Math.round(widthPct * (16 / 9) * aspect)));
-    const xPct = Math.max(0, Math.min(100 - widthPct, Math.round(entry.position_x - widthPct / 2)));
-    const yPct = Math.max(0, Math.min(100 - heightPct, Math.round(entry.position_y - heightPct / 2)));
-    emit('addTemplate', {
-      name: entry.name,
-      kind: 'media',
-      enabled: true,
-      locked: false,
-      visible_when: 'always',
-      x: xPct,
-      y: yPct,
-      width: widthPct,
-      height: heightPct,
-      opacity: entry.opacity,
-      text: '',
-      subtext: '',
-      speed: 90,
-      separator: '   •   ',
-      goal_source: 'coins',
-      goal_target: 10000,
-      goal_value: 0,
-      goal_unit: 'Coins',
-      show_percent: true,
-      countdown_mode: 'duration',
-      countdown_seconds: 300,
-      countdown_started_at: '',
-      countdown_until: '',
-      media_id: entry.id,
-      media_fit: 'contain',
-      avoid_video: true,
-      style: {
-        bg_color: 'rgba(0,0,0,0)',
-        bg_gradient_end: '',
-        border_color: 'rgba(0,0,0,0)',
-        border_width: 0,
-        border_radius: 10,
-        glow_color: '',
-        text_color: '#ffffff',
-        subtext_color: '#cbd5e1',
-        accent_color: '#3b82f6',
-        track_color: '#ffffff@0.14',
-        font_size: 16,
-        subtext_size: 14,
-        font_weight: 'bold',
-        align: 'center',
-        padding: 0,
-      },
-      animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
-    });
-    try {
-      const res = await api.overlayMedia.update(entry.id, { visible: false });
-      applyOverlayMedia(res.state);
-    } catch {
-      /* optional cleanup */
+async function consolidateOldMediaLayers(): Promise<void> {
+  for (const layer of oldSingleMediaLayers.value) {
+    if (!layer.media_id) continue;
+    const entry = mediaEntries.value.find((e) => e.id === layer.media_id);
+    if (entry && (!entry.visible || entry.mode !== 'pinned')) {
+      try {
+        const res = await api.overlayMedia.update(entry.id, { mode: 'pinned', visible: true });
+        applyOverlayMedia(res.state);
+      } catch {
+        /* ignore missing file */
+      }
     }
   }
-  pushToast(`${list.length} Medium/Medien in Ebenen Pro übernommen.`, 'success');
+  emit('consolidateMedia');
+  pushToast('Bilder wurden in den zentralen Medien-Layer gebündelt.', 'success');
 }
 
 const selectedLayer = computed(
@@ -690,12 +638,12 @@ function onPackFile(event: Event): void {
       @change="onMediaFileSelected"
     />
 
-    <div v-if="legacyPinnedEntries.length > 0" class="layers-migrate-bar">
+    <div v-if="oldSingleMediaLayers.length > 0" class="layers-migrate-bar">
       <span class="small">
-        {{ legacyPinnedEntries.length }} gepinnte(s) Alt-Medium/Medien gefunden.
+        {{ oldSingleMediaLayers.length }} einzelne Bild-Ebene(n) können zu einem gemeinsamen Medien-Layer gebündelt werden.
       </span>
-      <button type="button" class="btn btn-primary btn-xs" @click="migrateLegacyPinnedMedia">
-        In Ebenen Pro übernehmen
+      <button type="button" class="btn btn-primary btn-xs" @click="consolidateOldMediaLayers">
+        In Medien-Layer bündeln
       </button>
     </div>
 
@@ -728,7 +676,7 @@ function onPackFile(event: Event): void {
       </p>
     </div>
 
-    <div v-if="selectedIds.length > 0 || selectedLayer" class="layers-align-bar">
+    <div v-if="(selectedIds.length > 0 || selectedLayer) && !isUnifiedMediaSelected" class="layers-align-bar">
       <span class="muted small">
         Ausrichten{{ selectedIds.length > 1 ? ` (${selectedIds.length} Ebenen)` : '' }}:
       </span>
@@ -774,9 +722,13 @@ function onPackFile(event: Event): void {
         </div>
 
         <ToggleField v-model="selectedLayer.enabled" label="Ebene aktiviert" />
-        <ToggleField v-model="selectedLayer.locked" label="Position auf Vorschau sperren" />
+        <ToggleField
+          v-if="!isUnifiedMediaSelected"
+          v-model="selectedLayer.locked"
+          label="Position auf Vorschau sperren"
+        />
 
-        <div class="field">
+        <div v-if="!isUnifiedMediaSelected" class="field">
           <label for="layer-text">
             {{
               selectedLayer.kind === 'ticker'
@@ -812,7 +764,7 @@ function onPackFile(event: Event): void {
           </div>
         </div>
 
-        <div class="field">
+        <div v-if="!isUnifiedMediaSelected" class="field">
           <label for="layer-subtext">Untertext (optional)</label>
           <input id="layer-subtext" v-model="selectedLayer.subtext" type="text" maxlength="500" />
         </div>
@@ -830,67 +782,186 @@ function onPackFile(event: Event): void {
         :open="groupOpen('layers', 'widget', 1)"
         @update:open="$emit('setGroupOpen', 'layers', 'widget', $event)"
       >
-        <div v-if="selectedLayer.kind === 'media'" class="layers-media-panel">
+        <div v-if="selectedLayer.kind === 'media' && !selectedLayer.media_id" class="layers-media-panel">
           <div class="layers-media-bar">
+            <select v-model="uploadMediaMode" aria-label="Standard-Modus beim Upload" style="max-width: 200px">
+              <option value="pinned">Als Pinned (dauerhaft)</option>
+              <option value="alert">Als Alert (One-Shot)</option>
+            </select>
             <button
               type="button"
               class="btn btn-primary btn-sm"
               :disabled="uploadingMedia"
               @click="mediaUploadInput?.click()"
             >
-              {{ uploadingMedia ? 'Lädt hoch…' : '+ Neues Bild / GIF hochladen' }}
+              {{ uploadingMedia ? 'Lädt hoch…' : '+ GIF / Bild hochladen' }}
             </button>
-            <div class="field" style="min-width: 170px; margin: 0">
-              <select
-                aria-label="Bild-Anpassung"
-                :value="selectedLayer.media_fit ?? 'contain'"
-                @change="selectedLayer.media_fit = ($event.target as HTMLSelectElement).value as 'contain' | 'cover' | 'fill'"
-              >
-                <option value="contain">Einpassen (Contain)</option>
-                <option value="cover">Ausfüllen (Cover)</option>
-                <option value="fill">Strecken (Fill)</option>
-              </select>
-            </div>
+            <button
+              v-if="mediaEntries.length > 0"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              @click="stopAllMedia"
+            >
+              Alle ausblenden
+            </button>
           </div>
-
-          <ToggleField
-            :model-value="Boolean(selectedLayer.avoid_video)"
-            label="Nicht mit Videorahmen schneiden (Abstand halten)"
-            @update:model-value="selectedLayer.avoid_video = $event"
-          />
 
           <p v-if="mediaEntries.length === 0" class="field-hint">
-            Noch keine Bilder oder GIFs vorhanden. Lade oben direkt PNG, JPG, WebP, SVG oder animiertes GIF hoch.
+            Noch keine GIFs oder Bilder hochgeladen. Änderungen an Medien werden live ohne Sink-Neustart eingeblendet.
           </p>
 
-          <div v-else class="layers-media-grid" role="list" aria-label="Medien-Bibliothek">
-            <div
-              v-for="entry in mediaEntries"
-              :key="entry.id"
-              role="listitem"
-              class="layers-media-card"
-              :class="{ 'is-selected': selectedLayer.media_id === entry.id }"
-              @click="selectedLayer.media_id = entry.id"
-            >
-              <img
-                :src="api.overlayMedia.fileUrl(entry.id)"
-                :alt="entry.name"
-                class="layers-media-thumb"
-              />
-              <div class="layers-media-meta">
-                <strong>{{ entry.name }}</strong>
-                <span class="mono muted">{{ entry.animated ? 'GIF/ANIM' : `${entry.width}×${entry.height}` }}</span>
-              </div>
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs"
-                title="Medium aus Bibliothek löschen"
-                @click.stop="deleteMediaAsset(entry)"
+          <template v-else>
+            <div class="layers-media-grid" role="list" aria-label="Medien im Medien-Layer">
+              <div
+                v-for="entry in mediaEntries"
+                :key="entry.id"
+                role="listitem"
+                class="layers-media-card"
+                :class="{
+                  'is-selected': selectedMediaEntry?.id === entry.id,
+                  'is-live': entry.visible || activeTriggerId === entry.id,
+                }"
+                @click="emit('update:selectedMediaId', entry.id)"
               >
-                ✕
-              </button>
+                <img
+                  :src="api.overlayMedia.fileUrl(entry.id)"
+                  :alt="entry.name"
+                  class="layers-media-thumb"
+                />
+                <div class="layers-media-meta">
+                  <strong>{{ entry.name }}</strong>
+                  <span class="mono muted">
+                    {{ entry.animated ? 'GIF' : 'IMG' }} · {{ entry.mode === 'pinned' ? 'PINNED' : `${Math.round(entry.duration_ms / 1000)}s` }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  :class="entry.visible || activeTriggerId === entry.id ? 'btn-primary' : 'btn-secondary'"
+                  :disabled="busyMediaId === entry.id"
+                  @click.stop="triggerMediaEntry(entry)"
+                >
+                  {{ entry.mode === 'pinned' ? (entry.visible ? 'Aus' : 'Ein') : '▶' }}
+                </button>
+              </div>
             </div>
-          </div>
+
+            <div v-if="selectedMediaEntry" class="studio-grid">
+              <div class="field">
+                <label for="om-name">Name</label>
+                <input
+                  id="om-name"
+                  :value="selectedMediaEntry.name"
+                  type="text"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { name: ($event.target as HTMLInputElement).value })"
+                />
+              </div>
+              <div class="field">
+                <label for="om-mode">Modus</label>
+                <select
+                  id="om-mode"
+                  :value="selectedMediaEntry.mode"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { mode: ($event.target as HTMLSelectElement).value as 'pinned' | 'alert' })"
+                >
+                  <option value="pinned">Pinned (dauerhaft im Medien-Layer)</option>
+                  <option value="alert">Alert (zeitlich begrenzt)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="om-width">Breite (px)</label>
+                <input
+                  id="om-width"
+                  :value="selectedMediaEntry.render_width"
+                  type="range"
+                  min="48"
+                  max="1280"
+                  step="8"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { render_width: Number(($event.target as HTMLInputElement).value) })"
+                />
+                <p class="field-hint mono">{{ selectedMediaEntry.render_width }} px</p>
+              </div>
+              <div class="field">
+                <label for="om-opacity">Deckkraft (%)</label>
+                <input
+                  id="om-opacity"
+                  :value="selectedMediaEntry.opacity"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { opacity: Number(($event.target as HTMLInputElement).value) })"
+                />
+                <p class="field-hint mono">{{ Math.round(selectedMediaEntry.opacity * 100) }} %</p>
+              </div>
+              <div class="field">
+                <label for="om-x">Position X (%)</label>
+                <input
+                  id="om-x"
+                  :value="selectedMediaEntry.position_x"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { position_x: Number(($event.target as HTMLInputElement).value) })"
+                />
+                <p class="field-hint mono">{{ selectedMediaEntry.position_x }} %</p>
+              </div>
+              <div class="field">
+                <label for="om-y">Position Y (%)</label>
+                <input
+                  id="om-y"
+                  :value="selectedMediaEntry.position_y"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { position_y: Number(($event.target as HTMLInputElement).value) })"
+                />
+                <p class="field-hint mono">{{ selectedMediaEntry.position_y }} %</p>
+              </div>
+              <div v-if="selectedMediaEntry.mode === 'alert'" class="field">
+                <label for="om-dur">Dauer (ms)</label>
+                <input
+                  id="om-dur"
+                  :value="selectedMediaEntry.duration_ms"
+                  type="number"
+                  min="250"
+                  max="120000"
+                  step="250"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { duration_ms: Number(($event.target as HTMLInputElement).value) })"
+                />
+              </div>
+              <div class="field">
+                <label for="om-pad">Soundboard-Pad Kopplung</label>
+                <select
+                  id="om-pad"
+                  :value="selectedMediaEntry.soundboard_pad_id ?? ''"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { soundboard_pad_id: ($event.target as HTMLSelectElement).value || null })"
+                >
+                  <option value="">Keine Verknüpfung</option>
+                  <option v-for="pad in soundboardPads" :key="pad.id" :value="pad.id">
+                    {{ pad.name }} ({{ pad.kind.toUpperCase() }})
+                  </option>
+                </select>
+              </div>
+              <div class="field" style="align-self: end">
+                <button
+                  type="button"
+                  class="btn btn-danger btn-sm"
+                  :disabled="busyMediaId === selectedMediaEntry.id"
+                  @click="deleteMediaAsset(selectedMediaEntry)"
+                >
+                  Medium löschen
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'media'" class="layers-media-panel">
+          <p class="field-hint">
+            Einzelbild-Ebene. Oben über „In Medien-Layer bündeln“ kannst du alle Medien in einem gemeinsamen Medien-Layer verwalten.
+          </p>
         </div>
 
         <div v-else-if="selectedLayer.kind === 'progress_bar'" class="studio-grid">
@@ -980,6 +1051,7 @@ function onPackFile(event: Event): void {
       </StudioGroup>
 
       <StudioGroup
+        v-if="!isUnifiedMediaSelected"
         title="Geometrie & Design"
         :open="groupOpen('layers', 'design', 2)"
         @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
@@ -1093,12 +1165,19 @@ function onPackFile(event: Event): void {
             <label for="layer-glow-color">Glow-Farbe</label>
             <ColorInput id="layer-glow-color" v-model="selectedLayer.style.glow_color" alpha />
           </div>
-          <div v-if="selectedLayer.kind !== 'video_frame'" class="field" style="grid-column: 1 / -1">
-            <ToggleField
-              :model-value="Boolean(selectedLayer.avoid_video)"
-              label="Nicht mit Videorahmen schneiden"
-              @update:model-value="selectedLayer.avoid_video = $event"
-            />
+        </div>
+      </StudioGroup>
+
+      <StudioGroup
+        v-else
+        title="Gesamt-Deckkraft (Medien-Layer)"
+        :open="groupOpen('layers', 'design', 2)"
+        @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
+      >
+        <div class="studio-grid">
+          <div class="field">
+            <label for="layer-opacity">Gesamt-Deckkraft</label>
+            <input id="layer-opacity" v-model.number="selectedLayer.opacity" type="number" min="0" max="1" step="0.05" />
           </div>
         </div>
       </StudioGroup>
@@ -1259,6 +1338,10 @@ function onPackFile(event: Event): void {
 .layers-media-card.is-selected {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.layers-media-card.is-live {
+  border-color: var(--success, #22c55e);
 }
 
 .layers-media-thumb {

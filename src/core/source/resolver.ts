@@ -50,8 +50,7 @@ export function buildResolveArgs(
   return args;
 }
 
-/** Read a Netscape cookie file into an HTTP Cookie header (incl. HttpOnly). */
-export function readCookieHeader(path: string): string | null {
+function parseCookieMap(path: string): Map<string, string> | null {
   if (!path || !existsSync(path) || statSync(path).size === 0) return null;
   const now = Math.floor(Date.now() / 1000);
   const values = new Map<string, string>();
@@ -66,8 +65,26 @@ export function readCookieHeader(path: string): string | null {
     if (Number.isFinite(expiry) && expiry > 0 && expiry < now) continue;
     values.set(parts[5]!, parts[6]!);
   }
-  if (values.size === 0) return null;
+  return values.size > 0 ? values : null;
+}
+
+/** Read a Netscape cookie file into an HTTP Cookie header (incl. HttpOnly). */
+export function readCookieHeader(path: string): string | null {
+  const values = parseCookieMap(path);
+  if (!values) return null;
   return [...values.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+/** Extract TikTok `sessionid` + `tt-target-idc` from a Netscape cookie file for Webcast auth. */
+export function readCookieSession(
+  path: string,
+): { sessionId: string; ttTargetIdc: string | null } | null {
+  const values = parseCookieMap(path);
+  if (!values) return null;
+  const sessionId = (values.get('sessionid') ?? values.get('sessionid_ss') ?? values.get('sid_tt') ?? '').trim();
+  if (!sessionId) return null;
+  const ttTargetIdc = (values.get('tt-target-idc') ?? '').trim() || null;
+  return { sessionId, ttTargetIdc };
 }
 
 interface ApiLiveQuality {

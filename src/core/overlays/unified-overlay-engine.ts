@@ -352,6 +352,19 @@ export class UnifiedOverlayEngine {
       music: this.music,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       videoLayout: this.settings.video.layout,
+      pinnedMedia: (this.mediaStore?.list() ?? [])
+        .filter((entry) => entry.mode === 'pinned' && entry.visible)
+        .map((entry) => ({
+          id: entry.id,
+          xPct: entry.position_x,
+          yPct: entry.position_y,
+          renderWidth: entry.render_width,
+          opacity: entry.opacity,
+          width: entry.width,
+          height: entry.height,
+          animated: entry.animated,
+          zIndex: entry.z_index,
+        })),
       resolveMediaFrame: (mediaId, width, _height, ts) => this.resolveProMediaFrame(mediaId, width, ts),
     };
   }
@@ -359,7 +372,7 @@ export class UnifiedOverlayEngine {
   private resolveProMediaFrame(mediaId: string, targetW: number, nowMs: number): LayerMediaFrame | null {
     const entry = this.mediaStore?.get(mediaId);
     if (!entry) return null;
-    const renderWidth = Math.max(48, Math.min(1920, Math.ceil(targetW / 32) * 32));
+    const renderWidth = Math.max(24, Math.min(1920, Math.round(targetW)));
     const decoded = this.getOrQueueDecode(entry, renderWidth);
     if (!decoded || decoded.frames.length === 0) return null;
 
@@ -619,8 +632,9 @@ export class UnifiedOverlayEngine {
         (layer) =>
           layer.enabled &&
           layer.kind === 'media' &&
-          layer.media_id &&
-          this.mediaStore?.get(layer.media_id)?.animated,
+          (layer.media_id
+            ? this.mediaStore?.get(layer.media_id)?.animated
+            : (layerCtx.pinnedMedia ?? []).some((item) => item.animated)),
       )
     ) {
       return true;
@@ -640,16 +654,17 @@ export class UnifiedOverlayEngine {
     }
     const secondBucket = Math.floor(nowMs / 1000);
     const layers = this.overlays.layers ?? [];
+    const hasUnifiedMediaLayer = layers.some((l) => l.kind === 'media' && !l.media_id);
     const proMediaIds = new Set(
       layers.filter((l) => l.enabled && l.kind === 'media' && l.media_id).map((l) => l.media_id),
     );
-    const pinnedEntries = (this.mediaStore?.list() ?? [])
-      .filter((entry) => entry.mode === 'pinned' && entry.visible && !proMediaIds.has(entry.id))
-      .sort((a, b) => a.z_index - b.z_index);
+    const pinnedEntries = hasUnifiedMediaLayer
+      ? []
+      : (this.mediaStore?.list() ?? [])
+          .filter((entry) => entry.mode === 'pinned' && entry.visible && !proMediaIds.has(entry.id))
+          .sort((a, b) => a.z_index - b.z_index);
     const trackVideoRect = layers.some(
-      (item) =>
-        item.enabled &&
-        ((item.kind === 'video_frame' && item.frame_follow_video !== false) || item.avoid_video),
+      (item) => item.enabled && item.kind === 'video_frame' && item.frame_follow_video !== false,
     );
     const activeVideoRect = trackVideoRect ? (this.getVideoRect?.() ?? null) : null;
     if (trackVideoRect) {
