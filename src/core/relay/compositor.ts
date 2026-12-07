@@ -683,20 +683,29 @@ export class CompositorEngine {
     }
   }
 
+  private recycleVideoBuffer(buf: Buffer): void {
+    if (
+      buf.length === this.frameBytes &&
+      buf !== this.latestFrame &&
+      this.freeVideoPool.length < 16
+    ) {
+      this.freeVideoPool.push(buf);
+    }
+  }
+
   reset(): void {
     this.videoFill = 0;
     while (this.liveVideoQueue.length > 0) {
-      const buf = this.liveVideoQueue.pop()!;
-      if (buf.length === this.frameBytes && this.freeVideoPool.length < 10) {
-        this.freeVideoPool.push(buf);
-      }
+      this.recycleVideoBuffer(this.liveVideoQueue.pop()!);
+    }
+    while (this.delayedVideo.length > 0) {
+      this.recycleVideoBuffer(this.delayedVideo.pop()!.frame);
     }
     this.latestFrame = null;
     this.awaitingFirstVideoFrame = false;
     this.awaitingFirstAudioChunk = false;
     this.syncGateStartedAt = 0;
     this.prerollAudioOffsetBytes = 0;
-    this.delayedVideo.length = 0;
     this.audioQueue.length = 0;
     this.audioQueueBytes = 0;
     this.delayedAudio.length = 0;
@@ -704,7 +713,12 @@ export class CompositorEngine {
 
   private flushDelayQueues(): void {
     if (this.delayedVideo.length > 0) {
-      this.latestFrame = this.delayedVideo[this.delayedVideo.length - 1]!.frame;
+      const last = this.delayedVideo[this.delayedVideo.length - 1]!.frame;
+      for (let i = 0; i < this.delayedVideo.length - 1; i += 1) {
+        const frame = this.delayedVideo[i]!.frame;
+        if (frame !== last) this.recycleVideoBuffer(frame);
+      }
+      this.latestFrame = last;
       this.delayedVideo.length = 0;
     }
     while (this.delayedAudio.length > 0) {
@@ -715,10 +729,7 @@ export class CompositorEngine {
 
   private clearLiveVideoQueue(): void {
     while (this.liveVideoQueue.length > 0) {
-      const buf = this.liveVideoQueue.pop()!;
-      if (buf.length === this.frameBytes && this.freeVideoPool.length < 10) {
-        this.freeVideoPool.push(buf);
-      }
+      this.recycleVideoBuffer(this.liveVideoQueue.pop()!);
     }
   }
 
@@ -801,21 +812,20 @@ export class CompositorEngine {
           this.prerollAudioOffsetBytes = Math.min(this.audioQueueBytes, MAX_PREROLL_AUDIO_BYTES);
         }
         if (this.delaySeconds > 0) {
-          this.delayedVideo.push({ at: now, frame: Buffer.from(this.activeScratch) });
-          const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 5) * this.fps));
+          this.delayedVideo.push({ at: now, frame: this.activeScratch });
+          const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 2) * this.fps));
           if (this.delayedVideo.length > maxFrames) {
-            this.delayedVideo.shift();
+            this.recycleVideoBuffer(this.delayedVideo.shift()!.frame);
           }
+          this.activeScratch =
+            this.freeVideoPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
         } else {
           this.liveVideoQueue.push(this.activeScratch);
           const maxLiveFrames = this.awaitingFirstAudioChunk
             ? Math.max(8, this.fps * 3)
             : Math.max(4, Math.round(this.fps * 0.25));
           if (this.liveVideoQueue.length > maxLiveFrames) {
-            const dropped = this.liveVideoQueue.shift()!;
-            if (dropped.length === this.frameBytes && this.freeVideoPool.length < 10) {
-              this.freeVideoPool.push(dropped);
-            }
+            this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
           }
           this.activeScratch =
             this.freeVideoPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
@@ -950,8 +960,16 @@ export class CompositorEngine {
     const syncGated = this.isSourceSyncGated(now);
     if (this.delaySeconds > 0) {
       const delayMs = this.delaySeconds * 1000;
+      let nextDelayed: Buffer | null = null;
       while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
-        this.latestFrame = this.delayedVideo.shift()!.frame;
+        const popped = this.delayedVideo.shift()!.frame;
+        if (nextDelayed) this.recycleVideoBuffer(nextDelayed);
+        nextDelayed = popped;
+      }
+      if (nextDelayed) {
+        this.latestFrame = nextDelayed;
+      } else if (this.latestFrame) {
+        this.framesHeld += 1;
       }
     } else if (!syncGated && this.liveVideoQueue.length > 0) {
       // Never return latestFrame to freeVideoPool: stream.write() retains a

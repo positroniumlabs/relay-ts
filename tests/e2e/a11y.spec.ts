@@ -174,17 +174,9 @@ test.describe('accessibility smoke checks', () => {
     // Dirty state on /overlays also guards route navigation.
     await page.goto('/#/overlays');
     await expect(page.getByRole('heading', { level: 1, name: 'Overlay-Studio' })).toBeVisible();
-    // On phones the studio sections are accordions; open the chat tab and its
-    // "Layout & Begrenzungen" group before editing.
-    await page.getByRole('tab', { name: 'Chat' }).click();
-    const layoutGroup = page.locator('.studio-group', { hasText: 'Layout & Begrenzungen' }).first();
-    if (!(await layoutGroup.evaluate((el) => (el as HTMLDetailsElement).open))) {
-      await layoutGroup.locator('summary').click();
-    }
-    const chatFont = page.locator('#studio-chat-font-size');
-    await expect(chatFont).toBeVisible();
-    const currentFont = await chatFont.inputValue();
-    await chatFont.fill(currentFont === '24' ? '26' : '24');
+    // Add a Pro Chat layer to mark /overlays dirty on both desktop and mobile.
+    await page.getByRole('button', { name: '+ Chat' }).click();
+    await expect(page.locator('#layer-chat-max-lines')).toBeVisible();
     await page
       .getByRole('navigation', { name: 'Studio: Unterseiten' })
       .getByRole('link', { name: 'YouTube' })

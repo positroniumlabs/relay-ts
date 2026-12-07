@@ -34,7 +34,7 @@ ProtectClock=true
 ProtectHostname=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 IPAddressDeny=169.254.169.254/32
-MemoryMax=2G
+MemoryMax=6G
 TasksMax=256
 
 ReadWritePaths=/srv/relay/config /srv/relay/data /srv/relay/logs

@@ -402,4 +402,45 @@ describe('CompositorEngine', () => {
     compositor.tickVideo(1100);
     expect(videoOut[1]![32 * width + 12]).toBe(210);
   });
+
+  it('never overwrites queued stream.write buffers while backpressured in delay mode', () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 10,
+      delaySeconds: 1,
+      enabled: true,
+      logger,
+      autoTick: false,
+    });
+    const frameBytes = 24;
+    const vs = new PassThrough({ highWaterMark: 1 });
+    const as = new PassThrough({ highWaterMark: 1 });
+    const writtenRefs: Buffer[] = [];
+    const origWrite = vs.write.bind(vs);
+    vs.write = ((chunk: Buffer, ...rest: unknown[]) => {
+      writtenRefs.push(chunk);
+      return (origWrite as (...a: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof vs.write;
+    vs.pause();
+    compositor.attachSink(vs, as);
+
+    // Push 40 frames (exceeds maxFrames = (1+2)*10 = 30 -> oldest 10 evicted, remaining start at at=2100)
+    for (let i = 1; i <= 40; i += 1) {
+      compositor.pushVideoBytes(Buffer.alloc(frameBytes, i), 1000 + i * 100);
+    }
+    // Tick across release window (at=2100 + 1000ms delay = 3100ms+) under backpressure
+    for (let i = 1; i <= 20; i += 1) {
+      compositor.tickVideo(3000 + i * 100);
+    }
+    // Every written buffer must retain its exact released byte value (no in-place overwrite by pool reuse)
+    expect(writtenRefs.length).toBeGreaterThanOrEqual(15);
+    for (let i = 1; i < writtenRefs.length; i += 1) {
+      expect(writtenRefs[i]![0]).toBeGreaterThanOrEqual(writtenRefs[i - 1]![0]!);
+      expect(writtenRefs[i]!.every((b) => b === writtenRefs[i]![0])).toBe(true);
+    }
+  });
 });
