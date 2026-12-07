@@ -36,6 +36,8 @@ export interface PinnedMediaItem {
 }
 
 export interface LayerEarningsMetrics {
+  status?: string;
+  missing?: boolean;
   coins: number | null;
   gross?: number | null;
   followers?: number | null;
@@ -169,13 +171,31 @@ function formatCurrencyDe(amount: number, currency: string): string {
   }
 }
 
-function formatMoney(card: ChatEarningsCard | null | undefined, sample?: boolean): string {
-  if (card) {
+function hasToktrackerData(ctx: LayerRenderContext): boolean {
+  if (ctx.sample) return true;
+  if (ctx.earnings?.missing) return false;
+  if (ctx.earnings?.status && ctx.earnings.status !== 'ok') return false;
+  return Boolean(ctx.earnings || ctx.earningsCard);
+}
+
+function formatMoney(
+  card: ChatEarningsCard | null | undefined,
+  earnings: LayerEarningsMetrics | null | undefined,
+  sample?: boolean,
+): string {
+  if (sample && !card && !earnings) return '42,50 €';
+  if (earnings?.missing || (earnings?.status && earnings.status !== 'ok')) {
+    return sample ? '42,50 €' : '–';
+  }
+  if (card && (card.net !== null || card.gross !== null)) {
     const amount = card.net ?? card.gross ?? 0;
     const currency = card.currency || 'EUR';
     return formatCurrencyDe(amount, currency);
   }
-  return sample ? '42,50 €' : '0,00 €';
+  if (earnings && earnings.gross !== null && earnings.gross !== undefined) {
+    return formatCurrencyDe(earnings.gross, earnings.currency || 'EUR');
+  }
+  return sample ? '42,50 €' : '–';
 }
 
 function formatCompactQueue(queue: ChatQueueInput | null | undefined, sample?: boolean): string {
@@ -263,6 +283,14 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return Boolean(ctx.telemetry?.recordingActive);
     case 'gift_received':
       return (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? 0) > 0 || Boolean(ctx.lastGift);
+    case 'earnings_available':
+      return (
+        hasToktrackerData(ctx) &&
+        ((ctx.earningsCard?.coins !== null && ctx.earningsCard?.coins !== undefined) ||
+          (ctx.earnings?.coins !== null && ctx.earnings?.coins !== undefined) ||
+          (ctx.earningsCard?.net !== null && ctx.earningsCard?.net !== undefined) ||
+          (ctx.earnings?.session?.coins !== null && ctx.earnings?.session?.coins !== undefined))
+      );
     case 'streamer_selected':
       return Boolean(ctx.streamer);
   }
@@ -301,24 +329,56 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   target: number;
   ratio: number;
   percent: number;
+  unavailable: boolean;
 } {
   const target = Math.max(1, layer.goal_target || 100);
+  const tokOk = hasToktrackerData(ctx);
   let value = layer.goal_value || 0;
+  let unavailable = false;
   if (layer.goal_source === 'coins') {
-    value = ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? Math.round(target * 0.64) : 0);
+    const raw = tokOk ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? null) : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.64);
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'viewers') {
     value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
   } else if (layer.goal_source === 'gifts') {
-    value = ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? (ctx.sample ? Math.round(target * 0.42) : 0);
+    const raw = tokOk ? (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? null) : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.42);
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'followers') {
-    value = ctx.earnings?.followers ?? (ctx.sample ? Math.round(target * 0.72) : 0);
+    const raw = tokOk ? (ctx.earnings?.followers ?? null) : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.72);
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'session_coins') {
-    value = ctx.earnings?.session?.coins ?? (ctx.sample ? Math.round(target * 0.48) : 0);
+    const raw = tokOk ? (ctx.earnings?.session?.coins ?? null) : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.48);
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'peak_viewers') {
-    value =
-      ctx.earnings?.session?.peak_viewers ??
-      ctx.earnings?.diagnostics?.peak_viewers ??
-      (ctx.sample ? Math.round(target * 0.65) : 0);
+    const raw = tokOk
+      ? (ctx.earnings?.session?.peak_viewers ?? ctx.earnings?.diagnostics?.peak_viewers ?? null)
+      : null;
+    if (raw !== null && raw !== undefined) value = raw;
+    else if (ctx.sample) value = Math.round(target * 0.65);
+    else {
+      value = 0;
+      unavailable = true;
+    }
   } else if (layer.goal_source === 'chat_messages') {
     value = ctx.chat?.sessionMessages ?? (ctx.sample ? Math.round(target * 0.54) : 0);
   } else if (layer.goal_source === 'unique_chatters') {
@@ -330,6 +390,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
     target,
     ratio,
     percent: Math.round(ratio * 100),
+    unavailable,
   };
 }
 
@@ -355,28 +416,55 @@ export function resolveLayerTemplates(
         ? 'Highlight Clip'
         : '–';
 
-  const coins = ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? 42505 : 0);
+  const tokOk = hasToktrackerData(ctx);
+  const coins = tokOk
+    ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? 42505 : null))
+    : ctx.sample
+      ? 42505
+      : null;
   const viewers = ctx.viewers ?? (ctx.sample ? 344 : null);
-  const gifts = ctx.earnings?.gifts ?? (ctx.sample ? 148 : 0);
-  const giftsSent = ctx.earnings?.gifts_sent ?? (ctx.sample ? 412 : 0);
-  const gifters = ctx.earnings?.gifters ?? (ctx.sample ? 64 : 0);
-  const sessionGifts = ctx.earnings?.session?.gifts ?? ctx.earnings?.gifts ?? (ctx.sample ? 148 : 0);
-  const topGiftName = ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–');
-  const topGiftCoins = ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null);
-  const topGiftCount = ctx.earnings?.top_gift?.count ?? (ctx.sample ? 3 : null);
-  const topGifterName =
-    ctx.earnings?.top_gifter?.display_name ||
-    (ctx.earnings?.top_gifter?.username ? `@${ctx.earnings.top_gifter.username.replace(/^@/, '')}` : null) ||
-    (ctx.sample ? '@max_live' : '–');
-  const followers = ctx.earnings?.followers ?? (ctx.sample ? 76800 : null);
-  const peakViewers =
-    ctx.earnings?.session?.peak_viewers ??
-    ctx.earnings?.diagnostics?.peak_viewers ??
-    (ctx.sample ? 412 : null);
-  const sessionCoins = ctx.earnings?.session?.coins ?? (ctx.sample ? 2450 : 0);
+  const gifts = tokOk ? (ctx.earnings?.gifts ?? (ctx.sample ? 148 : null)) : ctx.sample ? 148 : null;
+  const giftsSent = tokOk
+    ? (ctx.earnings?.gifts_sent ?? (ctx.sample ? 412 : null))
+    : ctx.sample
+      ? 412
+      : null;
+  const gifters = tokOk ? (ctx.earnings?.gifters ?? (ctx.sample ? 64 : null)) : ctx.sample ? 64 : null;
+  const sessionGifts = tokOk
+    ? (ctx.earnings?.session?.gifts ?? ctx.earnings?.gifts ?? (ctx.sample ? 148 : null))
+    : ctx.sample
+      ? 148
+      : null;
+  const topGiftName = tokOk ? (ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–')) : ctx.sample ? 'Galaxy' : '–';
+  const topGiftCoins = tokOk ? (ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null)) : ctx.sample ? 1000 : null;
+  const topGiftCount = tokOk ? (ctx.earnings?.top_gift?.count ?? (ctx.sample ? 3 : null)) : ctx.sample ? 3 : null;
+  const topGifterName = tokOk
+    ? (ctx.earnings?.top_gifter?.display_name ||
+        (ctx.earnings?.top_gifter?.username ? `@${ctx.earnings.top_gifter.username.replace(/^@/, '')}` : null) ||
+        (ctx.sample ? '@max_live' : '–'))
+    : ctx.sample
+      ? '@max_live'
+      : '–';
+  const followers = tokOk ? (ctx.earnings?.followers ?? (ctx.sample ? 76800 : null)) : ctx.sample ? 76800 : null;
+  const peakViewers = tokOk
+    ? (ctx.earnings?.session?.peak_viewers ??
+        ctx.earnings?.diagnostics?.peak_viewers ??
+        (ctx.sample ? 412 : null))
+    : ctx.sample
+      ? 412
+      : null;
+  const sessionCoins = tokOk
+    ? (ctx.earnings?.session?.coins ?? (ctx.sample ? 2450 : null))
+    : ctx.sample
+      ? 2450
+      : null;
   const currency = ctx.earningsCard?.currency || ctx.earnings?.currency || 'EUR';
-  const grossAmount = ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? (ctx.sample ? 85 : null);
-  const deltaCoins = ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null);
+  const grossAmount = tokOk
+    ? (ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? (ctx.sample ? 85 : null))
+    : ctx.sample
+      ? 85
+      : null;
+  const deltaCoins = tokOk ? (ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null)) : ctx.sample ? 1250 : null;
   const uptime = ctx.sessionStartedAtMs
     ? formatUptime(Math.max(0, ctx.nowMs - ctx.sessionStartedAtMs))
     : ctx.sample
@@ -398,19 +486,19 @@ export function resolveLayerTemplates(
     tiktok: ctx.streamer?.tiktok ? `@${ctx.streamer.tiktok.replace(/^@/, '')}` : ctx.sample ? '@beispiel' : '–',
     title: ctx.title || (ctx.sample ? 'Late Night Live Stream' : ''),
     viewers: viewers !== null ? formatNumberDe(viewers) : '–',
-    coins: formatNumberDe(coins),
-    money: formatMoney(ctx.earningsCard, ctx.sample),
-    money_gross: grossAmount !== null ? formatCurrencyDe(grossAmount, currency) : formatCurrencyDe(0, currency),
+    coins: coins !== null ? formatNumberDe(coins) : '–',
+    money: formatMoney(ctx.earningsCard, ctx.earnings, ctx.sample),
+    money_gross: grossAmount !== null ? formatCurrencyDe(grossAmount, currency) : '–',
     currency,
     earnings_period: ctx.earnings?.period_label || ctx.earningsCard?.periodLabel || 'Heute',
     followers: followers !== null ? formatNumberDe(followers) : '–',
     peak_viewers: peakViewers !== null ? formatNumberDe(peakViewers) : '–',
-    session_coins: formatNumberDe(sessionCoins),
-    coins_delta: deltaCoins !== null ? formatDeltaDe(deltaCoins) : '0',
-    gifts: formatNumberDe(gifts),
-    gifts_sent: formatNumberDe(giftsSent),
-    gifters: formatNumberDe(gifters),
-    session_gifts: formatNumberDe(sessionGifts),
+    session_coins: sessionCoins !== null ? formatNumberDe(sessionCoins) : '–',
+    coins_delta: deltaCoins !== null ? formatDeltaDe(deltaCoins) : '–',
+    gifts: gifts !== null ? formatNumberDe(gifts) : '–',
+    gifts_sent: giftsSent !== null ? formatNumberDe(giftsSent) : '–',
+    gifters: gifters !== null ? formatNumberDe(gifters) : '–',
+    session_gifts: sessionGifts !== null ? formatNumberDe(sessionGifts) : '–',
     top_gift: topGiftName,
     top_gift_coins: topGiftCoins !== null ? formatNumberDe(topGiftCoins) : '–',
     top_gift_count: topGiftCount !== null ? formatNumberDe(topGiftCount) : '–',
@@ -493,9 +581,9 @@ export function resolveLayerTemplates(
       ctx.telemetry?.delaySeconds !== undefined ? formatNumberDe(ctx.telemetry.delaySeconds) : '0',
     recording_status: ctx.telemetry?.recordingActive ? 'REC' : ctx.sample ? 'REC' : '–',
     countdown,
-    goal_value: formatNumberDe(goal.value),
+    goal_value: goal.unavailable ? '–' : formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),
-    goal_percent: `${goal.percent}%`,
+    goal_percent: goal.unavailable ? '–' : `${goal.percent}%`,
   };
 
   return template.replace(TOKEN_RE, (_full, key: string) => values[key.toLowerCase()] ?? '');
@@ -621,7 +709,7 @@ function drawProgressBar(
   layer: OverlayLayer,
   mainText: string,
   subText: string,
-  goal: { value: number; target: number; ratio: number; percent: number },
+  goal: { value: number; target: number; ratio: number; percent: number; unavailable?: boolean },
 ): void {
   const { style } = layer;
   const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
@@ -632,9 +720,11 @@ function drawProgressBar(
   const startY = Math.max(pad, Math.round((h - totalH) / 2));
 
   const titleLabel = mainText.trim() || `${layer.name}`;
-  const rightLabel = layer.show_percent
-    ? `${formatNumberDe(goal.value)} / ${formatNumberDe(goal.target)} ${layer.goal_unit} (${goal.percent}%)`.trim()
-    : `${formatNumberDe(goal.value)} / ${formatNumberDe(goal.target)} ${layer.goal_unit}`.trim();
+  const valueLabel = goal.unavailable ? '–' : formatNumberDe(goal.value);
+  const rightLabel =
+    layer.show_percent && !goal.unavailable
+      ? `${valueLabel} / ${formatNumberDe(goal.target)} ${layer.goal_unit} (${goal.percent}%)`.trim()
+      : `${valueLabel} / ${formatNumberDe(goal.target)} ${layer.goal_unit}`.trim();
 
   ctx.save();
   ctx.textBaseline = 'top';
@@ -1221,6 +1311,7 @@ export class MultiLayerRenderer {
             subText,
             goal?.value,
             goal?.target,
+            goal?.unavailable,
             layer.goal_unit,
             layer.show_percent,
             layer.style,

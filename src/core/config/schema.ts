@@ -210,6 +210,7 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'chat_active',
   'recording',
   'gift_received',
+  'earnings_available',
   'streamer_selected',
 ]);
 

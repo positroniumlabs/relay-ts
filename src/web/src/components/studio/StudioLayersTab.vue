@@ -588,6 +588,7 @@ const VISIBILITY_GROUPS: {
       { value: 'recording', label: 'Nur während Aufnahme (REC)' },
       { value: 'chat_active', label: 'Nur bei Chat-Aktivität' },
       { value: 'gift_received', label: 'Nur wenn Gifts vorhanden' },
+      { value: 'earnings_available', label: 'Nur wenn TokTracker-Daten vorhanden' },
     ],
   },
 ];

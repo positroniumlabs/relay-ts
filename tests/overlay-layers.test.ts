@@ -904,4 +904,62 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(d2[(100 * 400 + 100) * 4 + 0]).toBeGreaterThan(200); // red at x=100
     expect(d2[(100 * 400 + 300) * 4 + 1]).toBeGreaterThan(200); // green at x=300
   });
+
+  it('shows dashes and disables earnings_available layers when TokTracker has no streamer data', () => {
+    const coinLayer = OverlayLayerSchema.parse({
+      id: 'coin-box',
+      name: 'Coins',
+      kind: 'progress_bar',
+      goal_source: 'coins',
+      goal_target: 10000,
+      visible_when: 'earnings_available',
+      text: '{{coins}} · {{session_coins}} · {{money}}',
+    });
+
+    const missingCtx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      streamer: { name: 'Neu', tiktok: 'neu_stream', status: 'LIVE' },
+      earningsCard: null,
+      earnings: {
+        status: 'missing',
+        missing: true,
+        coins: null,
+        gifts: null,
+        gifts_sent: null,
+        gifters: null,
+        session: null,
+      },
+    };
+
+    expect(isLayerVisible(coinLayer, missingCtx)).toBe(false);
+    const goalMissing = resolveGoalMetrics(coinLayer, missingCtx);
+    expect(goalMissing.unavailable).toBe(true);
+    expect(
+      resolveLayerTemplates(
+        '{{coins}} | {{session_coins}} | {{coins_delta}} | {{money}} | {{money_gross}} | {{gifts}} | {{goal_value}} | {{goal_percent}}',
+        coinLayer,
+        missingCtx,
+      ),
+    ).toBe('– | – | – | – | – | – | – | –');
+
+    const okCtx: LayerRenderContext = {
+      ...missingCtx,
+      earnings: {
+        status: 'ok',
+        missing: false,
+        coins: 5200,
+        gifts: 14,
+        gifts_sent: 20,
+        gifters: 8,
+        session: { gifts: 4, coins: 900 },
+      },
+    };
+    expect(isLayerVisible(coinLayer, okCtx)).toBe(true);
+    expect(resolveGoalMetrics(coinLayer, okCtx).unavailable).toBe(false);
+    expect(resolveLayerTemplates('{{coins}} | {{session_coins}} | {{goal_percent}}', coinLayer, okCtx)).toBe(
+      '5.200 | 900 | 52%',
+    );
+  });
 });

@@ -183,6 +183,7 @@ export type OverlayLayerVisibility =
   | 'chat_active'
   | 'recording'
   | 'gift_received'
+  | 'earnings_available'
   | 'streamer_selected';
 export type OverlayLayerAlign = 'left' | 'center' | 'right';
 export type OverlayLayerEnter =

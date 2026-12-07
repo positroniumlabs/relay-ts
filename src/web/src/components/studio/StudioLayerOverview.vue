@@ -47,6 +47,7 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
   recording: 'REC',
   chat_active: 'Chat',
   gift_received: 'Gifts',
+  earnings_available: 'TokTracker',
 };
 
 const props = defineProps<{

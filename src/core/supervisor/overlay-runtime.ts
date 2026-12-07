@@ -89,6 +89,7 @@ export class OverlayRuntime {
   private readonly seenChatMessageIds = new Set<string>();
   private lastMessageAt: Date | null = null;
   private lastValidEarningsCard: ChatEarningsCard | null = null;
+  private lastValidCardStreamerId: string | null = null;
   private currentStreamer: StreamerConfig | null = null;
   private currentMusic: { name: string; paused: boolean } | null = null;
   private currentSoundboardSfx: string | null = null;
@@ -650,12 +651,27 @@ export class OverlayRuntime {
   }
 
   private buildEarningsCard(snapshot: EarningsSnapshot | null): ChatEarningsCard | null {
-    if (!snapshot || !snapshot.enabled || !snapshot.configured) {
+    if (
+      !snapshot ||
+      !snapshot.enabled ||
+      !snapshot.configured ||
+      snapshot.missing ||
+      snapshot.status === 'missing' ||
+      snapshot.status === 'inactive' ||
+      snapshot.status === 'disabled' ||
+      snapshot.status === 'unconfigured'
+    ) {
       this.lastValidEarningsCard = null;
+      this.lastValidCardStreamerId = null;
       return null;
     }
     if (snapshot.net === null && snapshot.gross === null && snapshot.coins === null) {
-      return this.lastValidEarningsCard;
+      if (snapshot.status === 'error' && snapshot.streamer_id === this.lastValidCardStreamerId) {
+        return this.lastValidEarningsCard;
+      }
+      this.lastValidEarningsCard = null;
+      this.lastValidCardStreamerId = null;
+      return null;
     }
     const card: ChatEarningsCard = {
       periodLabel: snapshot.period_label || snapshot.period || 'Heute',
@@ -667,6 +683,7 @@ export class OverlayRuntime {
       goalLabel: this.settings.earnings.goal_label,
     };
     this.lastValidEarningsCard = card;
+    this.lastValidCardStreamerId = snapshot.streamer_id;
     return card;
   }
 
