@@ -32,6 +32,9 @@ export interface CompositorOptions {
 }
 
 interface VideoLayoutPlan {
+  identityScale: boolean;
+  srcStartX: number;
+  srcStartY: number;
   dstStartX: number;
   dstStartY: number;
   copyW: number;
@@ -163,6 +166,11 @@ export class CompositorEngine {
   private lastTransformedSrc: Buffer | null = null;
   private lastTransformedVersion = -1;
   private lastTransformedOut: Buffer | null = null;
+  private lastRegionCheckedSrc: Buffer | null = null;
+  private transformPool: Buffer[] = [];
+  private readonly inFlightOut = new Set<Buffer>();
+  private audioScratchPool: Buffer[] = [];
+  private readonly inFlightAudio = new Set<Buffer>();
 
   private gainLinear = 1;
 
@@ -171,6 +179,26 @@ export class CompositorEngine {
   private lastNvSrc: Buffer | null = null;
   private lastNvVersion = -1;
   private lastNvOut: Buffer | null = null;
+
+  private acquireTransformBuffer(): Buffer {
+    return this.transformPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
+  }
+
+  private releaseTransformBuffer(buf: Buffer | null): void {
+    if (
+      !buf ||
+      buf.length !== this.frameBytes ||
+      this.inFlightOut.has(buf) ||
+      buf === this.latestFrame ||
+      buf === this.blackFrame ||
+      buf === this.lastTransformedOut ||
+      buf === this.lastNvOut ||
+      this.transformPool.length >= 8
+    ) {
+      return;
+    }
+    this.transformPool.push(buf);
+  }
 
   constructor(options: CompositorOptions) {
     this.options = options;
@@ -194,8 +222,10 @@ export class CompositorEngine {
 
   setNightVision(cfg: CompositorNightVision): void {
     this.nvVersion += 1;
+    const prevNvOut = this.lastNvOut;
     this.lastNvSrc = null;
     this.lastNvOut = null;
+    this.releaseTransformBuffer(prevNvOut);
     if (!cfg.enabled) {
       this.nvPlan = null;
       return;
@@ -224,7 +254,8 @@ export class CompositorEngine {
     if (this.lastNvSrc === src && this.lastNvVersion === this.nvVersion && this.lastNvOut) {
       return this.lastNvOut;
     }
-    const out = Buffer.allocUnsafe(this.frameBytes);
+    const prevOut = this.lastNvOut;
+    const out = this.acquireTransformBuffer();
     const ySize = this.width * this.height;
     const uvPlane = ySize >> 2;
     const { yLut, uVal, vVal } = plan;
@@ -236,6 +267,7 @@ export class CompositorEngine {
     this.lastNvSrc = src;
     this.lastNvVersion = this.nvVersion;
     this.lastNvOut = out;
+    this.releaseTransformBuffer(prevOut);
     return out;
   }
 
@@ -348,8 +380,10 @@ export class CompositorEngine {
   private rebuildLayoutPlan(): void {
     const layout = this.currentLayout;
     this.layoutVersion += 1;
+    const prevOut = this.lastTransformedOut;
     this.lastTransformedSrc = null;
     this.lastTransformedOut = null;
+    this.releaseTransformBuffer(prevOut);
     if (
       !layout.enabled ||
       (layout.scale === 100 && layout.position_x === 50 && layout.position_y === 50)
@@ -414,7 +448,11 @@ export class CompositorEngine {
       );
     }
 
+    const identityScale = scaledW === srcBox.w && scaledH === srcBox.h;
     this.layoutPlan = {
+      identityScale,
+      srcStartX: (srcBox.x + srcRelX) & ~1,
+      srcStartY: (srcBox.y + srcRelY) & ~1,
       dstStartX: dstStartX & ~1,
       dstStartY: dstStartY & ~1,
       copyW,
@@ -470,25 +508,28 @@ export class CompositorEngine {
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
-    if (!this.detectedRegion) {
-      const region = this.detectActiveContentRegion(src);
-      if (region) {
-        this.detectedRegion = region;
+    if (src !== this.lastRegionCheckedSrc) {
+      this.lastRegionCheckedSrc = src;
+      if (!this.detectedRegion) {
+        const region = this.detectActiveContentRegion(src);
+        if (region) {
+          this.detectedRegion = region;
+          if (this.currentLayout.enabled) {
+            this.rebuildLayoutPlan();
+          }
+        }
+      } else if (
+        !this.detectedRegionLockedBySource &&
+        (this.detectedRegion.x > 0 ||
+          this.detectedRegion.y > 0 ||
+          this.detectedRegion.w < this.width ||
+          this.detectedRegion.h < this.height) &&
+        this.hasOuterContent(src, this.detectedRegion)
+      ) {
+        this.detectedRegion = { x: 0, y: 0, w: this.width, h: this.height };
         if (this.currentLayout.enabled) {
           this.rebuildLayoutPlan();
         }
-      }
-    } else if (
-      !this.detectedRegionLockedBySource &&
-      (this.detectedRegion.x > 0 ||
-        this.detectedRegion.y > 0 ||
-        this.detectedRegion.w < this.width ||
-        this.detectedRegion.h < this.height) &&
-      this.hasOuterContent(src, this.detectedRegion)
-    ) {
-      this.detectedRegion = { x: 0, y: 0, w: this.width, h: this.height };
-      if (this.currentLayout.enabled) {
-        this.rebuildLayoutPlan();
       }
     }
     const plan = this.layoutPlan;
@@ -501,20 +542,25 @@ export class CompositorEngine {
       return this.lastTransformedOut;
     }
 
-    const out = Buffer.allocUnsafe(this.frameBytes);
+    const prevOut = this.lastTransformedOut;
+    const out = this.acquireTransformBuffer();
     this.blackFrame.copy(out);
 
     const srcW = this.width;
     const srcH = this.height;
-    const { dstStartX, dstStartY, copyW, copyH, ySrcX, ySrcY, uvSrcX, uvSrcY } = plan;
-
-    for (let dy = 0; dy < copyH; dy += 1) {
-      const syOffset = ySrcY[dy]! * srcW;
-      const dyOffset = (dstStartY + dy) * srcW + dstStartX;
-      for (let dx = 0; dx < copyW; dx += 1) {
-        out[dyOffset + dx] = src[syOffset + ySrcX[dx]!]!;
-      }
-    }
+    const {
+      identityScale,
+      srcStartX,
+      srcStartY,
+      dstStartX,
+      dstStartY,
+      copyW,
+      copyH,
+      ySrcX,
+      ySrcY,
+      uvSrcX,
+      uvSrcY,
+    } = plan;
 
     const srcYSize = srcW * srcH;
     const halfW = srcW >> 1;
@@ -524,22 +570,49 @@ export class CompositorEngine {
     const srcVOffset = srcYSize + uvPlaneSize;
     const halfDstX = dstStartX >> 1;
     const halfDstY = dstStartY >> 1;
-    const halfCopyW = uvSrcX.length;
-    const halfCopyH = uvSrcY.length;
 
-    for (let dy = 0; dy < halfCopyH; dy += 1) {
-      const sRow = uvSrcY[dy]! * halfW;
-      const dRow = (halfDstY + dy) * halfW + halfDstX;
-      for (let dx = 0; dx < halfCopyW; dx += 1) {
-        const sx = uvSrcX[dx]!;
-        out[srcUOffset + dRow + dx] = src[srcUOffset + sRow + sx]!;
-        out[srcVOffset + dRow + dx] = src[srcVOffset + sRow + sx]!;
+    if (identityScale) {
+      for (let dy = 0; dy < copyH; dy += 1) {
+        const sIdx = (srcStartY + dy) * srcW + srcStartX;
+        const dIdx = (dstStartY + dy) * srcW + dstStartX;
+        src.copy(out, dIdx, sIdx, sIdx + copyW);
+      }
+      const halfSrcX = srcStartX >> 1;
+      const halfSrcY = srcStartY >> 1;
+      const halfCopyW = copyW >> 1;
+      const halfCopyH = copyH >> 1;
+      for (let dy = 0; dy < halfCopyH; dy += 1) {
+        const sRow = (halfSrcY + dy) * halfW + halfSrcX;
+        const dRow = (halfDstY + dy) * halfW + halfDstX;
+        src.copy(out, srcUOffset + dRow, srcUOffset + sRow, srcUOffset + sRow + halfCopyW);
+        src.copy(out, srcVOffset + dRow, srcVOffset + sRow, srcVOffset + sRow + halfCopyW);
+      }
+    } else {
+      for (let dy = 0; dy < copyH; dy += 1) {
+        const syOffset = ySrcY[dy]! * srcW;
+        const dyOffset = (dstStartY + dy) * srcW + dstStartX;
+        for (let dx = 0; dx < copyW; dx += 1) {
+          out[dyOffset + dx] = src[syOffset + ySrcX[dx]!]!;
+        }
+      }
+
+      const halfCopyW = uvSrcX.length;
+      const halfCopyH = uvSrcY.length;
+      for (let dy = 0; dy < halfCopyH; dy += 1) {
+        const sRow = uvSrcY[dy]! * halfW;
+        const dRow = (halfDstY + dy) * halfW + halfDstX;
+        for (let dx = 0; dx < halfCopyW; dx += 1) {
+          const sx = uvSrcX[dx]!;
+          out[srcUOffset + dRow + dx] = src[srcUOffset + sRow + sx]!;
+          out[srcVOffset + dRow + dx] = src[srcVOffset + sRow + sx]!;
+        }
       }
     }
 
     this.lastTransformedSrc = src;
     this.lastTransformedVersion = this.layoutVersion;
     this.lastTransformedOut = out;
+    this.releaseTransformBuffer(prevOut);
     return out;
   }
 
@@ -679,13 +752,17 @@ export class CompositorEngine {
       this.videoFill = 0;
       this.liveVideoQueue.length = 0;
       this.latestFrame = null;
+    this.lastRegionCheckedSrc = null;
       this.delayedVideo.length = 0;
       this.detectedRegion = null;
       this.detectedRegionLockedBySource = false;
+      this.lastRegionCheckedSrc = null;
       this.lastTransformedSrc = null;
       this.lastTransformedOut = null;
       this.lastNvSrc = null;
       this.lastNvOut = null;
+      this.transformPool = [];
+      this.inFlightOut.clear();
       this.rebuildLayoutPlan();
     }
     if (fpsChanged && this.options.autoTick !== false && this.masterTimer) {
@@ -710,8 +787,14 @@ export class CompositorEngine {
     if (
       buf.length === this.frameBytes &&
       buf !== this.latestFrame &&
+      buf !== this.blackFrame &&
+      buf !== this.activeScratch &&
+      !this.inFlightOut.has(buf) &&
       this.freeVideoPool.length < 16
     ) {
+      if (this.lastTransformedSrc === buf) this.lastTransformedSrc = null;
+      if (this.lastNvSrc === buf) this.lastNvSrc = null;
+      if (this.lastRegionCheckedSrc === buf) this.lastRegionCheckedSrc = null;
       this.freeVideoPool.push(buf);
     }
   }
@@ -725,6 +808,7 @@ export class CompositorEngine {
       this.recycleVideoBuffer(this.delayedVideo.pop()!.frame);
     }
     this.latestFrame = null;
+    this.lastRegionCheckedSrc = null;
     this.awaitingFirstVideoFrame = false;
     this.awaitingFirstAudioChunk = false;
     this.syncGateStartedAt = 0;
@@ -783,6 +867,7 @@ export class CompositorEngine {
     this.videoFill = 0;
     this.detectedRegion = null;
     this.detectedRegionLockedBySource = false;
+    this.lastRegionCheckedSrc = null;
     this.rebuildLayoutPlan();
     this.clearLiveVideoQueue();
     const now = monotonicNow();
@@ -1090,15 +1175,16 @@ export class CompositorEngine {
         }
       }
       if (nextDelayed) {
+        const prevLatest = this.latestFrame;
         this.latestFrame = nextDelayed;
+        if (prevLatest && prevLatest !== nextDelayed) this.recycleVideoBuffer(prevLatest);
       } else if (this.latestFrame) {
         this.framesHeld += 1;
       }
     } else if (!syncGated && this.liveVideoQueue.length > 0) {
-      // Never return latestFrame to freeVideoPool: stream.write() retains a
-      // reference while queued in Node's Writable buffer (e.g. during loudnorm
-      // prime), so recycling it would overwrite queued frames in place.
+      const prevLatest = this.latestFrame;
       this.latestFrame = this.liveVideoQueue.shift()!;
+      if (prevLatest && prevLatest !== this.latestFrame) this.recycleVideoBuffer(prevLatest);
     } else if (this.latestFrame) {
       this.framesHeld += 1;
     }
@@ -1113,10 +1199,21 @@ export class CompositorEngine {
     const layoutFrame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
     const frame = this.nvPlan ? this.applyNightVision(layoutFrame) : layoutFrame;
     try {
-      stream.write(frame);
+      if (frame !== this.blackFrame) {
+        this.inFlightOut.add(frame);
+        const isTransform = frame !== rawFrame;
+        stream.write(frame, () => {
+          this.inFlightOut.delete(frame);
+          if (isTransform) this.releaseTransformBuffer(frame);
+          else this.recycleVideoBuffer(frame);
+        });
+      } else {
+        stream.write(frame);
+      }
       this.framesOut += 1;
       return true;
     } catch {
+      this.inFlightOut.delete(frame);
       this.sinkVideo = null;
       return false;
     }
@@ -1136,21 +1233,35 @@ export class CompositorEngine {
     if (this.hasAudioBackpressure()) return false;
 
     let out = this.popAudioFrame(now);
+    let pooledAudio = false;
     if (this.gainLinear !== 1 && out !== this.silenceFrame) {
       const g = this.gainLinear;
-      const gained = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+      const gained = this.audioScratchPool.pop() ?? Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
       for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
         const scaled = Math.round(out.readInt16LE(i) * g);
         const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
         gained.writeInt16LE(clamped, i);
       }
       out = gained;
+      pooledAudio = true;
     }
     try {
-      stream.write(out);
+      if (pooledAudio) {
+        this.inFlightAudio.add(out);
+        const written = out;
+        stream.write(written, () => {
+          this.inFlightAudio.delete(written);
+          if (this.audioScratchPool.length < 32) {
+            this.audioScratchPool.push(written);
+          }
+        });
+      } else {
+        stream.write(out);
+      }
       this.audioFramesOut += 1;
       return true;
     } catch {
+      this.inFlightAudio.delete(out);
       this.sinkAudio = null;
       return false;
     }

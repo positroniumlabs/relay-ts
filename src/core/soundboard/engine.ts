@@ -59,6 +59,8 @@ export class SoundboardEngine {
   private backpressured = false;
   private backpressureSince = 0;
   private nextTickAt = 0;
+  private readonly mixBuffer = new Float32Array(SOUNDBOARD_FRAME_SAMPLES * SOUNDBOARD_CHANNELS);
+  private readonly outPool: Buffer[] = [];
 
   constructor(options: {
     store: SoundboardStore;
@@ -295,7 +297,8 @@ export class SoundboardEngine {
       return SILENCE_FRAME;
     }
 
-    const mix = new Float32Array(SOUNDBOARD_FRAME_SAMPLES * SOUNDBOARD_CHANNELS);
+    const mix = this.mixBuffer;
+    mix.fill(0);
     const masterLinear = dbToLinear(this.settings.master_gain_db);
     const sfxCatLinear = dbToLinear(this.settings.sfx_gain_db);
     const musicCatLinear = dbToLinear(this.settings.music_gain_db);
@@ -336,7 +339,7 @@ export class SoundboardEngine {
       }
     }
 
-    const out = Buffer.allocUnsafe(SOUNDBOARD_FRAME_BYTES);
+    const out = this.outPool.pop() ?? Buffer.allocUnsafe(SOUNDBOARD_FRAME_BYTES);
     for (let i = 0; i < mix.length; i += 1) {
       // Soft limiter / clamp to Int16 range to prevent harsh digital clipping.
       let sample = mix[i]!;
@@ -408,7 +411,12 @@ export class SoundboardEngine {
     let frames = 0;
     while (this.nextTickAt <= now && frames < 5) {
       const frame = this.mixFrame();
-      const ok = stream.write(frame);
+      const ok =
+        frame === SILENCE_FRAME
+          ? stream.write(frame)
+          : stream.write(frame, () => {
+              if (this.outPool.length < 16) this.outPool.push(frame);
+            });
       this.nextTickAt += SOUNDBOARD_FRAME_MS;
       frames += 1;
       if (!ok) {

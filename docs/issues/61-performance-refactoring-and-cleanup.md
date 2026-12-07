@@ -48,6 +48,6 @@ RELAY hat in den letzten Releases viele Features bekommen (OBS-Compositor, Ebene
 
 ## Akzeptanzkriterien
 
-- [ ] Phase 1: Messbare Reduktion der Frame-/Tick-Allokationen in `CompositorEngine` und `SoundboardEngine` sowie dokumentierte Baseline.
+- [x] Phase 1: Messbare Reduktion der Frame-/Tick-Allokationen in `CompositorEngine` und `SoundboardEngine` sowie dokumentierte Baseline (`scale=100`+NVG 60×1080p: `7.28 ms/Frame` & `+183.91 MB` → `3.97 ms/Frame` & `0 MB` steady-state; ohne NVG `0.63 ms/Frame` & `0 MB`).
 - [ ] Phase 2: `layer-renderer.ts` und `supervisor.ts` modularisiert; verbliebene Legacy-Overlay-Reste bereinigt.
 - [ ] Phase 3: Große Studio-/Dashboard-/Automations-Komponenten sinnvoll aufgeteilt; `npm run check`, `npm run build` und `npm run test:e2e` sind grün.
