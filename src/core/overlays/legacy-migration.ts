@@ -437,7 +437,6 @@ export function migrateLegacyOverlaysToLayers(
         existingIds.add(layer.id);
       }
       chat.top_banner_enabled = false;
-      changed = true;
     }
 
     if (isBroadcast && chat.banner_show_stats !== false) {
@@ -487,7 +486,6 @@ export function migrateLegacyOverlaysToLayers(
         existingIds.add(layer.id);
       }
       chat.banner_show_stats = false;
-      changed = true;
     }
 
     if (isBroadcast && chat.music_overlay_enabled !== false) {
@@ -530,7 +528,6 @@ export function migrateLegacyOverlaysToLayers(
         existingIds.add(layer.id);
       }
       chat.music_overlay_enabled = false;
-      changed = true;
     }
 
     if (chat.queue_enabled) {
@@ -587,7 +584,6 @@ export function migrateLegacyOverlaysToLayers(
         existingIds.add(layer.id);
       }
       chat.queue_enabled = false;
-      changed = true;
     }
 
     if (!isBroadcast || chat.chat_monitor_enabled !== false) {

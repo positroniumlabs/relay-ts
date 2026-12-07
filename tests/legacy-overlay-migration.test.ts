@@ -699,6 +699,7 @@ describe('Phase 3 chat & gift_alerts Pro layers (#60)', () => {
     );
     expect(accepted).toBe(true);
 
+    engine.renderFrame(1_700_000_000_050);
     const frame = engine.renderFrame(1_700_000_000_400);
     expect(frame.length).toBe(1280 * 720 * 4);
     expect(frame.some((v) => v > 0)).toBe(true);

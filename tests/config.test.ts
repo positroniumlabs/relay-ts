@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, readStreamersFile, applyEnvSettings } from '../src/core/config/loader.js';
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
+import { LEGACY_LAYER_IDS } from '../src/core/overlays/legacy-migration.js';
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'relay-config-'));
@@ -129,9 +130,16 @@ describe('config loader', () => {
       ].join('\n');
     writeFileSync(file, streamers(30));
     const first = loadConfig({ cwd: dir, env: { STREAMERS_FILE: file } });
-    expect(first.settings.overlays.chat.enabled).toBe(true);
+    // Phase 3 auto-migrates legacy canvas overlays into Ebenen Pro on load.
+    expect(first.settings.overlays.chat.enabled).toBe(false);
     expect(first.settings.overlays.chat.font_size).toBe(30);
     expect(first.settings.overlays.clock.margin).toBe(44);
+    expect(
+      first.settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.chat)?.style.font_size,
+    ).toBe(30);
+    expect(
+      first.settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.clock)?.enabled,
+    ).toBe(true);
     expect(readFileSync(first.paths.settingsFile, 'utf8')).toContain('overlays:');
 
     // Once persisted, later per-streamer changes must not overwrite the global config.

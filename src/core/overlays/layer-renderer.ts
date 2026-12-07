@@ -2020,6 +2020,7 @@ export class MultiLayerRenderer {
       const enterStart = this.enterStartedAt.get(layer.id);
       if (
         enterStart !== undefined &&
+        layer.kind !== 'gift_alerts' &&
         layer.animation.enter !== 'none' &&
         layer.animation.enter_ms > 0 &&
         !ctx.forceVisibleInStudio
