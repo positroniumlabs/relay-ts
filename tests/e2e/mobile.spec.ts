@@ -211,7 +211,9 @@ test.describe('mobile layout and navigation', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Overlay-Studio' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Live-Vorschau' })).toBeVisible();
     await clickStudioTab(page, 'Ebenen Pro');
-    await page.getByRole('button', { name: '+ Einnahmen-Text' }).click();
+    if ((await page.locator('#layer-text').count()) === 0) {
+      await page.getByRole('button', { name: '+ Einnahmen-Text' }).click();
+    }
     await expect(page.locator('#layer-text')).toBeVisible();
     const templateValue = `{{net}} € · Studio-${Date.now()}`;
     await page.locator('#layer-text').fill(templateValue);
