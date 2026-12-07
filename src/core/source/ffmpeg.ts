@@ -138,7 +138,13 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   }
   args.push('-map', '0:v:0?', '-map', '0:a:0?');
 
-  const reencode = forceReencode || !stream.isH264 || options.streamer.video_mode === 'reencode';
+  // In compositor mode YouTubeSink reads rawvideo/s16le directly from CompositorEngine,
+  // so forceReencode (keyframe-on-reconnect for legacy MPEG-TS sink) does not need to
+  // burn an extra libx264 encode on the 19350 relay branch when the stream is already H.264.
+  const reencode =
+    (!options.compositor && forceReencode) ||
+    !stream.isH264 ||
+    options.streamer.video_mode === 'reencode';
   if (reencode) {
     const bitrate = settings.video.video_bitrate;
     args.push(

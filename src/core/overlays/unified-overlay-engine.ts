@@ -932,11 +932,7 @@ export class UnifiedOverlayEngine {
       });
     }
 
-    const raw = this.canvas.data();
-    if (!this.cachedFrame || this.cachedFrame.length !== raw.length) {
-      this.cachedFrame = Buffer.allocUnsafe(raw.length);
-    }
-    raw.copy(this.cachedFrame);
+    this.cachedFrame = this.canvas.data();
     this.lastRenderDurationMs = performance.now() - renderStartedAt;
     setOverlayPerfStats({
       ...this.lastLayerStats,

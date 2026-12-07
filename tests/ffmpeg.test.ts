@@ -161,6 +161,17 @@ describe('ffmpeg command builders', () => {
     expect(srcArgs).toContain('-f rawvideo -pix_fmt yuv420p');
     expect(srcArgs).toContain('-f s16le -ar 48000 -ac 2');
 
+    const copyArgs = buildSourceCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      streamer,
+      stream,
+      relay,
+      compositor,
+      forceReencode: true,
+    }).join(' ');
+    expect(copyArgs).toContain('-c:v copy -c:a copy');
+
     const pauseArgs = buildPauseCommand({
       media,
       settings: DEFAULT_SETTINGS,
