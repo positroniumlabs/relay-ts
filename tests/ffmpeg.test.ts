@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LoadedConfig } from '../src/core/config/loader.js';
 import { DEFAULT_SETTINGS, StreamerSchema } from '../src/core/config/schema.js';
 import {
@@ -17,6 +17,8 @@ import {
 } from '../src/core/source/ffmpeg.js';
 import {
   buildResolveArgs,
+  extractProfileRoomStatus,
+  fetchTikTokRoomPayload,
   parseApiLivePayload,
   TikTokResolver,
 } from '../src/core/source/resolver.js';
@@ -762,6 +764,68 @@ describe('resolver', () => {
     const resolved = await resolver.resolve(streamer);
     expect(resolved.url).toBe('https://cdn/x.flv');
     expect(resolved.height).toBe(720);
+  });
+
+  it('extracts roomId from __UNIVERSAL_DATA_FOR_REHYDRATION__ and falls back to webcast/room/info on empty api-live body', async () => {
+    const liveHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': {
+          statusCode: 0,
+          userInfo: { user: { roomId: '7716503209082112807', nickname: 'Ugur' } },
+        },
+      },
+    })}</script>`;
+    const offlineHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': { statusCode: 0, userInfo: { user: { roomId: '' } } },
+      },
+    })}</script>`;
+
+    expect(extractProfileRoomStatus(liveHtml)).toEqual({
+      state: 'live',
+      roomId: '7716503209082112807',
+      nickname: 'Ugur',
+    });
+    expect(extractProfileRoomStatus(offlineHtml)).toEqual({ state: 'offline', nickname: undefined });
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const target = String(input);
+      if (target.includes('/api-live/user/room')) {
+        return { ok: true, status: 200, text: async () => '' };
+      }
+      if (target.includes('/webcast/room/info/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              data: {
+                id_str: '7716503209082112807',
+                status: 2,
+                title: 'Abendtalk',
+                user_count: 1936,
+                owner: { display_id: 'ugursindy47', nickname: 'Ugur' },
+                stream_url: {
+                  flv_pull_url: { HD1: 'https://pull.tiktokcdn.com/stage/stream_hd.flv' },
+                },
+              },
+            }),
+        };
+      }
+      return { ok: true, status: 200, text: async () => liveHtml };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const fetched = await fetchTikTokRoomPayload({ handle: 'ugursindy47' });
+      expect(fetched.ok).toBe(true);
+      expect(fetched.apiLiveEmpty).toBe(true);
+      const parsed = parseApiLivePayload(fetched.payload, 'best');
+      expect(parsed.url).toBe('https://pull.tiktokcdn.com/stage/stream_hd.flv');
+      expect(parsed.height).toBe(720);
+      expect(parsed.title).toBe('Abendtalk');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

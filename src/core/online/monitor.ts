@@ -2,7 +2,7 @@ import type { Logger } from 'pino';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { parseRoomInfoPayload } from '../source/discovery/room-info-provider.js';
-import { readCookieHeader } from '../source/resolver.js';
+import { fetchTikTokRoomPayload, readCookieHeader } from '../source/resolver.js';
 
 export interface OnlineMonitorOptions {
   settings: Settings;
@@ -224,6 +224,7 @@ export class OnlineMonitor {
     const checked = new Map<string, boolean>();
     let nextIndex = 0;
     let failures = 0;
+    let emptyApiLiveCount = 0;
 
     const worker = async (): Promise<void> => {
       while (true) {
@@ -236,27 +237,22 @@ export class OnlineMonitor {
         const cookie = streamer.tiktok_account
           ? (this.options.streamerCookie?.(streamer) ?? defaultCookie)
           : defaultCookie;
-        try {
-          const url = `https://www.tiktok.com/api-live/user/room?aid=1988&sourceType=54&uniqueId=${encodeURIComponent(handle)}`;
-          const response = await fetch(url, {
-            headers: {
-              accept: 'application/json',
-              referer: `https://www.tiktok.com/@${handle}/live`,
-              'user-agent': this.options.userAgent || TIKTOK_USER_AGENT,
-              ...(cookie ? { cookie } : {}),
-            },
-            signal: AbortSignal.timeout(8_000),
-          });
-          if (!response.ok) {
-            failures += 1;
-            continue;
-          }
-          const hit = parseRoomInfoPayload(await response.json(), handle);
-          if (hit) checked.set(handle, hit.live);
-          else failures += 1;
-        } catch {
+        const result = await fetchTikTokRoomPayload({
+          handle,
+          cookie,
+          userAgent: this.options.userAgent || TIKTOK_USER_AGENT,
+          timeoutMs: 8_000,
+          statusOnly: true,
+          skipApiLive: emptyApiLiveCount >= 3,
+        });
+        if (result.apiLiveEmpty) emptyApiLiveCount += 1;
+        if (!result.ok || !result.payload) {
           failures += 1;
+          continue;
         }
+        const hit = parseRoomInfoPayload(result.payload, handle);
+        if (hit) checked.set(handle, hit.live);
+        else failures += 1;
       }
     };
 

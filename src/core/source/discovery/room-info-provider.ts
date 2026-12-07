@@ -5,7 +5,7 @@ import type {
   DiscoveryProviderStatus,
 } from './types.js';
 import { normalizeHandle } from '../../../utils/format.js';
-import { readCookieHeader } from '../resolver.js';
+import { fetchTikTokRoomPayload, readCookieHeader } from '../resolver.js';
 import {
   extractFlvStreamUrl,
   extractImageUrl,
@@ -148,60 +148,33 @@ export class RoomInfoProvider implements DiscoveryProvider {
     const normalized = normalizeHandle(handle);
     if (!normalized) return null;
 
-    const url = new URL('https://www.tiktok.com/api-live/user/room');
-    url.searchParams.set('aid', '1988');
-    url.searchParams.set('sourceType', '54');
-    url.searchParams.set('uniqueId', normalized);
-
-    const headers: Record<string, string> = {
-      accept: 'application/json',
-      referer: `https://www.tiktok.com/@${normalized}/live`,
-      'user-agent':
+    const cookie = this.options.cookiesFile ? readCookieHeader(this.options.cookiesFile) : null;
+    const res = await fetchTikTokRoomPayload({
+      handle: normalized,
+      cookie,
+      userAgent:
         this.options.userAgent ??
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    };
+      timeoutMs: 10_000,
+    });
 
-    if (this.options.cookiesFile) {
-      const cookie = readCookieHeader(this.options.cookiesFile);
-      if (cookie) headers.cookie = cookie;
-    }
-
-    try {
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(10_000),
-      });
-
-      if (response.status === 429) {
-        this.state = 'rate_limited';
-        this.lastError = 'HTTP 429 Rate Limited';
-        return null;
-      }
-
-      if (!response.ok) {
-        this.state = 'offline';
-        this.lastError = `HTTP ${response.status} ${response.statusText}`;
-        return null;
-      }
-
-      const payload = await response.json();
-      const hit = parseRoomInfoPayload(payload, normalized);
-
-      this.state = 'online';
-      this.lastOkAt = new Date().toISOString();
-      this.lastError = null;
-
-      return hit;
-    } catch (error) {
-      const isTimeout = (error as Error).name === 'TimeoutError' || (error as Error).name === 'AbortError';
-      this.state = 'offline';
-      this.lastError = isTimeout
-        ? 'Request timeout (10s)'
-        : error instanceof Error
-          ? error.message
-          : String(error);
+    if (res.rateLimited) {
+      this.state = 'rate_limited';
+      this.lastError = 'HTTP 429 Rate Limited';
       return null;
     }
+
+    if (!res.ok || !res.payload) {
+      this.state = 'offline';
+      this.lastError = res.status ? `HTTP ${res.status}` : 'TikTok Live-API nicht erreichbar';
+      return null;
+    }
+
+    const hit = parseRoomInfoPayload(res.payload, normalized);
+    this.state = 'online';
+    this.lastOkAt = new Date().toISOString();
+    this.lastError = null;
+    return hit;
   }
 
   async search(q: string): Promise<DiscoveryHit[]> {

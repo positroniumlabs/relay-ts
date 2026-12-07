@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import { TikTokLiveConnection } from 'tiktok-live-connector';
 import type { ChatMessage } from '../../overlays/chat-service.js';
-import { readCookieHeader, readCookieSession } from '../resolver.js';
+import { fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
 
 export interface WebcastLiveRoomStats {
   roomId: string | null;
@@ -109,24 +109,15 @@ export class WebcastLiveRoomClient {
   private async pollRoomInfo(): Promise<void> {
     if (!this.running) return;
     try {
-      const url = `https://www.tiktok.com/api-live/user/room?aid=1988&sourceType=54&uniqueId=${encodeURIComponent(this.handle)}`;
-      // Without a TikTok session cookie the endpoint answers with a stub
-      // (status 2, empty title, liveRoomStats.userCount = 0), which used to
-      // overwrite the real viewer count every poll.
       const cookie = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
-      const res = await fetch(url, {
-        headers: {
-          'user-agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          referer: `https://www.tiktok.com/@${this.handle}/live`,
-          accept: 'application/json',
-          ...(cookie ? { cookie } : {}),
-        },
-        signal: AbortSignal.timeout(6000),
+      const result = await fetchTikTokRoomPayload({
+        handle: this.handle,
+        cookie,
+        timeoutMs: 6_000,
       });
 
-      if (!res.ok) return;
-      const json = (await res.json()) as Record<string, unknown>;
+      if (!result.ok || !result.payload || typeof result.payload !== 'object') return;
+      const json = result.payload as Record<string, unknown>;
       const data = json.data as Record<string, unknown> | undefined;
       if (!data) return;
 

@@ -149,6 +149,298 @@ function parseStreamData(
   return result;
 }
 
+const DEFAULT_TIKTOK_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+async function readResponseJson(response: Response): Promise<unknown> {
+  const withText = response as Response & {
+    text?: () => Promise<string>;
+    json?: () => Promise<unknown>;
+  };
+  if (typeof withText.text === 'function') {
+    const raw = await withText.text();
+    if (!raw.trim()) return null;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  return (await withText.json()) as unknown;
+}
+
+function parseFlvPullMap(raw: unknown): ApiLiveQuality[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const heightByKey: Record<string, number> = {
+    ORIGION: 1080,
+    FULL_HD1: 1080,
+    HD1: 720,
+    SD2: 540,
+    SD1: 480,
+  };
+  const result: ApiLiveQuality[] = [];
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof val !== 'string' || !/^https?:\/\//i.test(val)) continue;
+    result.push({
+      url: val,
+      vcodec: 'h264',
+      height: heightByKey[key] ?? null,
+      bitrate: 0,
+      formatId: `webcast-${key.toLowerCase()}`,
+      isH264: true,
+    });
+  }
+  return result;
+}
+
+export interface ProfileRoomStatus {
+  state: 'live' | 'offline' | 'unknown';
+  roomId?: string;
+  nickname?: string;
+}
+
+/** Extract the active `roomId` from a TikTok profile HTML page (`__UNIVERSAL_DATA_FOR_REHYDRATION__` / `SIGI_STATE`). */
+export function extractProfileRoomStatus(html: string): ProfileRoomStatus {
+  const uniMatch = /<script\s+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/i.exec(
+    html,
+  );
+  if (uniMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(uniMatch[1]) as {
+        __DEFAULT_SCOPE__?: {
+          'webapp.user-detail'?: {
+            statusCode?: number;
+            userInfo?: {
+              user?: { roomId?: unknown; nickname?: unknown };
+            };
+          };
+        };
+      };
+      const detail = parsed.__DEFAULT_SCOPE__?.['webapp.user-detail'];
+      const roomId = detail?.userInfo?.user?.roomId;
+      const nickname =
+        typeof detail?.userInfo?.user?.nickname === 'string'
+          ? detail.userInfo.user.nickname
+          : undefined;
+      if (typeof roomId === 'string' && /^\d{10,}$/.test(roomId)) {
+        return { state: 'live', roomId, nickname };
+      }
+      if (roomId === '' && detail?.statusCode === 0) {
+        return { state: 'offline', nickname };
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  const sigiMatch = /<script\s+id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (sigiMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(sigiMatch[1]) as {
+        LiveRoom?: {
+          liveRoomUserInfo?: {
+            user?: { roomId?: unknown; nickname?: unknown; status?: unknown };
+          };
+        };
+      };
+      const user = parsed.LiveRoom?.liveRoomUserInfo?.user;
+      const roomId = user?.roomId;
+      const nickname = typeof user?.nickname === 'string' ? user.nickname : undefined;
+      if (typeof roomId === 'string' && /^\d{10,}$/.test(roomId)) {
+        return { state: 'live', roomId, nickname };
+      }
+      if (roomId === '') {
+        return { state: 'offline', nickname };
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  return { state: 'unknown' };
+}
+
+export interface FetchTikTokRoomOptions {
+  handle: string;
+  cookie?: string | null;
+  userAgent?: string;
+  timeoutMs?: number;
+  statusOnly?: boolean;
+  skipApiLive?: boolean;
+}
+
+export interface FetchTikTokRoomResult {
+  ok: boolean;
+  status: number;
+  rateLimited?: boolean;
+  apiLiveEmpty?: boolean;
+  payload: unknown;
+}
+
+/**
+ * Fetches TikTok live room info via `/api-live/user/room` with automatic
+ * fallback to `@handle` profile SSR + `webcast.tiktok.com/webcast/room/info`
+ * whenever `/api-live/user/room` returns an empty body or fails.
+ */
+export async function fetchTikTokRoomPayload(
+  options: FetchTikTokRoomOptions,
+): Promise<FetchTikTokRoomResult> {
+  const handle = normalizeHandle(options.handle);
+  if (!handle) return { ok: false, status: 400, payload: null };
+
+  const ua = options.userAgent || DEFAULT_TIKTOK_UA;
+  const timeoutMs = options.timeoutMs ?? 6_000;
+  let apiLiveEmpty = false;
+  let lastStatus = 0;
+
+  if (!options.skipApiLive) {
+    try {
+      const url = new URL('https://www.tiktok.com/api-live/user/room');
+      url.searchParams.set('aid', '1988');
+      url.searchParams.set('sourceType', '54');
+      url.searchParams.set('uniqueId', handle);
+      const response = await fetch(url.toString(), {
+        headers: {
+          accept: 'application/json',
+          referer: `https://www.tiktok.com/@${handle}/live`,
+          'user-agent': ua,
+          ...(options.cookie ? { cookie: options.cookie } : {}),
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      lastStatus = response.status;
+      if (response.status === 429) {
+        return { ok: false, status: 429, rateLimited: true, payload: null };
+      }
+      if (response.ok) {
+        const json = await readResponseJson(response);
+        if (json && typeof json === 'object' && 'data' in json) {
+          return { ok: true, status: response.status, payload: json };
+        }
+        apiLiveEmpty = true;
+      }
+    } catch {
+      // Fall through to profile + webcast/room/info fallback.
+    }
+  }
+
+  // Fallback: resolve roomId from TikTok profile SSR HTML, then query webcast/room/info.
+  try {
+    const profileRes = await fetch(`https://www.tiktok.com/@${encodeURIComponent(handle)}`, {
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        'user-agent': ua,
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (profileRes.status === 429) {
+      return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
+    }
+    if (!profileRes.ok || typeof profileRes.text !== 'function') {
+      return { ok: false, status: profileRes.status || lastStatus, apiLiveEmpty, payload: null };
+    }
+    const html = await profileRes.text();
+    const profile = extractProfileRoomStatus(html);
+    if (profile.state === 'offline') {
+      return {
+        ok: true,
+        status: 200,
+        apiLiveEmpty,
+        payload: {
+          data: {
+            user: { uniqueId: handle, status: 4 },
+            liveRoom: { status: 4 },
+          },
+        },
+      };
+    }
+    if (profile.state !== 'live' || !profile.roomId) {
+      return { ok: false, status: lastStatus || 200, apiLiveEmpty, payload: null };
+    }
+    if (options.statusOnly) {
+      return {
+        ok: true,
+        status: 200,
+        apiLiveEmpty,
+        payload: {
+          data: {
+            user: { uniqueId: handle, status: 2, roomId: profile.roomId, nickname: profile.nickname },
+            liveRoom: { status: 2, roomId: profile.roomId },
+          },
+        },
+      };
+    }
+
+    const webcastUrl = `https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id=${encodeURIComponent(profile.roomId)}`;
+    const roomRes = await fetch(webcastUrl, {
+      headers: {
+        accept: 'application/json',
+        'user-agent': ua,
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!roomRes.ok) {
+      return { ok: false, status: roomRes.status, apiLiveEmpty, payload: null };
+    }
+    const roomJson = (await readResponseJson(roomRes)) as { data?: Record<string, unknown> } | null;
+    const d = roomJson?.data;
+    if (!d || typeof d !== 'object') {
+      return { ok: false, status: roomRes.status, apiLiveEmpty, payload: null };
+    }
+    const owner = d.owner && typeof d.owner === 'object' ? (d.owner as Record<string, unknown>) : {};
+    const streamUrl =
+      d.stream_url && typeof d.stream_url === 'object'
+        ? (d.stream_url as Record<string, unknown>)
+        : {};
+    const age =
+      d.age_restricted && typeof d.age_restricted === 'object'
+        ? Boolean((d.age_restricted as Record<string, unknown>).restricted)
+        : false;
+    const avatarThumb =
+      owner.avatar_thumb && typeof owner.avatar_thumb === 'object'
+        ? ((owner.avatar_thumb as { url_list?: unknown[] }).url_list?.[0] ?? null)
+        : null;
+    const roomIdStr = String(d.id_str ?? d.id ?? profile.roomId);
+    const liveStatus = Number(d.status ?? 2);
+    const userCount =
+      typeof d.user_count === 'number'
+        ? d.user_count
+        : Number((d.stats as Record<string, unknown> | undefined)?.user_count ?? NaN);
+
+    return {
+      ok: true,
+      status: 200,
+      apiLiveEmpty,
+      payload: {
+        data: {
+          user: {
+            uniqueId: typeof owner.display_id === 'string' ? owner.display_id : handle,
+            nickname: typeof owner.nickname === 'string' ? owner.nickname : profile.nickname,
+            avatarThumb: typeof avatarThumb === 'string' ? avatarThumb : undefined,
+            roomId: roomIdStr,
+            status: liveStatus,
+          },
+          liveRoom: {
+            roomId: roomIdStr,
+            status: liveStatus,
+            title: typeof d.title === 'string' ? d.title : '',
+            userCount: Number.isFinite(userCount) ? userCount : undefined,
+            liveRoomStats: Number.isFinite(userCount) ? { userCount } : undefined,
+            ageRestricted: age,
+            streamData: streamUrl.live_core_sdk_data ?? undefined,
+            flvPullUrl: streamUrl.flv_pull_url ?? undefined,
+            hlsPullUrl: typeof streamUrl.hls_pull_url === 'string' ? streamUrl.hls_pull_url : undefined,
+          },
+        },
+      },
+    };
+  } catch {
+    return { ok: false, status: lastStatus || 0, apiLiveEmpty, payload: null };
+  }
+}
+
 export interface ApiLiveResult {
   url: string;
   vcodec: string;
@@ -198,6 +490,23 @@ export function parseApiLivePayload(
     ...parseStreamData(pull.stream_data, 'api-live'),
     ...parseStreamData(hevcPull.stream_data, 'api-live-hevc'),
   ];
+  if (formats.length === 0) {
+    formats.push(...parseFlvPullMap(liveRoom.flvPullUrl));
+    if (
+      formats.length === 0 &&
+      typeof liveRoom.hlsPullUrl === 'string' &&
+      /^https?:\/\//i.test(liveRoom.hlsPullUrl)
+    ) {
+      formats.push({
+        url: liveRoom.hlsPullUrl,
+        vcodec: 'h264',
+        height: null,
+        bitrate: 0,
+        formatId: 'webcast-hls',
+        isH264: true,
+      });
+    }
+  }
   if (formats.length === 0) {
     throw new ResolveError(
       'TikTok meldet den Stream als live, liefert aber ohne gültige Login-Session keine Stream-URL',
@@ -274,37 +583,24 @@ export class TikTokResolver {
 
   private async resolveViaApiLive(streamer: StreamerConfig): Promise<ResolvedStream> {
     const handle = normalizeHandle(streamer.tiktok);
-    const url = new URL('https://www.tiktok.com/api-live/user/room');
-    url.searchParams.set('aid', '1988');
-    url.searchParams.set('sourceType', '54');
-    url.searchParams.set('uniqueId', handle);
-    const headers: Record<string, string> = {
-      accept: 'application/json',
-      referer: `https://www.tiktok.com/@${handle}/live`,
-      'user-agent': this.deps.media.sourceUserAgent,
-    };
     const session = this.deps.sessionFor?.(streamer);
     const cookie = session?.cookieHeader ?? readCookieHeader(session?.cookieFile ?? this.deps.cookiesFile);
-    if (cookie) headers.cookie = cookie;
 
-    let payload: unknown;
-    try {
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(6_000),
-      });
-      if (!response.ok) {
-        throw new ResolveError(`TikTok Live-API antwortete mit HTTP ${response.status}`);
-      }
-      payload = await response.json();
-    } catch (error) {
-      if (error instanceof ResolveError) throw error;
+    const fetched = await fetchTikTokRoomPayload({
+      handle,
+      cookie,
+      userAgent: this.deps.media.sourceUserAgent,
+      timeoutMs: 6_000,
+    });
+    if (!fetched.ok || !fetched.payload) {
       throw new ResolveError(
-        `TikTok Live-API nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`,
+        fetched.status
+          ? `TikTok Live-API antwortete mit HTTP ${fetched.status}`
+          : 'TikTok Live-API nicht erreichbar',
       );
     }
 
-    const parsed = parseApiLivePayload(payload, streamer.quality);
+    const parsed = parseApiLivePayload(fetched.payload, streamer.quality);
     this.deps.logger.info(
       {
         streamer: streamer.id,
