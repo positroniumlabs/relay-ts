@@ -176,7 +176,7 @@ test.describe('accessibility smoke checks', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Overlay-Studio' })).toBeVisible();
     // Add a Pro Chat layer to mark /overlays dirty on both desktop and mobile.
     await page.getByRole('button', { name: '+ Chat' }).click();
-    await expect(page.locator('#layer-chat-max-lines')).toBeVisible();
+    await expect(page.locator('#layer-name')).toBeVisible();
     await page
       .getByRole('navigation', { name: 'Studio: Unterseiten' })
       .getByRole('link', { name: 'YouTube' })
