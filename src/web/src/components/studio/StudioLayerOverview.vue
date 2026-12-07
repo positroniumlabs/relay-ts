@@ -5,6 +5,7 @@ import type {
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
+  OverlayLayerVisibility,
   OverlayMediaEntry,
   StreamerOverlays,
   VideoLayout,
@@ -28,6 +29,24 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   countdown: 'Timer',
   video_frame: 'Rahmen',
   media: 'Medien',
+};
+
+const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
+  always: 'Immer',
+  live: 'Live',
+  paused: 'Pause',
+  manual_pause: 'Man. Pause',
+  disconnect: 'Reconnect',
+  offline: 'Offline',
+  streamer_selected: 'Streamer',
+  music_playing: 'Musik',
+  music_paused: 'Musik-Pause',
+  soundboard_active: 'Audio',
+  media_playing: 'Video',
+  queue_active: 'Regie',
+  recording: 'REC',
+  chat_active: 'Chat',
+  gift_received: 'Gifts',
 };
 
 const props = defineProps<{
@@ -218,7 +237,7 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
           </button>
           <span class="badge tone-info">{{ KIND_BADGES[layer.kind] }}</span>
           <span class="studio-overview-name">{{ layer.name }}</span>
-          <span v-if="layer.visible_when !== 'always'" class="muted small">{{ layer.visible_when }}</span>
+          <span v-if="layer.visible_when !== 'always'" class="muted small">{{ VISIBILITY_BADGES[layer.visible_when] ?? layer.visible_when }}</span>
           <div class="studio-overview-actions">
             <button type="button" class="btn btn-ghost btn-sm" title="Nach vorn" @click.stop="$emit('moveZ', layer.id, 'up')">
               ↑

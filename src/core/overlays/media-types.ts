@@ -32,6 +32,7 @@ export const OverlayMediaEntrySchema = z.object({
   fade_ms: z.number().int().min(0).max(2000).default(200),
   z_index: z.number().int().min(0).max(100).default(10),
   soundboard_pad_id: z.string().nullable().default(null),
+  layer_id: z.string().max(64).nullable().default(null),
   created_at: z.string(),
 });
 
@@ -50,6 +51,7 @@ export const OverlayMediaPatchSchema = z.object({
   fade_ms: z.number().int().min(0).max(2000).optional(),
   z_index: z.number().int().min(0).max(100).optional(),
   soundboard_pad_id: z.string().nullable().optional(),
+  layer_id: z.string().max(64).nullable().optional(),
 });
 
 export type OverlayMediaPatch = z.infer<typeof OverlayMediaPatchSchema>;

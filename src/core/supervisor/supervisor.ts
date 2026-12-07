@@ -190,6 +190,8 @@ export class Supervisor {
         this.overlayRuntime?.setMusic(
           state.music ? { name: state.music.name, paused: state.music.paused } : null,
         );
+        const sfxEntry = state.playing.find((entry) => entry.kind === 'sfx');
+        this.overlayRuntime?.setSoundboardSfx(sfxEntry?.name ?? null);
       },
       onPadPlay: (padId) => {
         for (const entry of this.overlayMediaStore.list()) {
@@ -1533,6 +1535,11 @@ export class Supervisor {
 
   async createRecordingClip(options: ClipOptions): Promise<ClipResult> {
     return this.outputFanout.createRecordingClip(options);
+  }
+
+  activeSceneName(): string | null {
+    const activeSceneId = this.scenes?.activeId() ?? null;
+    return activeSceneId ? (this.scenes.get(activeSceneId)?.name ?? null) : null;
   }
 
   buildStatus(): StatusSnapshot {

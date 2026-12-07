@@ -79,6 +79,7 @@ export interface SupervisorWiringHost {
   reencodeSource(reconnect: boolean): boolean;
   buildStatus(): StatusSnapshot;
   buildQueueSnapshot(): QueueSnapshot;
+  activeSceneName?(): string | null;
   triggerGiftAlert(event: GiftAlertEvent): void;
   transitionTo(next: StreamState, reason?: string): void;
   emitStatus(): void;
@@ -439,6 +440,43 @@ export async function createSupervisorSubsystems(
     ffmpegBin: config.media.ffmpegBin,
     ffprobeBin: config.media.ffmpegBin.replace(/ffmpeg([^/]*)$/, 'ffprobe$1'),
     getVideoRect: () => compositor.getActiveVideoRect(),
+    getMediaInfo: () => {
+      const m = host.media.status();
+      if (m) {
+        return {
+          file: m.file,
+          durationSeconds: m.duration_seconds,
+          remainingSeconds: Math.max(0, m.duration_seconds - m.position_seconds),
+        };
+      }
+      if (host.media.file) {
+        return {
+          file: host.media.file,
+          durationSeconds: host.media.duration,
+          remainingSeconds: null,
+        };
+      }
+      return null;
+    },
+    getTelemetry: () => {
+      const pl = host.playlistController.current;
+      const sinkStats = sinkController?.stats();
+      const srcStats = sourceSession?.stats();
+      const delayStats = buffer?.stats();
+      const fanoutStatus = outputFanout?.status();
+      return {
+        sceneName: host.activeSceneName?.() ?? null,
+        playlistName: pl?.playlist.name ?? null,
+        playlistIndex: pl ? pl.index : null,
+        playlistTotal: pl ? pl.playlist.channels.length : 0,
+        reconnects: sourceSession?.reconnects ?? 0,
+        sinkFps: sinkStats?.fps ?? null,
+        sinkBitrateKbps: sinkStats?.bitrateKbps ?? null,
+        sourceBitrateKbps: srcStats?.bitrateKbps ?? delayStats?.pacingKbps ?? null,
+        delaySeconds: delayStats?.delaySeconds ?? host.settings.delay_buffer.size,
+        recordingActive: Boolean(fanoutStatus?.recording?.active),
+      };
+    },
     onMediaStateChange: () => {
       if (overlayRuntimeRef) {
         host.deps.bus.emit({ type: 'overlay_media', data: overlayRuntimeRef.getMediaLiveState() });

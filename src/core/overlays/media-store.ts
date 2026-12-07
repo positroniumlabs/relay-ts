@@ -80,6 +80,7 @@ export class OverlayMediaStore {
     originalFilename: string;
     name?: string;
     mode?: 'pinned' | 'alert';
+    layerId?: string | null;
   }): Promise<OverlayMediaEntry> {
     const inspected = await inspectOverlayMediaBuffer(options.buffer, options.originalFilename);
     const id = randomUUID().slice(0, 12);
@@ -121,6 +122,7 @@ export class OverlayMediaStore {
       fade_ms: 200,
       z_index: 10,
       soundboard_pad_id: null,
+      layer_id: options.layerId?.trim() || null,
       created_at: new Date().toISOString(),
     });
 

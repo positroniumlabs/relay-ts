@@ -4269,7 +4269,15 @@
                                 "disconnect",
                                 "offline",
                                 "manual_pause",
-                                "media_playing"
+                                "media_playing",
+                                "music_playing",
+                                "music_paused",
+                                "soundboard_active",
+                                "queue_active",
+                                "chat_active",
+                                "recording",
+                                "gift_received",
+                                "streamer_selected"
                               ]
                             },
                             "z_index": {
@@ -4336,7 +4344,12 @@
                                 "manual",
                                 "coins",
                                 "viewers",
-                                "gifts"
+                                "gifts",
+                                "followers",
+                                "session_coins",
+                                "peak_viewers",
+                                "chat_messages",
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -6906,7 +6919,15 @@
                                 "disconnect",
                                 "offline",
                                 "manual_pause",
-                                "media_playing"
+                                "media_playing",
+                                "music_playing",
+                                "music_paused",
+                                "soundboard_active",
+                                "queue_active",
+                                "chat_active",
+                                "recording",
+                                "gift_received",
+                                "streamer_selected"
                               ]
                             },
                             "z_index": {
@@ -6973,7 +6994,12 @@
                                 "manual",
                                 "coins",
                                 "viewers",
-                                "gifts"
+                                "gifts",
+                                "followers",
+                                "session_coins",
+                                "peak_viewers",
+                                "chat_messages",
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -8207,7 +8233,15 @@
                                 "disconnect",
                                 "offline",
                                 "manual_pause",
-                                "media_playing"
+                                "media_playing",
+                                "music_playing",
+                                "music_paused",
+                                "soundboard_active",
+                                "queue_active",
+                                "chat_active",
+                                "recording",
+                                "gift_received",
+                                "streamer_selected"
                               ]
                             },
                             "z_index": {
@@ -8274,7 +8308,12 @@
                                 "manual",
                                 "coins",
                                 "viewers",
-                                "gifts"
+                                "gifts",
+                                "followers",
+                                "session_coins",
+                                "peak_viewers",
+                                "chat_messages",
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -15498,7 +15537,15 @@
                         "disconnect",
                         "offline",
                         "manual_pause",
-                        "media_playing"
+                        "media_playing",
+                        "music_playing",
+                        "music_paused",
+                        "soundboard_active",
+                        "queue_active",
+                        "chat_active",
+                        "recording",
+                        "gift_received",
+                        "streamer_selected"
                       ]
                     },
                     "z_index": {
@@ -15565,7 +15612,12 @@
                         "manual",
                         "coins",
                         "viewers",
-                        "gifts"
+                        "gifts",
+                        "followers",
+                        "session_coins",
+                        "peak_viewers",
+                        "chat_messages",
+                        "unique_chatters"
                       ]
                     },
                     "goal_target": {
@@ -18005,7 +18057,15 @@
                         "disconnect",
                         "offline",
                         "manual_pause",
-                        "media_playing"
+                        "media_playing",
+                        "music_playing",
+                        "music_paused",
+                        "soundboard_active",
+                        "queue_active",
+                        "chat_active",
+                        "recording",
+                        "gift_received",
+                        "streamer_selected"
                       ]
                     },
                     "z_index": {
@@ -18072,7 +18132,12 @@
                         "manual",
                         "coins",
                         "viewers",
-                        "gifts"
+                        "gifts",
+                        "followers",
+                        "session_coins",
+                        "peak_viewers",
+                        "chat_messages",
+                        "unique_chatters"
                       ]
                     },
                     "goal_target": {

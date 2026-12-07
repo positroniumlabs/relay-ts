@@ -415,37 +415,181 @@ const LAYER_TEMPLATES: {
       animation: { enter: 'fade', enter_ms: 250, loop: 'none' },
     }),
   },
+  {
+    id: 'music-now-playing',
+    label: 'Musik-Banner (bei Musik)',
+    description: 'Blendet einen Now-Playing-Banner automatisch ein, sobald Soundboard-Musik läuft',
+    build: () => ({
+      name: 'Now Playing (Musik)',
+      kind: 'card',
+      enabled: true,
+      locked: false,
+      visible_when: 'music_playing',
+      x: 4,
+      y: 86,
+      width: 34,
+      height: 10,
+      opacity: 0.96,
+      text: '♫ {{music}}',
+      subtext: 'Stream läuft: {{uptime}} · {{state}}',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(15,23,42,0.88)',
+        bg_gradient_end: 'rgba(30,58,138,0.84)',
+        border_color: '#38bdf8',
+        border_width: 2,
+        border_radius: 8,
+        glow_color: '#38bdf8@0.38',
+        text_color: '#ffffff',
+        subtext_color: '#bae6fd',
+        accent_color: '#38bdf8',
+        track_color: '#ffffff@0.14',
+        font_size: 20,
+        subtext_size: 13,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'slide_up', enter_ms: 300, loop: 'none' },
+    }),
+  },
 ];
 
-const VARIABLES: { token: string; label: string }[] = [
-  { token: '{{streamer}}', label: 'Streamer' },
-  { token: '{{tiktok}}', label: 'Handle' },
-  { token: '{{title}}', label: 'Titel' },
-  { token: '{{viewers}}', label: 'Zuschauer' },
-  { token: '{{coins}}', label: 'Coins' },
-  { token: '{{gifts}}', label: 'Gifts' },
-  { token: '{{gifts_sent}}', label: 'Stückzahl' },
-  { token: '{{gifters}}', label: 'Gifter' },
-  { token: '{{session_gifts}}', label: 'Session-Gifts' },
-  { token: '{{top_gift}}', label: 'Top-Gift' },
-  { token: '{{top_gifter}}', label: 'Top-Gifter' },
-  { token: '{{money}}', label: 'Umsatz' },
-  { token: '{{queue_current}}', label: 'Regie aktuell' },
-  { token: '{{queue_next}}', label: 'Regie nächster' },
-  { token: '{{music}}', label: 'Musik' },
-  { token: '{{time}}', label: 'Uhrzeit' },
-  { token: '{{state}}', label: 'Status' },
-  { token: '{{countdown}}', label: 'Timer' },
+type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'tech';
+
+interface LayerVariableItem {
+  token: string;
+  label: string;
+  category: VariableCategory;
+  sample: string;
+  hint: string;
+}
+
+const VARIABLE_CATEGORIES: { id: VariableCategory | 'all'; label: string }[] = [
+  { id: 'all', label: 'Alle' },
+  { id: 'stream', label: 'Stream' },
+  { id: 'earnings', label: 'Einnahmen & Gifts' },
+  { id: 'chat', label: 'Chat' },
+  { id: 'regie', label: 'Regie & Audio' },
+  { id: 'tech', label: 'Technik & Goal' },
 ];
 
-const VISIBILITY_OPTIONS: { value: OverlayLayerVisibility; label: string }[] = [
-  { value: 'always', label: 'Immer anzeigen' },
-  { value: 'live', label: 'Nur wenn Live' },
-  { value: 'paused', label: 'Nur während Pause' },
-  { value: 'manual_pause', label: 'Nur bei manueller Pause' },
-  { value: 'disconnect', label: 'Nur bei Verbindungsverlust' },
-  { value: 'offline', label: 'Nur wenn Streamer offline' },
-  { value: 'media_playing', label: 'Nur bei lokalem Video' },
+const VARIABLES: LayerVariableItem[] = [
+  // Stream
+  { token: '{{streamer}}', label: 'Streamer', category: 'stream', sample: 'Beispiel-Streamer', hint: 'Anzeigename des aktiven Streamers' },
+  { token: '{{tiktok}}', label: 'Handle', category: 'stream', sample: '@beispiel', hint: 'TikTok-Handle mit @' },
+  { token: '{{title}}', label: 'Titel', category: 'stream', sample: 'Late Night Live Stream', hint: 'Aktiver Streamtitel' },
+  { token: '{{viewers}}', label: 'Zuschauer', category: 'stream', sample: '344', hint: 'Aktuelle Live-Zuschauer' },
+  { token: '{{peak_viewers}}', label: 'Zuschauer-Peak', category: 'stream', sample: '412', hint: 'Max. Zuschauer in der Session' },
+  { token: '{{followers}}', label: 'Follower', category: 'stream', sample: '76.800', hint: 'Follower-Stand des Streamers' },
+  { token: '{{state}}', label: 'Status', category: 'stream', sample: 'LIVE', hint: 'Zustand (LIVE / PAUSE / RECONNECT / OFFLINE)' },
+  { token: '{{uptime}}', label: 'Laufzeit', category: 'stream', sample: '01:02:03', hint: 'Laufende Stream-/Session-Zeit' },
+  { token: '{{scene}}', label: 'Szene', category: 'stream', sample: 'Standard', hint: 'Name der aktiven Overlay-Szene' },
+  { token: '{{playlist}}', label: 'Playlist', category: 'stream', sample: 'Abend-Rotation', hint: 'Aktive Playlist' },
+  { token: '{{playlist_pos}}', label: 'Playlist-Pos', category: 'stream', sample: '2/6', hint: 'Position in der Playlist (Aktuell/Gesamt)' },
+
+  // Einnahmen & Gifts
+  { token: '{{coins}}', label: 'Coins', category: 'earnings', sample: '42.505', hint: 'Coins im ausgewählten Zeitraum' },
+  { token: '{{session_coins}}', label: 'Session-Coins', category: 'earnings', sample: '2.450', hint: 'Coins der laufenden TikTok-Session' },
+  { token: '{{coins_delta}}', label: 'Coins-Delta', category: 'earnings', sample: '+1.250', hint: 'Coin-Zuwachs aus dem Verlauf' },
+  { token: '{{money}}', label: 'Netto-Umsatz', category: 'earnings', sample: '42,50 €', hint: 'Formatierter Nettoumsatz' },
+  { token: '{{money_gross}}', label: 'Brutto-Umsatz', category: 'earnings', sample: '85,00 €', hint: 'Formatierter Bruttoumsatz' },
+  { token: '{{currency}}', label: 'Währung', category: 'earnings', sample: 'EUR', hint: 'Aktive Währung (EUR/USD)' },
+  { token: '{{earnings_period}}', label: 'Zeitraum', category: 'earnings', sample: 'Heute', hint: 'Gewählter Einnahmen-Zeitraum' },
+  { token: '{{gifts}}', label: 'Gifts', category: 'earnings', sample: '148', hint: 'Gift-Events im Zeitraum' },
+  { token: '{{gifts_sent}}', label: 'Gift-Stückzahl', category: 'earnings', sample: '412', hint: 'Gesamte gesendete Stückzahl' },
+  { token: '{{gifters}}', label: 'Gifter', category: 'earnings', sample: '64', hint: 'Eindeutige Gifter' },
+  { token: '{{session_gifts}}', label: 'Session-Gifts', category: 'earnings', sample: '148', hint: 'Gifts in der laufenden Session' },
+  { token: '{{top_gift}}', label: 'Top-Gift', category: 'earnings', sample: 'Galaxy', hint: 'Wertvollstes Gift' },
+  { token: '{{top_gift_coins}}', label: 'Top-Gift Coins', category: 'earnings', sample: '1.000', hint: 'Coins des Top-Gifts' },
+  { token: '{{top_gift_count}}', label: 'Top-Gift Anzahl', category: 'earnings', sample: '3', hint: 'Häufigkeit des Top-Gifts' },
+  { token: '{{top_gifter}}', label: 'Top-Gifter', category: 'earnings', sample: '@max_live', hint: 'Führender Gifter' },
+  { token: '{{last_gift}}', label: 'Letztes Gift', category: 'earnings', sample: '1× Rose', hint: 'Zuletzt empfangenes Gift' },
+  { token: '{{last_gift_user}}', label: 'Letzter Gifter', category: 'earnings', sample: '@lisa_99', hint: 'Absender des letzten Gifts' },
+
+  // Chat
+  { token: '{{chat_messages}}', label: 'Chat-Nachrichten', category: 'chat', sample: '1.284', hint: 'Empfangene Chat-Nachrichten der Session' },
+  { token: '{{chat_rate}}', label: 'Chat/Min', category: 'chat', sample: '18', hint: 'Aktuelle Chat-Rate pro Minute' },
+  { token: '{{chat_peak_rate}}', label: 'Chat-Peak/Min', category: 'chat', sample: '42', hint: 'Spitzen-Chat-Rate (30 Min)' },
+  { token: '{{unique_chatters}}', label: 'Aktive Chatter', category: 'chat', sample: '96', hint: 'Eindeutige Chatter im 30-Min-Fenster' },
+  { token: '{{top_chatter}}', label: 'Top-Chatter', category: 'chat', sample: 'max_live (24)', hint: 'Aktivster Chatter im Fenster' },
+
+  // Regie & Audio
+  { token: '{{queue}}', label: 'Regie-Queue', category: 'regie', sample: '▶ Live-Stream → Highlight Clip', hint: 'Kompakte Vorschau der nächsten Einträge' },
+  { token: '{{queue_current}}', label: 'Regie aktuell', category: 'regie', sample: 'Live-Stream', hint: 'Aktueller Eintrag der Regie-Queue' },
+  { token: '{{queue_next}}', label: 'Regie nächster', category: 'regie', sample: 'Highlight Clip', hint: 'Nächster Eintrag in der Regie-Queue' },
+  { token: '{{queue_index}}', label: 'Queue-Pos', category: 'regie', sample: '1', hint: 'Aktuelle Position (1-basiert)' },
+  { token: '{{queue_count}}', label: 'Queue-Länge', category: 'regie', sample: '4', hint: 'Gesamtanzahl Einträge in der Queue' },
+  { token: '{{media_name}}', label: 'Video-Datei', category: 'regie', sample: 'Intro-Clip.mp4', hint: 'Laufendes lokales Video' },
+  { token: '{{media_remaining}}', label: 'Video-Restzeit', category: 'regie', sample: '03:45', hint: 'Verbleibende Videolaufzeit' },
+  { token: '{{media_duration}}', label: 'Video-Dauer', category: 'regie', sample: '05:00', hint: 'Gesamtdauer des laufenden Videos' },
+  { token: '{{music}}', label: 'Musik', category: 'regie', sample: 'Synthwave Mix', hint: 'Aktiver Soundboard-Musiktrack' },
+  { token: '{{soundboard_sfx}}', label: 'Aktives SFX', category: 'regie', sample: 'Airhorn', hint: 'Gerade abgespieltes SFX-Pad' },
+
+  // Technik & Goal
+  { token: '{{time}}', label: 'Uhrzeit', category: 'tech', sample: '21:45:00', hint: 'Aktuelle Uhrzeit (HH:MM:SS)' },
+  { token: '{{date}}', label: 'Datum', category: 'tech', sample: '07.12.2026', hint: 'Aktuelles Datum (TT.MM.JJJJ)' },
+  { token: '{{countdown}}', label: 'Timer', category: 'tech', sample: '05:00', hint: 'Aktueller Countdown / Timer-Wert' },
+  { token: '{{goal_value}}', label: 'Goal-Stand', category: 'tech', sample: '6.400', hint: 'Aktueller Wert des Goal-Balkens' },
+  { token: '{{goal_target}}', label: 'Goal-Ziel', category: 'tech', sample: '10.000', hint: 'Zielwert des Goal-Balkens' },
+  { token: '{{goal_percent}}', label: 'Goal-%', category: 'tech', sample: '64%', hint: 'Fortschritt in Prozent' },
+  { token: '{{fps}}', label: 'FPS', category: 'tech', sample: '30', hint: 'Aktuelle Sink-Framerate' },
+  { token: '{{bitrate}}', label: 'Bitrate', category: 'tech', sample: '4500', hint: 'Sink-Bitrate in kbit/s' },
+  { token: '{{source_bitrate}}', label: 'Quell-Bitrate', category: 'tech', sample: '3200', hint: 'TikTok-Quellbitrate in kbit/s' },
+  { token: '{{resolution}}', label: 'Auflösung', category: 'tech', sample: '1920x1080', hint: 'Ausgabeauflösung' },
+  { token: '{{delay_seconds}}', label: 'Delay (s)', category: 'tech', sample: '0', hint: 'Aktiver Delay-Buffer in Sekunden' },
+  { token: '{{reconnects}}', label: 'Reconnects', category: 'tech', sample: '0', hint: 'Quell-Reconnects der Session' },
+  { token: '{{recording_status}}', label: 'Aufnahme', category: 'tech', sample: 'REC', hint: 'REC bei laufender Aufnahme, sonst –' },
+  { token: '{{version}}', label: 'Version', category: 'tech', sample: '0.55.1', hint: 'RELAY-Version' },
+];
+
+const VISIBILITY_GROUPS: {
+  label: string;
+  options: { value: OverlayLayerVisibility; label: string }[];
+}[] = [
+  {
+    label: 'Standard',
+    options: [{ value: 'always', label: 'Immer anzeigen' }],
+  },
+  {
+    label: 'Stream & Status',
+    options: [
+      { value: 'live', label: 'Nur wenn Live' },
+      { value: 'paused', label: 'Nur während Pause' },
+      { value: 'manual_pause', label: 'Nur bei manueller Pause' },
+      { value: 'disconnect', label: 'Nur bei Verbindungsverlust' },
+      { value: 'offline', label: 'Nur wenn Streamer offline' },
+      { value: 'streamer_selected', label: 'Nur wenn Streamer aktiv ist' },
+    ],
+  },
+  {
+    label: 'Musik & Soundboard',
+    options: [
+      { value: 'music_playing', label: 'Nur wenn Musik läuft' },
+      { value: 'music_paused', label: 'Nur wenn Musik pausiert ist' },
+      { value: 'soundboard_active', label: 'Nur wenn Musik oder SFX läuft' },
+    ],
+  },
+  {
+    label: 'Medien, Regie & Aktivität',
+    options: [
+      { value: 'media_playing', label: 'Nur bei lokalem Video' },
+      { value: 'queue_active', label: 'Nur bei aktiver Regie-Queue' },
+      { value: 'recording', label: 'Nur während Aufnahme (REC)' },
+      { value: 'chat_active', label: 'Nur bei Chat-Aktivität' },
+      { value: 'gift_received', label: 'Nur wenn Gifts vorhanden' },
+    ],
+  },
 ];
 
 const KIND_LABELS: Record<OverlayLayerKind, string> = {
@@ -491,9 +635,46 @@ const busyMediaId = ref<string | null>(null);
 const mediaEntries = computed(() => store.overlayMedia?.entries ?? []);
 const soundboardPads = computed(() => store.soundboard?.sounds ?? []);
 const activeTriggerId = computed(() => store.overlayMedia?.active_trigger?.id ?? null);
-const selectedMediaEntry = computed<OverlayMediaEntry | null>(
-  () => mediaEntries.value.find((e) => e.id === props.selectedMediaId) ?? mediaEntries.value[0] ?? null,
+const unifiedMediaLayers = computed(() =>
+  [...props.layers]
+    .filter((l) => l.kind === 'media' && !l.media_id)
+    .sort((a, b) => a.z_index - b.z_index),
 );
+const defaultUnifiedMediaId = computed(() => unifiedMediaLayers.value[0]?.id ?? null);
+
+function mediaBelongsToLayer(entry: OverlayMediaEntry, layerId: string): boolean {
+  const list = unifiedMediaLayers.value;
+  if (entry.layer_id && list.some((l) => l.id === entry.layer_id)) {
+    return entry.layer_id === layerId;
+  }
+  return layerId === defaultUnifiedMediaId.value;
+}
+
+function ownerLayerLabel(entry: OverlayMediaEntry): string {
+  const list = unifiedMediaLayers.value;
+  const matched =
+    (entry.layer_id ? list.find((l) => l.id === entry.layer_id) : undefined) ?? list[0];
+  return matched?.name ?? 'Medien';
+}
+
+const entriesInSelectedLayer = computed(() => {
+  const layer = selectedLayer.value;
+  if (!layer || layer.kind !== 'media' || layer.media_id) return mediaEntries.value;
+  return mediaEntries.value.filter((entry) => mediaBelongsToLayer(entry, layer.id));
+});
+
+const entriesOutsideSelectedLayer = computed(() => {
+  const layer = selectedLayer.value;
+  if (!layer || layer.kind !== 'media' || layer.media_id) return [];
+  return mediaEntries.value.filter((entry) => !mediaBelongsToLayer(entry, layer.id));
+});
+
+const selectedMediaEntry = computed<OverlayMediaEntry | null>(() => {
+  const inLayer = entriesInSelectedLayer.value;
+  const explicit = mediaEntries.value.find((e) => e.id === props.selectedMediaId);
+  if (explicit) return explicit;
+  return inLayer[0] ?? null;
+});
 
 const oldSingleMediaLayers = computed(() =>
   props.layers.filter((l) => l.kind === 'media' && Boolean(l.media_id)),
@@ -510,7 +691,11 @@ async function onMediaFileSelected(event: Event): Promise<void> {
   if (!file) return;
   uploadingMedia.value = true;
   try {
-    const res = await api.overlayMedia.upload(file, { mode: uploadMediaMode.value });
+    const targetLayerId = isUnifiedMediaSelected.value ? selectedLayer.value?.id : null;
+    const res = await api.overlayMedia.upload(file, {
+      mode: uploadMediaMode.value,
+      layer_id: targetLayerId,
+    });
     if (uploadMediaMode.value === 'pinned' && !res.entry.visible) {
       const shown = await api.overlayMedia.show(res.entry.id);
       applyOverlayMedia(shown.state);
@@ -601,8 +786,30 @@ const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
 );
 
+const varCategory = ref<VariableCategory | 'all'>('all');
+const varQuery = ref('');
+const activeTextTarget = ref<'text' | 'subtext'>('text');
+
+const filteredVariables = computed(() => {
+  const q = varQuery.value.trim().toLowerCase();
+  return VARIABLES.filter((item) => {
+    if (varCategory.value !== 'all' && item.category !== varCategory.value) return false;
+    if (!q) return true;
+    return (
+      item.label.toLowerCase().includes(q) ||
+      item.token.toLowerCase().includes(q) ||
+      item.hint.toLowerCase().includes(q)
+    );
+  });
+});
+
 function insertToken(token: string): void {
   if (!selectedLayer.value) return;
+  if (activeTextTarget.value === 'subtext') {
+    const current = selectedLayer.value.subtext;
+    selectedLayer.value.subtext = current ? `${current} ${token}` : token;
+    return;
+  }
   const current = selectedLayer.value.text;
   selectedLayer.value.text = current ? `${current} ${token}` : token;
 }
@@ -708,11 +915,13 @@ function onPackFile(event: Event): void {
             </select>
           </div>
           <div class="field">
-            <label for="layer-visible-when">Sichtbarkeit (Regel)</label>
+            <label for="layer-visible-when">Sichtbarkeit (Bedingung)</label>
             <select id="layer-visible-when" v-model="selectedLayer.visible_when">
-              <option v-for="opt in VISIBILITY_OPTIONS" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </option>
+              <optgroup v-for="grp in VISIBILITY_GROUPS" :key="grp.label" :label="grp.label">
+                <option v-for="opt in grp.options" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </optgroup>
             </select>
           </div>
           <div class="field">
@@ -746,27 +955,63 @@ function onPackFile(event: Event): void {
             :rows="selectedLayer.kind === 'ticker' ? 5 : 2"
             maxlength="4000"
             style="resize: vertical"
+            @focus="activeTextTarget = 'text'"
           ></textarea>
           <p v-if="selectedLayer.kind === 'ticker'" class="field-hint">
             Mehrere Zeilen laufen automatisch nacheinander mit Trennzeichen durch (bis 4.000 Zeichen).
           </p>
-          <div class="layers-token-bar">
-            <button
-              v-for="v in VARIABLES"
-              :key="v.token"
-              type="button"
-              class="chip"
-              :title="`${v.token} einfügen`"
-              @click="insertToken(v.token)"
-            >
-              {{ v.label }}
-            </button>
+          <div class="layers-var-picker">
+            <div class="layers-var-toolbar">
+              <div class="layers-var-cats" role="tablist" aria-label="Variablen-Kategorien">
+                <button
+                  v-for="cat in VARIABLE_CATEGORIES"
+                  :key="cat.id"
+                  type="button"
+                  class="chip"
+                  :class="{ 'is-active': varCategory === cat.id }"
+                  @click="varCategory = cat.id"
+                >
+                  {{ cat.label }}
+                </button>
+              </div>
+              <input
+                v-model="varQuery"
+                type="search"
+                class="layers-var-search"
+                placeholder="Variable suchen…"
+                aria-label="Variablen filtern"
+              />
+            </div>
+            <div class="layers-token-bar">
+              <button
+                v-for="v in filteredVariables"
+                :key="v.token"
+                type="button"
+                class="chip"
+                :title="`${v.token} · ${v.hint} (Bsp: ${v.sample})`"
+                @click="insertToken(v.token)"
+              >
+                {{ v.label }}
+              </button>
+              <span v-if="filteredVariables.length === 0" class="muted small">
+                Keine passenden Variablen gefunden.
+              </span>
+            </div>
+            <p class="field-hint">
+              Klick fügt in <strong>{{ activeTextTarget === 'subtext' ? 'Untertext' : 'Haupttext' }}</strong> ein (Hover zeigt Token &amp; Beispiel).
+            </p>
           </div>
         </div>
 
         <div v-if="!isUnifiedMediaSelected" class="field">
           <label for="layer-subtext">Untertext (optional)</label>
-          <input id="layer-subtext" v-model="selectedLayer.subtext" type="text" maxlength="500" />
+          <input
+            id="layer-subtext"
+            v-model="selectedLayer.subtext"
+            type="text"
+            maxlength="500"
+            @focus="activeTextTarget = 'subtext'"
+          />
         </div>
       </StudioGroup>
 
@@ -806,21 +1051,54 @@ function onPackFile(event: Event): void {
             </button>
           </div>
 
-          <p v-if="mediaEntries.length === 0" class="field-hint">
-            Noch keine GIFs oder Bilder hochgeladen. Änderungen an Medien werden live ohne Sink-Neustart eingeblendet.
+          <p v-if="entriesInSelectedLayer.length === 0" class="field-hint">
+            Noch keine Medien in „{{ selectedLayer.name }}“. Lade oben ein GIF/Bild hoch oder ordne unten bestehende Medien zu.
           </p>
 
-          <template v-else>
-            <div class="layers-media-grid" role="list" aria-label="Medien im Medien-Layer">
+          <div v-if="entriesInSelectedLayer.length > 0" class="layers-media-grid" role="list" aria-label="Medien in dieser Ebene">
+            <div
+              v-for="entry in entriesInSelectedLayer"
+              :key="entry.id"
+              role="listitem"
+              class="layers-media-card"
+              :class="{
+                'is-selected': selectedMediaEntry?.id === entry.id,
+                'is-live': entry.visible || activeTriggerId === entry.id,
+              }"
+              @click="emit('update:selectedMediaId', entry.id)"
+            >
+              <img
+                :src="api.overlayMedia.fileUrl(entry.id)"
+                :alt="entry.name"
+                class="layers-media-thumb"
+              />
+              <div class="layers-media-meta">
+                <strong>{{ entry.name }}</strong>
+                <span class="mono muted">
+                  {{ entry.animated ? 'GIF' : 'IMG' }} · {{ entry.mode === 'pinned' ? 'PINNED' : `${Math.round(entry.duration_ms / 1000)}s` }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-xs"
+                :class="entry.visible || activeTriggerId === entry.id ? 'btn-primary' : 'btn-secondary'"
+                :disabled="busyMediaId === entry.id"
+                @click.stop="triggerMediaEntry(entry)"
+              >
+                {{ entry.mode === 'pinned' ? (entry.visible ? 'Aus' : 'Ein') : '▶' }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="entriesOutsideSelectedLayer.length > 0" class="layers-media-other">
+            <p class="field-hint">Weitere hochgeladene Medien (andere Ebenen):</p>
+            <div class="layers-media-grid" role="list" aria-label="Weitere hochgeladene Medien">
               <div
-                v-for="entry in mediaEntries"
+                v-for="entry in entriesOutsideSelectedLayer"
                 :key="entry.id"
                 role="listitem"
                 class="layers-media-card"
-                :class="{
-                  'is-selected': selectedMediaEntry?.id === entry.id,
-                  'is-live': entry.visible || activeTriggerId === entry.id,
-                }"
+                :class="{ 'is-selected': selectedMediaEntry?.id === entry.id }"
                 @click="emit('update:selectedMediaId', entry.id)"
               >
                 <img
@@ -830,23 +1108,22 @@ function onPackFile(event: Event): void {
                 />
                 <div class="layers-media-meta">
                   <strong>{{ entry.name }}</strong>
-                  <span class="mono muted">
-                    {{ entry.animated ? 'GIF' : 'IMG' }} · {{ entry.mode === 'pinned' ? 'PINNED' : `${Math.round(entry.duration_ms / 1000)}s` }}
-                  </span>
+                  <span class="mono muted">{{ ownerLayerLabel(entry) }}</span>
                 </div>
                 <button
                   type="button"
-                  class="btn btn-xs"
-                  :class="entry.visible || activeTriggerId === entry.id ? 'btn-primary' : 'btn-secondary'"
+                  class="btn btn-secondary btn-xs"
                   :disabled="busyMediaId === entry.id"
-                  @click.stop="triggerMediaEntry(entry)"
+                  title="Diesem Medien-Layer zuordnen"
+                  @click.stop="patchMediaEntry(entry.id, { layer_id: selectedLayer.id })"
                 >
-                  {{ entry.mode === 'pinned' ? (entry.visible ? 'Aus' : 'Ein') : '▶' }}
+                  → Hierher
                 </button>
               </div>
             </div>
+          </div>
 
-            <div v-if="selectedMediaEntry" class="studio-grid">
+          <div v-if="selectedMediaEntry" class="studio-grid">
               <div class="field">
                 <label for="om-name">Name</label>
                 <input
@@ -855,6 +1132,18 @@ function onPackFile(event: Event): void {
                   type="text"
                   @change="patchMediaEntry(selectedMediaEntry.id, { name: ($event.target as HTMLInputElement).value })"
                 />
+              </div>
+              <div v-if="unifiedMediaLayers.length > 1" class="field">
+                <label for="om-layer">Medien-Ebene</label>
+                <select
+                  id="om-layer"
+                  :value="selectedMediaEntry.layer_id && unifiedMediaLayers.some((l) => l.id === selectedMediaEntry?.layer_id) ? selectedMediaEntry.layer_id : (defaultUnifiedMediaId ?? '')"
+                  @change="patchMediaEntry(selectedMediaEntry.id, { layer_id: ($event.target as HTMLSelectElement).value || null })"
+                >
+                  <option v-for="ml in unifiedMediaLayers" :key="ml.id" :value="ml.id">
+                    {{ ml.name }}
+                  </option>
+                </select>
               </div>
               <div class="field">
                 <label for="om-mode">Modus</label>
@@ -954,8 +1243,7 @@ function onPackFile(event: Event): void {
                   Medium löschen
                 </button>
               </div>
-            </div>
-          </template>
+          </div>
         </div>
 
         <div v-else-if="selectedLayer.kind === 'media'" class="layers-media-panel">
@@ -968,9 +1256,14 @@ function onPackFile(event: Event): void {
           <div class="field">
             <label for="layer-goal-source">Datenquelle</label>
             <select id="layer-goal-source" v-model="selectedLayer.goal_source">
-              <option value="coins">Live Coins (Einnahmen)</option>
+              <option value="coins">Live Coins (Zeitraum)</option>
+              <option value="session_coins">Session Coins (aktueller Stream)</option>
               <option value="gifts">Live Gifts (TokTracker)</option>
               <option value="viewers">Live Zuschauer</option>
+              <option value="peak_viewers">Zuschauer-Peak (Session)</option>
+              <option value="followers">Follower-Stand</option>
+              <option value="chat_messages">Chat-Nachrichten (Session)</option>
+              <option value="unique_chatters">Aktive Chatter (30 Min)</option>
               <option value="manual">Manueller Zähler</option>
             </select>
           </div>
@@ -1359,6 +1652,39 @@ function onPackFile(event: Event): void {
   display: flex;
   flex-direction: column;
   font-size: 0.78rem;
+}
+
+.layers-var-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.layers-var-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.layers-var-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.layers-var-cats .chip.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+.layers-var-search {
+  max-width: 170px;
+  font-size: 0.78rem;
+  padding: 4px 8px;
 }
 
 .layers-media-meta strong {

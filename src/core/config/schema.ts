@@ -203,6 +203,14 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'offline',
   'manual_pause',
   'media_playing',
+  'music_playing',
+  'music_paused',
+  'soundboard_active',
+  'queue_active',
+  'chat_active',
+  'recording',
+  'gift_received',
+  'streamer_selected',
 ]);
 
 export const OverlayLayerAlignSchema = z.enum(['left', 'center', 'right']);
@@ -216,7 +224,17 @@ export const OverlayLayerEnterSchema = z.enum([
   'scale',
 ]);
 export const OverlayLayerLoopSchema = z.enum(['none', 'pulse', 'glow']);
-export const OverlayLayerGoalSourceSchema = z.enum(['manual', 'coins', 'viewers', 'gifts']);
+export const OverlayLayerGoalSourceSchema = z.enum([
+  'manual',
+  'coins',
+  'viewers',
+  'gifts',
+  'followers',
+  'session_coins',
+  'peak_viewers',
+  'chat_messages',
+  'unique_chatters',
+]);
 export const OverlayLayerCountdownModeSchema = z.enum(['duration', 'until', 'session_uptime']);
 
 export const OverlayLayerStyleSchema = z.object({

@@ -52,13 +52,14 @@ export async function registerOverlayMediaRoutes(
       });
     }
 
-    const query = (request.query ?? {}) as { name?: string; mode?: string };
+    const query = (request.query ?? {}) as { name?: string; mode?: string; layer_id?: string };
     const modeParsed = query.mode ? OverlayMediaModeSchema.safeParse(query.mode) : null;
     const entry = await ctx.supervisor.overlayMediaStore.addFromBuffer({
       buffer,
       originalFilename: basename(upload.filename || 'overlay.png'),
       name: query.name,
       mode: modeParsed?.success ? modeParsed.data : 'alert',
+      layerId: typeof query.layer_id === 'string' && query.layer_id.trim() ? query.layer_id.trim().slice(0, 64) : null,
     });
     ctx.supervisor.invalidateOverlayMedia(entry.id);
     return reply.code(201).send({

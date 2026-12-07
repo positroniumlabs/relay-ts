@@ -1,4 +1,5 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { VERSION } from '../../version.js';
 import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
@@ -23,6 +24,7 @@ export interface LayerMediaFrame {
 
 export interface PinnedMediaItem {
   id: string;
+  layerId?: string | null;
   xPct: number;
   yPct: number;
   renderWidth: number;
@@ -35,12 +37,53 @@ export interface PinnedMediaItem {
 
 export interface LayerEarningsMetrics {
   coins: number | null;
+  gross?: number | null;
+  followers?: number | null;
+  currency?: string;
+  period_label?: string;
   gifts: number | null;
   gifts_sent: number | null;
   gifters: number | null;
   top_gift?: { name: string; coins: number | null; count: number | null } | null;
   top_gifter?: { username: string; display_name: string | null; coins: number | null } | null;
-  session?: { gifts: number | null; coins: number | null } | null;
+  session?: { gifts: number | null; coins: number | null; peak_viewers?: number | null } | null;
+  diagnostics?: { peak_viewers: number | null } | null;
+  delta?: { coins: number | null } | null;
+}
+
+export interface LayerChatMetrics {
+  sessionMessages: number;
+  messagesPerMinute: number;
+  peakPerMinute: number;
+  uniqueChatters: number;
+  topChatter?: { username: string; count: number } | null;
+}
+
+export interface LayerLastGiftInfo {
+  user: string;
+  displayName?: string | null;
+  gift: string;
+  count: number;
+  coins: number;
+}
+
+export interface LayerMediaPlaybackInfo {
+  file: string | null;
+  durationSeconds: number | null;
+  remainingSeconds: number | null;
+}
+
+export interface LayerStreamTelemetry {
+  sceneName?: string | null;
+  playlistName?: string | null;
+  playlistIndex?: number | null;
+  playlistTotal?: number;
+  reconnects?: number;
+  sinkFps?: number | null;
+  sinkBitrateKbps?: number | null;
+  sourceBitrateKbps?: number | null;
+  delaySeconds?: number;
+  recordingActive?: boolean;
 }
 
 export interface LayerRenderContext {
@@ -59,8 +102,13 @@ export interface LayerRenderContext {
   viewers?: number | null;
   earningsCard?: ChatEarningsCard | null;
   earnings?: LayerEarningsMetrics | null;
+  chat?: LayerChatMetrics | null;
+  lastGift?: LayerLastGiftInfo | null;
   queue?: ChatQueueInput | null;
   music?: { name: string; paused: boolean } | null;
+  soundboardSfx?: string | null;
+  mediaInfo?: LayerMediaPlaybackInfo | null;
+  telemetry?: LayerStreamTelemetry | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
   /** Fallback video layout configuration when no live compositor rect is present. */
@@ -105,17 +153,44 @@ function formatNumberDe(value: number): string {
   }
 }
 
+function formatDeltaDe(value: number): string {
+  const rounded = Math.round(value);
+  const formatted = formatNumberDe(Math.abs(rounded));
+  if (rounded > 0) return `+${formatted}`;
+  if (rounded < 0) return `-${formatted}`;
+  return '0';
+}
+
+function formatCurrencyDe(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
 function formatMoney(card: ChatEarningsCard | null | undefined, sample?: boolean): string {
   if (card) {
     const amount = card.net ?? card.gross ?? 0;
     const currency = card.currency || 'EUR';
-    try {
-      return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(amount);
-    } catch {
-      return `${amount.toFixed(2)} ${currency}`;
-    }
+    return formatCurrencyDe(amount, currency);
   }
   return sample ? '42,50 €' : '0,00 €';
+}
+
+function formatCompactQueue(queue: ChatQueueInput | null | undefined, sample?: boolean): string {
+  if (!queue || queue.labels.length === 0) {
+    return sample ? '▶ Live-Stream → Highlight Clip' : '–';
+  }
+  const activeIdx =
+    queue.activeIndex !== null && queue.activeIndex >= 0 && queue.activeIndex < queue.labels.length
+      ? queue.activeIndex
+      : 0;
+  const parts = queue.labels.slice(activeIdx, activeIdx + 3).map((label, offset) => {
+    const isActive = queue.activeIndex !== null && offset === 0;
+    return isActive ? `▶ ${label}` : label;
+  });
+  return parts.join(' → ');
 }
 
 function formatRemainingShort(seconds: number): string {
@@ -169,6 +244,27 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return ctx.streamState === 'paused' && ctx.pauseSituation === 'manual';
     case 'media_playing':
       return Boolean(ctx.mediaPlaying);
+    case 'music_playing':
+      return Boolean(ctx.music && !ctx.music.paused);
+    case 'music_paused':
+      return Boolean(ctx.music && ctx.music.paused);
+    case 'soundboard_active':
+      return Boolean((ctx.music && !ctx.music.paused) || ctx.soundboardSfx?.trim());
+    case 'queue_active':
+      return Boolean(
+        ctx.queue &&
+          ctx.queue.labels.length > 0 &&
+          ctx.queue.activeIndex !== null &&
+          ctx.queue.activeIndex >= 0,
+      );
+    case 'chat_active':
+      return (ctx.chat?.messagesPerMinute ?? 0) > 0 || (ctx.chat?.sessionMessages ?? 0) > 0;
+    case 'recording':
+      return Boolean(ctx.telemetry?.recordingActive);
+    case 'gift_received':
+      return (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? 0) > 0 || Boolean(ctx.lastGift);
+    case 'streamer_selected':
+      return Boolean(ctx.streamer);
   }
 }
 
@@ -214,6 +310,19 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
     value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
   } else if (layer.goal_source === 'gifts') {
     value = ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? (ctx.sample ? Math.round(target * 0.42) : 0);
+  } else if (layer.goal_source === 'followers') {
+    value = ctx.earnings?.followers ?? (ctx.sample ? Math.round(target * 0.72) : 0);
+  } else if (layer.goal_source === 'session_coins') {
+    value = ctx.earnings?.session?.coins ?? (ctx.sample ? Math.round(target * 0.48) : 0);
+  } else if (layer.goal_source === 'peak_viewers') {
+    value =
+      ctx.earnings?.session?.peak_viewers ??
+      ctx.earnings?.diagnostics?.peak_viewers ??
+      (ctx.sample ? Math.round(target * 0.65) : 0);
+  } else if (layer.goal_source === 'chat_messages') {
+    value = ctx.chat?.sessionMessages ?? (ctx.sample ? Math.round(target * 0.54) : 0);
+  } else if (layer.goal_source === 'unique_chatters') {
+    value = ctx.chat?.uniqueChatters ?? (ctx.sample ? Math.round(target * 0.38) : 0);
   }
   const ratio = Math.max(0, Math.min(1, value / target));
   return {
@@ -254,10 +363,33 @@ export function resolveLayerTemplates(
   const sessionGifts = ctx.earnings?.session?.gifts ?? ctx.earnings?.gifts ?? (ctx.sample ? 148 : 0);
   const topGiftName = ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–');
   const topGiftCoins = ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null);
+  const topGiftCount = ctx.earnings?.top_gift?.count ?? (ctx.sample ? 3 : null);
   const topGifterName =
     ctx.earnings?.top_gifter?.display_name ||
     (ctx.earnings?.top_gifter?.username ? `@${ctx.earnings.top_gifter.username.replace(/^@/, '')}` : null) ||
     (ctx.sample ? '@max_live' : '–');
+  const followers = ctx.earnings?.followers ?? (ctx.sample ? 76800 : null);
+  const peakViewers =
+    ctx.earnings?.session?.peak_viewers ??
+    ctx.earnings?.diagnostics?.peak_viewers ??
+    (ctx.sample ? 412 : null);
+  const sessionCoins = ctx.earnings?.session?.coins ?? (ctx.sample ? 2450 : 0);
+  const currency = ctx.earningsCard?.currency || ctx.earnings?.currency || 'EUR';
+  const grossAmount = ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? (ctx.sample ? 85 : null);
+  const deltaCoins = ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null);
+  const uptime = ctx.sessionStartedAtMs
+    ? formatUptime(Math.max(0, ctx.nowMs - ctx.sessionStartedAtMs))
+    : ctx.sample
+      ? '01:02:03'
+      : '00:00';
+  const playlistPos =
+    ctx.telemetry?.playlistIndex !== null &&
+    ctx.telemetry?.playlistIndex !== undefined &&
+    (ctx.telemetry?.playlistTotal ?? 0) > 0
+      ? `${ctx.telemetry.playlistIndex + 1}/${ctx.telemetry.playlistTotal}`
+      : ctx.sample
+        ? '2/6'
+        : '–';
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
 
@@ -268,19 +400,98 @@ export function resolveLayerTemplates(
     viewers: viewers !== null ? formatNumberDe(viewers) : '–',
     coins: formatNumberDe(coins),
     money: formatMoney(ctx.earningsCard, ctx.sample),
+    money_gross: grossAmount !== null ? formatCurrencyDe(grossAmount, currency) : formatCurrencyDe(0, currency),
+    currency,
+    earnings_period: ctx.earnings?.period_label || ctx.earningsCard?.periodLabel || 'Heute',
+    followers: followers !== null ? formatNumberDe(followers) : '–',
+    peak_viewers: peakViewers !== null ? formatNumberDe(peakViewers) : '–',
+    session_coins: formatNumberDe(sessionCoins),
+    coins_delta: deltaCoins !== null ? formatDeltaDe(deltaCoins) : '0',
     gifts: formatNumberDe(gifts),
     gifts_sent: formatNumberDe(giftsSent),
     gifters: formatNumberDe(gifters),
     session_gifts: formatNumberDe(sessionGifts),
     top_gift: topGiftName,
     top_gift_coins: topGiftCoins !== null ? formatNumberDe(topGiftCoins) : '–',
+    top_gift_count: topGiftCount !== null ? formatNumberDe(topGiftCount) : '–',
     top_gifter: topGifterName,
+    last_gift: ctx.lastGift
+      ? ctx.lastGift.count > 1
+        ? `${ctx.lastGift.count}× ${ctx.lastGift.gift}`
+        : ctx.lastGift.gift
+      : ctx.sample
+        ? '1× Rose'
+        : '–',
+    last_gift_user: ctx.lastGift
+      ? `@${ctx.lastGift.user.replace(/^@/, '')}`
+      : ctx.sample
+        ? '@lisa_99'
+        : '–',
+    chat_messages: ctx.chat ? formatNumberDe(ctx.chat.sessionMessages) : ctx.sample ? '1.284' : '0',
+    chat_rate: ctx.chat ? formatNumberDe(ctx.chat.messagesPerMinute) : ctx.sample ? '18' : '0',
+    chat_peak_rate: ctx.chat ? formatNumberDe(ctx.chat.peakPerMinute) : ctx.sample ? '42' : '0',
+    unique_chatters: ctx.chat ? formatNumberDe(ctx.chat.uniqueChatters) : ctx.sample ? '96' : '0',
+    top_chatter: ctx.chat?.topChatter
+      ? `${ctx.chat.topChatter.username} (${formatNumberDe(ctx.chat.topChatter.count)})`
+      : ctx.sample
+        ? 'max_live (24)'
+        : '–',
+    queue: formatCompactQueue(ctx.queue, ctx.sample),
     queue_current: qCurrent,
     queue_next: qNext,
+    queue_count: ctx.queue ? formatNumberDe(ctx.queue.labels.length) : ctx.sample ? '4' : '0',
+    queue_index:
+      ctx.queue && ctx.queue.activeIndex !== null && ctx.queue.activeIndex >= 0
+        ? formatNumberDe(ctx.queue.activeIndex + 1)
+        : ctx.sample
+          ? '1'
+          : '0',
+    media_name: ctx.mediaInfo?.file || (ctx.sample ? 'Intro-Clip.mp4' : '–'),
+    media_remaining:
+      ctx.mediaInfo?.remainingSeconds !== null && ctx.mediaInfo?.remainingSeconds !== undefined
+        ? formatRemainingShort(ctx.mediaInfo.remainingSeconds)
+        : ctx.sample
+          ? '03:45'
+          : '–',
+    media_duration:
+      ctx.mediaInfo?.durationSeconds !== null && ctx.mediaInfo?.durationSeconds !== undefined
+        ? formatRemainingShort(ctx.mediaInfo.durationSeconds)
+        : ctx.sample
+          ? '05:00'
+          : '–',
     music: ctx.music ? (ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name) : ctx.sample ? 'Synthwave Mix' : '–',
+    soundboard_sfx: ctx.soundboardSfx?.trim() ? ctx.soundboardSfx : ctx.sample ? 'Airhorn' : '–',
     time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`,
     date: `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()}`,
+    uptime,
     state: stateLabel(ctx),
+    scene: ctx.telemetry?.sceneName || (ctx.sample ? 'Standard' : '–'),
+    playlist: ctx.telemetry?.playlistName || (ctx.sample ? 'Abend-Rotation' : '–'),
+    playlist_pos: playlistPos,
+    reconnects: ctx.telemetry?.reconnects !== undefined ? formatNumberDe(ctx.telemetry.reconnects) : '0',
+    version: VERSION,
+    fps:
+      ctx.telemetry?.sinkFps !== null && ctx.telemetry?.sinkFps !== undefined
+        ? formatNumberDe(ctx.telemetry.sinkFps)
+        : ctx.sample
+          ? '30'
+          : '–',
+    bitrate:
+      ctx.telemetry?.sinkBitrateKbps !== null && ctx.telemetry?.sinkBitrateKbps !== undefined
+        ? formatNumberDe(ctx.telemetry.sinkBitrateKbps)
+        : ctx.sample
+          ? '4500'
+          : '–',
+    source_bitrate:
+      ctx.telemetry?.sourceBitrateKbps !== null && ctx.telemetry?.sourceBitrateKbps !== undefined
+        ? formatNumberDe(ctx.telemetry.sourceBitrateKbps)
+        : ctx.sample
+          ? '3200'
+          : '–',
+    resolution: ctx.width && ctx.height ? `${ctx.width}x${ctx.height}` : '1920x1080',
+    delay_seconds:
+      ctx.telemetry?.delaySeconds !== undefined ? formatNumberDe(ctx.telemetry.delaySeconds) : '0',
+    recording_status: ctx.telemetry?.recordingActive ? 'REC' : ctx.sample ? 'REC' : '–',
     countdown,
     goal_value: formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),
@@ -845,9 +1056,14 @@ export class MultiLayerRenderer {
 
   hasTimeSensitiveLayer(layers: OverlayLayer[], ctx: LayerRenderContext): boolean {
     for (const layer of layers) {
+      if (layer.enabled && layer.visible_when === 'recording') return true;
       if (!isLayerVisible(layer, ctx)) continue;
       if (layer.kind === 'countdown') return true;
-      if (/\{\{\s*(time|date|countdown)\s*\}\}/i.test(`${layer.text} ${layer.subtext}`)) {
+      if (
+        /\{\{\s*(time|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
+          `${layer.text} ${layer.subtext}`,
+        )
+      ) {
         return true;
       }
     }
@@ -884,6 +1100,9 @@ export class MultiLayerRenderer {
   ): LayerRenderStats {
     const activeIds = new Set<string>();
     const ordered = [...layers].sort((a, b) => a.z_index - b.z_index);
+    const unifiedMediaLayers = ordered.filter((item) => item.kind === 'media' && !item.media_id);
+    const unifiedMediaIds = new Set(unifiedMediaLayers.map((item) => item.id));
+    const defaultUnifiedMediaId = unifiedMediaLayers[0]?.id ?? null;
 
     let activeLayers = 0;
     let renderedLayers = 0;
@@ -906,10 +1125,17 @@ export class MultiLayerRenderer {
         }
       }
 
-      // Unified Medien-Layer (kind: 'media' with empty media_id) composites all
-      // visible pinned media items at this layer's Z-index with its global opacity.
+      // Unified Medien-Layer (kind: 'media' with empty media_id) composites pinned
+      // media items assigned to this layer (or unassigned items on the first Medien-Layer).
       if (layer.kind === 'media' && !layer.media_id) {
-        const items = [...(ctx.pinnedMedia ?? [])].sort((a, b) => a.zIndex - b.zIndex);
+        const items = [...(ctx.pinnedMedia ?? [])]
+          .filter((item) => {
+            if (item.layerId && unifiedMediaIds.has(item.layerId)) {
+              return item.layerId === layer.id;
+            }
+            return layer.id === defaultUnifiedMediaId;
+          })
+          .sort((a, b) => a.zIndex - b.zIndex);
         let drewAny = false;
         for (const item of items) {
           const aspect = item.width > 0 ? item.height / item.width : 1;

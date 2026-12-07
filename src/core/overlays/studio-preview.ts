@@ -17,7 +17,11 @@ import { drawGiftAlertCard } from './gift-alert-renderer.js';
 import {
   computeAspectVideoRect,
   MultiLayerRenderer,
+  type LayerChatMetrics,
   type LayerEarningsMetrics,
+  type LayerLastGiftInfo,
+  type LayerMediaPlaybackInfo,
+  type LayerStreamTelemetry,
   type PinnedMediaItem,
 } from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
@@ -33,10 +37,15 @@ export interface StudioPreviewOptions {
   earningsText?: string;
   earningsCard?: ChatEarningsCard | null;
   earnings?: LayerEarningsMetrics | null;
+  chat?: LayerChatMetrics | null;
+  lastGift?: LayerLastGiftInfo | null;
   chatMessages?: ChatMessage[];
   queue?: ChatQueueInput | null;
   viewers?: number | null;
   music?: { name: string; paused: boolean } | null;
+  soundboardSfx?: string | null;
+  mediaInfo?: LayerMediaPlaybackInfo | null;
+  telemetry?: LayerStreamTelemetry | null;
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
   streamState?: StreamState;
@@ -348,8 +357,13 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       viewers: options.viewers,
       earningsCard: options.earningsCard,
       earnings: options.earnings,
+      chat: options.chat,
+      lastGift: options.lastGift,
       queue: options.queue,
       music: options.music,
+      soundboardSfx: options.soundboardSfx,
+      mediaInfo: options.mediaInfo,
+      telemetry: options.telemetry,
       videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,

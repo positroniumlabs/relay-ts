@@ -1079,12 +1079,16 @@ export const api = {
   },
   overlayMedia: {
     list: () => request<OverlayMediaLiveState>('/api/overlays/media'),
-    upload: (file: File, options: { name?: string; mode?: OverlayMediaMode } = {}) => {
+    upload: (
+      file: File,
+      options: { name?: string; mode?: OverlayMediaMode; layer_id?: string | null } = {},
+    ) => {
       const form = new FormData();
       form.append('file', file);
       const params = new URLSearchParams();
       if (options.name) params.set('name', options.name);
       if (options.mode) params.set('mode', options.mode);
+      if (options.layer_id) params.set('layer_id', options.layer_id);
       const query = params.toString();
       return request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
         `/api/overlays/media${query ? `?${query}` : ''}`,

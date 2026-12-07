@@ -30,10 +30,14 @@ import type { OverlayMediaStore } from './media-store.js';
 import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
 import {
   MultiLayerRenderer,
+  type LayerChatMetrics,
   type LayerEarningsMetrics,
+  type LayerLastGiftInfo,
   type LayerMediaFrame,
+  type LayerMediaPlaybackInfo,
   type LayerRenderContext,
   type LayerRenderStats,
+  type LayerStreamTelemetry,
   type VideoRect,
 } from './layer-renderer.js';
 import { drawGiftAlertCard, GiftAlertQueue } from './gift-alert-renderer.js';
@@ -49,6 +53,7 @@ export interface UnifiedOverlayEngineOptions {
   logoImage?: Image;
   onMediaStateChange?: () => void;
   getVideoRect?: () => VideoRect | null;
+  getTelemetry?: () => LayerStreamTelemetry;
 }
 
 interface ActiveTrigger {
@@ -83,6 +88,7 @@ export class UnifiedOverlayEngine {
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
   private readonly getVideoRect?: () => VideoRect | null;
+  private readonly getTelemetry?: () => LayerStreamTelemetry;
   private lastTrackedVideoRectKey = '';
 
   private width: number;
@@ -101,6 +107,10 @@ export class UnifiedOverlayEngine {
   private queue: ChatQueueInput | null = null;
   private viewers: number | null = null;
   private music: { name: string; paused: boolean } | null = null;
+  private soundboardSfx: string | null = null;
+  private chatMetrics: LayerChatMetrics | null = null;
+  private lastGift: LayerLastGiftInfo | null = null;
+  private mediaInfo: LayerMediaPlaybackInfo | null = null;
   private mediaCountdownEndMs: number | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
@@ -140,6 +150,7 @@ export class UnifiedOverlayEngine {
     this.logoImage = options.logoImage;
     this.onMediaStateChange = options.onMediaStateChange;
     this.getVideoRect = options.getVideoRect;
+    this.getTelemetry = options.getTelemetry;
 
     registerFonts();
     const [w, h] = this.settings.video.resolution.split('x').map(Number) as [number, number];
@@ -299,6 +310,27 @@ export class UnifiedOverlayEngine {
     this.dirty = true;
   }
 
+  setSoundboardSfx(sfx: string | null): void {
+    if (sfx === this.soundboardSfx) return;
+    this.soundboardSfx = sfx;
+    this.dirty = true;
+  }
+
+  setChatMetrics(metrics: LayerChatMetrics | null): void {
+    this.chatMetrics = metrics;
+    this.dirty = true;
+  }
+
+  setLastGift(gift: LayerLastGiftInfo | null): void {
+    this.lastGift = gift;
+    this.dirty = true;
+  }
+
+  setMediaPlaybackInfo(info: LayerMediaPlaybackInfo | null): void {
+    this.mediaInfo = info;
+    this.dirty = true;
+  }
+
   setStreamContext(next: {
     streamState?: StreamState;
     pauseSituation?: PauseSituation | null;
@@ -335,6 +367,18 @@ export class UnifiedOverlayEngine {
   }
 
   private buildLayerContext(nowMs: number, videoRect?: VideoRect | null): LayerRenderContext {
+    const countdownRemaining =
+      this.mediaCountdownEndMs !== null
+        ? Math.max(0, (this.mediaCountdownEndMs - nowMs) / 1000)
+        : null;
+    const effectiveMediaInfo =
+      this.mediaInfo || countdownRemaining !== null
+        ? {
+            file: this.mediaInfo?.file ?? null,
+            durationSeconds: this.mediaInfo?.durationSeconds ?? null,
+            remainingSeconds: countdownRemaining ?? this.mediaInfo?.remainingSeconds ?? null,
+          }
+        : null;
     return {
       width: this.width,
       height: this.height,
@@ -348,14 +392,20 @@ export class UnifiedOverlayEngine {
       viewers: this.viewers,
       earningsCard: this.earningsCard,
       earnings: this.earningsSnapshot,
+      chat: this.chatMetrics,
+      lastGift: this.lastGift,
       queue: this.queue,
       music: this.music,
+      soundboardSfx: this.soundboardSfx,
+      mediaInfo: effectiveMediaInfo,
+      telemetry: this.getTelemetry?.() ?? null,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       videoLayout: this.settings.video.layout,
       pinnedMedia: (this.mediaStore?.list() ?? [])
         .filter((entry) => entry.mode === 'pinned' && entry.visible)
         .map((entry) => ({
           id: entry.id,
+          layerId: entry.layer_id ?? null,
           xPct: entry.position_x,
           yPct: entry.position_y,
           renderWidth: entry.render_width,
@@ -468,6 +518,14 @@ export class UnifiedOverlayEngine {
   }
 
   triggerGiftAlert(event: GiftAlertEvent, nowMs = Date.now()): boolean {
+    this.lastGift = {
+      user: event.user,
+      displayName: event.display_name,
+      gift: event.gift,
+      count: Math.max(1, event.combo_count || event.count || 1),
+      coins: event.coins,
+    };
+    this.dirty = true;
     const cfg = this.overlays.gift_alerts;
     if (!cfg) return false;
     const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);

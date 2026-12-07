@@ -559,4 +559,349 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(studioPng.subarray(0, 4).toString('hex')).toBe('89504e47');
     engine.stop();
   });
+
+  it('resolves extended Pro variables, new goal sources, and music/activity visibility conditions', () => {
+    const baseCtx: LayerRenderContext = {
+      width: 1920,
+      height: 1080,
+      nowMs: Date.UTC(2026, 11, 7, 20, 15, 30),
+      streamState: 'live',
+      sessionStartedAtMs: Date.UTC(2026, 11, 7, 19, 10, 0),
+      streamer: { name: 'Alpha', tiktok: 'alpha_live', status: 'LIVE' },
+      title: 'Abendstream',
+      viewers: 250,
+      earningsCard: {
+        periodLabel: 'Heute',
+        currency: 'EUR',
+        net: 48.2,
+        gross: 96.4,
+        coins: 12000,
+      },
+      earnings: {
+        coins: 12000,
+        gross: 96.4,
+        followers: 54321,
+        currency: 'EUR',
+        period_label: 'Heute',
+        gifts: 38,
+        gifts_sent: 85,
+        gifters: 19,
+        top_gift: { name: 'Universe', coins: 44999, count: 2 },
+        top_gifter: { username: 'giga_fan', display_name: 'Giga', coins: 20000 },
+        session: { gifts: 14, coins: 3500, peak_viewers: 310 },
+        delta: { coins: 1500 },
+      },
+      chat: {
+        sessionMessages: 640,
+        messagesPerMinute: 22,
+        peakPerMinute: 48,
+        uniqueChatters: 84,
+        topChatter: { username: 'lisa', count: 31 },
+      },
+      lastGift: {
+        user: 'ben_99',
+        displayName: 'Ben',
+        gift: 'Lion',
+        count: 2,
+        coins: 59998,
+      },
+      queue: {
+        labels: ['Alpha', 'Beta', 'Outro.mp4'],
+        activeIndex: 0,
+      },
+      music: { name: 'Lofi Night', paused: false },
+      soundboardSfx: 'Rimshot',
+      mediaInfo: {
+        file: 'Intro.mp4',
+        durationSeconds: 185,
+        remainingSeconds: 65,
+      },
+      telemetry: {
+        sceneName: 'Gaming HUD',
+        playlistName: 'Night Mix',
+        playlistIndex: 1,
+        playlistTotal: 5,
+        reconnects: 2,
+        sinkFps: 30,
+        sinkBitrateKbps: 4800,
+        sourceBitrateKbps: 3150,
+        delaySeconds: 4,
+        recordingActive: true,
+      },
+    };
+
+    const dummyLayer = OverlayLayerSchema.parse({ id: 'vars', name: 'Vars' });
+    const rendered = resolveLayerTemplates(
+      [
+        '{{uptime}}',
+        '{{scene}}',
+        '{{playlist}}',
+        '{{playlist_pos}}',
+        '{{reconnects}}',
+        '{{version}}',
+        '{{followers}}',
+        '{{peak_viewers}}',
+        '{{session_coins}}',
+        '{{top_gift_count}}',
+        '{{money_gross}}',
+        '{{currency}}',
+        '{{earnings_period}}',
+        '{{coins_delta}}',
+        '{{last_gift}}',
+        '{{last_gift_user}}',
+        '{{chat_messages}}',
+        '{{chat_rate}}',
+        '{{chat_peak_rate}}',
+        '{{unique_chatters}}',
+        '{{top_chatter}}',
+        '{{queue}}',
+        '{{queue_count}}',
+        '{{queue_index}}',
+        '{{media_name}}',
+        '{{media_remaining}}',
+        '{{media_duration}}',
+        '{{soundboard_sfx}}',
+        '{{fps}}',
+        '{{bitrate}}',
+        '{{source_bitrate}}',
+        '{{resolution}}',
+        '{{delay_seconds}}',
+        '{{recording_status}}',
+      ].join(' | '),
+      dummyLayer,
+      baseCtx,
+    );
+
+    expect(rendered).toContain('01:05:30');
+    expect(rendered).toContain('Gaming HUD');
+    expect(rendered).toContain('Night Mix');
+    expect(rendered).toContain('2/5');
+    expect(rendered).toContain('54.321');
+    expect(rendered).toContain('310');
+    expect(rendered).toContain('3.500');
+    expect(rendered).toContain('EUR');
+    expect(rendered).toContain('Heute');
+    expect(rendered).toContain('+1.500');
+    expect(rendered).toContain('2× Lion');
+    expect(rendered).toContain('@ben_99');
+    expect(rendered).toContain('640');
+    expect(rendered).toContain('22');
+    expect(rendered).toContain('48');
+    expect(rendered).toContain('84');
+    expect(rendered).toContain('lisa (31)');
+    expect(rendered).toContain('▶ Alpha → Beta → Outro.mp4');
+    expect(rendered).toContain('Intro.mp4');
+    expect(rendered).toContain('01:05');
+    expect(rendered).toContain('03:05');
+    expect(rendered).toContain('Rimshot');
+    expect(rendered).toContain('4.800');
+    expect(rendered).toContain('3.150');
+    expect(rendered).toContain('1920x1080');
+    expect(rendered).toContain('REC');
+    expect(rendered).toContain(VERSION);
+
+    // Sample fallbacks work cleanly with empty telemetry
+    const sampleOut = resolveLayerTemplates(
+      '{{uptime}} {{followers}} {{last_gift}} {{soundboard_sfx}} {{recording_status}}',
+      dummyLayer,
+      { width: 1280, height: 720, nowMs: Date.now(), sample: true },
+    );
+    expect(sampleOut).toBe('01:02:03 76.800 1× Rose Airhorn REC');
+
+    // New goal_source calculations
+    expect(
+      resolveGoalMetrics(
+        OverlayLayerSchema.parse({ id: 'g1', goal_source: 'followers', goal_target: 100000 }),
+        baseCtx,
+      ).value,
+    ).toBe(54321);
+    expect(
+      resolveGoalMetrics(
+        OverlayLayerSchema.parse({ id: 'g2', goal_source: 'session_coins', goal_target: 5000 }),
+        baseCtx,
+      ).value,
+    ).toBe(3500);
+    expect(
+      resolveGoalMetrics(
+        OverlayLayerSchema.parse({ id: 'g3', goal_source: 'peak_viewers', goal_target: 500 }),
+        baseCtx,
+      ).value,
+    ).toBe(310);
+    expect(
+      resolveGoalMetrics(
+        OverlayLayerSchema.parse({ id: 'g4', goal_source: 'chat_messages', goal_target: 1000 }),
+        baseCtx,
+      ).value,
+    ).toBe(640);
+    expect(
+      resolveGoalMetrics(
+        OverlayLayerSchema.parse({ id: 'g5', goal_source: 'unique_chatters', goal_target: 100 }),
+        baseCtx,
+      ).value,
+    ).toBe(84);
+
+    // Visibility conditions (including music_playing / music_paused / soundboard_active / recording / queue_active / chat_active / gift_received / streamer_selected)
+    const musicLayer = OverlayLayerSchema.parse({ id: 'cond-music', visible_when: 'music_playing' });
+    const pausedMusicLayer = OverlayLayerSchema.parse({ id: 'cond-mpause', visible_when: 'music_paused' });
+    const sfxLayer = OverlayLayerSchema.parse({ id: 'cond-sfx', visible_when: 'soundboard_active' });
+    const queueLayer = OverlayLayerSchema.parse({ id: 'cond-queue', visible_when: 'queue_active' });
+    const chatLayer = OverlayLayerSchema.parse({ id: 'cond-chat', visible_when: 'chat_active' });
+    const recLayer = OverlayLayerSchema.parse({ id: 'cond-rec', visible_when: 'recording' });
+    const giftLayer = OverlayLayerSchema.parse({ id: 'cond-gift', visible_when: 'gift_received' });
+    const streamerLayer = OverlayLayerSchema.parse({ id: 'cond-str', visible_when: 'streamer_selected' });
+
+    expect(isLayerVisible(musicLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(pausedMusicLayer, baseCtx)).toBe(false);
+    expect(isLayerVisible(musicLayer, { ...baseCtx, music: { name: 'Track', paused: true } })).toBe(false);
+    expect(isLayerVisible(pausedMusicLayer, { ...baseCtx, music: { name: 'Track', paused: true } })).toBe(true);
+    expect(isLayerVisible(musicLayer, { ...baseCtx, music: null })).toBe(false);
+
+    expect(isLayerVisible(sfxLayer, { ...baseCtx, music: null, soundboardSfx: 'Airhorn' })).toBe(true);
+    expect(isLayerVisible(sfxLayer, { ...baseCtx, music: null, soundboardSfx: null })).toBe(false);
+    expect(isLayerVisible(queueLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(queueLayer, { ...baseCtx, queue: null })).toBe(false);
+    expect(isLayerVisible(chatLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(chatLayer, { ...baseCtx, chat: null })).toBe(false);
+    expect(isLayerVisible(recLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(recLayer, { ...baseCtx, telemetry: { ...baseCtx.telemetry, recordingActive: false } })).toBe(false);
+    expect(isLayerVisible(giftLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(giftLayer, { ...baseCtx, earnings: null, lastGift: null })).toBe(false);
+    expect(isLayerVisible(streamerLayer, baseCtx)).toBe(true);
+    expect(isLayerVisible(streamerLayer, { ...baseCtx, streamer: null })).toBe(false);
+
+    // UnifiedOverlayEngine dynamically hides and shows music_playing layer on setMusic()
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1280x720';
+    settings.overlays.chat.enabled = false;
+    settings.overlays.clock.enabled = false;
+    settings.overlays.text.enabled = false;
+    settings.overlays.logo.enabled = false;
+    settings.overlays.layers = [
+      OverlayLayerSchema.parse({
+        id: 'live-music',
+        name: 'Musik Banner',
+        kind: 'card',
+        visible_when: 'music_playing',
+        x: 5,
+        y: 5,
+        width: 40,
+        height: 15,
+        text: '♫ {{music}}',
+      }),
+    ];
+
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      getTelemetry: () => ({ sceneName: 'Musik-Szene', recordingActive: false }),
+    });
+    engine.renderFrame(1000);
+    expect(engine.getLayerStats().activeLayers).toBe(0);
+
+    engine.setMusic({ name: 'Synthwave', paused: false });
+    engine.renderFrame(1100);
+    expect(engine.getLayerStats().activeLayers).toBe(1);
+
+    engine.setMusic({ name: 'Synthwave', paused: true });
+    engine.renderFrame(1200);
+    expect(engine.getLayerStats().activeLayers).toBe(0);
+    engine.stop();
+  });
+
+  it('supports multiple independent unified Medien layers bound via layer_id and conditions', () => {
+    const redBox = createCanvas(40, 40);
+    const rctx = redBox.getContext('2d');
+    rctx.fillStyle = '#ff0000';
+    rctx.fillRect(0, 0, 40, 40);
+
+    const greenBox = createCanvas(40, 40);
+    const gctx = greenBox.getContext('2d');
+    gctx.fillStyle = '#00ff00';
+    gctx.fillRect(0, 0, 40, 40);
+
+    const mediaAlways = OverlayLayerSchema.parse({
+      id: 'medien-1',
+      name: 'Medien',
+      kind: 'media',
+      media_id: '',
+      visible_when: 'always',
+      z_index: 10,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    const mediaMusic = OverlayLayerSchema.parse({
+      id: 'medien-2',
+      name: 'Medien 2',
+      kind: 'media',
+      media_id: '',
+      visible_when: 'music_playing',
+      z_index: 20,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+
+    const pinned = [
+      {
+        id: 'm-default',
+        layerId: null,
+        xPct: 25,
+        yPct: 50,
+        renderWidth: 60,
+        opacity: 1,
+        width: 40,
+        height: 40,
+        animated: false,
+        zIndex: 1,
+      },
+      {
+        id: 'm-music',
+        layerId: 'medien-2',
+        xPct: 75,
+        yPct: 50,
+        renderWidth: 60,
+        opacity: 1,
+        width: 40,
+        height: 40,
+        animated: false,
+        zIndex: 2,
+      },
+    ];
+    const mediaImages = new Map([
+      ['m-default', redBox],
+      ['m-music', greenBox],
+    ]);
+
+    // Music stopped -> only medien-1 (left red) renders, medien-2 (right green) is hidden
+    const c1 = createCanvas(400, 200);
+    new MultiLayerRenderer().render(c1.getContext('2d'), [mediaAlways, mediaMusic], {
+      width: 400,
+      height: 200,
+      nowMs: 1000,
+      music: null,
+      pinnedMedia: pinned,
+      mediaImages,
+    });
+    const d1 = c1.getContext('2d').getImageData(0, 0, 400, 200).data;
+    expect(d1[(100 * 400 + 100) * 4 + 0]).toBeGreaterThan(200); // red pixel at x=25% (100)
+    expect(d1[(100 * 400 + 300) * 4 + 3]).toBe(0); // transparent at x=75% (300)
+
+    // Music playing -> both medien-1 and medien-2 render their respective items independently
+    const c2 = createCanvas(400, 200);
+    new MultiLayerRenderer().render(c2.getContext('2d'), [mediaAlways, mediaMusic], {
+      width: 400,
+      height: 200,
+      nowMs: 1100,
+      music: { name: 'Mix', paused: false },
+      pinnedMedia: pinned,
+      mediaImages,
+    });
+    const d2 = c2.getContext('2d').getImageData(0, 0, 400, 200).data;
+    expect(d2[(100 * 400 + 100) * 4 + 0]).toBeGreaterThan(200); // red at x=100
+    expect(d2[(100 * 400 + 300) * 4 + 1]).toBeGreaterThan(200); // green at x=300
+  });
 });

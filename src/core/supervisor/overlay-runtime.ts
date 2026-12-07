@@ -14,7 +14,14 @@ import {
 } from '../overlays/chat-engine.js';
 import type { LogoOverlayEngine } from '../overlays/logo-engine.js';
 import { UnifiedOverlayEngine } from '../overlays/unified-overlay-engine.js';
-import type { PinnedMediaItem, VideoRect } from '../overlays/layer-renderer.js';
+import type {
+  LayerChatMetrics,
+  LayerLastGiftInfo,
+  LayerMediaPlaybackInfo,
+  LayerStreamTelemetry,
+  PinnedMediaItem,
+  VideoRect,
+} from '../overlays/layer-renderer.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayMediaLiveState, OverlayMediaTriggerState } from '../overlays/media-types.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
@@ -42,6 +49,8 @@ export interface OverlayRuntimeDeps {
   ffprobeBin?: string;
   onMediaStateChange?: () => void;
   getVideoRect?: () => VideoRect | null;
+  getTelemetry?: () => LayerStreamTelemetry;
+  getMediaInfo?: () => LayerMediaPlaybackInfo | null;
 }
 
 export interface RebuiltOverlayEngine {
@@ -67,6 +76,8 @@ export class OverlayRuntime {
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
   private readonly getVideoRect?: () => VideoRect | null;
+  private readonly getTelemetry?: () => LayerStreamTelemetry;
+  private readonly getMediaInfo?: () => LayerMediaPlaybackInfo | null;
 
   private chat?: ChatService;
   private chatEngine?: UnifiedOverlayEngine;
@@ -75,10 +86,13 @@ export class OverlayRuntime {
   private previewEngine?: ChatOverlayEngine;
   private previewEngineDirty = true;
   private currentMessages: ChatMessage[] = [];
+  private readonly seenChatMessageIds = new Set<string>();
   private lastMessageAt: Date | null = null;
   private lastValidEarningsCard: ChatEarningsCard | null = null;
   private currentStreamer: StreamerConfig | null = null;
   private currentMusic: { name: string; paused: boolean } | null = null;
+  private currentSoundboardSfx: string | null = null;
+  private lastGift: LayerLastGiftInfo | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
   private mediaPlaying = false;
@@ -101,6 +115,8 @@ export class OverlayRuntime {
     this.ffprobeBin = deps.ffprobeBin;
     this.onMediaStateChange = deps.onMediaStateChange;
     this.getVideoRect = deps.getVideoRect;
+    this.getTelemetry = deps.getTelemetry;
+    this.getMediaInfo = deps.getMediaInfo;
   }
 
   /** Loads the built-in RELAY logo once; failures simply disable the overlay. */
@@ -173,10 +189,12 @@ export class OverlayRuntime {
     if (next.sessionStartedAtMs !== undefined) this.sessionStartedAtMs = next.sessionStartedAtMs;
     if (next.title !== undefined) this.activeTitle = next.title;
     this.chatEngine?.setStreamContext(next);
+    this.chatEngine?.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
   }
 
   setMediaCountdown(durationSeconds: number | null, offsetSeconds = 0): void {
     this.chatEngine?.setMediaCountdown(durationSeconds, offsetSeconds);
+    this.chatEngine?.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
   }
 
   invalidateMedia(id?: string): void {
@@ -205,6 +223,14 @@ export class OverlayRuntime {
   }
 
   triggerGiftAlert(event: GiftAlertEvent): boolean {
+    this.lastGift = {
+      user: event.user,
+      displayName: event.display_name,
+      gift: event.gift,
+      count: Math.max(1, event.combo_count || event.count || 1),
+      coins: event.coins,
+    };
+    this.chatEngine?.setLastGift(this.lastGift);
     return this.chatEngine?.triggerGiftAlert(event) ?? false;
   }
 
@@ -236,6 +262,7 @@ export class OverlayRuntime {
       logoImage: this.logoImage,
       onMediaStateChange: this.onMediaStateChange,
       getVideoRect: this.getVideoRect,
+      getTelemetry: this.getTelemetry,
     });
     engine.setEarningsCard(this.currentEarningsCard());
     engine.setEarningsSnapshot(this.earnings.get());
@@ -243,6 +270,10 @@ export class OverlayRuntime {
     engine.setQueue(this.queueInput());
     engine.setViewers(this.chat?.viewers ?? null);
     engine.setMusic(this.currentMusic);
+    engine.setSoundboardSfx(this.currentSoundboardSfx);
+    engine.setChatMetrics(this.buildChatMetrics());
+    engine.setLastGift(this.lastGift);
+    engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
     engine.setStreamContext({
       streamState: this.streamState,
       pauseSituation: this.pauseSituation,
@@ -290,6 +321,33 @@ export class OverlayRuntime {
     this.currentMusic = next;
     this.chatEngine?.setMusic(next);
     this.previewEngine?.setMusic(next);
+  }
+
+  /** Pushes currently active SFX pad name into the running overlay canvas. */
+  setSoundboardSfx(sfx: string | null): void {
+    const clean = sfx?.trim() || null;
+    if (clean === this.currentSoundboardSfx) return;
+    this.currentSoundboardSfx = clean;
+    this.chatEngine?.setSoundboardSfx(clean);
+  }
+
+  private recordSeenMessages(messages: ChatMessage[]): void {
+    for (const msg of messages) {
+      if (this.seenChatMessageIds.size > 20_000) break;
+      this.seenChatMessageIds.add(msg.id);
+    }
+  }
+
+  private buildChatMetrics(): LayerChatMetrics {
+    const snap = this.analytics.snapshot();
+    const top = snap.top_chatters[0];
+    return {
+      sessionMessages: Math.max(this.seenChatMessageIds.size, snap.total_messages),
+      messagesPerMinute: snap.messages_per_minute,
+      peakPerMinute: snap.peak_per_minute,
+      uniqueChatters: snap.unique_chatters,
+      topChatter: top ? { username: top.username, count: top.count } : null,
+    };
   }
 
   createLogoEngine(): LogoOverlayEngine | undefined {
@@ -375,9 +433,11 @@ export class OverlayRuntime {
 
   resetMessages(resetLastMessageAt = true, updateOverlayText = true): void {
     this.currentMessages = [];
+    this.seenChatMessageIds.clear();
     this.analytics.reset();
     if (resetLastMessageAt) this.lastMessageAt = null;
     this.chatEngine?.setMessages([]);
+    this.chatEngine?.setChatMetrics(this.buildChatMetrics());
     if (updateOverlayText) this.overlays.updateChat([]);
   }
 
@@ -392,9 +452,11 @@ export class OverlayRuntime {
     this.chat?.stop(!preserve);
     if (!preserve) {
       this.currentMessages = [];
+      this.seenChatMessageIds.clear();
       this.analytics.reset();
       this.lastMessageAt = null;
       this.chatEngine?.setMessages([]);
+      this.chatEngine?.setChatMetrics(this.buildChatMetrics());
       this.overlays.updateChat([]);
     }
     this.chat = new ChatService({
@@ -405,9 +467,11 @@ export class OverlayRuntime {
       cookiesFile: this.sessionFor?.(streamer).cookieFile ?? this.cookiesFile,
       onMessages: (messages) => {
         this.currentMessages = messages;
+        this.recordSeenMessages(messages);
         this.analytics.record(messages);
         if (messages.length > 0) this.lastMessageAt = new Date();
         this.chatEngine?.setMessages(messages);
+        this.chatEngine?.setChatMetrics(this.buildChatMetrics());
         this.overlays.updateChat(
           messages.map((message) => `${message.displayName || message.username}: ${message.text}`),
         );
@@ -445,8 +509,10 @@ export class OverlayRuntime {
     const engine = this.chatEngine ?? this.getPreviewEngine();
     const messages = engine.addLocalMessage(username, text);
     this.currentMessages = messages;
+    this.recordSeenMessages(messages);
     this.analytics.record(messages);
     this.lastMessageAt = new Date();
+    this.chatEngine?.setChatMetrics(this.buildChatMetrics());
     this.overlays.updateChat(
       messages.map((message) => `${message.displayName || message.username}: ${message.text}`),
     );
@@ -504,6 +570,7 @@ export class OverlayRuntime {
       .sort((a, b) => a.z_index - b.z_index)
       .map((entry) => ({
         id: entry.id,
+        layerId: entry.layer_id ?? null,
         xPct: entry.position_x,
         yPct: entry.position_y,
         renderWidth: entry.render_width,
@@ -554,6 +621,11 @@ export class OverlayRuntime {
       earningsText: this.studioEarningsText(settings, sample),
       earningsCard: this.currentEarningsCard(),
       earnings: sample ? null : this.earnings.get(),
+      chat: sample ? null : this.buildChatMetrics(),
+      lastGift: sample ? null : this.lastGift,
+      soundboardSfx: sample ? null : this.currentSoundboardSfx,
+      mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
+      telemetry: sample ? null : (this.getTelemetry?.() ?? null),
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),

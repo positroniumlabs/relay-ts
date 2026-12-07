@@ -175,7 +175,15 @@ export type OverlayLayerVisibility =
   | 'disconnect'
   | 'offline'
   | 'manual_pause'
-  | 'media_playing';
+  | 'media_playing'
+  | 'music_playing'
+  | 'music_paused'
+  | 'soundboard_active'
+  | 'queue_active'
+  | 'chat_active'
+  | 'recording'
+  | 'gift_received'
+  | 'streamer_selected';
 export type OverlayLayerAlign = 'left' | 'center' | 'right';
 export type OverlayLayerEnter =
   | 'none'
@@ -186,7 +194,16 @@ export type OverlayLayerEnter =
   | 'slide_down'
   | 'scale';
 export type OverlayLayerLoop = 'none' | 'pulse' | 'glow';
-export type OverlayLayerGoalSource = 'manual' | 'coins' | 'viewers' | 'gifts';
+export type OverlayLayerGoalSource =
+  | 'manual'
+  | 'coins'
+  | 'viewers'
+  | 'gifts'
+  | 'followers'
+  | 'session_coins'
+  | 'peak_viewers'
+  | 'chat_messages'
+  | 'unique_chatters';
 export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
 
 export interface OverlayLayerStyle {
@@ -1729,6 +1746,7 @@ export interface OverlayMediaEntry {
   fade_ms: number;
   z_index: number;
   soundboard_pad_id: string | null;
+  layer_id?: string | null;
   created_at: string;
 }
 
@@ -1745,6 +1763,7 @@ export interface OverlayMediaPatch {
   fade_ms?: number;
   z_index?: number;
   soundboard_pad_id?: string | null;
+  layer_id?: string | null;
 }
 
 export interface OverlayMediaTriggerState {

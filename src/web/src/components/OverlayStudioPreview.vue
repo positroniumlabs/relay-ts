@@ -104,26 +104,44 @@ const visibleCustomLayers = computed(() =>
     .sort((a, b) => a.z_index - b.z_index),
 );
 
+const unifiedMediaLayers = computed(() =>
+  [...(props.customLayers ?? [])]
+    .filter((l) => l.kind === 'media' && !l.media_id)
+    .sort((a, b) => a.z_index - b.z_index),
+);
+
 const isMediaLayerSelected = computed(() => {
   if (props.section !== 'layers' || !props.selectedLayerId) return false;
-  const layer = (props.customLayers ?? []).find((l) => l.id === props.selectedLayerId);
-  return Boolean(layer && layer.kind === 'media' && !layer.media_id);
+  return unifiedMediaLayers.value.some((l) => l.id === props.selectedLayerId);
 });
 
-const isMediaLayerEnabled = computed(() => {
-  const layers = props.customLayers ?? [];
-  const unified = layers.find((l) => l.kind === 'media' && !l.media_id);
-  return unified ? unified.enabled : true;
-});
+function ownerMediaLayer(entry: OverlayMediaEntry): OverlayLayer | null {
+  const list = unifiedMediaLayers.value;
+  if (list.length === 0) return null;
+  if (entry.layer_id) {
+    const matched = list.find((l) => l.id === entry.layer_id);
+    if (matched) return matched;
+  }
+  return list[0] ?? null;
+}
 
 const visibleMediaEntries = computed(() => {
   const list = props.mediaEntries ?? [];
-  if (isMediaLayerSelected.value) {
-    return list.filter((e) => e.visible || e.id === props.selectedMediaId);
-  }
-  if (!isMediaLayerEnabled.value) return [];
-  return list.filter((e) => e.visible);
+  return list.filter((entry) => {
+    const owner = ownerMediaLayer(entry);
+    const ownerActive = owner ? owner.enabled || props.selectedLayerId === owner.id : true;
+    if (isMediaLayerSelected.value && entry.id === props.selectedMediaId) return true;
+    return entry.visible && ownerActive;
+  });
 });
+
+function isMediaEntryHighlighted(entry: OverlayMediaEntry): boolean {
+  if (!isMediaLayerSelected.value) return false;
+  const owner = ownerMediaLayer(entry);
+  if (owner && props.selectedLayerId && owner.id !== props.selectedLayerId) return false;
+  if (props.selectedMediaId && props.selectedMediaId !== entry.id) return false;
+  return true;
+}
 
 function isAutoVideoFrame(layer: OverlayLayer): boolean {
   return layer.kind === 'video_frame' && layer.frame_follow_video !== false;
@@ -869,7 +887,7 @@ onBeforeUnmount(() => {
           v-for="entry in visibleMediaEntries"
           :key="`media-${entry.id}`"
           class="studio-drag-box studio-media-box"
-          :class="{ 'is-inactive-layer': !isMediaLayerSelected || (selectedMediaId && selectedMediaId !== entry.id) }"
+          :class="{ 'is-inactive-layer': !isMediaEntryHighlighted(entry) }"
           :style="mediaBoxStyle(entry)"
           role="group"
           tabindex="0"

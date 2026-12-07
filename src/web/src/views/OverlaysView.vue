@@ -176,10 +176,18 @@ function addLayerFromTemplate(tpl: Omit<OverlayLayer, 'id' | 'z_index'>): void {
     pushToast('Maximal 40 Pro-Ebenen erlaubt.', 'info');
     return;
   }
+  const existingNames = new Set(draft.value.layers.map((item) => item.name.trim().toLowerCase()));
+  let resolvedName = tpl.name;
+  if (tpl.kind === 'media' && !tpl.media_id && existingNames.has(resolvedName.toLowerCase())) {
+    let idx = 2;
+    while (existingNames.has(`${tpl.name} ${idx}`.toLowerCase())) idx += 1;
+    resolvedName = `${tpl.name} ${idx}`;
+  }
   const maxZ = draft.value.layers.reduce((acc, item) => Math.max(acc, item.z_index), 0);
   const created: OverlayLayer = {
     ...clone(tpl),
-    id: nextLayerId(tpl.name),
+    name: resolvedName,
+    id: nextLayerId(resolvedName),
     z_index: maxZ + 10,
   };
   draft.value.layers.push(created);
@@ -189,13 +197,6 @@ function addLayerFromTemplate(tpl: Omit<OverlayLayer, 'id' | 'z_index'>): void {
 }
 
 function addLayerKind(kind: OverlayLayerKind): void {
-  if (kind === 'media') {
-    const existing = draft.value?.layers?.find((l) => l.kind === 'media' && !l.media_id);
-    if (existing) {
-      selectLayer(existing.id, false);
-      return;
-    }
-  }
   addLayerFromTemplate(makeLayerDefaults(kind));
 }
 
@@ -225,7 +226,13 @@ async function onMediaPatch(
 function selectMediaItem(id: string | null): void {
   selectedMediaId.value = id;
   if (!id) return;
-  const mediaLayer = draft.value?.layers?.find((l) => l.kind === 'media' && !l.media_id);
+  const entry = store.overlayMedia?.entries.find((e) => e.id === id);
+  const unifiedLayers = [...(draft.value?.layers ?? [])]
+    .filter((l) => l.kind === 'media' && !l.media_id)
+    .sort((a, b) => a.z_index - b.z_index);
+  const mediaLayer =
+    (entry?.layer_id ? unifiedLayers.find((l) => l.id === entry.layer_id) : undefined) ??
+    unifiedLayers[0];
   if (mediaLayer) {
     selectLayer(mediaLayer.id, false);
     selectSection('layers', { focus: false, announce: false });
