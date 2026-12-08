@@ -573,8 +573,12 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       getVideoRect: () => ({ x: 437, y: 0, w: 405, h: 720 }),
     });
     engine.renderFrame(1000);
-    await new Promise((r) => setTimeout(r, 40));
-    const rendered = Buffer.from(engine.renderFrame(1050));
+    let rendered = Buffer.from(engine.renderFrame(1050));
+    const decodeDeadline = Date.now() + 1000;
+    while (rendered[(360 * 1280 + 640) * 4 + 3]! === 0 && Date.now() < decodeDeadline) {
+      await new Promise((r) => setTimeout(r, 20));
+      rendered = Buffer.from(engine.renderFrame(1050));
+    }
     expect(rendered.length).toBe(1280 * 720 * 4);
     expect(rendered[(360 * 1280 + 640) * 4 + 3]!).toBeGreaterThan(0);
 
