@@ -770,7 +770,10 @@ export class MultiLayerRenderer {
       if (!ctx.forceVisibleInStudio && layer.animation.loop !== 'none') {
         const phase = ((ctx.nowMs % 2400) / 2400) * Math.PI * 2;
         const wave = (Math.sin(phase) + 1) / 2;
-        if (layer.animation.loop === 'pulse') loopAlpha = 0.78 + wave * 0.22;
+        if (layer.animation.loop === 'pulse') {
+          const quantizedWave = Math.round(wave * 12) / 12;
+          loopAlpha = 0.78 + quantizedWave * 0.22;
+        }
         if (layer.animation.loop === 'glow') glowBoost = wave;
       }
 

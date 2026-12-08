@@ -262,6 +262,7 @@ export class OverlayRuntime {
       ffmpegBin: this.ffmpegBin,
       ffprobeBin: this.ffprobeBin,
       logoImage: this.logoImage,
+      logoPath: this.logoPath,
       onMediaStateChange: this.onMediaStateChange,
       getVideoRect: this.getVideoRect,
       getTelemetry: this.getTelemetry,

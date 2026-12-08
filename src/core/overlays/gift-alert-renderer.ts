@@ -84,9 +84,11 @@ const ENTER_ANIM_MS = 260;
 const EXIT_ANIM_MS = 260;
 const TOKEN_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
 
+const deGiftNumberFormatter = new Intl.NumberFormat('de-DE');
+
 function formatNumberDe(value: number): string {
   try {
-    return new Intl.NumberFormat('de-DE').format(Math.round(value));
+    return deGiftNumberFormatter.format(Math.round(value));
   } catch {
     return String(Math.round(value));
   }

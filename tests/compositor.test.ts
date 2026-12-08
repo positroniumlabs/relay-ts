@@ -670,4 +670,44 @@ describe('CompositorEngine', () => {
       await compositor.stop();
     }
   });
+
+  it('assembles unaligned PCM chunks with gain applied without aliasing previous frames', () => {
+    const compositor = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width: 4,
+      height: 4,
+      fps: 20,
+      audioGainDb: -6,
+      logger,
+      autoTick: false,
+    });
+    const videoStream = new PassThrough();
+    const audioStream = new PassThrough();
+    const audioOut: Buffer[] = [];
+    audioStream.on('data', (c: Buffer) => audioOut.push(c));
+    compositor.attachSink(videoStream, audioStream);
+
+    const chunkA = Buffer.alloc(4096);
+    for (let i = 0; i < chunkA.length; i += 2) chunkA.writeInt16LE(10000, i);
+    const chunkB = Buffer.alloc(4096);
+    for (let i = 0; i < chunkB.length; i += 2) chunkB.writeInt16LE(20000, i);
+
+    compositor.ingestAudio(chunkA, 1000);
+    compositor.ingestAudio(chunkB, 1020);
+    compositor.tickAudio(1040);
+    compositor.tickAudio(1060);
+
+    expect(audioOut).toHaveLength(2);
+    expect(audioOut[0]!.length).toBe(COMPOSITOR_AUDIO_FRAME_BYTES);
+    expect(audioOut[1]!.length).toBe(COMPOSITOR_AUDIO_FRAME_BYTES);
+    const sample0 = audioOut[0]!.readInt16LE(0);
+    const sample1 = audioOut[1]!.readInt16LE(COMPOSITOR_AUDIO_FRAME_BYTES - 2);
+    // -6 dB halves amplitude (~5012 vs ~10024) and frames must stay distinct.
+    expect(sample0).toBeGreaterThan(4500);
+    expect(sample0).toBeLessThan(5500);
+    expect(sample1).toBeGreaterThan(9000);
+    expect(sample1).toBeLessThan(11000);
+  });
 });

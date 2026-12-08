@@ -156,9 +156,16 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+const deNumberFormatter = new Intl.NumberFormat('de-DE');
+const deDecimalFormatter = new Intl.NumberFormat('de-DE', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const deCurrencyFormatters = new Map<string, Intl.NumberFormat>();
+
 export function formatNumberDe(value: number): string {
   try {
-    return new Intl.NumberFormat('de-DE').format(Math.round(value));
+    return deNumberFormatter.format(Math.round(value));
   } catch {
     return String(Math.round(value));
   }
@@ -174,7 +181,12 @@ function formatDeltaDe(value: number): string {
 
 function formatCurrencyDe(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(amount);
+    let fmt = deCurrencyFormatters.get(currency);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency });
+      deCurrencyFormatters.set(currency, fmt);
+    }
+    return fmt.format(amount);
   } catch {
     return `${amount.toFixed(2)} ${currency}`;
   }
@@ -182,10 +194,7 @@ function formatCurrencyDe(amount: number, currency: string): string {
 
 export function formatDecimalDe(amount: number): string {
   try {
-    return new Intl.NumberFormat('de-DE', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
+    return deDecimalFormatter.format(amount);
   } catch {
     return amount.toFixed(2);
   }

@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import { VERSION } from '../../version.js';
@@ -47,6 +50,10 @@ import {
   GiftAlertQueue,
   resolveEffectiveGiftAlertConfig,
 } from './gift-alert-renderer.js';
+import type {
+  OverlayWorkerInboundMessage,
+  OverlayWorkerInitData,
+} from './overlay-worker.js';
 import type { PauseSituation } from './pause-screen.js';
 
 export interface UnifiedOverlayEngineOptions {
@@ -57,6 +64,9 @@ export interface UnifiedOverlayEngineOptions {
   ffmpegBin?: string;
   ffprobeBin?: string;
   logoImage?: Image;
+  logoPath?: string;
+  /** Runs Skia RGBA rendering in a dedicated worker_thread with SharedArrayBuffer. */
+  worker?: boolean;
   onMediaStateChange?: () => void;
   getVideoRect?: () => VideoRect | null;
   getTelemetry?: () => LayerStreamTelemetry;
@@ -92,6 +102,8 @@ export class UnifiedOverlayEngine {
   private readonly mediaStore?: OverlayMediaStore;
   private readonly ffmpegBin: string;
   private readonly ffprobeBin?: string;
+  private readonly logoPath?: string;
+  private readonly workerEnabled: boolean;
   private readonly onMediaStateChange?: () => void;
   private readonly getVideoRect?: () => VideoRect | null;
   private readonly getTelemetry?: () => LayerStreamTelemetry;
@@ -146,6 +158,20 @@ export class UnifiedOverlayEngine {
   private cachedFrame?: Buffer;
   private lastSecondBucket = -1;
 
+  private worker?: Worker;
+  private workerSab?: SharedArrayBuffer;
+  private workerCtrl?: Int32Array;
+  private workerCtrlSab?: SharedArrayBuffer;
+  private workerSlotViews: Buffer[] = [];
+  private workerLastVideoRectKey = '';
+  private workerLastTelemetryKey = '';
+  private workerLastTelemetryCheckAt = 0;
+  private workerRequestSeq = 0;
+  private readonly pendingWorkerRequests = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (err: Error) => void }
+  >();
+
   constructor(options: UnifiedOverlayEngineOptions) {
     this.settings = options.settings;
     this.overlays = options.overlays;
@@ -154,6 +180,8 @@ export class UnifiedOverlayEngine {
     this.ffmpegBin = options.ffmpegBin ?? 'ffmpeg';
     this.ffprobeBin = options.ffprobeBin;
     this.logoImage = options.logoImage;
+    this.logoPath = options.logoPath;
+    this.workerEnabled = options.worker ?? !process.env.VITEST;
     this.onMediaStateChange = options.onMediaStateChange;
     this.getVideoRect = options.getVideoRect;
     this.getTelemetry = options.getTelemetry;
@@ -236,6 +264,19 @@ export class UnifiedOverlayEngine {
       this.giftAlerts.clear();
     }
     this.dirty = true;
+    if (this.worker) {
+      if (resolutionChanged) {
+        const buffers = this.allocateWorkerBuffers();
+        this.postWorker({
+          type: 'setBuffer',
+          sab: buffers.sab,
+          ctrl: buffers.ctrlSab,
+          width: this.width,
+          height: this.height,
+        });
+      }
+      this.postWorker({ type: 'updateConfig', settings, overlays });
+    }
   }
 
   setLogoImage(image?: Image): void {
@@ -247,12 +288,14 @@ export class UnifiedOverlayEngine {
     this.streamer = streamer;
     this.chatEngine?.setStreamer(streamer);
     this.dirty = true;
+    this.postWorker({ type: 'setStreamer', streamer });
   }
 
   setMessages(messages: ChatMessage[]): void {
     this.messages = [...messages];
     this.chatEngine?.setMessages(messages);
     this.dirty = true;
+    this.postWorker({ type: 'setMessages', messages: this.messages });
   }
 
   addMessage(message: ChatMessage): void {
@@ -260,6 +303,7 @@ export class UnifiedOverlayEngine {
     if (this.messages.length > 100) this.messages.shift();
     this.chatEngine?.setMessages(this.messages);
     this.dirty = true;
+    this.postWorker({ type: 'addMessage', message });
   }
 
   addLocalMessage(username: string, text: string): ChatMessage[] {
@@ -296,56 +340,66 @@ export class UnifiedOverlayEngine {
     this.earningsCard = card;
     this.chatEngine?.setEarningsCard(card);
     this.dirty = true;
+    this.postWorker({ type: 'setEarningsCard', card });
   }
 
   setEarningsSnapshot(snapshot: LayerEarningsMetrics | null): void {
     this.earningsSnapshot = snapshot;
     this.dirty = true;
+    this.postWorker({ type: 'setEarningsSnapshot', snapshot });
   }
 
   setEarningsText(text: string): void {
     this.earningsText = text;
     this.chatEngine?.setEarningsText(text);
     this.dirty = true;
+    this.postWorker({ type: 'setEarningsText', text });
   }
 
   setQueue(queue: ChatQueueInput | null): void {
     this.queue = queue;
     this.chatEngine?.setQueue(queue);
     this.dirty = true;
+    this.postWorker({ type: 'setQueue', queue });
   }
 
   setViewers(count: number | null): void {
     this.viewers = count;
     this.chatEngine?.setViewers(count);
     this.dirty = true;
+    this.postWorker({ type: 'setViewers', count });
   }
 
   setMusic(music: { name: string; paused: boolean } | null): void {
     this.music = music;
     this.chatEngine?.setMusic(music);
     this.dirty = true;
+    this.postWorker({ type: 'setMusic', music });
   }
 
   setSoundboardSfx(sfx: string | null): void {
     if (sfx === this.soundboardSfx) return;
     this.soundboardSfx = sfx;
     this.dirty = true;
+    this.postWorker({ type: 'setSoundboardSfx', sfx });
   }
 
   setChatMetrics(metrics: LayerChatMetrics | null): void {
     this.chatMetrics = metrics;
     this.dirty = true;
+    this.postWorker({ type: 'setChatMetrics', metrics });
   }
 
   setLastGift(gift: LayerLastGiftInfo | null): void {
     this.lastGift = gift;
     this.dirty = true;
+    this.postWorker({ type: 'setLastGift', gift });
   }
 
   setMediaPlaybackInfo(info: LayerMediaPlaybackInfo | null): void {
     this.mediaInfo = info;
     this.dirty = true;
+    this.postWorker({ type: 'setMediaPlaybackInfo', info });
   }
 
   setStreamContext(next: {
@@ -376,7 +430,21 @@ export class UnifiedOverlayEngine {
       this.title = next.title;
       changed = true;
     }
-    if (changed) this.dirty = true;
+    if (changed) {
+      this.dirty = true;
+      this.postWorker({ type: 'setStreamContext', next });
+    }
+  }
+
+  /** Used by the worker thread to mark a frame dirty after external telemetry/rect updates. */
+  markDirty(): void {
+    this.dirty = true;
+  }
+
+  /** Used by the worker thread to mirror exact countdown timestamps. */
+  setMediaCountdownEndMs(endMs: number | null): void {
+    this.mediaCountdownEndMs = endMs;
+    this.dirty = true;
   }
 
   getLayerStats(): LayerRenderStats & { lastRenderMs: number } {
@@ -481,6 +549,7 @@ export class UnifiedOverlayEngine {
       this.mediaCountdownEndMs = null;
     }
     this.dirty = true;
+    this.postWorker({ type: 'setMediaCountdown', endMs: this.mediaCountdownEndMs });
   }
 
   invalidateMedia(id?: string): void {
@@ -506,9 +575,32 @@ export class UnifiedOverlayEngine {
       this.decodedCache.clear();
     }
     this.dirty = true;
+    this.postWorker({
+      type: 'invalidateMedia',
+      id,
+      entries: this.mediaStore?.list(),
+    });
   }
 
   async triggerMedia(entry: OverlayMediaEntry): Promise<OverlayMediaTriggerState> {
+    if (this.worker) {
+      const requestId = ++this.workerRequestSeq;
+      const result = await new Promise<OverlayMediaTriggerState>((resolve, reject) => {
+        this.pendingWorkerRequests.set(requestId, {
+          resolve: (val) => resolve(val as OverlayMediaTriggerState),
+          reject,
+        });
+        this.postWorker({ type: 'triggerMedia', requestId, entry });
+      });
+      const now = Date.now();
+      const durationMs = Math.max(250, entry.duration_ms || 4000);
+      if (!this.activeTrigger || this.activeTrigger.endsAtMs <= now) {
+        this.activeTrigger = { entry, startedAtMs: now, endsAtMs: now + durationMs };
+      } else if (this.triggerQueue.length < 16) {
+        this.triggerQueue.push(entry);
+      }
+      return result;
+    }
     await this.ensureDecoded(entry);
     const now = Date.now();
     const durationMs = Math.max(250, entry.duration_ms || 4000);
@@ -544,6 +636,7 @@ export class UnifiedOverlayEngine {
     this.triggerQueue = [];
     this.giftAlerts.clear();
     this.dirty = true;
+    this.postWorker({ type: 'stopTriggers' });
     this.onMediaStateChange?.();
   }
 
@@ -560,8 +653,16 @@ export class UnifiedOverlayEngine {
     if (!cfg) return false;
     const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);
     if (!accepted) return false;
-    if (cfg.show_icon && event.gift_icon_url) {
+    if (cfg.show_icon && event.gift_icon_url && !this.worker) {
       void this.ensureGiftIconLoaded(event.gift_icon_url);
+    }
+    if (this.worker) {
+      this.postWorker({
+        type: 'triggerGiftAlert',
+        requestId: ++this.workerRequestSeq,
+        event,
+        nowMs,
+      });
     }
     this.dirty = true;
     return true;
@@ -597,6 +698,7 @@ export class UnifiedOverlayEngine {
   }
 
   getActiveTriggerState(): { active: OverlayMediaTriggerState | null; queuedCount: number } {
+    this.advanceTriggerState(Date.now());
     return {
       active: this.activeTrigger
         ? {
@@ -970,6 +1072,205 @@ export class UnifiedOverlayEngine {
     return this.cachedFrame;
   }
 
+  private allocateWorkerBuffers(): { sab: SharedArrayBuffer; ctrlSab: SharedArrayBuffer } {
+    const frameBytes = this.width * this.height * 4;
+    const sab = new SharedArrayBuffer(frameBytes * 3);
+    const ctrlSab = new SharedArrayBuffer(16);
+    const ctrl = new Int32Array(ctrlSab);
+    Atomics.store(ctrl, 0, -1);
+    this.workerSab = sab;
+    this.workerCtrlSab = ctrlSab;
+    this.workerCtrl = ctrl;
+    this.workerSlotViews = [
+      Buffer.from(sab, 0, frameBytes),
+      Buffer.from(sab, frameBytes, frameBytes),
+      Buffer.from(sab, frameBytes * 2, frameBytes),
+    ];
+    return { sab, ctrlSab };
+  }
+
+  private postWorker(msg: OverlayWorkerInboundMessage): void {
+    this.worker?.postMessage(msg);
+  }
+
+  private resolveWorkerTarget(): { url: URL; execArgv?: string[] } | null {
+    const jsUrl = new URL('./overlay-worker.js', import.meta.url);
+    if (existsSync(fileURLToPath(jsUrl))) {
+      return { url: jsUrl };
+    }
+    const tsUrl = new URL('./overlay-worker.ts', import.meta.url);
+    if (existsSync(fileURLToPath(tsUrl))) {
+      return { url: tsUrl, execArgv: ['--import', 'tsx'] };
+    }
+    return null;
+  }
+
+  private startWorker(): void {
+    if (!this.workerEnabled || this.worker || this.stopped) return;
+    const target = this.resolveWorkerTarget();
+    if (!target) return;
+    try {
+      const { sab, ctrlSab } = this.allocateWorkerBuffers();
+      const videoRect = this.getVideoRect?.() ?? null;
+      const telemetry = this.getTelemetry?.() ?? null;
+      this.workerLastVideoRectKey = videoRect ? JSON.stringify(videoRect) : '';
+      this.workerLastTelemetryKey = telemetry ? JSON.stringify(telemetry) : '';
+      this.workerLastTelemetryCheckAt = Date.now();
+
+      const workerData: OverlayWorkerInitData = {
+        sab,
+        ctrl: ctrlSab,
+        width: this.width,
+        height: this.height,
+        settings: this.settings,
+        overlays: this.overlays,
+        logoPath: this.logoPath,
+        mediaDir: this.mediaStore?.directory,
+        mediaEntries: this.mediaStore?.list(),
+        ffmpegBin: this.ffmpegBin,
+        ffprobeBin: this.ffprobeBin,
+        initialState: {
+          streamer: this.streamer,
+          messages: this.messages,
+          earningsCard: this.earningsCard,
+          earningsSnapshot: this.earningsSnapshot,
+          earningsText: this.earningsText,
+          queue: this.queue,
+          viewers: this.viewers,
+          music: this.music,
+          soundboardSfx: this.soundboardSfx,
+          chatMetrics: this.chatMetrics,
+          lastGift: this.lastGift,
+          mediaInfo: this.mediaInfo,
+          mediaCountdownEndMs: this.mediaCountdownEndMs,
+          streamContext: {
+            streamState: this.streamState,
+            pauseSituation: this.pauseSituation,
+            mediaPlaying: this.mediaPlaying,
+            sessionStartedAtMs: this.sessionStartedAtMs,
+            title: this.title,
+          },
+          videoRect,
+          telemetry,
+        },
+      };
+
+      const worker = new Worker(target.url, {
+        workerData,
+        ...(target.execArgv ? { execArgv: target.execArgv } : {}),
+      });
+      worker.unref();
+      worker.on('message', (msg: Record<string, unknown>) => {
+        if (this.worker !== worker) return;
+        const type = msg.type;
+        if (type === 'perf' && msg.stats && typeof msg.stats === 'object') {
+          const stats = msg.stats as LayerRenderStats & { lastRenderMs: number };
+          this.lastLayerStats = {
+            activeLayers: stats.activeLayers,
+            renderedLayers: stats.renderedLayers,
+            cachedLayers: stats.cachedLayers,
+          };
+          this.lastRenderDurationMs = stats.lastRenderMs;
+          setOverlayPerfStats(stats);
+        } else if (type === 'mediaStateChange') {
+          this.onMediaStateChange?.();
+        } else if (type === 'triggerResult' && typeof msg.requestId === 'number') {
+          const pending = this.pendingWorkerRequests.get(msg.requestId);
+          if (pending) {
+            this.pendingWorkerRequests.delete(msg.requestId);
+            pending.resolve(msg.result);
+          }
+        } else if (type === 'triggerError' && typeof msg.requestId === 'number') {
+          const pending = this.pendingWorkerRequests.get(msg.requestId);
+          if (pending) {
+            this.pendingWorkerRequests.delete(msg.requestId);
+            pending.reject(new Error(String(msg.message ?? 'Overlay-Trigger fehlgeschlagen')));
+          }
+        }
+      });
+      worker.on('error', (error) => {
+        this.logger.warn({ err: error.message }, 'Overlay-Worker-Fehler – Fallback auf Main-Thread');
+        if (this.worker === worker) {
+          this.cleanupWorkerState();
+        }
+      });
+      worker.on('exit', (code) => {
+        if (this.worker === worker) {
+          if (code !== 0 && !this.stopped) {
+            this.logger.warn({ code }, 'Overlay-Worker unerwartet beendet – Fallback auf Main-Thread');
+          }
+          this.cleanupWorkerState();
+        }
+      });
+      this.worker = worker;
+    } catch (error) {
+      this.logger.warn(
+        { err: error instanceof Error ? error.message : String(error) },
+        'Overlay-Worker konnte nicht gestartet werden – nutze Main-Thread',
+      );
+      this.cleanupWorkerState();
+    }
+  }
+
+  private cleanupWorkerState(): void {
+    this.worker = undefined;
+    this.workerSab = undefined;
+    this.workerCtrl = undefined;
+    this.workerCtrlSab = undefined;
+    this.workerSlotViews = [];
+    for (const pending of this.pendingWorkerRequests.values()) {
+      pending.reject(new Error('Overlay-Worker gestoppt'));
+    }
+    this.pendingWorkerRequests.clear();
+  }
+
+  private stopWorker(): void {
+    const worker = this.worker;
+    if (!worker) return;
+    this.cleanupWorkerState();
+    try {
+      worker.postMessage({ type: 'stop' } satisfies OverlayWorkerInboundMessage);
+    } catch {
+      // ignore postMessage failure during shutdown
+    }
+    const forceTimer = setTimeout(() => {
+      void worker.terminate();
+    }, 300);
+    forceTimer.unref?.();
+    worker.once('exit', () => clearTimeout(forceTimer));
+  }
+
+  private syncRuntimeStateToWorker(): void {
+    if (!this.worker) return;
+    let videoRectUpdate: VideoRect | null | undefined;
+    let telemetryUpdate: LayerStreamTelemetry | null | undefined;
+    if (this.getVideoRect) {
+      const rect = this.getVideoRect();
+      const key = rect ? JSON.stringify(rect) : '';
+      if (key !== this.workerLastVideoRectKey) {
+        this.workerLastVideoRectKey = key;
+        videoRectUpdate = rect;
+      }
+    }
+    const now = Date.now();
+    if (this.getTelemetry && now - this.workerLastTelemetryCheckAt >= 500) {
+      this.workerLastTelemetryCheckAt = now;
+      const telemetry = this.getTelemetry();
+      const key = JSON.stringify(telemetry);
+      if (key !== this.workerLastTelemetryKey) {
+        this.workerLastTelemetryKey = key;
+        telemetryUpdate = telemetry;
+      }
+    }
+    if (videoRectUpdate !== undefined || telemetryUpdate !== undefined) {
+      this.postWorker({
+        type: 'runtimeState',
+        ...(videoRectUpdate !== undefined ? { videoRect: videoRectUpdate } : {}),
+        ...(telemetryUpdate !== undefined ? { telemetry: telemetryUpdate } : {}),
+      });
+    }
+  }
+
   attach(stream: NodeJS.WritableStream | null): void {
     if (!stream) return;
     if (this.outputStream === stream) return;
@@ -1004,6 +1305,7 @@ export class UnifiedOverlayEngine {
       this.timer = undefined;
     });
     if (guarded.destroyed) return;
+    this.startWorker();
     this.pump();
   }
 
@@ -1023,6 +1325,8 @@ export class UnifiedOverlayEngine {
       return;
     }
 
+    this.syncRuntimeStateToWorker();
+
     const frameIntervalMs = 1000 / this.fps;
     const now = performance.now();
     // Catch up smoothly after transient pipe/RTMP stalls without dropping PTS slots;
@@ -1038,10 +1342,33 @@ export class UnifiedOverlayEngine {
       const targetAt = this.tickOriginMs + this.tickCount * frameIntervalMs;
       if (targetAt > performance.now()) break;
       try {
-        const frame = this.renderFrame(Date.now());
-        this.tickCount += 1;
-        emitted += 1;
-        const ok = stream.write(frame);
+        const ctrl = this.workerCtrl;
+        const workerSlot = ctrl ? Atomics.load(ctrl, 0) : -1;
+        let ok: boolean;
+        if (ctrl && workerSlot >= 0 && workerSlot < this.workerSlotViews.length) {
+          const slotView = this.workerSlotViews[workerSlot]!;
+          Atomics.add(ctrl, 1 + workerSlot, 1);
+          let released = false;
+          const release = () => {
+            if (released) return;
+            released = true;
+            Atomics.sub(ctrl, 1 + workerSlot, 1);
+          };
+          this.tickCount += 1;
+          emitted += 1;
+          try {
+            ok = stream.write(slotView, release);
+          } catch (err) {
+            release();
+            throw err;
+          }
+        } else {
+          // Worker booting or disabled: use synchronous frame (or cached frame while booting).
+          const frame = ctrl && this.cachedFrame ? this.cachedFrame : this.renderFrame(Date.now());
+          this.tickCount += 1;
+          emitted += 1;
+          ok = stream.write(frame);
+        }
         if (!ok) {
           this.blocked = true;
           stream.once('drain', () => {
@@ -1085,6 +1412,7 @@ export class UnifiedOverlayEngine {
   stop(): void {
     this.stopped = true;
     this.detach();
+    this.stopWorker();
     this.chatEngine?.stop();
   }
 }

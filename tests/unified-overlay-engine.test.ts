@@ -156,4 +156,67 @@ describe('UnifiedOverlayEngine (#55)', () => {
     // At 10 fps over 260ms, initial + 2 ticks = at least 3 frames (3 * 1280 * 720 * 4 bytes).
     expect(totalBytes).toBeGreaterThanOrEqual(3 * 1280 * 720 * 4);
   });
+
+  it('offloads Skia rendering to a worker thread via SharedArrayBuffer and applies live updates', async () => {
+    const store = new OverlayMediaStore(makeTempDir(), logger);
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
+      overlays: {
+        ...DEFAULT_SETTINGS.overlays,
+        chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false, render_fps: 10 },
+        clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: false },
+        text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'WORKER-1' },
+      },
+    };
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      mediaStore: store,
+      worker: true,
+    });
+
+    const pipe = new PassThrough();
+    const frameBytes = 1280 * 720 * 4;
+    const frames: Buffer[] = [];
+    let pending = Buffer.alloc(0);
+    pipe.on('data', (chunk: Buffer) => {
+      pending = Buffer.concat([pending, chunk]);
+      while (pending.length >= frameBytes) {
+        frames.push(pending.subarray(0, frameBytes));
+        pending = pending.subarray(frameBytes);
+      }
+    });
+
+    engine.attach(pipe);
+    const deadline = Date.now() + 4000;
+    while (frames.length < 2 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    expect(frames.length).toBeGreaterThanOrEqual(2);
+    const beforeSnapshot = Buffer.from(frames[frames.length - 1]!);
+
+    const nextSettings = {
+      ...settings,
+      overlays: {
+        ...settings.overlays,
+        text: { ...settings.overlays.text, text: 'WORKER-2-UPDATED' },
+      },
+    };
+    engine.updateConfig(nextSettings, nextSettings.overlays);
+
+    const updateDeadline = Date.now() + 4000;
+    let changed = false;
+    while (Date.now() < updateDeadline) {
+      const latest = frames[frames.length - 1];
+      if (latest && !latest.equals(beforeSnapshot)) {
+        changed = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    expect(changed).toBe(true);
+    engine.stop();
+  });
 });

@@ -62,6 +62,10 @@ export class OverlayMediaStore {
     renameSync(tmp, this.indexPath);
   }
 
+  get directory(): string {
+    return this.dir;
+  }
+
   list(): OverlayMediaEntry[] {
     return this.entries.map((entry) => ({ ...entry }));
   }

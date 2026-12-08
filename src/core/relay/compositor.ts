@@ -170,6 +170,7 @@ export class CompositorEngine {
   private transformPool: Buffer[] = [];
   private readonly inFlightOut = new Set<Buffer>();
   private audioScratchPool: Buffer[] = [];
+  private readonly audioAssemblyScratch = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
   private readonly inFlightAudio = new Set<Buffer>();
 
   private gainLinear = 1;
@@ -1356,7 +1357,7 @@ export class CompositorEngine {
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
     if (this.hasAudioBackpressure()) return false;
 
-    let out = this.popAudioFrame(now);
+    let out = this.popAudioFrame(now, this.gainLinear !== 1);
     let pooledAudio = false;
     if (this.gainLinear !== 1 && out !== this.silenceFrame) {
       const g = this.gainLinear;
@@ -1391,7 +1392,7 @@ export class CompositorEngine {
     }
   }
 
-  private popAudioFrame(now = monotonicNow()): Buffer {
+  private popAudioFrame(now = monotonicNow(), reuseStaging = false): Buffer {
     if (this.isSourceSyncGated(now)) {
       this.audioUnderruns += 1;
       return this.silenceFrame;
@@ -1403,7 +1404,9 @@ export class CompositorEngine {
       this.audioUnderruns += 1;
       if (this.audioQueueBytes === 0) return this.silenceFrame;
       // Drain partial tail padded with silence
-      const out = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
+      const out = reuseStaging
+        ? this.audioAssemblyScratch.fill(0)
+        : Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
       let offset = 0;
       while (this.audioQueue.length > 0) {
         const chunk = this.audioQueue.shift()!;
@@ -1421,7 +1424,9 @@ export class CompositorEngine {
       this.audioQueueBytes -= COMPOSITOR_AUDIO_FRAME_BYTES;
       out = first;
     } else {
-      out = Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+      out = reuseStaging
+        ? this.audioAssemblyScratch
+        : Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
       let needed = COMPOSITOR_AUDIO_FRAME_BYTES;
       let offset = 0;
       while (needed > 0 && this.audioQueue.length > 0) {
