@@ -68,6 +68,7 @@ export class YouTubeSink {
   private previewSocket?: Socket;
   private previewPort: number | null = null;
   private readonly previewSubscribers = new Set<(chunk: Buffer) => void>();
+  private readonly tapBuckets: Array<{ sec: number; bytes: number }> = [];
 
   constructor(options: YouTubeSinkOptions) {
     this.options = options;
@@ -87,6 +88,7 @@ export class YouTubeSink {
       }
       this.previewSocket = socket;
       socket.on('data', (chunk: Buffer) => {
+        this.recordTapBytes(chunk.length);
         if (this.previewSubscribers.size === 0) return;
         for (const subscriber of this.previewSubscribers) {
           try {
@@ -147,6 +149,41 @@ export class YouTubeSink {
     return () => this.previewSubscribers.delete(listener);
   }
 
+  private recordTapBytes(byteLength: number): void {
+    if (byteLength <= 0) return;
+    const sec = Math.floor(Date.now() / 1000);
+    const last = this.tapBuckets[this.tapBuckets.length - 1];
+    if (last && last.sec === sec) {
+      last.bytes += byteLength;
+    } else {
+      this.tapBuckets.push({ sec, bytes: byteLength });
+      while (this.tapBuckets.length > 6) {
+        this.tapBuckets.shift();
+      }
+    }
+  }
+
+  /**
+   * Computes output bitrate (kbps) from completed 1-second buckets on the tee
+   * loopback tap. Used as a fallback because ffmpeg's `tee` muxer reports
+   * `bitrate=N/A` on `-progress pipe:1`.
+   */
+  private measuredTapBitrateKbps(): number | null {
+    if (!this.running || this.tapBuckets.length === 0) return null;
+    const currentSec = Math.floor(Date.now() / 1000);
+    const windowStartSec = Math.max(this.tapBuckets[0]!.sec, currentSec - 3);
+    if (windowStartSec >= currentSec) return null;
+    let totalBytes = 0;
+    for (const bucket of this.tapBuckets) {
+      if (bucket.sec >= windowStartSec && bucket.sec < currentSec) {
+        totalBytes += bucket.bytes;
+      }
+    }
+    const spanSec = currentSec - windowStartSec;
+    if (spanSec <= 0) return null;
+    return Math.round(((totalBytes * 8) / 1000 / spanSec) * 10) / 10;
+  }
+
   /** Keeps the next start on the current settings after a settings update. */
   updateSettings(settings: Settings): void {
     this.options.settings = settings;
@@ -161,7 +198,7 @@ export class YouTubeSink {
   }
 
   get bitrateKbps(): number | null {
-    return this.progress.bitrateKbps;
+    return this.progress.bitrateKbps ?? this.measuredTapBitrateKbps();
   }
 
   get outputTimeSeconds(): number | null {
@@ -202,6 +239,7 @@ export class YouTubeSink {
     this.silenceActive = false;
     this.silenceSince = null;
     this.silenceCount = 0;
+    this.tapBuckets.length = 0;
     const args = buildSinkCommand({
       media: this.options.media,
       settings: this.options.settings,
@@ -238,8 +276,8 @@ export class YouTubeSink {
       onLine: (line, stream) => {
         if (stream === 'stdout') {
           this.progress.push(line);
-          const kbps = this.progress.bitrateKbps;
-          if (line.startsWith('bitrate=') && kbps !== null && kbps > 0) {
+          const kbps = this.bitrateKbps;
+          if (line.startsWith('progress=') && kbps !== null && kbps > 0) {
             this.bitrateSamples.push(kbps);
             if (this.bitrateSamples.length > MAX_BITRATE_SAMPLES) {
               this.bitrateSamples.shift();
@@ -319,6 +357,7 @@ export class YouTubeSink {
     const process = this.process;
     this.process = undefined;
     this.targetKey = '';
+    this.tapBuckets.length = 0;
     if (process) await process.stop();
   }
 
@@ -361,7 +400,7 @@ export class YouTubeSink {
     return {
       running: this.running,
       pid: this.pid,
-      bitrateKbps: this.progress.bitrateKbps,
+      bitrateKbps: this.bitrateKbps,
       targetBitrateKbps,
       fps: this.progress.fps,
       droppedFrames: this.progress.droppedFrames,

@@ -185,4 +185,61 @@ setTimeout(() => {
     await sink.stopPreviewServer();
     expect(sink.hasPreviewTap).toBe(false);
   });
+
+  it('measures sink bitrate from the tee loopback tap when ffmpeg reports bitrate=N/A', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-sink-tee-bitrate-'));
+    tempDirs.push(dir);
+    const script = join(dir, 'fake-tee-sink.mjs');
+    writeFileSync(
+      script,
+      `#!/usr/bin/env node
+import net from 'node:net';
+const args = process.argv.slice(2);
+const teeArg = args[args.length - 1] || '';
+const match = /tcp:\\/\\/127\\.0\\.0\\.1:(\\d+)/.exec(teeArg);
+const port = match ? Number(match[1]) : 0;
+const sock = port ? net.connect(port, '127.0.0.1') : null;
+const payload = Buffer.alloc(125_000, 0x47); // 125 KB = 1000 kbit per write
+if (sock) {
+  sock.on('connect', () => {
+    sock.write(payload);
+  });
+}
+setTimeout(() => {
+  console.log('bitrate=N/A');
+  console.log('fps=20.0');
+  console.log('progress=continue');
+}, 1150);
+setTimeout(() => {
+  sock?.end();
+  process.exit(0);
+}, 1450);
+`,
+    );
+    chmodSync(script, 0o755);
+
+    let measuredDuringRun: number | null = null;
+    const sink = new YouTubeSink({
+      media: { ...media, ffmpegBin: script },
+      settings: DEFAULT_SETTINGS,
+      relay: { host: '127.0.0.1', port: 12345 },
+      logger: pino({ level: 'silent' }),
+      onExit: () => {
+        finish();
+      },
+    });
+    let finish!: () => void;
+    const exited = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await sink.startPreviewServer();
+    sink.start('stream-key');
+    setTimeout(() => {
+      measuredDuringRun = sink.stats().bitrateKbps;
+    }, 1280);
+    await exited;
+    await sink.stopPreviewServer();
+    expect(measuredDuringRun).not.toBeNull();
+    expect(measuredDuringRun!).toBeGreaterThan(500);
+  });
 });
