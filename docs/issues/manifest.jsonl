@@ -61,3 +61,4 @@
 {"title":"UI: Cockpit-UX, visuelle Hierarchie, Farbsemantik & Bediensicherheit schärfen","file":"62-ui-cockpit-ux-overhaul.md","labels":["ui","ux","frontend","P2"]}
 {"title":"YouTube & Monitor: Echte Programmvorschau im Dashboard mit minimalem Overhead","file":"63-youtube-program-preview.md","labels":["youtube","streaming","ui","performance","api","P2"]}
 {"title":"feat: Mehrere TikTok-Lives gleichzeitig abspielen (Splitscreen / PiP / Multi-Slot)","file":"64-multi-tiktok-live-splitscreen.md","labels":["streaming","architecture","ui","api","overlays","P2"]}
+{"title":"Docs: README auf aktuellen Stand von Dokumentation, Funktionen und Screenshots bringen","file":"65-docs-readme-and-screenshots-update.md","labels":["docs","ui","P3"]}
