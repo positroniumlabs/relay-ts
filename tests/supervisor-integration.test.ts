@@ -53,7 +53,7 @@ import net from 'node:net';
 const args = process.argv.slice(2);
 if (args.includes('-version')) { console.log('ffmpeg version fake'); process.exit(0); }
 const tcp = args.find((arg) => String(arg).startsWith('tcp://'));
-const rtmp = args.find((arg) => String(arg).startsWith('rtmp://'));
+const rtmp = args.find((arg) => String(arg).includes('rtmp://'));
 if (!tcp && !rtmp) process.exit(0);
 const socket = tcp ? net.connect({ host: new URL(tcp).hostname, port: Number(new URL(tcp).port) }) : null;
 socket?.on('error', () => {});

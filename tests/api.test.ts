@@ -136,6 +136,8 @@ beforeAll(async () => {
     queueAdd: async () => ({ entries: [], playing: false, index: null, loop: false }),
     earningsStatus: () => null,
     earningsHistory: () => [],
+    programPreviewReady: () => false,
+    subscribePreview: () => () => undefined,
   } as unknown as Supervisor;
   apiKeysStore = new ApiKeyStore();
   apiKeyAdmin = apiKeysStore.create({ name: 'Admin', scopes: ['*'] }).key;
@@ -255,9 +257,28 @@ describe('API', () => {
     expect(me.json()).toMatchObject({ authenticated: true, auth_required: true });
   });
 
-  it('protects the live preview stream', async () => {
+  it('protects the live preview stream and returns 503 when program preview is offline', async () => {
     const denied = await app.inject({ method: 'GET', url: '/api/preview.ts' });
     expect(denied.statusCode).toBe(401);
+
+    const progDenied = await app.inject({ method: 'GET', url: '/api/preview/program.ts' });
+    expect(progDenied.statusCode).toBe(401);
+
+    const progQuery = await app.inject({
+      method: 'GET',
+      url: '/api/preview.ts?source=program',
+      headers: { authorization: 'Bearer api-secret' },
+    });
+    expect(progQuery.statusCode).toBe(503);
+    expect(progQuery.json()).toMatchObject({ error: 'program_preview_unavailable' });
+
+    const progAlias = await app.inject({
+      method: 'GET',
+      url: '/api/preview/program.ts',
+      headers: { authorization: 'Bearer api-secret' },
+    });
+    expect(progAlias.statusCode).toBe(503);
+    expect(progAlias.json()).toMatchObject({ error: 'program_preview_unavailable' });
   });
 
   it('accepts a bearer API token', async () => {

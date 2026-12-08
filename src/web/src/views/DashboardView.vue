@@ -667,7 +667,7 @@ onMounted(() => {
                 </span>
               </div>
               <div class="mon-pgm-stage">
-                <LivePreview :state="state" :embedded="true" />
+                <LivePreview :state="state" :sink-running="Boolean(status?.sink.running)" :embedded="true" />
               </div>
               <div class="mon-foot mono">
                 <span>{{ pgmLabel }}</span>

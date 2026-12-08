@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import type { Logger } from 'pino';
 import type { MediaConfig } from '../config/loader.js';
 import type { Settings } from '../config/schema.js';
@@ -63,9 +64,87 @@ export class YouTubeSink {
   private silenceActive = false;
   private silenceSince: Date | null = null;
   private silenceCount = 0;
+  private previewServer?: Server;
+  private previewSocket?: Socket;
+  private previewPort: number | null = null;
+  private readonly previewSubscribers = new Set<(chunk: Buffer) => void>();
 
   constructor(options: YouTubeSinkOptions) {
     this.options = options;
+  }
+
+  /**
+   * Starts a loopback TCP listener so ffmpeg's tee muxer can tap the already
+   * encoded program stream (video + overlays + soundboard) with zero re-encoding.
+   * When no dashboard viewer is connected, incoming chunks are dropped immediately.
+   */
+  async startPreviewServer(): Promise<number> {
+    if (this.previewServer && this.previewPort !== null) return this.previewPort;
+    const server = createServer({ allowHalfOpen: false }, (socket) => {
+      socket.setNoDelay(true);
+      if (this.previewSocket && this.previewSocket !== socket) {
+        this.previewSocket.destroy();
+      }
+      this.previewSocket = socket;
+      socket.on('data', (chunk: Buffer) => {
+        if (this.previewSubscribers.size === 0) return;
+        for (const subscriber of this.previewSubscribers) {
+          try {
+            subscriber(chunk);
+          } catch {
+            /* a preview client must never affect the sink */
+          }
+        }
+      });
+      socket.on('error', () => {
+        /* isolated from YouTube RTMP output */
+      });
+      socket.on('close', () => {
+        if (this.previewSocket === socket) {
+          this.previewSocket = undefined;
+        }
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => {
+        server.off('listening', onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        resolve();
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(0, '127.0.0.1');
+    });
+    const addr = server.address() as AddressInfo | null;
+    if (!addr || typeof addr.port !== 'number') {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      throw new Error('Programmvorschau-Port konnte nicht gebunden werden');
+    }
+    this.previewServer = server;
+    this.previewPort = addr.port;
+    return addr.port;
+  }
+
+  async stopPreviewServer(): Promise<void> {
+    this.previewSocket?.destroy();
+    this.previewSocket = undefined;
+    this.previewPort = null;
+    const server = this.previewServer;
+    this.previewServer = undefined;
+    if (!server) return;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  get hasPreviewTap(): boolean {
+    return this.previewPort !== null;
+  }
+
+  subscribePreview(listener: (chunk: Buffer) => void): () => void {
+    this.previewSubscribers.add(listener);
+    return () => this.previewSubscribers.delete(listener);
   }
 
   /** Keeps the next start on the current settings after a settings update. */
@@ -133,6 +212,7 @@ export class YouTubeSink {
       logoInput,
       soundboardInput,
       compositor: Boolean(this.options.compositor),
+      previewEndpoint: this.previewPort !== null ? { host: '127.0.0.1', port: this.previewPort } : undefined,
     });
     // Validate URLs early (before spawning) and keep keys out of logs.
     youtubeUrls(this.options.media, key, effectiveYoutubeRtmpUrl(this.options.media, this.options.settings));

@@ -24,6 +24,7 @@ import {
 } from '../src/core/source/resolver.js';
 import { StreamerOfflineError } from '../src/utils/errors.js';
 import { selectFormat } from '../src/core/source/tiktok.js';
+import { secretRedactor } from '../src/utils/logger.js';
 import { runCommand } from '../src/utils/process.js';
 
 const media: LoadedConfig['media'] = {
@@ -981,5 +982,36 @@ describe('buildAudioFilter', () => {
     expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 256 -f s16le');
     expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 512 -f rawvideo');
     expect(joined).toContain('-probesize 32768 -analyzeduration 0 -thread_queue_size 512 -f s16le');
+  });
+
+  it('taps encoded program output via tee muxer with onfail=ignore and redacts stream keys (#110)', () => {
+    const args = buildSinkCommand({
+      media: { ...media, youtubeBackup: true },
+      settings: DEFAULT_SETTINGS,
+      key: 'secret-yt-key',
+      relay,
+      compositor: true,
+      previewEndpoint: { host: '127.0.0.1', port: 44123 },
+    });
+    const teeIdx = args.indexOf('-f');
+    expect(teeIdx).toBeGreaterThan(-1);
+    const joined = args.join(' ');
+    expect(joined).toContain('-flags +global_header');
+    expect(joined).not.toContain('-bsf:a aac_adtstoasc');
+    expect(joined).toContain('-f tee');
+    const teeArg = args[args.lastIndexOf('-f') + 2]!;
+    expect(teeArg).toContain(
+      '[f=flv:flvflags=no_duration_filesize:tcp_nodelay=1:rw_timeout=15000000:onfail=abort]rtmp://a.rtmp.youtube.com/live2/secret-yt-key',
+    );
+    expect(teeArg).toContain(
+      '[f=flv:flvflags=no_duration_filesize:tcp_nodelay=1:rw_timeout=15000000:onfail=abort]rtmp://b.rtmp.youtube.com/live2/secret-yt-key?backup=1',
+    );
+    expect(teeArg).toContain(
+      '[f=mpegts:mpegts_flags=+resend_headers:bsfs/v=dump_extra:onfail=ignore]tcp://127.0.0.1:44123?tcp_nodelay=1',
+    );
+
+    const redactor = secretRedactor();
+    redactor.add('secret-yt-key');
+    expect(redactor.apply(teeArg)).not.toContain('secret-yt-key');
   });
 });

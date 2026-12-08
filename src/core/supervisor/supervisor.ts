@@ -1095,9 +1095,20 @@ export class Supervisor {
     await this.compositor.stop();
     await this.buffer.stop();
     await this.relay.stop();
+    await this.sinkController.stopPreviewServer();
   }
 
-  subscribePreview(listener: (chunk: Buffer) => void): () => void {
+  programPreviewReady(): boolean {
+    return this.sinkController.running && this.sinkController.hasPreviewTap;
+  }
+
+  subscribePreview(
+    listener: (chunk: Buffer) => void,
+    source: 'relay' | 'program' = 'relay',
+  ): () => void {
+    if (source === 'program') {
+      return this.sinkController.subscribePreview(listener);
+    }
     return this.relay.subscribe(listener);
   }
 

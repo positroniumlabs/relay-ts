@@ -159,6 +159,18 @@ export class SinkController {
     return this.sink.soundboardStream();
   }
 
+  get hasPreviewTap(): boolean {
+    return this.sink.hasPreviewTap;
+  }
+
+  subscribePreview(listener: (chunk: Buffer) => void): () => void {
+    return this.sink.subscribePreview(listener);
+  }
+
+  async stopPreviewServer(): Promise<void> {
+    await this.sink.stopPreviewServer();
+  }
+
   set soundboardInput(value: SinkSoundboardInput | undefined) {
     this.currentSoundboardInput = value;
   }

@@ -249,6 +249,11 @@ export interface SinkSoundboardInput {
   duckDb?: number;
 }
 
+export interface SinkPreviewEndpoint {
+  host: string;
+  port: number;
+}
+
 export interface SinkCommandOptions {
   media: MediaConfig;
   settings: Settings;
@@ -262,6 +267,8 @@ export interface SinkCommandOptions {
   encoder?: VideoEncoder;
   /** When true, reads rawvideo (pipe:0) and s16le PCM (pipe:6) from CompositorEngine. */
   compositor?: boolean;
+  /** Local MPEG-TS loopback endpoint fed via ffmpeg tee muxer without re-encoding. */
+  previewEndpoint?: SinkPreviewEndpoint;
 }
 
 function evenDimension(value: number): number {
@@ -535,9 +542,7 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
             ]
           : ['-map', '0:v:0?', '-map', '0:a:0?', '-vf', filters.join(',')];
 
-  // Output options must be repeated for every output URL (primary + backup),
-  // otherwise ffmpeg cannot infer the FLV muxer for the second output.
-  const outputArgs = [
+  const sharedEncodeArgs = [
     ...videoArgs,
     '-fps_mode',
     'cfr',
@@ -565,6 +570,45 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
     '48000',
     '-ac',
     '2',
+  ];
+
+  const urls = youtubeUrls(media, options.key, effectiveYoutubeRtmpUrl(media, settings));
+  const rwTimeoutUs = settings.sink.rw_timeout_seconds * 1_000_000;
+
+  if (options.previewEndpoint) {
+    const previewUrl = `tcp://${options.previewEndpoint.host}:${options.previewEndpoint.port}?tcp_nodelay=1`;
+    const slaves = [
+      ...urls.map((url) => {
+        const rtmpOpts = /^rtmps?:\/\//i.test(url)
+          ? `:tcp_nodelay=1:rw_timeout=${rwTimeoutUs}`
+          : '';
+        return `[f=flv:flvflags=no_duration_filesize${rtmpOpts}:onfail=abort]${url}`;
+      }),
+      `[f=mpegts:mpegts_flags=+resend_headers:bsfs/v=dump_extra:onfail=ignore]${previewUrl}`,
+    ];
+    return [
+      ...inputArgs,
+      ...sharedEncodeArgs,
+      '-flags',
+      '+global_header',
+      '-avoid_negative_ts',
+      'make_zero',
+      '-max_interleave_delta',
+      '0',
+      '-flush_packets',
+      '1',
+      '-max_muxing_queue_size',
+      '1024',
+      '-f',
+      'tee',
+      slaves.join('|'),
+    ];
+  }
+
+  // Output options must be repeated for every output URL (primary + backup),
+  // otherwise ffmpeg cannot infer the FLV muxer for the second output.
+  const outputArgs = [
+    ...sharedEncodeArgs,
     '-bsf:a',
     'aac_adtstoasc',
     '-avoid_negative_ts',
@@ -589,10 +633,10 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
   ];
 
   const args = [...inputArgs];
-  for (const url of youtubeUrls(media, options.key, effectiveYoutubeRtmpUrl(media, settings))) {
+  for (const url of urls) {
     args.push(...outputArgs);
     if (/^rtmps?:\/\//i.test(url)) {
-      args.push('-tcp_nodelay', '1', '-rw_timeout', `${settings.sink.rw_timeout_seconds * 1_000_000}`);
+      args.push('-tcp_nodelay', '1', '-rw_timeout', `${rwTimeoutUs}`);
     }
     args.push(url);
   }

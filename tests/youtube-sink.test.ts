@@ -1,4 +1,5 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -143,5 +144,45 @@ setTimeout(() => {
       sink.start('stream-key');
     });
     await exited;
+  });
+
+  it('fans out loopback program preview chunks without buffering when idle (#110)', async () => {
+    const sink = new YouTubeSink({
+      media,
+      settings: DEFAULT_SETTINGS,
+      relay: { host: '127.0.0.1', port: 12345 },
+      logger: pino({ level: 'silent' }),
+    });
+    expect(sink.hasPreviewTap).toBe(false);
+    const port = await sink.startPreviewServer();
+    expect(port).toBeGreaterThan(0);
+    expect(sink.hasPreviewTap).toBe(true);
+
+    const received: Buffer[] = [];
+    const unsubscribe = sink.subscribePreview((chunk) => {
+      received.push(chunk);
+    });
+    const unsubThrowing = sink.subscribePreview(() => {
+      throw new Error('slow client boom');
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const sock = connect(port, '127.0.0.1', () => {
+        sock.write(Buffer.from('ts-packet-1'));
+        setTimeout(() => {
+          unsubscribe();
+          unsubThrowing();
+          sock.write(Buffer.from('ts-packet-2'));
+          setTimeout(() => {
+            sock.end(() => resolve());
+          }, 30);
+        }, 30);
+      });
+      sock.on('error', reject);
+    });
+
+    expect(Buffer.concat(received).toString('utf8')).toBe('ts-packet-1');
+    await sink.stopPreviewServer();
+    expect(sink.hasPreviewTap).toBe(false);
   });
 });

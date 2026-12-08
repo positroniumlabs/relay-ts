@@ -54,8 +54,8 @@ Zusätzliche Detailverbesserungen:
 
 ## Akzeptanzkriterien
 
-- [ ] `YouTubeSink` stellt den encodierten Program-Ausgang (inkl. Overlays, Video-Layout, CRT, Soundboard-Mix) über `tee`-Muxer (`onfail=ignore`) ohne zweites Re-Encoding für das Dashboard bereit.
-- [ ] Stream-Keys bleiben in Logs und Fehlermeldungen vollständig redigiert, auch im `tee`-Ausgabeformat.
-- [ ] Im PGM-Monitor des Dashboards lässt sich nahtlos zwischen **PGM (YT-Mix)**, **Rohsignal (Relay)** und – bei verknüpftem Broadcast – **YouTube Live (Embed)** umschalten.
-- [ ] Disconnects oder Rückstau im Browser-Preview-Client beeinflussen den YouTube-RTMP-Upload zu keinem Zeitpunkt.
-- [ ] Ohne verbundene Preview-Clients entsteht kein wachsender Speicherverbrauch (Zero-Fanout-Drop); `npm run check`, `npm run build` und relevante Tests sind grün.
+- [x] `YouTubeSink` stellt den encodierten Program-Ausgang (inkl. Overlays, Video-Layout, CRT, Soundboard-Mix) über `tee`-Muxer (`onfail=ignore`) ohne zweites Re-Encoding für das Dashboard bereit.
+- [x] Stream-Keys bleiben in Logs und Fehlermeldungen vollständig redigiert, auch im `tee`-Ausgabeformat.
+- [x] Im PGM-Monitor des Dashboards lässt sich nahtlos zwischen **PGM (YT-Mix)**, **Rohsignal (Relay)** und – bei verknüpftem Broadcast – **YouTube Live (Embed)** umschalten.
+- [x] Disconnects oder Rückstau im Browser-Preview-Client beeinflussen den YouTube-RTMP-Upload zu keinem Zeitpunkt.
+- [x] Ohne verbundene Preview-Clients entsteht kein wachsender Speicherverbrauch (Zero-Fanout-Drop); `npm run check`, `npm run build` und relevante Tests sind grün.

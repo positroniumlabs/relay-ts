@@ -10112,7 +10112,51 @@
         "tags": [
           "preview"
         ],
-        "summary": "MPEG-TS-Tap der Live-Vorschau",
+        "summary": "MPEG-TS-Tap der Live-Vorschau (Relay-Rohsignal oder Programmausgang)",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relay",
+                "program"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "video/mp2t": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preview/program.ts": {
+      "get": {
+        "tags": [
+          "preview"
+        ],
+        "summary": "MPEG-TS-Programmvorschau des encodierten YouTube-Ausgangs",
         "parameters": [],
         "responses": {
           "200": {

@@ -249,6 +249,11 @@ export async function createSupervisorSubsystems(
     },
   });
   sinkRef = sink;
+  try {
+    await sink.startPreviewServer();
+  } catch (error) {
+    logger.warn({ err: toErrorMessage(error) }, 'YouTube-Programmvorschau konnte nicht gestartet werden');
+  }
 
   let pauseControllerRef: PauseController | null = null;
 
