@@ -199,7 +199,7 @@ const teeArg = args[args.length - 1] || '';
 const match = /tcp:\\/\\/127\\.0\\.0\\.1:(\\d+)/.exec(teeArg);
 const port = match ? Number(match[1]) : 0;
 const sock = port ? net.connect(port, '127.0.0.1') : null;
-const payload = Buffer.alloc(125_000, 0x47); // 125 KB = 1000 kbit per write
+const payload = Buffer.alloc(250_000, 0x47); // 250 KB = 2000 kbit (>= 1000 kbps even across a 2s boundary)
 if (sock) {
   sock.on('connect', () => {
     sock.write(payload);
