@@ -4,14 +4,14 @@ import { api } from '@/src/api/client';
 import type { StreamState, YouTubeBroadcast } from '@/src/api/types';
 
 type PlayerStatus = 'idle' | 'connecting' | 'playing' | 'error' | 'unsupported';
-type PreviewMode = 'program' | 'relay' | 'youtube';
+type PreviewMode = 'program' | 'relay';
 
 const PREVIEW_MODE_STORAGE_KEY = 'relay.preview.mode';
 
 function loadSavedMode(): PreviewMode {
   try {
     const saved = window.localStorage.getItem(PREVIEW_MODE_STORAGE_KEY);
-    if (saved === 'program' || saved === 'relay' || saved === 'youtube') return saved;
+    if (saved === 'program' || saved === 'relay') return saved;
   } catch {
     /* ignore storage errors */
   }
@@ -56,10 +56,10 @@ const chatUrl = computed(() => {
     : '';
 });
 
-const embedUrl = computed(() => {
+const watchUrl = computed(() => {
   const broadcast = liveBroadcast.value;
   return broadcast
-    ? `https://www.youtube.com/embed/${encodeURIComponent(broadcast.id)}?autoplay=1&mute=1`
+    ? `https://www.youtube.com/watch?v=${encodeURIComponent(broadcast.id)}`
     : '';
 });
 
@@ -115,7 +115,7 @@ async function loadMpegts(): Promise<Mpegts> {
 
 async function start(): Promise<void> {
   clearRetryTimer();
-  if (mode.value === 'youtube' || !canPlay.value || !video.value || isRunning.value) return;
+  if (!canPlay.value || !video.value || isRunning.value) return;
   const lib = await loadMpegts();
   if (!lib.isSupported()) {
     status.value = 'unsupported';
@@ -196,11 +196,6 @@ function setMode(next: PreviewMode): void {
   } catch {
     /* ignore storage errors */
   }
-  if (next === 'youtube') {
-    stop();
-    if (broadcasts.value.length === 0) void loadChat();
-    return;
-  }
   if (wasRunning && canPlay.value) {
     stop();
     void start();
@@ -210,7 +205,7 @@ function setMode(next: PreviewMode): void {
 watch(
   effectiveStreamSource,
   (next, prev) => {
-    if (next !== prev && mode.value !== 'youtube' && isRunning.value && canPlay.value) {
+    if (next !== prev && isRunning.value && canPlay.value) {
       stop();
       void start();
     }
@@ -314,40 +309,18 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="live-preview-stage" :class="{ 'is-embedded': embedded }">
-      <template v-if="mode === 'youtube'">
-        <iframe
-          v-if="embedUrl"
-          class="live-preview-iframe"
-          :src="embedUrl"
-          title="YouTube Live-Player"
-          allow="autoplay; encrypted-media; picture-in-picture"
-          allowfullscreen
-        ></iframe>
-        <div v-else class="live-preview-placeholder">
-          <p>Kein aktiver YouTube-Broadcast verknüpft.</p>
-          <button
-            type="button"
-            :class="embedded ? 'hw-mon-btn is-primary' : 'btn btn-ghost btn-sm'"
-            @click="setMode('program')"
-          >
-            Zu PGM wechseln
-          </button>
-        </div>
-      </template>
-      <template v-else>
-        <video
-          ref="video"
-          class="live-preview-video"
-          playsinline
-          muted
-          :class="{ 'is-visible': isRunning }"
-        ></video>
-        <div v-if="!isRunning" class="live-preview-placeholder">
-          <p v-if="!canPlay">Kein aktiver Stream.</p>
-          <p v-else-if="status === 'unsupported' || status === 'error'">{{ error }}</p>
-          <p v-else>Keine Vorschau.</p>
-        </div>
-      </template>
+      <video
+        ref="video"
+        class="live-preview-video"
+        playsinline
+        muted
+        :class="{ 'is-visible': isRunning }"
+      ></video>
+      <div v-if="!isRunning" class="live-preview-placeholder">
+        <p v-if="!canPlay">Kein aktiver Stream.</p>
+        <p v-else-if="status === 'unsupported' || status === 'error'">{{ error }}</p>
+        <p v-else>Keine Vorschau.</p>
+      </div>
     </div>
 
     <div class="live-preview-actions" :class="{ 'is-embedded': embedded }">
@@ -368,59 +341,58 @@ onBeforeUnmount(() => {
         >
           Rohsignal
         </button>
-        <button
-          type="button"
-          :class="[embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm', { 'is-active': mode === 'youtube' }]"
-          :disabled="!embedUrl"
-          :title="embedUrl ? 'Eingebetteter YouTube-Live-Player (End-to-End)' : 'Kein aktiver YouTube-Broadcast verbunden'"
-          @click="setMode('youtube')"
-        >
-          YT-Player
-        </button>
       </div>
 
-      <template v-if="mode !== 'youtube'">
-        <button
-          type="button"
-          :class="embedded ? 'hw-mon-btn is-primary' : 'btn btn-primary btn-sm'"
-          :disabled="!canPlay"
-          @click="isRunning ? stop() : start()"
-        >
-          <span v-if="status === 'connecting'" class="spinner" aria-hidden="true"></span>
-          <svg v-else viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
-            <path v-if="!isRunning" d="m8 5 11 7-11 7V5Z" fill="currentColor" />
-            <rect v-else x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
-          </svg>
-          {{ isRunning ? 'Stoppen' : embedded ? 'Monitor ein' : 'Vorschau starten' }}
-        </button>
-        <button
-          type="button"
-          :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
-          :disabled="!isRunning"
-          :aria-label="muted ? 'Ton einschalten' : 'Ton ausschalten'"
-          @click="toggleMute"
-        >
-          {{ muted ? 'Ton an' : 'Ton aus' }}
-        </button>
-        <button
-          type="button"
-          :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
-          :disabled="!isRunning"
-          aria-label="Vollbild"
-          @click="fullscreen"
-        >
-          Vollbild
-        </button>
-        <button
-          type="button"
-          :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
-          :disabled="!canPlay"
-          aria-label="Vorschau neu laden"
-          @click="reload"
-        >
-          Reload
-        </button>
-      </template>
+      <button
+        type="button"
+        :class="embedded ? 'hw-mon-btn is-primary' : 'btn btn-primary btn-sm'"
+        :disabled="!canPlay"
+        @click="isRunning ? stop() : start()"
+      >
+        <span v-if="status === 'connecting'" class="spinner" aria-hidden="true"></span>
+        <svg v-else viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
+          <path v-if="!isRunning" d="m8 5 11 7-11 7V5Z" fill="currentColor" />
+          <rect v-else x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+        </svg>
+        {{ isRunning ? 'Stoppen' : embedded ? 'Monitor ein' : 'Vorschau starten' }}
+      </button>
+      <button
+        type="button"
+        :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
+        :disabled="!isRunning"
+        :aria-label="muted ? 'Ton einschalten' : 'Ton ausschalten'"
+        @click="toggleMute"
+      >
+        {{ muted ? 'Ton an' : 'Ton aus' }}
+      </button>
+      <button
+        type="button"
+        :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
+        :disabled="!isRunning"
+        aria-label="Vollbild"
+        @click="fullscreen"
+      >
+        Vollbild
+      </button>
+      <button
+        type="button"
+        :class="embedded ? 'hw-mon-btn' : 'btn btn-ghost btn-sm'"
+        :disabled="!canPlay"
+        aria-label="Vorschau neu laden"
+        @click="reload"
+      >
+        Reload
+      </button>
+      <a
+        v-if="embedded && watchUrl"
+        :href="watchUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="hw-mon-btn"
+        aria-label="YouTube-Stream im neuen Tab öffnen"
+      >
+        YT Live ↗
+      </a>
       <a
         v-if="embedded && chatUrl"
         :href="chatUrl"
@@ -432,7 +404,7 @@ onBeforeUnmount(() => {
         YT Chat ↗
       </a>
       <span v-if="isProgramFallback" class="mon-src-note">Fallback: Rohsignal</span>
-      <span v-else-if="mode !== 'youtube' && isRunning" class="mon-src-note">
+      <span v-else-if="isRunning" class="mon-src-note">
         {{ effectiveStreamSource === 'program' ? 'PGM · YT-Mix' : 'Rohsignal' }}
       </span>
       <span v-if="error && isRunning" class="muted small">{{ error }}</span>
@@ -513,12 +485,5 @@ onBeforeUnmount(() => {
   font-family: var(--mono);
   font-size: 9.5px;
   color: var(--text-dim);
-}
-.live-preview-iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  display: block;
-  background: #000;
 }
 </style>

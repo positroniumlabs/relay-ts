@@ -20,18 +20,16 @@ Den PGM-Monitor im Cockpit (`DashboardView.vue` / `LivePreview.vue`) zu einer **
 - **Strikte Fehlerisolation (`onfail=ignore`):** Ein Verbindungsabbruch oder Rückstau in der Browser-Vorschau darf den laufenden YouTube-RTMP-Stream niemals verlangsamen oder beenden.
 - **Overhead:** ~0 % zusätzliche Video-/Audio-Encode-CPU, nur minimaler Muxer- und Loopback-Copy-Overhead (< 1–2 % eines Kerns bei aktiver Betrachtung), bei geschlossener Vorschau nahezu null.
 
-### 2. Optionaler Client-Check: Eingebetteter YouTube-Player (End-to-End)
-Wenn ein aktiver YouTube-Broadcast über die YouTube-API bekannt ist (`api.youtube.broadcasts()` liefert bereits die `broadcast.id` in `LivePreview.vue`), lässt sich im Monitor optional eine **YouTube-End-to-End-Ansicht** (`https://www.youtube.com/embed/<id>?autoplay=1&mute=1`) umschalten:
-- **Server-Overhead:** 0 % (läuft rein im Browser).
-- **Nutzen:** Prüft auf Knopfdruck, ob YouTube das Signal auch wirklich öffentlich/unlisted annimmt und wiedergibt (mit natürlicher YouTube-Latenz), ohne die latenzarme Regievorschau zu ersetzen.
+### 2. Optionaler End-to-End-Check über externen YouTube-Link
+Statt eines eingebetteten YouTube-`<iframe>` (der sowohl von RELAYs strikter `default-src 'self'`-CSP in `src/api/server.ts` als auch bei privaten/unlisted/embed-gesperrten Streams von YouTube selbst blockiert wird) bietet der Monitor bei verknüpftem Live-Broadcast einen direkten **YT Live ↗**-Link im neuen Tab neben **YT Chat ↗** (0 % Server-Overhead).
 
 ## Dashboard-UI: Monitor-Erweiterung
 
-Im PGM-Monitor (`DashboardView.vue` & `LivePreview.vue`) wird ein kompakter Modus-Umschalter im Monitor-Header bzw. den Monitor-Actions ergänzt:
+Im PGM-Monitor (`DashboardView.vue` & `LivePreview.vue`) wird ein kompakter Modus-Umschalter in den Monitor-Actions ergänzt:
 
-1. **PGM (YouTube-Mix)** *(neuer Standard bei laufendem Sink)*: Zeigt den echten Ausgangs-Stream aus `YouTubeSink` inkl. Overlays, CRT und Soundboard-Ton (bei deaktiviertem Sink automatischer Hinweis/Fallback auf `Rohsignal`).
-2. **Rohsignal (Relay)**: Bisheriger `/api/preview.ts`-Tap (für A/B-Vergleich oder Vorab-Check ohne laufenden Sink).
-3. **YouTube Live (Embed)** *(nur aktiv, wenn ein Live-Broadcast verbunden ist)*: Zeigt den echten YouTube-Player im selben 16:9-Monitorfenster + optionalen Broadcast-Status.
+1. **PGM (YT)** *(neuer Standard bei laufendem Sink)*: Zeigt den echten Ausgangs-Stream aus `YouTubeSink` inkl. Overlays, CRT und Soundboard-Ton (bei deaktiviertem Sink automatischer Hinweis/Fallback auf `Rohsignal`).
+2. **Rohsignal**: Bisheriger `/api/preview.ts`-Tap (für A/B-Vergleich oder Vorab-Check ohne laufenden Sink).
+3. **YT Live ↗** *(nur sichtbar, wenn ein Live-Broadcast verbunden ist)*: Öffnet den echten YouTube-Stream sauber im neuen Tab ohne CSP-/Embed-Blockaden.
 
 Zusätzliche Detailverbesserungen:
 - **Persistenz pro Browser:** Gewählter Monitormodus in `localStorage` merken.
@@ -43,7 +41,7 @@ Zusätzliche Detailverbesserungen:
 - `src/core/source/ffmpeg.ts` (`buildSinkCommand`: `tee`-Muxer mit `onfail=ignore` für Primär-RTMP + lokalen Preview-Endpunkt, Kompatibilität mit Primary+Backup-URLs & Hardware-Encodern prüfen)
 - `src/core/sink/youtube-sink.ts` (lokaler Preview-Socket/Ring-Subscriber, sauberes Start/Stop-Lifecycle-Handling)
 - `src/core/supervisor/supervisor.ts` & `src/api/routes/preview.ts` (Endpunkt `/api/preview/program` bzw. `/api/preview.ts?source=program` mit Fallback-Status)
-- `src/web/src/components/LivePreview.vue` & `src/web/src/views/DashboardView.vue` (Modus-Umschalter `PGM (YT-Mix)` / `Rohsignal` / `YouTube Embed`, klare Statusanzeige)
+- `src/web/src/components/LivePreview.vue` & `src/web/src/views/DashboardView.vue` (Modus-Umschalter `PGM (YT)` / `Rohsignal`, externer `YT Live ↗`-Link, klare Statusanzeige)
 - Tests: Unit-Tests für `buildSinkCommand` (`tee`-Args, Redaction des Stream-Keys bei `tee`-Strings!), Stream-Fanout/Backpressure-Test sowie E2E-Check.
 
 ## Leitplanken
@@ -56,6 +54,6 @@ Zusätzliche Detailverbesserungen:
 
 - [x] `YouTubeSink` stellt den encodierten Program-Ausgang (inkl. Overlays, Video-Layout, CRT, Soundboard-Mix) über `tee`-Muxer (`onfail=ignore`) ohne zweites Re-Encoding für das Dashboard bereit.
 - [x] Stream-Keys bleiben in Logs und Fehlermeldungen vollständig redigiert, auch im `tee`-Ausgabeformat.
-- [x] Im PGM-Monitor des Dashboards lässt sich nahtlos zwischen **PGM (YT-Mix)**, **Rohsignal (Relay)** und – bei verknüpftem Broadcast – **YouTube Live (Embed)** umschalten.
+- [x] Im PGM-Monitor des Dashboards lässt sich nahtlos zwischen **PGM (YT)** und **Rohsignal** umschalten; bei verknüpftem Broadcast öffnet **YT Live ↗** den YouTube-Stream im neuen Tab ohne CSP-/Embed-Blockade.
 - [x] Disconnects oder Rückstau im Browser-Preview-Client beeinflussen den YouTube-RTMP-Upload zu keinem Zeitpunkt.
 - [x] Ohne verbundene Preview-Clients entsteht kein wachsender Speicherverbrauch (Zero-Fanout-Drop); `npm run check`, `npm run build` und relevante Tests sind grün.
