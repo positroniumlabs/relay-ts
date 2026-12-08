@@ -98,11 +98,13 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
     '+genpts',
   ];
   if (localFile) {
-    // Local playlist videos must be read at real time, not as fast as the disk.
+    // Local playlist videos must be read at real time with slight catchup headroom
+    // so heavy software decoders (e.g. AV1/VP9) can recover after brief CPU spikes
+    // instead of starving CompositorEngine behind fixed -re pacing.
     if (options.seekSeconds && options.seekSeconds > 0) {
       args.push('-ss', options.seekSeconds.toFixed(3));
     }
-    args.push('-re', '-i', stream.url);
+    args.push('-readrate', '1.0', '-readrate_catchup', '1.04', '-i', stream.url);
   } else if (isRtmp) {
     args.push(
       '-readrate',
@@ -153,7 +155,10 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       ...buildVideoEncoderArgs(options.encoder ?? currentVideoEncoder(), {
         bitrateKbps: bitrate,
         fps: settings.video.fps,
-        preset: 'veryfast',
+        // In compositor mode the 19350 MPEG-TS branch is only a preview/recording
+        // tap (YouTubeSink encodes from CompositorEngine), so use ultrafast to
+        // avoid burning extra CPU alongside software decoders like AV1.
+        preset: options.compositor ? 'ultrafast' : 'veryfast',
         tune: 'zerolatency',
         keyframeLimits: true,
       }),

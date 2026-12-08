@@ -75,7 +75,7 @@ describe('ffmpeg command builders', () => {
     expect(line).toContain('Referer: https://www.tiktok.com/');
   });
 
-  it('reads local playlist videos in real time without HTTP reconnect flags', () => {
+  it('reads local playlist videos in real time with catchup without HTTP reconnect flags', () => {
     const args = buildSourceCommand({
       media,
       settings: DEFAULT_SETTINGS,
@@ -84,7 +84,7 @@ describe('ffmpeg command builders', () => {
       relay,
     });
     const line = args.join(' ');
-    expect(line).toContain('-re -i /app/data/media/intro.mp4');
+    expect(line).toContain('-readrate 1.0 -readrate_catchup 1.04 -i /app/data/media/intro.mp4');
     expect(line).not.toContain('-reconnect');
     expect(line).not.toContain('Referer:');
     expect(line).toContain('tcp://127.0.0.1:12345?tcp_nodelay=1');
@@ -100,7 +100,7 @@ describe('ffmpeg command builders', () => {
       seekSeconds: 61.5,
     });
     const line = args.join(' ');
-    expect(line).toContain('-ss 61.500 -re -i /app/data/media/intro.mp4');
+    expect(line).toContain('-ss 61.500 -readrate 1.0 -readrate_catchup 1.04 -i /app/data/media/intro.mp4');
   });
 
   it('re-encodes non-H.264 sources', () => {
@@ -171,6 +171,17 @@ describe('ffmpeg command builders', () => {
       forceReencode: true,
     }).join(' ');
     expect(copyArgs).toContain('-c:v copy -c:a copy');
+
+    const av1CompositorArgs = buildSourceCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      streamer,
+      stream: { ...stream, vcodec: 'av1', isH264: false },
+      relay,
+      compositor,
+    }).join(' ');
+    expect(av1CompositorArgs).toContain('-preset ultrafast');
+    expect(av1CompositorArgs).not.toContain('-preset veryfast');
 
     const pauseArgs = buildPauseCommand({
       media,
