@@ -20,7 +20,7 @@ export type VideoEncoderSetting = 'auto' | 'libx264' | 'h264_qsv' | 'h264_nvenc'
 
 export interface ChatOverlay {
   enabled: boolean;
-  engine: 'canvas' | 'drawtext';
+  engine: 'canvas';
   position: OverlayPosition;
   style: 'bubbles' | 'panel' | 'minimal';
   layout_mode?: 'standard' | 'glass_minimal' | 'ultra_clean';
@@ -103,34 +103,6 @@ export interface TextOverlay {
   margin: number;
   offset_x: number;
   offset_y: number;
-}
-
-export interface VersionOverlay {
-  enabled: boolean;
-  position: OverlayPosition;
-  prefix: string;
-  show_update_hint: boolean;
-  update_hint: string;
-  font_size: number;
-  font_color: string;
-  box_color: string;
-  show_box: boolean;
-  margin: number;
-  offset_x: number;
-  offset_y: number;
-}
-
-export type CrtPreset = 'nvg_green' | 'amber_crt' | 'bw_ir';
-
-export interface CrtOverlay {
-  enabled: boolean;
-  preset: CrtPreset;
-  gain: number;
-  gamma: number;
-  scanlines: number;
-  vignette: number;
-  grain: number;
-  osd: boolean;
 }
 
 export type GiftAlertAnimation = 'fade' | 'slide_up' | 'scale';
@@ -301,8 +273,6 @@ export interface StreamerOverlays {
   clock: ClockOverlay;
   text: TextOverlay;
   logo: LogoOverlay;
-  version?: VersionOverlay;
-  crt?: CrtOverlay;
   gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }
@@ -624,7 +594,7 @@ export interface EarningsSnapshot {
 
 export interface ChatStatus {
   enabled: boolean;
-  engine: 'canvas' | 'drawtext' | null;
+  engine: 'canvas' | null;
   messages: number;
   last_message_at: string | null;
   api_configured: boolean;
@@ -1480,7 +1450,7 @@ export interface TelegramLoginStatus {
 export interface StreamerOverlaysInput {
   chat: {
     enabled: boolean;
-    engine: 'canvas' | 'drawtext';
+    engine: 'canvas';
     position: OverlayPosition;
     style: 'bubbles' | 'panel' | 'minimal';
     max_lines: number;
@@ -1500,8 +1470,6 @@ export interface StreamerOverlaysInput {
   clock: ClockOverlay;
   text: TextOverlay;
   logo: LogoOverlay;
-  version?: VersionOverlay;
-  crt?: CrtOverlay;
   gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }

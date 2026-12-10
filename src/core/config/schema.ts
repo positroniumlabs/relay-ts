@@ -26,7 +26,7 @@ const ColorSchema = z
 /** @deprecated Visual chat fields migrated to Ebenen Pro (`kind: 'chat'`, HUD layers). Connection settings remain active. */
 export const ChatOverlaySchema = z.object({
   enabled: z.boolean().default(false),
-  engine: z.enum(['canvas', 'drawtext']).default('canvas'),
+  engine: z.preprocess((val) => (val === 'drawtext' ? 'canvas' : val), z.enum(['canvas']).default('canvas')),
   position: PositionSchema.default('bottom-left'),
   style: z.enum(['bubbles', 'panel', 'minimal']).default('bubbles'),
   layout_mode: z.preprocess(
@@ -126,35 +126,6 @@ export const LogoOverlaySchema = z.object({
   margin: z.number().int().min(0).max(200).default(32),
   offset_x: z.number().int().min(-1920).max(1920).default(0),
   offset_y: z.number().int().min(-1080).max(1080).default(0),
-});
-
-/** @deprecated Migrated to Ebenen Pro (`legacy-version`, `kind: 'text'`). */
-export const VersionOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  position: PositionSchema.default('bottom-right'),
-  prefix: z.string().max(40).default('RELAY v'),
-  show_update_hint: z.boolean().default(false),
-  update_hint: z.string().max(60).default('Update verfügbar'),
-  font_size: z.number().int().min(8).max(72).default(16),
-  font_color: ColorSchema.default('white@0.75'),
-  box_color: ColorSchema.default('black@0.35'),
-  show_box: z.boolean().default(true),
-  margin: z.number().int().min(0).max(200).default(24),
-  offset_x: z.number().int().min(-1920).max(1920).default(0),
-  offset_y: z.number().int().min(-1080).max(1080).default(0),
-});
-
-export const CrtPresetSchema = z.enum(['nvg_green', 'amber_crt', 'bw_ir']);
-
-export const CrtOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  preset: CrtPresetSchema.default('nvg_green'),
-  gain: z.number().min(0.5).max(3).default(1.6),
-  gamma: z.number().min(0.4).max(1.5).default(0.7),
-  scanlines: z.number().min(0).max(1).default(0.35),
-  vignette: z.number().min(0).max(1).default(0.45),
-  grain: z.number().min(0).max(0.4).default(0.1),
-  osd: z.boolean().default(true),
 });
 
 /** @deprecated Migrated to Ebenen Pro (`legacy-gift-alerts`, `kind: 'gift_alerts'`). */
@@ -339,8 +310,6 @@ export const OverlaysSchema = z.object({
   clock: ClockOverlaySchema.optional(),
   text: TextOverlaySchema.optional(),
   logo: LogoOverlaySchema.optional(),
-  version: VersionOverlaySchema.optional(),
-  crt: CrtOverlaySchema.optional(),
   gift_alerts: GiftAlertOverlaySchema.optional(),
   layers: z.array(OverlayLayerSchema).max(40).optional(),
 });
@@ -350,8 +319,6 @@ export const OverlaysSettingsSchema = z.object({
   clock: ClockOverlaySchema.default(ClockOverlaySchema.parse({})),
   text: TextOverlaySchema.default(TextOverlaySchema.parse({})),
   logo: LogoOverlaySchema.default(LogoOverlaySchema.parse({})),
-  version: VersionOverlaySchema.default(VersionOverlaySchema.parse({})),
-  crt: CrtOverlaySchema.default(CrtOverlaySchema.parse({})),
   gift_alerts: GiftAlertOverlaySchema.default(GiftAlertOverlaySchema.parse({})),
   layers: z.array(OverlayLayerSchema).max(40).default([]),
 });

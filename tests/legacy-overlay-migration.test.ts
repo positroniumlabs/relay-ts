@@ -59,7 +59,7 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
     );
   });
 
-  it('migrates enabled clock, text, version, earnings and logo idempotently without duplicates', () => {
+  it('migrates enabled clock, text, earnings and logo idempotently without duplicates', () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.video.resolution = '1920x1080';
     settings.overlays.clock = {
@@ -84,13 +84,6 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
       position: 'bottom-left',
       font_size: 26,
       show_box: false,
-    };
-    settings.overlays.version = {
-      ...settings.overlays.version,
-      enabled: true,
-      prefix: 'v',
-      show_update_hint: true,
-      update_hint: 'Neu',
     };
     settings.overlays.logo = {
       ...settings.overlays.logo,
@@ -121,13 +114,11 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
       LEGACY_LAYER_IDS.clock,
       LEGACY_LAYER_IDS.text,
       LEGACY_LAYER_IDS.earnings,
-      LEGACY_LAYER_IDS.version,
       LEGACY_LAYER_IDS.logo,
     ]);
 
     expect(settings.overlays.clock.enabled).toBe(false);
     expect(settings.overlays.text.enabled).toBe(false);
-    expect(settings.overlays.version.enabled).toBe(false);
     expect(settings.overlays.logo.enabled).toBe(false);
     expect(settings.earnings.overlay_enabled).toBe(false);
 
@@ -151,9 +142,6 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
     expect(earningsLayer.text).toContain('{{queue_lines}}');
     expect(earningsLayer.goal_source).toBe('net');
     expect(earningsLayer.goal_target).toBe(300);
-
-    const versionLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.version)!;
-    expect(versionLayer.text).toBe('v{{version}} · Neu');
 
     const logoLayer = settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.logo)!;
     expect(logoLayer.kind).toBe('media');
@@ -231,7 +219,7 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
     const scenesFile = join(dir, 'scenes.json');
     const legacyOverlays = structuredClone(DEFAULT_SETTINGS.overlays);
     legacyOverlays.clock.enabled = true;
-    legacyOverlays.version.enabled = true;
+    legacyOverlays.logo.enabled = true;
 
     writeJsonFile(scenesFile, {
       active_scene_id: 'night',
@@ -249,10 +237,10 @@ describe('Phase 1 legacy overlay migration (#60)', () => {
     const store = new SceneStore(scenesFile);
     const scene = store.require('night');
     expect(scene.overlays.clock.enabled).toBe(false);
-    expect(scene.overlays.version.enabled).toBe(false);
+    expect(scene.overlays.logo.enabled).toBe(false);
     expect(scene.overlays.layers.map((l) => l.id)).toEqual([
       LEGACY_LAYER_IDS.clock,
-      LEGACY_LAYER_IDS.version,
+      LEGACY_LAYER_IDS.logo,
     ]);
 
     const reloaded = new SceneStore(scenesFile);

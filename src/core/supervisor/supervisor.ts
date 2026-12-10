@@ -724,7 +724,6 @@ export class Supervisor {
     this.overlayRuntime.stopEngine();
     this.buffer.reset();
     this.compositor.reset();
-    this.overlays.clear();
     this.overlayRuntime.resetMessages();
     this.activeStreamer = null;
     this.media.clearPausedState();

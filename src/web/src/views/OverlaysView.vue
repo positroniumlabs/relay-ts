@@ -26,9 +26,7 @@ import { useToast } from '@/src/composables/useToast';
 import {
   buildQuickPresetTemplate,
   clone,
-  defaultCrt,
   defaultGiftAlerts,
-  defaultVersion,
   makeLayerDefaults,
   normalizeOverlays,
   type QuickPresetKind,
@@ -314,12 +312,10 @@ async function refreshLayerStats(): Promise<void> {
   }
 }
 
-function toggleCoreModule(module: 'video' | 'crt'): void {
+function toggleCoreModule(module: 'video'): void {
   if (!draft.value) return;
   if (module === 'video' && settings.value?.video.layout) {
     settings.value.video.layout.enabled = !settings.value.video.layout.enabled;
-  } else if (module === 'crt' && draft.value.crt) {
-    draft.value.crt.enabled = !draft.value.crt.enabled;
   }
   pushHistory();
   schedulePreview(true);
@@ -340,7 +336,6 @@ let previewController: AbortController | null = null;
 let previewObjectUrl = '';
 
 const chatStatus = computed(() => store.status?.chat ?? null);
-const crtOverlay = computed(() => draft.value?.crt ?? null);
 const earnings = computed(() => settings.value?.earnings ?? null);
 const videoLayout = computed<VideoLayout | null>(() => settings.value?.video.layout ?? null);
 const resolution = computed(() => settings.value?.video.resolution ?? '720x1280');
@@ -551,8 +546,6 @@ function overlaysInput(): StreamerOverlaysInput {
     clock: clone(current.clock),
     text: clone(current.text),
     logo: clone(current.logo),
-    version: clone(current.version ?? defaultVersion(settings.value)),
-    crt: clone(current.crt ?? defaultCrt(settings.value)),
     gift_alerts: clone(current.gift_alerts ?? defaultGiftAlerts(settings.value)),
     layers: clone(current.layers ?? []),
   };
@@ -1083,7 +1076,7 @@ onBeforeUnmount(() => {
             {{ section.label }}
             <span
               v-if="
-                (section.id === 'video' && (videoLayout?.enabled || crtOverlay?.enabled)) ||
+                (section.id === 'video' && videoLayout?.enabled) ||
                 (section.id === 'layers' && (draft.layers ?? []).some((l) => l.enabled))
               "
               class="studio-tab-dot"
@@ -1123,7 +1116,6 @@ onBeforeUnmount(() => {
         <StudioVideoTab
           v-else-if="activeSection === 'video' && videoLayout"
           :video-layout="videoLayout"
-          :crt="crtOverlay"
           :preview-aspect="previewAspect"
           :preview-aspects="PREVIEW_ASPECTS"
           :panel-id="studioPanelId('video')"

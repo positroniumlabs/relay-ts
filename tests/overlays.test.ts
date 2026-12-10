@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   escapeDrawtext,
-  chatFilter,
   clockFilter,
   earningsFilter,
   positionExpressions,
   remainingTimeFilter,
   textFilter,
-  wrapChatLine,
 } from '../src/core/overlays/drawtext.js';
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
 import { extractMessages } from '../src/core/overlays/chat-service.js';
@@ -61,7 +59,7 @@ describe('drawtext overlays', () => {
     expect(clockFilter(movedSettings, font)).toContain('x=w-tw-32+50:y=32+20');
   });
 
-  it('builds clock, text and chat filters', () => {
+  it('builds clock and text filters', () => {
     const clock = clockFilter(settings, font);
     expect(clock).toContain('localtime');
     expect(clock).toMatch(/%H\\{3}:%M\\{3}:%S/);
@@ -69,9 +67,6 @@ describe('drawtext overlays', () => {
     expect(text).toContain("textfile='/tmp/text.txt'");
     expect(text).toContain('reload=1');
     expect(text).toContain('w-mod(t*120\\,w+tw)');
-    const chat = chatFilter(settings, font, '/tmp/chat.txt');
-    expect(chat).toContain('line_spacing=6');
-    expect(chat).toContain("textfile='/tmp/chat.txt'");
   });
 
   it('applies earnings overlay position, offsets, colors and box toggle', () => {
@@ -117,14 +112,6 @@ describe('drawtext overlays', () => {
     expect(sought).toContain('100.000');
 
     expect(remainingTimeFilter(DEFAULT_SETTINGS, font, 0)).toBeNull();
-  });
-
-  it('wraps long chat lines and hard-breaks long tokens', () => {
-    expect(wrapChatLine('Hallo Welt', 20)).toEqual(['Hallo Welt']);
-    const wrapped = wrapChatLine('Hallo Welt wie geht es dir heute so', 15);
-    expect(wrapped.every((line) => line.length <= 15)).toBe(true);
-    const longToken = 'x'.repeat(40);
-    expect(wrapChatLine(longToken, 10).join('')).toHaveLength(40);
   });
 });
 

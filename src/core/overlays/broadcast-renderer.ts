@@ -1,6 +1,5 @@
 import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Settings } from '../config/schema.js';
-import { VERSION } from '../../version.js';
 import type { ChatMessage } from './chat-service.js';
 import {
   formatClockText,
@@ -12,7 +11,7 @@ import {
   rgba,
   roundedRect,
 } from './canvas-utils.js';
-import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
+import type { OverlayPosition } from './drawtext.js';
 import type { ChatEarningsCard, ChatQueueInput, ChatStreamerInfo } from './chat-engine.js';
 import { buildQueueWindow } from './chat-engine.js';
 
@@ -624,7 +623,7 @@ export function renderBroadcastOverlay(
     }
   }
 
-  // 5. Unified Clock, Text, Version & Standalone Earnings overlays (no drawtext needed)
+  // 5. Unified Clock, Text & Standalone Earnings overlays (no drawtext needed)
   const overlays = settings.overlays;
   if (overlays.clock.enabled) {
     drawPositionedOverlayText(ctx, formatClockText(overlays.clock.format), {
@@ -658,26 +657,6 @@ export function renderBroadcastOverlay(
       font,
       textShadow,
     });
-  }
-
-  if (overlays.version.enabled) {
-    const versionLabel = formatVersionOverlayText(overlays.version, VERSION);
-    if (versionLabel) {
-      drawPositionedOverlayText(ctx, versionLabel, {
-        width,
-        height,
-        position: overlays.version.position,
-        fontSize: overlays.version.font_size,
-        fontColor: overlays.version.font_color,
-        showBox: isGlass && overlays.version.show_box,
-        opacity,
-        margin: overlays.version.margin,
-        offsetX: overlays.version.offset_x,
-        offsetY: overlays.version.offset_y,
-        font,
-        textShadow,
-      });
-    }
   }
 
   if (settings.earnings.overlay_enabled && earningsText.trim()) {

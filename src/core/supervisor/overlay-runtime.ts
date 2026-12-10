@@ -441,7 +441,6 @@ export class OverlayRuntime {
     if (resetLastMessageAt) this.lastMessageAt = null;
     this.chatEngine?.setMessages([]);
     this.chatEngine?.setChatMetrics(this.buildChatMetrics());
-    if (updateOverlayText) this.overlays.updateChat([]);
   }
 
   startChat(streamer: StreamerConfig, options: { preserveMessages?: boolean } = {}): void {
@@ -460,7 +459,6 @@ export class OverlayRuntime {
       this.lastMessageAt = null;
       this.chatEngine?.setMessages([]);
       this.chatEngine?.setChatMetrics(this.buildChatMetrics());
-      this.overlays.updateChat([]);
     }
     this.chat = new ChatService({
       streamer,
@@ -475,9 +473,6 @@ export class OverlayRuntime {
         if (messages.length > 0) this.lastMessageAt = new Date();
         this.chatEngine?.setMessages(messages);
         this.chatEngine?.setChatMetrics(this.buildChatMetrics());
-        this.overlays.updateChat(
-          messages.map((message) => `${message.displayName || message.username}: ${message.text}`),
-        );
       },
       onViewerUpdate: (viewers) => {
         this.earnings.updateLiveRoomStats({ viewers, isLive: true });
@@ -516,9 +511,6 @@ export class OverlayRuntime {
     this.analytics.record(messages);
     this.lastMessageAt = new Date();
     this.chatEngine?.setChatMetrics(this.buildChatMetrics());
-    this.overlays.updateChat(
-      messages.map((message) => `${message.displayName || message.username}: ${message.text}`),
-    );
     return messages;
   }
 

@@ -13,7 +13,7 @@ import type {
 import type { Section } from '@/src/overlay-studio';
 
 interface CoreModuleRow {
-  id: 'video' | 'crt';
+  id: 'video';
   section: Section;
   label: string;
   tag: string;
@@ -71,11 +71,11 @@ const emit = defineEmits<{
   (e: 'selectSection', section: Section): void;
   (e: 'selectLayer', id: string, multi: boolean): void;
   (e: 'addKind', kind: OverlayLayerKind): void;
-  (e: 'addQuickPreset', preset: 'clock' | 'logo' | 'earnings' | 'version'): void;
+  (e: 'addQuickPreset', preset: 'clock' | 'logo' | 'earnings'): void;
   (e: 'duplicate', id: string): void;
   (e: 'remove', id: string): void;
   (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
-  (e: 'toggleCoreModule', module: 'video' | 'crt'): void;
+  (e: 'toggleCoreModule', module: 'video'): void;
 }>();
 
 const orderedProLayers = computed(() =>
@@ -90,14 +90,6 @@ const coreModules = computed<CoreModuleRow[]>(() => [
     tag: props.videoLayout?.enabled ? `${props.videoLayout.scale}%` : 'Vollbild',
     enabled: Boolean(props.videoLayout?.enabled),
     canToggle: Boolean(props.videoLayout),
-  },
-  {
-    id: 'crt',
-    section: 'video',
-    label: 'CRT Nachtsicht',
-    tag: props.draft.crt?.preset ?? 'nvg_green',
-    enabled: Boolean(props.draft.crt?.enabled),
-    canToggle: Boolean(props.draft.crt),
   },
 ]);
 
@@ -167,9 +159,6 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'earnings'); $emit('selectSection', 'layers')">
           + Einnahmen
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'version'); $emit('selectSection', 'layers')">
-          + Version
         </button>
       </div>
     </div>

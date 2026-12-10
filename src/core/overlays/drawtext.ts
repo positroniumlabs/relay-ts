@@ -105,28 +105,6 @@ export function textFilter(
   );
 }
 
-export function chatFilter(
-  settings: Settings,
-  fontFile: string,
-  chatFile: string,
-): string | null {
-  const config = settings.overlays.chat;
-  if (!config.enabled) return null;
-  const { x, y } = positionExpressions(
-    config.position,
-    32,
-    config.offset_x,
-    config.offset_y,
-  );
-  return (
-    `drawtext=fontfile='${escapePath(fontFile)}':` +
-    `textfile='${escapePath(chatFile)}':reload=1:expansion=none:` +
-    `fontsize=${config.font_size}:fontcolor=${config.font_color}:` +
-    `box=1:boxcolor=${config.box_color}:boxborderw=12:line_spacing=6:` +
-    `x=${x}:y=${y}`
-  );
-}
-
 export function earningsFilter(
   settings: Settings,
   fontFile: string,
@@ -146,39 +124,6 @@ export function earningsFilter(
     `fontsize=${config.overlay_font_size}:fontcolor=${config.overlay_font_color}:` +
     `box=${config.overlay_show_box ? 1 : 0}:boxcolor=${config.overlay_box_color}:boxborderw=10:` +
     `line_spacing=6:x=${x}:y=${y}`
-  );
-}
-
-export function formatVersionOverlayText(
-  config: Settings['overlays']['version'],
-  version: string,
-): string {
-  const base = `${config.prefix}${version}`;
-  if (config.show_update_hint && config.update_hint.trim()) {
-    return `${base} · ${config.update_hint.trim()}`;
-  }
-  return base;
-}
-
-export function versionFilter(
-  settings: Settings,
-  fontFile: string,
-  versionFile: string,
-): string | null {
-  const config = settings.overlays.version;
-  if (!config?.enabled) return null;
-  const { x, y } = positionExpressions(
-    config.position,
-    config.margin,
-    config.offset_x,
-    config.offset_y,
-  );
-  return (
-    `drawtext=fontfile='${escapePath(fontFile)}':` +
-    `textfile='${escapePath(versionFile)}':reload=1:expansion=none:` +
-    `fontsize=${config.font_size}:fontcolor=${config.font_color}:` +
-    `box=${config.show_box ? 1 : 0}:boxcolor=${config.box_color}:boxborderw=8:` +
-    `x=${x}:y=${y}`
   );
 }
 
@@ -214,33 +159,4 @@ export function remainingTimeFilter(
     `box=1:boxcolor=black@0.45:boxborderw=10:` +
     `x=w-tw-24:y=h-th-24`
   );
-}
-
-export function wrapChatLine(line: string, maxChars: number): string[] {
-  const clean = line.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (clean.length <= maxChars) return [clean];
-  const words = clean.split(' ');
-  const result: string[] = [];
-  let current = '';
-  for (const word of words) {
-    if (!current) {
-      if (word.length <= maxChars) {
-        current = word;
-      } else {
-        // Hard-break extremely long tokens (URLs, emoji spam).
-        for (let index = 0; index < word.length; index += maxChars) {
-          result.push(word.slice(index, index + maxChars));
-        }
-      }
-      continue;
-    }
-    if (`${current} ${word}`.length <= maxChars) {
-      current = `${current} ${word}`;
-    } else {
-      result.push(current);
-      current = word.length > maxChars ? word.slice(0, maxChars) : word;
-    }
-  }
-  if (current) result.push(current);
-  return result;
 }

@@ -90,7 +90,7 @@ export function rescaleSettingsForResolution(
     c.earnings_hud_offset_x = scaleInt(c.earnings_hud_offset_x, scaleX, -1920, 1920);
     c.earnings_hud_offset_y = scaleInt(c.earnings_hud_offset_y, scaleY, -1080, 1080);
 
-    for (const boxed of [next.overlays.clock, next.overlays.text, next.overlays.version]) {
+    for (const boxed of [next.overlays.clock, next.overlays.text]) {
       boxed.font_size = scaleInt(boxed.font_size, fontScale, 8, 72);
       boxed.margin = scaleInt(boxed.margin, fontScale, 0, 200);
       boxed.offset_x = scaleInt(boxed.offset_x, scaleX, -1920, 1920);

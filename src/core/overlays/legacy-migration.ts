@@ -301,51 +301,6 @@ export function migrateLegacyOverlaysToLayers(
     changed = true;
   }
 
-  if (overlays.version?.enabled) {
-    if (!existingIds.has(LEGACY_LAYER_IDS.version)) {
-      const v = overlays.version;
-      const hint = v.show_update_hint && v.update_hint.trim() ? ` · ${v.update_hint.trim()}` : '';
-      const text = `${v.prefix}{{version}}${hint}`;
-      const boxW = Math.min(resW - 32, Math.max(140, Math.round(v.font_size * 11)));
-      const boxH = Math.max(24, Math.round(v.font_size * 1.7 + 12));
-      const bounds = computeAnchoredBoxPercent({
-        resW,
-        resH,
-        position: v.position,
-        margin: v.margin,
-        offsetX: v.offset_x,
-        offsetY: v.offset_y,
-        boxW,
-        boxH,
-      });
-      const layer = OverlayLayerSchema.parse({
-        id: LEGACY_LAYER_IDS.version,
-        name: 'Version',
-        kind: 'text',
-        enabled: true,
-        z_index: 35,
-        ...bounds,
-        text,
-        subtext: '',
-        style: {
-          font_size: clamp(v.font_size, 8, 160),
-          text_color: v.font_color,
-          bg_color: v.show_box ? v.box_color : 'rgba(0,0,0,0)',
-          border_color: 'rgba(0,0,0,0)',
-          border_width: 0,
-          border_radius: 6,
-          padding: 6,
-          align: v.position.endsWith('right') ? 'right' : 'left',
-        },
-        animation: { enter: 'none', enter_ms: 0, loop: 'none' },
-      });
-      addLayerIfSlotFree(layers, layer, migratedIds);
-      existingIds.add(layer.id);
-    }
-    overlays.version.enabled = false;
-    changed = true;
-  }
-
   if (overlays.logo?.enabled) {
     if (!existingIds.has(LEGACY_LAYER_IDS.logo)) {
       const l = overlays.logo;

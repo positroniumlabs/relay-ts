@@ -6,7 +6,7 @@ import type {
 } from '@/src/api/types';
 import { migrateDraftLegacyOverlays } from '@/src/utils/legacy-overlay-migration';
 
-export type QuickPresetKind = 'clock' | 'logo' | 'earnings' | 'version';
+export type QuickPresetKind = 'clock' | 'logo' | 'earnings';
 
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -255,50 +255,25 @@ export function buildQuickPresetTemplate(preset: QuickPresetKind): Omit<OverlayL
       },
     };
   }
-  if (preset === 'earnings') {
-    const base = makeLayerDefaults('text');
-    return {
-      ...base,
-      name: 'Einnahmen-Text',
-      x: 4,
-      y: 4,
-      width: 34,
-      height: 11,
-      text: '{{net}} € · {{coins}} Coins',
-      subtext: '{{earnings_period}} · {{viewers}} Zuschauer',
-      goal_source: 'net',
-      goal_target: 250,
-      goal_unit: '€',
-      style: {
-        ...base.style,
-        font_size: 22,
-        subtext_size: 14,
-        padding: 10,
-      },
-    };
-  }
   const base = makeLayerDefaults('text');
   return {
     ...base,
-    name: 'Version',
-    x: 80,
-    y: 92,
-    width: 17,
-    height: 5,
-    text: 'RELAY v{{version}}',
-    subtext: '',
+    name: 'Einnahmen-Text',
+    x: 4,
+    y: 4,
+    width: 34,
+    height: 11,
+    text: '{{net}} € · {{coins}} Coins',
+    subtext: '{{earnings_period}} · {{viewers}} Zuschauer',
+    goal_source: 'net',
+    goal_target: 250,
+    goal_unit: '€',
     style: {
       ...base.style,
-      bg_color: 'rgba(0,0,0,0.4)',
-      border_color: 'rgba(0,0,0,0)',
-      border_width: 0,
-      border_radius: 6,
-      text_color: 'rgba(255,255,255,0.75)',
-      font_size: 16,
-      align: 'right',
-      padding: 6,
+      font_size: 22,
+      subtext_size: 14,
+      padding: 10,
     },
-    animation: { enter: 'none', enter_ms: 0, loop: 'none' },
   };
 }
 
@@ -312,40 +287,6 @@ export function defaultLogo(settings: Settings | null): StreamerOverlays['logo']
       margin: 32,
       offset_x: 0,
       offset_y: 0,
-    }
-  );
-}
-
-export function defaultVersion(settings: Settings | null): NonNullable<StreamerOverlays['version']> {
-  return (
-    settings?.overlays.version ?? {
-      enabled: false,
-      position: 'bottom-right',
-      prefix: 'RELAY v',
-      show_update_hint: false,
-      update_hint: 'Update verfügbar',
-      font_size: 16,
-      font_color: 'white@0.75',
-      box_color: 'black@0.35',
-      show_box: true,
-      margin: 24,
-      offset_x: 0,
-      offset_y: 0,
-    }
-  );
-}
-
-export function defaultCrt(settings: Settings | null): NonNullable<StreamerOverlays['crt']> {
-  return (
-    settings?.overlays.crt ?? {
-      enabled: false,
-      preset: 'nvg_green',
-      gain: 1.6,
-      gamma: 0.7,
-      scanlines: 0.35,
-      vignette: 0.45,
-      grain: 0.1,
-      osd: true,
     }
   );
 }
@@ -385,11 +326,9 @@ export function normalizeOverlays(
 ): StreamerOverlays {
   const result = clone(value);
   result.logo ??= clone(defaultLogo(settings));
-  result.version ??= clone(defaultVersion(settings));
-  result.crt ??= clone(defaultCrt(settings));
   result.gift_alerts ??= clone(defaultGiftAlerts(settings));
   result.layers ??= [];
-  for (const key of ['chat', 'clock', 'text', 'logo', 'version'] as const) {
+  for (const key of ['chat', 'clock', 'text', 'logo'] as const) {
     result[key]!.offset_x ??= 0;
     result[key]!.offset_y ??= 0;
   }

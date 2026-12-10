@@ -215,36 +215,23 @@ describe('Batch 2: Performance, Tech-Debt & Ops (#54, #57, #60, #61)', () => {
       rmSync(dataDir, { recursive: true, force: true });
     });
 
-    it('OverlayManager skips writing chat.txt in canvas engine mode', () => {
+    it('OverlayManager never creates chat.txt and ChatOverlaySchema coerces drawtext to canvas', async () => {
+      const { ChatOverlaySchema } = await import('../src/core/config/schema.js');
       const dir = mkdtempSync(join(tmpdir(), 'relay-overlay-chat-'));
       const fontPath = join(dir, 'font.ttf');
       writeFileSync(fontPath, 'fake-font');
       const chatFile = join(dir, 'active', 'chat.txt');
       const settings = structuredClone(DEFAULT_SETTINGS);
 
-      // 1. Canvas mode: chat.txt must NOT be written/updated on updateChat
+      expect(ChatOverlaySchema.parse({ engine: 'drawtext' }).engine).toBe('canvas');
       settings.overlays.chat.enabled = true;
       settings.overlays.chat.engine = 'canvas';
-      const managerCanvas = new OverlayManager(
+      const manager = new OverlayManager(
         { media: { overlayFont: fontPath } as any, overlaysDir: dir, logger: silentLogger },
         settings,
       );
-      managerCanvas.prepare();
-      // Clear the file to test updateChat behavior
-      if (existsSync(chatFile)) writeFileSync(chatFile, '');
-      managerCanvas.updateChat(['User: Hello from canvas']);
-      expect(readFileSync(chatFile, 'utf8')).toBe('');
-
-      // 2. Drawtext mode: chat.txt MUST be written on updateChat
-      settings.overlays.chat.engine = 'drawtext';
-      const managerDrawtext = new OverlayManager(
-        { media: { overlayFont: fontPath } as any, overlaysDir: dir, logger: silentLogger },
-        settings,
-      );
-      managerDrawtext.prepare();
-      managerDrawtext.updateChat(['User: Hello from drawtext']);
-      expect(existsSync(chatFile)).toBe(true);
-      expect(readFileSync(chatFile, 'utf8')).toContain('User: Hello from drawtext');
+      manager.prepare();
+      expect(existsSync(chatFile)).toBe(false);
 
       rmSync(dir, { recursive: true, force: true });
     });

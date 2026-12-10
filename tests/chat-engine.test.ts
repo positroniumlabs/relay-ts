@@ -273,7 +273,7 @@ describe('Canvas chat overlay', () => {
     );
   });
 
-  it('unifies clock, text, version and earnings into broadcast canvas and skips drawtext filters', async () => {
+  it('unifies clock, text and earnings into broadcast canvas and skips drawtext filters', async () => {
     const { OverlayManager } = await import('../src/core/overlays/overlay-manager.js');
     const unifiedSettings = {
       ...settings,
@@ -289,7 +289,6 @@ describe('Canvas chat overlay', () => {
         },
         clock: { ...settings.overlays.clock, enabled: true },
         text: { ...settings.overlays.text, enabled: true, text: 'Live aus dem Studio' },
-        version: { ...settings.overlays.version, enabled: true },
       },
     };
 

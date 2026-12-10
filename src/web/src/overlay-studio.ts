@@ -6,7 +6,7 @@ export type PreviewAspect = '9:16' | '16:9' | '1:1';
 
 export const SECTIONS: { id: Section; label: string }[] = [
   { id: 'layers', label: 'Ebenen Pro' },
-  { id: 'video', label: 'Video & CRT' },
+  { id: 'video', label: 'Video-Layout' },
 ];
 
 export const PREVIEW_ASPECTS: { value: PreviewAspect; label: string }[] = [

@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
-import { VERSION } from '../../version.js';
 import type { Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { StreamState } from '../events.js';
@@ -25,7 +24,6 @@ import {
   rgba,
 } from './canvas-utils.js';
 import { drawBoxedText } from './studio-preview.js';
-import { createCrtCache, drawCrtOverlay, type CrtRenderCache } from './crt-renderer.js';
 import {
   decodeOverlayMediaFrames,
   type DecodedOverlayAnimation,
@@ -146,7 +144,6 @@ export class UnifiedOverlayEngine {
   private readonly giftAlerts = new GiftAlertQueue();
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
-  private crtCache?: CrtRenderCache;
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
@@ -241,7 +238,6 @@ export class UnifiedOverlayEngine {
       this.canvas = createCanvas(this.width, this.height);
       this.ctx = this.canvas.getContext('2d');
       this.cachedFrame = undefined;
-      this.crtCache = undefined;
       this.lastTrackedVideoRectKey = '';
       this.layerRenderer.clear();
     }
@@ -813,7 +809,6 @@ export class UnifiedOverlayEngine {
     pinnedEntries: OverlayMediaEntry[],
     layerCtx: LayerRenderContext,
   ): boolean {
-    if (this.overlays.crt?.enabled && this.overlays.crt.grain > 0) return true;
     if (this.activeTrigger) return true;
     if (this.giftAlerts.isActive()) return true;
     if (pinnedEntries.some((entry) => entry.animated)) return true;
@@ -858,7 +853,6 @@ export class UnifiedOverlayEngine {
 
     const timeSensitiveVisible =
       this.overlays.clock.enabled ||
-      this.overlays.crt?.enabled ||
       this.mediaCountdownEndMs !== null ||
       (this.overlays.chat.enabled && this.overlays.chat.layout_mode !== 'standard') ||
       this.layerRenderer.hasTimeSensitiveLayer(layers, layerCtx);
@@ -878,16 +872,6 @@ export class UnifiedOverlayEngine {
     const renderStartedAt = performance.now();
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-
-    // Z0: CRT scanlines, vignette, grain & NVG OSD over video feed
-    const crt = this.overlays.crt;
-    if (crt?.enabled) {
-      const cacheKey = `${this.width}x${this.height}:${crt.scanlines}:${crt.vignette}:${crt.grain}`;
-      if (!this.crtCache || this.crtCache.key !== cacheKey) {
-        this.crtCache = createCrtCache(this.width, this.height, crt);
-      }
-      drawCrtOverlay(ctx, this.width, this.height, crt, { nowMs, cache: this.crtCache });
-    }
 
     // Z1: Pinned media overlays (underneath UI panels or ordered by z_index)
     for (const entry of pinnedEntries) {
@@ -972,24 +956,7 @@ export class UnifiedOverlayEngine {
       });
     }
 
-    // Z4: Version badge & local media remaining-time countdown
-    const version = this.overlays.version;
-    if (version?.enabled) {
-      const hint = version.show_update_hint && version.update_hint ? ` · ${version.update_hint}` : '';
-      drawBoxedText(ctx, `${version.prefix}${VERSION}${hint}`, version.position, {
-        width: this.width,
-        height: this.height,
-        fontSize: version.font_size,
-        fontColor: version.font_color,
-        boxColor: version.box_color,
-        showBox: version.show_box,
-        margin: version.margin,
-        alignTop: version.position.startsWith('top'),
-        offsetX: version.offset_x,
-        offsetY: version.offset_y,
-      });
-    }
-
+    // Z4: Local media remaining-time countdown
     if (this.mediaCountdownEndMs !== null) {
       const remaining = Math.max(0, (this.mediaCountdownEndMs - nowMs) / 1000);
       drawBoxedText(ctx, formatCountdown(remaining), 'bottom-right', {

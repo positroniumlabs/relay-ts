@@ -1,6 +1,5 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
-import { VERSION } from '../../version.js';
 import type { Settings } from '../config/schema.js';
 import {
   ChatOverlayEngine,
@@ -12,8 +11,7 @@ import {
 } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
 import { formatClockText, isBroadcastCanvasMode, rgba } from './canvas-utils.js';
-import { drawCrtOverlay } from './crt-renderer.js';
-import { formatVersionOverlayText, type OverlayPosition } from './drawtext.js';
+import type { OverlayPosition } from './drawtext.js';
 import { createSampleGiftAlert, drawGiftAlertCard } from './gift-alert-renderer.js';
 import {
   computeAspectVideoRect,
@@ -191,9 +189,6 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
   const ctx = canvas.getContext('2d');
   drawBackground(ctx, width, height);
   drawVideoArea(ctx, width, height, settings.video.layout, options.videoAspect ?? '9:16');
-  if (overlays.crt?.enabled) {
-    drawCrtOverlay(ctx, width, height, overlays.crt, { previewTint: true });
-  }
 
   const unifiedCanvas = isBroadcastCanvasMode(settings);
   const clock = overlays.clock;
@@ -293,27 +288,6 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         alignTop: settings.earnings.overlay_position.startsWith('top'),
         offsetX: settings.earnings.overlay_offset_x,
         offsetY: settings.earnings.overlay_offset_y,
-      },
-    );
-  }
-
-  const version = overlays.version;
-  if (!unifiedCanvas && version?.enabled) {
-    drawBoxedText(
-      ctx,
-      formatVersionOverlayText(version, VERSION),
-      version.position,
-      {
-        width,
-        height,
-        fontSize: version.font_size,
-        fontColor: version.font_color,
-        boxColor: version.box_color,
-        showBox: version.show_box,
-        margin: version.margin,
-        alignTop: version.position.startsWith('top'),
-        offsetX: version.offset_x,
-        offsetY: version.offset_y,
       },
     );
   }

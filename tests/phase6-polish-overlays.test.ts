@@ -2,8 +2,6 @@ import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { SettingsSchema } from '../src/core/config/schema.js';
 import { ChatOverlayEngine } from '../src/core/overlays/chat-engine.js';
-import { formatVersionOverlayText, versionFilter } from '../src/core/overlays/drawtext.js';
-import { renderStudioPreview } from '../src/core/overlays/studio-preview.js';
 import { resolveTheme } from '../src/web/src/utils/theme.js';
 
 const logger = pino({ level: 'silent' });
@@ -14,36 +12,6 @@ describe('Theme auto mode (#27)', () => {
     expect(resolveTheme('auto', false)).toBe('dark');
     expect(resolveTheme('dark', true)).toBe('dark');
     expect(resolveTheme('light', false)).toBe('light');
-  });
-});
-
-describe('Version overlay (#41)', () => {
-  it('formats version text with optional update hint and builds drawtext filter', () => {
-    const settings = SettingsSchema.parse({
-      overlays: {
-        version: {
-          enabled: true,
-          prefix: 'RELAY v',
-          show_update_hint: true,
-          update_hint: 'Neu: 0.19.0',
-        },
-      },
-    });
-    expect(formatVersionOverlayText(settings.overlays.version, '0.18.0')).toBe(
-      'RELAY v0.18.0 · Neu: 0.19.0',
-    );
-    const filter = versionFilter(settings, '/usr/share/fonts/dejavu/DejaVuSans.ttf', '/tmp/version.txt');
-    expect(filter).toContain('drawtext=');
-    expect(filter).toContain('version.txt');
-
-    const png = renderStudioPreview({
-      settings,
-      overlays: settings.overlays,
-      logger,
-      sample: true,
-      maxDimension: 360,
-    });
-    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });
 });
 

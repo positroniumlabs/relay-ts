@@ -236,9 +236,6 @@ export async function applySupervisorSettings(
     }
   }
 
-  if (diff.overlaysChanged) {
-    host.compositor?.setNightVision(next.overlays.crt);
-  }
   if (diff.videoLayoutChanged) {
     host.compositor?.setVideoLayout(next.video.layout);
   }

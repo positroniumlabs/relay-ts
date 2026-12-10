@@ -296,45 +296,6 @@ export function migrateDraftLegacyOverlays(
     changed = true;
   }
 
-  if (overlays.version?.enabled) {
-    if (!existing.has('legacy-version') && overlays.layers.length < 40) {
-      const v = overlays.version;
-      const hint = v.show_update_hint && v.update_hint.trim() ? ` · ${v.update_hint.trim()}` : '';
-      const boxW = Math.min(resW - 32, Math.max(140, Math.round(v.font_size * 11)));
-      const boxH = Math.max(24, Math.round(v.font_size * 1.7 + 12));
-      const bounds = anchoredPercent(resW, resH, v.position, v.margin, v.offset_x, v.offset_y, boxW, boxH);
-      overlays.layers.push(
-        makeBaseLayer({
-          id: 'legacy-version',
-          name: 'Version',
-          z_index: 35,
-          ...bounds,
-          text: `${v.prefix}{{version}}${hint}`,
-          style: {
-            bg_color: v.show_box ? v.box_color : 'rgba(0,0,0,0)',
-            bg_gradient_end: '',
-            border_color: 'rgba(0,0,0,0)',
-            border_width: 0,
-            border_radius: 6,
-            glow_color: '',
-            text_color: v.font_color,
-            subtext_color: 'rgba(226,232,240,0.78)',
-            accent_color: '#3b82f6',
-            track_color: 'rgba(255,255,255,0.14)',
-            font_size: clamp(v.font_size, 8, 160),
-            subtext_size: 16,
-            font_weight: 'bold',
-            align: v.position.endsWith('right') ? 'right' : 'left',
-            padding: 6,
-          },
-        }),
-      );
-      existing.add('legacy-version');
-    }
-    overlays.version.enabled = false;
-    changed = true;
-  }
-
   if (overlays.logo?.enabled) {
     if (!existing.has('legacy-logo') && overlays.layers.length < 40) {
       const l = overlays.logo;
