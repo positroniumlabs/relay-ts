@@ -1,19 +1,18 @@
-<script setup lang="ts">
-export interface ViewSubTabItem {
-  id: string;
+<script setup lang="ts" generic="T extends string = string">
+export interface ViewSubTabItem<K extends string = string> {
+  id: K;
   label: string;
   badge?: string | number;
   dirty?: boolean;
 }
 
 const props = defineProps<{
-  tabs: readonly ViewSubTabItem[];
-  modelValue: string;
-  ariaLabel: string;
+  tabs: readonly ViewSubTabItem<T>[];
+  modelValue: T;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:modelValue', id: string): void;
+  (e: 'update:modelValue', id: T): void;
 }>();
 
 function onKeydown(event: KeyboardEvent): void {
@@ -35,7 +34,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="logs-mode-tabs" role="tablist" :aria-label="ariaLabel" @keydown="onKeydown">
+  <div class="logs-mode-tabs" role="tablist" @keydown="onKeydown">
     <button
       v-for="tab in tabs"
       :key="tab.id"

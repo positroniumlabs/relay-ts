@@ -3,7 +3,7 @@ import type {
   BroadcastTemplateSettings,
   OnlineSettings,
   Streamer,
-  YouTubeAutomation,
+  YouTubeStatus,
 } from '@/src/api/types';
 import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import BroadcastTemplateBuilder from '@/src/components/BroadcastTemplateBuilder.vue';
@@ -27,7 +27,7 @@ export interface YouTubeAutomationPatch {
 
 defineProps<{
   connected: boolean;
-  automation: YouTubeAutomation;
+  automation: YouTubeStatus['automation'];
   onlineSettings: OnlineSettings | null;
   preferredAutoMode: 'off' | 'idle_only' | 'takeover';
   preemptHigherPriority: boolean;
