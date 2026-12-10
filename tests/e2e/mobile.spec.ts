@@ -10,12 +10,14 @@ test.describe('mobile layout and navigation', () => {
     const pages = [
       { path: '/#/', heading: 'Dashboard' },
       { path: '/#/streamers', heading: 'Streamer' },
-      { path: '/#/playlists', heading: 'Playlists' },
+      { path: '/#/media', heading: 'Mediathek' },
+      { path: '/#/playlists', heading: 'Mediathek' },
       { path: '/#/overlays', heading: 'Overlay-Studio' },
-      { path: '/#/output', heading: 'Ausgabe' },
+      { path: '/#/screens', heading: 'Screens & Audio' },
+      { path: '/#/output', heading: 'Ausgabe & Recording' },
       { path: '/#/settings', heading: 'Einstellungen' },
-      { path: '/#/logs', heading: 'Logs' },
-      { path: '/#/diagnostics', heading: 'Diagnose' },
+      { path: '/#/logs', heading: 'Logs & Diagnose' },
+      { path: '/#/diagnostics', heading: 'Logs & Diagnose' },
     ];
     for (const item of pages) {
       // Wait for the data-driven cards (diagnostics, logs) before measuring, so
@@ -44,51 +46,51 @@ test.describe('mobile layout and navigation', () => {
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
     const links = nav.getByRole('link');
     await expect(links).toHaveCount(4);
-    for (const label of ['Live', 'Inhalte', 'Studio', 'System']) {
+    for (const label of ['Regie', 'Programm', 'Studio', 'System']) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
-    await expect(nav.getByRole('link', { name: 'Live', exact: true })).toHaveAttribute(
+    await expect(nav.getByRole('link', { name: 'Regie', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
     // Labels stay readable on small screens instead of icons only.
-    await expect(nav.getByText('Inhalte')).toBeVisible();
+    await expect(nav.getByText('Programm')).toBeVisible();
     await expectNoHorizontalOverflow(page, 'bottom navigation');
   });
 
   test('section tabs switch pages inside a section', async ({ page }) => {
     await page.goto('/#/streamers');
-    const tabs = page.getByRole('navigation', { name: 'Inhalte: Unterseiten' });
+    const tabs = page.getByRole('navigation', { name: 'Programm & Quellen: Unterseiten' });
     await expect(tabs).toBeVisible();
-    await expect(tabs.getByRole('link')).toHaveCount(6);
-    await expect(tabs.getByRole('link', { name: 'Streamer' })).toHaveAttribute(
+    await expect(tabs.getByRole('link')).toHaveCount(3);
+    await expect(tabs.getByRole('link', { name: 'Quellen' })).toHaveAttribute(
       'aria-current',
       'page',
     );
 
-    await tabs.getByRole('link', { name: 'Medien' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Medien' })).toBeVisible();
+    await tabs.getByRole('link', { name: 'Mediathek' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Mediathek' })).toBeVisible();
     await expect(page).toHaveURL(/#\/media$/);
     await expect(
       page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', {
-        name: 'Inhalte',
+        name: 'Programm',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page');
 
     await page.goto('/#/settings');
-    const system = page.getByRole('navigation', { name: 'System: Unterseiten' });
+    const system = page.getByRole('navigation', { name: 'System & Technik: Unterseiten' });
     await expect(system.getByRole('link')).toHaveCount(3);
-    await system.getByRole('link', { name: 'Logs' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible();
-    await system.getByRole('link', { name: 'Diagnose' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Diagnose' })).toBeVisible();
+    await system.getByRole('link', { name: 'Logs & Diagnose' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Logs & Diagnose' })).toBeVisible();
+    await system.getByRole('link', { name: 'Ausgabe & Recording' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Ausgabe & Recording' })).toBeVisible();
   });
 
-  test('live section carries cockpit and discovery tabs', async ({ page }) => {
+  test('regie section carries cockpit, stream-deck and discovery tabs', async ({ page }) => {
     await page.goto('/#/');
-    const tabs = page.getByRole('navigation', { name: 'Live: Unterseiten' });
-    await expect(tabs.getByRole('link')).toHaveCount(2);
+    const tabs = page.getByRole('navigation', { name: 'Regie: Unterseiten' });
+    await expect(tabs.getByRole('link')).toHaveCount(3);
     await expect(tabs.getByRole('link', { name: 'Cockpit' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -98,13 +100,13 @@ test.describe('mobile layout and navigation', () => {
     await expect(page).toHaveURL(/#\/discovery$/);
     await expect(
       page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', {
-        name: 'Live',
+        name: 'Regie',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  test('bottom navigation keeps the Stream-Deck reachable from Live', async ({ page }) => {
+  test('section tabs keep the Stream-Deck reachable from Regie', async ({ page }) => {
     await page.addInitScript(`
       window.__fullscreenCalls = 0;
       Element.prototype.requestFullscreen = function () {
@@ -113,7 +115,7 @@ test.describe('mobile layout and navigation', () => {
       };
     `);
     await page.goto('/#/');
-    const deck = page.getByRole('link', { name: 'Stream-Deck' });
+    const deck = page.getByRole('navigation', { name: 'Regie: Unterseiten' }).getByRole('link', { name: 'Stream-Deck' });
     await expect(deck).toBeVisible();
     await deck.click();
     await expect(page).toHaveURL(/#\/deck$/);
@@ -200,10 +202,13 @@ test.describe('mobile layout and navigation', () => {
     await expect(page.getByRole('button', { name: 'Vorschau einklappen' })).toBeVisible();
   });
 
-  test('settings and overlay studio stay usable', async ({ page }) => {
+  test('settings, screens and overlay studio stay usable', async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto('/#/settings');
     await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
+
+    await page.goto('/#/screens');
+    await expect(page.getByRole('heading', { level: 1, name: 'Screens & Audio' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Pause', exact: true })).toBeVisible();
     await expect(page.getByLabel('Haupttext').first()).toBeVisible();
 
@@ -226,7 +231,7 @@ test.describe('mobile layout and navigation', () => {
     await clickStudioTab(page, 'Ebenen Pro');
     await expect(page.locator('#layer-text')).toHaveValue(templateValue);
 
-    await clickStudioTab(page, 'Video');
+    await clickStudioTab(page, 'Video-Layout');
     const videoToggle = page.getByRole('switch', { name: /Video-Layout/ });
     await videoToggle.check();
     const scale = page.locator('#studio-video-scale');
@@ -244,7 +249,7 @@ test.describe('mobile layout and navigation', () => {
       page.getByText('Globale Overlay- und Video-Einstellungen gespeichert.').first(),
     ).toBeVisible();
     await page.reload();
-    await clickStudioTab(page, 'Video');
+    await clickStudioTab(page, 'Video-Layout');
     await expect(page.locator('#studio-video-scale')).toHaveValue(scaleTarget);
     await expect(page.locator('#studio-video-pos-x')).toHaveValue(xTarget);
     await expect(page.locator('#studio-video-pos-y')).toHaveValue(yTarget);

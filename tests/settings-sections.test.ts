@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Settings } from '../src/web/src/api/types.js';
 import {
+  SETTINGS_SECTIONS,
+  SETTINGS_VIEW_EDITABLE_SECTIONS,
   applySavedSection,
   buildAllSectionsPayload,
   buildSectionPayload,
@@ -419,5 +421,17 @@ describe('settings sections partial updates', () => {
 
     expect(isSectionDirty('title', current, makeSettings(), emptySecrets)).toBe(true);
     expect(isSectionDirty('title', makeSettings(), makeSettings(), emptySecrets)).toBe(false);
+  });
+
+  it('routes moved settings cards to their single-source-of-truth destinations', () => {
+    const byId = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
+    expect(byId.get('pause')?.route).toBe('/screens');
+    expect(byId.get('startup')?.route).toBe('/screens');
+    expect(byId.get('audio')?.route).toBe('/screens');
+    expect(byId.get('rtmp_ingest')?.route).toBe('/output');
+    expect(byId.get('title')?.route).toBe('/youtube');
+    expect(SETTINGS_VIEW_EDITABLE_SECTIONS).not.toContain('title');
+    expect(SETTINGS_VIEW_EDITABLE_SECTIONS).not.toContain('pause');
+    expect(SETTINGS_VIEW_EDITABLE_SECTIONS).not.toContain('audio');
   });
 });

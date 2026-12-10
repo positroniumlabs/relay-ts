@@ -26,7 +26,7 @@ describe('navigation helper', () => {
   it('exposes four primary sections with labels and valid paths', () => {
     expect(SECTIONS).toHaveLength(4);
     const ids = SECTIONS.map((s) => s.id);
-    expect(ids).toEqual(['live', 'inhalte', 'studio', 'system']);
+    expect(ids).toEqual(['regie', 'programm', 'studio', 'system']);
     for (const section of SECTIONS) {
       expect(section.label).toBeTruthy();
       expect(section.to).toBeTruthy();

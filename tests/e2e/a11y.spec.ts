@@ -80,7 +80,7 @@ test.describe('accessibility smoke checks', () => {
     await expect(tablist).toBeVisible();
 
     const layersTab = tablist.getByRole('tab', { name: 'Ebenen Pro' });
-    const videoTab = tablist.getByRole('tab', { name: 'Video & CRT' });
+    const videoTab = tablist.getByRole('tab', { name: 'Video-Layout' });
 
     await expect(layersTab).toHaveAttribute('aria-selected', 'true');
     await expect(layersTab).toHaveAttribute('tabindex', '0');
@@ -104,7 +104,7 @@ test.describe('accessibility smoke checks', () => {
     await expect(layersTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-layers');
 
-    // ArrowLeft from the first tab wraps to the last one (Video & CRT).
+    // ArrowLeft from the first tab wraps to the last one (Video-Layout).
     await page.keyboard.press('ArrowLeft');
     await expect(videoTab).toBeFocused();
     await expect(videoTab).toHaveAttribute('aria-selected', 'true');
@@ -133,7 +133,7 @@ test.describe('accessibility smoke checks', () => {
     });
     expect(cleanPrevented).toBe(false);
 
-    await page.getByRole('navigation', { name: 'System: Unterseiten' }).getByRole('link', { name: 'Logs' }).click();
+    await page.getByRole('navigation', { name: 'System & Technik: Unterseiten' }).getByRole('link', { name: 'Logs & Diagnose' }).click();
     await expect(page).toHaveURL(/#\/logs$/);
     await expect(page.getByRole('dialog', { name: 'Ungespeicherte Änderungen' })).toHaveCount(0);
 
@@ -143,10 +143,11 @@ test.describe('accessibility smoke checks', () => {
     );
     await page.goto('/#/settings');
     await settingsLoaded;
-    const titleInput = page.locator('#title-template');
-    await expect(titleInput).toBeVisible();
-    const originalTitle = await titleInput.inputValue();
-    await titleInput.fill(`${originalTitle} (entwurf)`);
+    const stallInput = page.locator('#watchdog-stall');
+    await expect(stallInput).toBeVisible();
+    const originalStall = await stallInput.inputValue();
+    const dirtyStall = `${originalStall === '45' ? '50' : '45'}`;
+    await stallInput.fill(dirtyStall);
     // Wait for the dirty watcher to register the beforeunload guard.
     await expect(page.getByText('Ungespeicherte Änderungen').first()).toBeVisible();
 
@@ -157,16 +158,16 @@ test.describe('accessibility smoke checks', () => {
     });
     expect(dirtyPrevented).toBe(true);
 
-    await page.getByRole('navigation', { name: 'System: Unterseiten' }).getByRole('link', { name: 'Logs' }).click();
+    await page.getByRole('navigation', { name: 'System & Technik: Unterseiten' }).getByRole('link', { name: 'Logs & Diagnose' }).click();
     const dialog = page.getByRole('dialog', { name: 'Ungespeicherte Änderungen' });
     await expect(dialog).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Bleiben' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(/#\/settings$/);
-    await expect(titleInput).toHaveValue(`${originalTitle} (entwurf)`);
+    await expect(stallInput).toHaveValue(dirtyStall);
 
-    await page.getByRole('navigation', { name: 'System: Unterseiten' }).getByRole('link', { name: 'Logs' }).click();
+    await page.getByRole('navigation', { name: 'System & Technik: Unterseiten' }).getByRole('link', { name: 'Logs & Diagnose' }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Verwerfen' }).click();
     await expect(page).toHaveURL(/#\/logs$/);
@@ -178,8 +179,8 @@ test.describe('accessibility smoke checks', () => {
     await page.getByRole('button', { name: '+ Chat' }).click();
     await expect(page.locator('#layer-name')).toBeVisible();
     await page
-      .getByRole('navigation', { name: 'Studio: Unterseiten' })
-      .getByRole('link', { name: 'YouTube' })
+      .getByRole('navigation', { name: 'Sendung & Studio: Unterseiten' })
+      .getByRole('link', { name: 'YouTube & Auto-Live' })
       .click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Verwerfen' }).click();
@@ -208,19 +209,19 @@ test.describe('accessibility smoke checks', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 
     const stallInput = page.locator('#watchdog-stall');
-    const titleInput = page.locator('#title-template');
+    const refreshInput = page.locator('#refresh-interval');
     const originalStall = await stallInput.inputValue();
     const nextStall = originalStall === '35' ? '40' : '35';
-    const originalTitle = await titleInput.inputValue();
-    const unsavedTitle = `Unsaved-${Date.now()}`;
+    const originalRefresh = await refreshInput.inputValue();
+    const unsavedRefresh = originalRefresh === '45' ? '50' : '45';
 
     await stallInput.fill(nextStall);
-    await titleInput.fill(unsavedTitle);
+    await refreshInput.fill(unsavedRefresh);
 
     const watchdogCard = page.locator('#settings-watchdog');
-    const titleCard = page.locator('#settings-title');
+    const refreshCard = page.locator('#settings-refresh');
     await expect(watchdogCard.getByText('Ungespeichert')).toBeVisible();
-    await expect(titleCard.getByText('Ungespeichert')).toBeVisible();
+    await expect(refreshCard.getByText('Ungespeichert')).toBeVisible();
 
     const putRequestPromise = page.waitForRequest(
       (req) => req.url().endsWith('/api/settings') && req.method() === 'PUT',
@@ -235,15 +236,15 @@ test.describe('accessibility smoke checks', () => {
     ]);
     await expect(page.getByText('Bereich „Watchdog“ gespeichert.').first()).toBeVisible();
 
-    // Watchdog is clean again; YouTube-Titel still keeps its unsaved edit.
+    // Watchdog is clean again; Auto-Refresh still keeps its unsaved edit.
     await expect(watchdogCard.getByText('Ungespeichert')).toHaveCount(0);
-    await expect(titleCard.getByText('Ungespeichert')).toBeVisible();
-    await expect(titleInput).toHaveValue(unsavedTitle);
+    await expect(refreshCard.getByText('Ungespeichert')).toBeVisible();
+    await expect(refreshInput).toHaveValue(unsavedRefresh);
 
-    // Discard the unsaved title edit and verify persisted state from server.
+    // Discard the unsaved edit and verify persisted state from server.
     await page.getByRole('button', { name: 'Zurücksetzen' }).click();
     await expect(stallInput).toHaveValue(nextStall);
-    await expect(titleInput).toHaveValue(originalTitle);
+    await expect(refreshInput).toHaveValue(originalRefresh);
     await expectNoOverflow(page);
   });
 
@@ -251,7 +252,7 @@ test.describe('accessibility smoke checks', () => {
     page,
   }) => {
     await page.goto('/#/diagnostics');
-    await expect(page.getByRole('heading', { level: 1, name: 'Diagnose' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Logs & Diagnose' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Laufzeit & Versionen' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Ports & Stream-Status' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Speicherbelegung' })).toBeVisible();
@@ -268,7 +269,7 @@ test.describe('accessibility smoke checks', () => {
     page,
   }) => {
     await page.goto('/#/logs');
-    await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Logs & Diagnose' })).toBeVisible();
     const modeTabs = page.getByRole('tablist', { name: 'Log-Ansicht' });
     await expect(modeTabs.getByRole('tab', { name: 'Server-Logs' })).toHaveAttribute(
       'aria-selected',

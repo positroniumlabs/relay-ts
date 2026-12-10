@@ -161,7 +161,8 @@ export function buildOmniSearchIndex(
       icon: '⚙️',
       badge: sec.restartRequired ? 'Neustart nötig' : undefined,
       action: (router) => {
-        void router.push('/settings').then(() => {
+        const query = sec.view ? { view: sec.view } : {};
+        void router.push({ path: sec.route, query }).then(() => {
           if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             setTimeout(() => {
               const el = document.getElementById(sec.domId);
@@ -207,7 +208,7 @@ export function buildOmniSearchIndex(
         keywords: [p.name.toLowerCase(), p.id.toLowerCase(), 'playlist'],
         icon: '🎬',
         action: (router) => {
-          void router.push('/playlists');
+          void router.push({ path: '/media', query: { view: 'playlists' } });
         },
       });
     }
@@ -277,7 +278,7 @@ export function buildOmniSearchIndex(
     keywords: ['diagnose', 'hardware', 'specs', 'cpu', 'ram', 'disk', 'nvenc', 'qsv'],
     icon: '🩺',
     action: (router) => {
-      void router.push('/diagnostics');
+      void router.push({ path: '/logs', query: { view: 'diagnostics' } });
     },
   });
 

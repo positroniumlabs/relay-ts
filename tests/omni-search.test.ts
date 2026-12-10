@@ -6,13 +6,14 @@ describe('OmniSearch Navigation & Settings coverage', () => {
   it('covers all primary navigation sections', () => {
     expect(SECTIONS.length).toBeGreaterThanOrEqual(4);
     const sectionLabels = SECTIONS.map((s) => s.label);
-    expect(sectionLabels).toContain('Live');
-    expect(sectionLabels).toContain('Inhalte');
-    expect(sectionLabels).toContain('Studio');
-    expect(sectionLabels).toContain('System');
-    // Discovery moved into the Live section as a sub-tab (#88).
-    const live = SECTIONS.find((section) => section.id === 'live');
-    expect(live?.tabs.map((tab) => tab.to)).toContain('/discovery');
+    expect(sectionLabels).toContain('Regie');
+    expect(sectionLabels).toContain('Programm & Quellen');
+    expect(sectionLabels).toContain('Sendung & Studio');
+    expect(sectionLabels).toContain('System & Technik');
+    const regie = SECTIONS.find((section) => section.id === 'regie');
+    expect(regie?.tabs.map((tab) => tab.to)).toEqual(['/', '/deck', '/discovery']);
+    const studio = SECTIONS.find((section) => section.id === 'studio');
+    expect(studio?.tabs.map((tab) => tab.to)).toEqual(['/youtube', '/overlays', '/screens']);
   });
 
   it('covers all defined settings sections with labels and DOM IDs', () => {
