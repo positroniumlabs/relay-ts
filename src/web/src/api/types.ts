@@ -1259,7 +1259,7 @@ export interface SettingsUpdate {
     account_id: string;
     source_url: string;
     interval: number;
-    auto_switch_preferred: boolean;
+    auto_switch_preferred?: boolean;
     preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
     preempt_higher_priority?: boolean;
     api_key?: string;
