@@ -13,7 +13,7 @@ import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
 export type SanitizedSettings = Omit<
   Settings,
-  'online' | 'chat' | 'earnings' | 'overlays' | 'secondary_sink' | 'rtmp_ingest' | 'webhooks' | 'streaming' | 'ai_agent'
+  'online' | 'chat' | 'earnings' | 'overlays' | 'secondary_sink' | 'rtmp_ingest' | 'webhooks' | 'streaming'
 > & {
   online: Omit<Settings['online'], 'api_key'> & { api_key_set: boolean };
   chat: Omit<Settings['chat'], 'api_key'> & { api_key_set: boolean };
@@ -24,7 +24,6 @@ export type SanitizedSettings = Omit<
   secondary_sink: Omit<Settings['secondary_sink'], 'stream_key'> & { stream_key_set: boolean };
   rtmp_ingest: Omit<Settings['rtmp_ingest'], 'stream_key'> & { stream_key_set: boolean };
   streaming: Omit<Settings['streaming'], 'global_youtube_key'> & { global_youtube_key_set: boolean };
-  ai_agent: Omit<Settings['ai_agent'], 'api_key'> & { api_key_set: boolean };
   webhooks: Omit<Settings['webhooks'], 'url' | 'secret'> & {
     url_set: boolean;
     url_host: string;
@@ -118,11 +117,6 @@ export class SettingsService {
         global_youtube_key: undefined,
         global_youtube_key_set: Boolean(settings.streaming.global_youtube_key),
       },
-      ai_agent: {
-        ...settings.ai_agent,
-        api_key: undefined,
-        api_key_set: Boolean(settings.ai_agent.api_key),
-      },
       webhooks: {
         ...settings.webhooks,
         url: undefined,
@@ -158,16 +152,6 @@ export class SettingsService {
     }
     if (raw.streaming && !('global_youtube_key' in raw.streaming)) {
       merged.streaming.global_youtube_key = this.current.streaming.global_youtube_key;
-    }
-    if (raw.ai_agent) {
-      if (raw.ai_agent.api_key === null) {
-        merged.ai_agent.api_key = '';
-      } else if (
-        !('api_key' in raw.ai_agent) ||
-        !String(raw.ai_agent.api_key ?? '').trim()
-      ) {
-        merged.ai_agent.api_key = this.current.ai_agent.api_key;
-      }
     }
     if (raw.webhooks) {
       if (!('url' in raw.webhooks)) merged.webhooks.url = this.current.webhooks.url;
@@ -238,10 +222,6 @@ function stripSecretFlags(input: Record<string, unknown>): Record<string, unknow
   const streaming = result.streaming;
   if (streaming && typeof streaming === 'object' && !Array.isArray(streaming)) {
     delete (streaming as Record<string, unknown>).global_youtube_key_set;
-  }
-  const aiAgent = result.ai_agent;
-  if (aiAgent && typeof aiAgent === 'object' && !Array.isArray(aiAgent)) {
-    delete (aiAgent as Record<string, unknown>).api_key_set;
   }
   const webhooks = result.webhooks;
   if (webhooks && typeof webhooks === 'object' && !Array.isArray(webhooks)) {

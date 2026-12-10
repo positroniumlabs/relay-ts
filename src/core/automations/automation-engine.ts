@@ -11,9 +11,6 @@ import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
 import { formatZodError, resolveStreamKey } from '../config/schema.js';
 import { resolveRelayIngestKey } from '../youtube/ingest.js';
 import type { BroadcastSummary, YouTubeAuthService } from '../youtube/service.js';
-import type { YouTubeAutopilot } from '../youtube/autopilot.js';
-import type { DirectorAgent } from '../agent/director-agent.js';
-import type { SettingsService } from '../store/settings-service.js';
 import type { StreamerStore } from '../store/streamer-store.js';
 import {
   AutomationWorkflowCreateSchema,
@@ -34,10 +31,6 @@ export interface AutomationEngineDeps {
   webhooks?: WebhookDispatcher;
   telegramBot?: TelegramBot | null;
   youtube?: YouTubeAuthService;
-  autopilot?: YouTubeAutopilot;
-  director?: DirectorAgent;
-  settingsService?: SettingsService;
-  renderThumbnailPng?: (title: string, subtext: string) => Promise<Buffer | null>;
   streamers?: StreamerStore;
 }
 
@@ -51,10 +44,6 @@ export class AutomationEngine {
   private readonly webhooks?: WebhookDispatcher;
   private readonly telegramBot?: TelegramBot | null;
   private readonly youtube?: YouTubeAuthService;
-  private readonly autopilot?: YouTubeAutopilot;
-  private readonly director?: DirectorAgent;
-  private readonly settingsService?: SettingsService;
-  private readonly renderThumbnailPng?: (title: string, subtext: string) => Promise<Buffer | null>;
   private readonly streamers?: StreamerStore;
 
   private workflows: AutomationWorkflow[] = [];
@@ -76,10 +65,6 @@ export class AutomationEngine {
     this.webhooks = deps.webhooks;
     this.telegramBot = deps.telegramBot;
     this.youtube = deps.youtube;
-    this.autopilot = deps.autopilot;
-    this.director = deps.director;
-    this.settingsService = deps.settingsService;
-    this.renderThumbnailPng = deps.renderThumbnailPng;
     this.streamers = deps.streamers;
   }
 
@@ -310,7 +295,6 @@ export class AutomationEngine {
       case 'trigger_chat_event':
       case 'trigger_gift':
       case 'trigger_webhook':
-      case 'trigger_youtube_broadcast':
         return { outputPort: 'out', outputData: { ...ctx, ...params } };
 
       case 'flow_cooldown': {
@@ -379,7 +363,7 @@ export class AutomationEngine {
 
       case 'action_send_chat': {
         const user = String(params.user ?? 'Automation');
-        const text = this.interpolate(String(params.text ?? ''), ctx);
+        const text = String(params.text ?? '');
         if (text) {
           this.supervisor.addTestChatMessage(user, text);
         }
@@ -403,7 +387,7 @@ export class AutomationEngine {
       }
 
       case 'action_youtube_create_broadcast': {
-        const summary = await this.createYouTubeBroadcast(params, ctx);
+        const summary = await this.createYouTubeBroadcast(params);
         this.logger.info(
           { broadcast: summary.id, title: summary.title },
           'YouTube-Broadcast über Automation erstellt',
@@ -429,114 +413,6 @@ export class AutomationEngine {
         await this.requireYouTube().transitionBroadcastById(id, transition);
         this.logger.info({ broadcast: id, transition }, 'YouTube-Broadcast über Automation geschaltet');
         return { outputPort: 'out', outputData: { broadcast_id: id, transition } };
-      }
-
-      case 'action_youtube_update_broadcast': {
-        const id = String(params.broadcast_id ?? ctx.broadcast_id ?? '').trim();
-        if (!id) {
-          throw new ValidationError('Keine Broadcast-ID für Update hinterlegt.');
-        }
-        const titleRaw = params.title !== undefined ? this.interpolate(String(params.title), ctx).trim() : '';
-        const descRaw =
-          params.description !== undefined ? this.interpolate(String(params.description), ctx) : undefined;
-        const privacy = params.privacy;
-        const privacyValue =
-          privacy === 'public' || privacy === 'unlisted' || privacy === 'private' ? privacy : undefined;
-        const updated = await this.requireYouTube().updateBroadcastById(id, {
-          ...(titleRaw ? { title: titleRaw } : {}),
-          ...(descRaw !== undefined ? { description: descRaw } : {}),
-          ...(privacyValue ? { privacy: privacyValue } : {}),
-        });
-        return {
-          outputPort: 'out',
-          outputData: {
-            broadcast_id: updated.id,
-            broadcast_title: updated.title,
-            watch_url: updated.watch_url,
-          },
-        };
-      }
-
-      case 'action_youtube_set_thumbnail': {
-        const id = String(params.broadcast_id ?? ctx.broadcast_id ?? '').trim();
-        if (!id) {
-          throw new ValidationError('Keine Broadcast-ID für Thumbnail-Upload hinterlegt.');
-        }
-        const source = String(params.source ?? 'overlay_preview');
-        let buffer: Buffer | null;
-        if (source === 'pause_slate' && this.renderThumbnailPng) {
-          const snap = this.supervisor.buildStatus();
-          const title = String(ctx.broadcast_title ?? snap.active_streamer_name ?? 'RELAY LIVE');
-          buffer = await this.renderThumbnailPng(title, snap.active_streamer_name ?? 'TikTok Live');
-        } else {
-          buffer = this.supervisor.overlayPreviewPng(false);
-        }
-        if (buffer && buffer.length > 0) {
-          await this.requireYouTube().setBroadcastThumbnail(id, buffer, 'image/png');
-        }
-        return { outputPort: 'out', outputData: { broadcast_id: id } };
-      }
-
-      case 'action_youtube_autopilot': {
-        const action = String(params.action ?? 'evaluate_now');
-        if (action === 'evaluate_now') {
-          if (this.autopilot) await this.autopilot.evaluateNow({ trigger: 'automation_node' });
-        } else if (
-          (action === 'off' || action === 'assist' || action === 'autopilot') &&
-          this.settingsService
-        ) {
-          const current = this.settingsService.get().youtube;
-          this.settingsService.update({
-            youtube: {
-              ...current,
-              autopilot: {
-                ...current.autopilot,
-                mode: action,
-              },
-            },
-          });
-          this.autopilot?.rescheduleTimer();
-          if (action !== 'off') {
-            await this.autopilot?.evaluateNow({ trigger: 'automation_mode_change' });
-          }
-        }
-        return { outputPort: 'out' };
-      }
-
-      case 'action_ai_generate_metadata': {
-        const snap = this.supervisor.buildStatus();
-        const streamer = snap.active_streamer_id
-          ? this.streamers?.get(snap.active_streamer_id)
-          : undefined;
-        const customHint = this.interpolate(String(params.topic_hint ?? ''), ctx).trim();
-        if (this.director) {
-          const meta = await this.director.generateBroadcastMetadata(
-            {
-              streamerName: snap.active_streamer_name ?? streamer?.name ?? 'TikTok Live',
-              streamerHandle: streamer?.tiktok ?? 'tiktok',
-              streamTitle: customHint || undefined,
-              viewerCount: snap.chat.viewers,
-            },
-            { useAi: true },
-          );
-          return {
-            outputPort: 'out',
-            outputData: {
-              broadcast_title: meta.title,
-              broadcast_description: meta.description,
-              ai_reasoning: meta.reasoning,
-              ai_source: meta.source,
-            },
-          };
-        }
-        return {
-          outputPort: 'out',
-          outputData: {
-            broadcast_title: customHint || `${snap.active_streamer_name ?? 'TikTok'} – LIVE`,
-            broadcast_description: 'Live über RELAY',
-            ai_source: 'rule',
-          },
-        };
       }
 
       case 'action_overlay_scene': {
@@ -598,9 +474,8 @@ export class AutomationEngine {
       }
 
       case 'action_telegram': {
-        const text = this.interpolate(String(params.text ?? 'Relay Automation Alert'), ctx);
+        const text = String(params.text ?? 'Relay Automation Alert');
         if (this.telegramBot) {
-          this.telegramBot.sendSystemAlert?.(text);
           this.logger.info({ text }, 'Triggered Telegram automation action');
         }
         return { outputPort: 'out' };
@@ -608,7 +483,7 @@ export class AutomationEngine {
 
       case 'action_webhook': {
         const url = String(params.url ?? '');
-        const message = this.interpolate(String(params.message ?? 'Automation event'), ctx);
+        const message = String(params.message ?? 'Automation event');
         if (url) {
           await fetch(url, {
             method: 'POST',
@@ -657,46 +532,12 @@ export class AutomationEngine {
     );
   }
 
-  private interpolate(template: string, ctx: Record<string, unknown>): string {
-    const snap = this.supervisor.buildStatus?.();
-    const vars: Record<string, string> = {
-      state: snap?.state ?? '',
-      streamer_id: snap?.active_streamer_id ?? '',
-      streamer_name: snap?.active_streamer_name ?? '',
-      'streamer.name': snap?.active_streamer_name ?? '',
-      'streamer.id': snap?.active_streamer_id ?? '',
-      broadcast_id: String(ctx.broadcast_id ?? ''),
-      broadcast_title: String(ctx.broadcast_title ?? ''),
-      broadcast_description: String(ctx.broadcast_description ?? ''),
-      watch_url: String(ctx.watch_url ?? ''),
-      'broadcast.id': String(ctx.broadcast_id ?? ''),
-      'broadcast.title': String(ctx.broadcast_title ?? ''),
-      'broadcast.watch_url': String(ctx.watch_url ?? ''),
-    };
-    return template.replace(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi, (match, key: string) => {
-      if (key in vars) return vars[key] ?? '';
-      if (key in ctx) return String(ctx[key] ?? '');
-      return match;
-    });
-  }
-
-  private async createYouTubeBroadcast(
-    params: Record<string, unknown>,
-    ctx: Record<string, unknown> = {},
-  ): Promise<BroadcastSummary> {
+  private async createYouTubeBroadcast(params: Record<string, unknown>): Promise<BroadcastSummary> {
     const youtube = this.requireYouTube();
-    const rawTitle = String(params.title ?? ctx.broadcast_title ?? '').trim();
-    const title = this.interpolate(rawTitle, ctx).trim();
+    const title = String(params.title ?? '').trim();
     if (!title) {
       throw new ValidationError('„Broadcast erstellen" benötigt einen Titel.');
     }
-    const rawDescription =
-      params.description !== undefined
-        ? String(params.description)
-        : typeof ctx.broadcast_description === 'string'
-          ? ctx.broadcast_description
-          : '';
-    const description = this.interpolate(rawDescription, ctx).trim() || undefined;
     const startInMinutes = Math.max(Number(params.start_in_minutes ?? 0) || 0, 0);
     const privacy = params.privacy;
     const privacyValue =
@@ -704,7 +545,7 @@ export class AutomationEngine {
     return youtube.createBroadcast(
       {
         title,
-        description,
+        description: String(params.description ?? '').trim() || undefined,
         scheduled_start: new Date(Date.now() + startInMinutes * 60_000).toISOString(),
         privacy: privacyValue,
         enable_dvr: typeof params.enable_dvr === 'boolean' ? params.enable_dvr : undefined,
@@ -741,8 +582,6 @@ export class AutomationEngine {
         }
       } else if (event.type === 'gift_alert') {
         this.triggerGiftEvent(event.data);
-      } else if (event.type === 'autopilot' && event.data.event) {
-        this.triggerYouTubeBroadcastEvent(event.data.event, event.data.broadcast);
       }
     });
 
@@ -810,23 +649,6 @@ export class AutomationEngine {
         if (streamerFilter && streamerLower !== streamerFilter) continue;
         if (giftFilter && !event.gift.toLowerCase().includes(giftFilter)) continue;
         void this.executeWorkflow(wf.id, node.id, { gift: event });
-      }
-    }
-  }
-
-  triggerYouTubeBroadcastEvent(eventName: string, broadcast?: Record<string, unknown>): void {
-    for (const wf of this.workflows) {
-      if (!wf.enabled) continue;
-      for (const node of wf.nodes) {
-        if (node.type !== 'trigger_youtube_broadcast') continue;
-        const filter = String(node.parameters.event ?? '').trim();
-        if (filter && filter !== eventName) continue;
-        void this.executeWorkflow(wf.id, node.id, {
-          youtube_event: eventName,
-          broadcast_id: broadcast?.id ?? '',
-          broadcast_title: broadcast?.title ?? '',
-          watch_url: broadcast?.watch_url ?? '',
-        });
       }
     }
   }

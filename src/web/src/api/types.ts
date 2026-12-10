@@ -1048,7 +1048,6 @@ export interface Settings {
   chat: ChatSettings;
   streaming: StreamingSettings;
   youtube?: YouTubeSettings;
-  ai_agent?: AiAgentSettings;
   earnings: EarningsSettings;
   overlays: StreamerOverlays;
   secondary_sink?: SecondarySinkSettings;
@@ -1069,127 +1068,9 @@ export interface RtmpIngestSettings {
   auto_takeover: boolean;
 }
 
-export type AutopilotMode = 'off' | 'assist' | 'autopilot';
-export type AutopilotPhase =
-  | 'idle'
-  | 'planning'
-  | 'ready'
-  | 'preflight'
-  | 'live'
-  | 'rotating'
-  | 'error';
-
-export interface YouTubeAutopilotSettings {
-  mode: AutopilotMode;
-  lead_minutes: number;
-  title_template: string;
-  description_template: string;
-  privacy: 'public' | 'unlisted' | 'private';
-  enable_dvr: boolean;
-  strategy: 'continuous_show' | 'per_streamer';
-  update_metadata_on_switch: boolean;
-  auto_thumbnail: 'off' | 'pause_slate' | 'overlay_preview';
-  rotation_hours: number;
-  auto_complete_on_stop: boolean;
-  offline_grace_minutes: number;
-  fallback_action: 'none' | 'playlist' | 'complete';
-  fallback_playlist_id: string;
-  poll_interval_seconds: number;
-  ai_enabled: boolean;
-}
-
-export interface AiAgentSettings {
-  enabled: boolean;
-  provider: 'openai' | 'gemini' | 'anthropic' | 'ollama' | 'custom';
-  base_url: string;
-  model: string;
-  api_key?: string | null;
-  api_key_set?: boolean;
-  system_prompt: string;
-  temperature: number;
-  timeout_ms: number;
-  blocked_words: string[];
-  allow_auto_execute: boolean;
-}
-
-export interface AutopilotProposal {
-  id: string;
-  kind:
-    | 'create_broadcast'
-    | 'go_live'
-    | 'update_metadata'
-    | 'rotate_broadcast'
-    | 'complete_broadcast'
-    | 'fallback_playlist';
-  title: string;
-  description?: string;
-  privacy?: 'public' | 'unlisted' | 'private';
-  scheduled_start?: string;
-  broadcast_id?: string | null;
-  streamer_id?: string | null;
-  playlist_id?: string;
-  reason: string;
-  source: 'rule' | 'ai';
-  created_at: string;
-  status: 'pending' | 'approved' | 'rejected' | 'executed';
-}
-
-export interface AutopilotDecision {
-  id: string;
-  at: string;
-  kind: string;
-  summary: string;
-  detail?: string;
-  source: 'rule' | 'ai';
-  status: 'executed' | 'proposed' | 'skipped' | 'failed';
-  broadcast_id?: string | null;
-}
-
-export interface AutopilotDryRunResult {
-  mode: AutopilotMode;
-  phase: AutopilotPhase;
-  planned_action: string;
-  detail: string;
-  active_broadcast_id: string | null;
-  upcoming_broadcast_id: string | null;
-  metadata_preview?: { title: string; description: string; source: 'ai' | 'rule' };
-}
-
-export interface AutopilotStatus {
-  mode: AutopilotMode;
-  phase: AutopilotPhase;
-  youtube_connected: boolean;
-  ai: {
-    enabled: boolean;
-    configured: boolean;
-    provider: string;
-    model: string;
-  };
-  active_broadcast: YouTubeBroadcast | null;
-  upcoming_broadcast: YouTubeBroadcast | null;
-  next_action: string | null;
-  rotation_due_at: string | null;
-  last_evaluated_at: string | null;
-  last_error: string | null;
-  pending_proposals: AutopilotProposal[];
-  decisions: AutopilotDecision[];
-  settings: YouTubeAutopilotSettings;
-}
-
-export interface AiConnectionTestResult {
-  ok: boolean;
-  configured: boolean;
-  provider: string;
-  model: string;
-  latency_ms?: number;
-  sample_title?: string;
-  error?: string;
-}
-
 export interface YouTubeSettings {
   /** Dashboard-selected YouTube ingest (RTMP) endpoint; '' keeps the default. */
   rtmp_url: string;
-  autopilot?: YouTubeAutopilotSettings;
 }
 
 export interface McpSettings {
@@ -1329,7 +1210,6 @@ export interface SettingsUpdate {
   audio?: AudioSettings;
   soundboard?: SoundboardSettings;
   source?: SourceSettings;
-  ai_agent?: Partial<AiAgentSettings>;
   watchdog: WatchdogSettings;
   auto_refresh: AutoRefreshSettings;
   pause: PauseSettings;
@@ -1766,7 +1646,6 @@ export type AutomationNodeType =
   | 'trigger_chat_event'
   | 'trigger_gift'
   | 'trigger_webhook'
-  | 'trigger_youtube_broadcast'
   | 'flow_condition'
   | 'flow_delay'
   | 'flow_cooldown'
@@ -1781,11 +1660,7 @@ export type AutomationNodeType =
   | 'action_webhook'
   | 'action_restart_sink'
   | 'action_youtube_create_broadcast'
-  | 'action_youtube_go_live'
-  | 'action_youtube_update_broadcast'
-  | 'action_youtube_set_thumbnail'
-  | 'action_youtube_autopilot'
-  | 'action_ai_generate_metadata';
+  | 'action_youtube_go_live';
 
 export interface WorkflowPosition {
   x: number;

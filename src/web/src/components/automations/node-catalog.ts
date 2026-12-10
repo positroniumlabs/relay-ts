@@ -4,13 +4,7 @@ import type {
   AutomationNodeType,
 } from '@/src/api/types';
 
-export type WorkflowTemplateId =
-  | 'empty'
-  | 'failover'
-  | 'welcome_chat'
-  | 'scene_switch'
-  | 'yt_autopilot_live'
-  | 'yt_marathon_rotate';
+export type WorkflowTemplateId = 'empty' | 'failover' | 'welcome_chat' | 'scene_switch';
 
 export interface NodeTypeDef {
   type: AutomationNodeType;
@@ -77,14 +71,6 @@ export const NODE_CATALOG: NodeTypeDef[] = [
     category: 'trigger',
     icon: '🪝',
     color: 'var(--accent)',
-    outputs: ['out'],
-  },
-  {
-    type: 'trigger_youtube_broadcast',
-    label: 'YT-Broadcast Event',
-    category: 'trigger',
-    icon: '📺',
-    color: 'var(--module-youtube)',
     outputs: ['out'],
   },
   // Flow & Logic
@@ -194,38 +180,6 @@ export const NODE_CATALOG: NodeTypeDef[] = [
     outputs: ['out'],
   },
   {
-    type: 'action_youtube_update_broadcast',
-    label: 'YT: Broadcast aktualisieren',
-    category: 'action',
-    icon: '✏️',
-    color: 'var(--module-youtube)',
-    outputs: ['out'],
-  },
-  {
-    type: 'action_youtube_set_thumbnail',
-    label: 'YT: Thumbnail setzen',
-    category: 'action',
-    icon: '🖼️',
-    color: 'var(--module-youtube)',
-    outputs: ['out'],
-  },
-  {
-    type: 'action_youtube_autopilot',
-    label: 'YT: Autopilot steuern',
-    category: 'action',
-    icon: '🤖',
-    color: 'var(--module-youtube)',
-    outputs: ['out'],
-  },
-  {
-    type: 'action_ai_generate_metadata',
-    label: 'KI: Titel & Beschreibung',
-    category: 'action',
-    icon: '✨',
-    color: 'var(--accent)',
-    outputs: ['out'],
-  },
-  {
     type: 'action_telegram',
     label: 'Telegram Alert',
     category: 'action',
@@ -243,7 +197,7 @@ export const NODE_CATALOG: NodeTypeDef[] = [
   },
 ];
 
-export function buildTemplate(tpl: WorkflowTemplateId): {
+export function buildTemplate(tpl: 'empty' | 'failover' | 'welcome_chat' | 'scene_switch'): {
   nodes: AutomationNode[];
   connections: AutomationConnection[];
 } {
@@ -337,76 +291,6 @@ export function buildTemplate(tpl: WorkflowTemplateId): {
       connections: [
         { id: 'c1', fromNode: 'n_state', fromOutput: 'out', toNode: 'n_cond', toInput: 'in' },
         { id: 'c2', fromNode: 'n_cond', fromOutput: 'true', toNode: 'n_scene', toInput: 'in' },
-      ],
-    };
-  }
-  if (tpl === 'yt_autopilot_live') {
-    return {
-      nodes: [
-        {
-          id: 'n_start',
-          type: 'trigger_stream_state',
-          name: 'Stream geht Live',
-          position: { x: 60, y: 150 },
-          parameters: { target_state: 'live' },
-        },
-        {
-          id: 'n_ai',
-          type: 'action_ai_generate_metadata',
-          name: 'KI Titel & Beschreibung',
-          position: { x: 290, y: 150 },
-          parameters: { topic_hint: '' },
-        },
-        {
-          id: 'n_create',
-          type: 'action_youtube_create_broadcast',
-          name: 'YT Broadcast erstellen',
-          position: { x: 520, y: 150 },
-          parameters: { title: '{{broadcast_title}}', privacy: 'unlisted', start_in_minutes: 0 },
-        },
-        {
-          id: 'n_live',
-          type: 'action_youtube_go_live',
-          name: 'YT Live schalten',
-          position: { x: 750, y: 150 },
-          parameters: { transition: 'live' },
-        },
-      ],
-      connections: [
-        { id: 'c1', fromNode: 'n_start', fromOutput: 'out', toNode: 'n_ai', toInput: 'in' },
-        { id: 'c2', fromNode: 'n_ai', fromOutput: 'out', toNode: 'n_create', toInput: 'in' },
-        { id: 'c3', fromNode: 'n_create', fromOutput: 'out', toNode: 'n_live', toInput: 'in' },
-      ],
-    };
-  }
-  if (tpl === 'yt_marathon_rotate') {
-    return {
-      nodes: [
-        {
-          id: 'n_sched',
-          type: 'trigger_schedule',
-          name: 'Alle 11 Stunden prüfen',
-          position: { x: 80, y: 150 },
-          parameters: { interval_minutes: 660 },
-        },
-        {
-          id: 'n_ap',
-          type: 'action_youtube_autopilot',
-          name: 'Autopilot Evaluation',
-          position: { x: 350, y: 150 },
-          parameters: { action: 'evaluate_now' },
-        },
-        {
-          id: 'n_tg',
-          type: 'action_telegram',
-          name: 'Telegram Info',
-          position: { x: 620, y: 150 },
-          parameters: { text: 'YouTube Autopilot Marathon-Check ausgeführt ({{state}})' },
-        },
-      ],
-      connections: [
-        { id: 'c1', fromNode: 'n_sched', fromOutput: 'out', toNode: 'n_ap', toInput: 'in' },
-        { id: 'c2', fromNode: 'n_ap', fromOutput: 'out', toNode: 'n_tg', toInput: 'in' },
       ],
     };
   }

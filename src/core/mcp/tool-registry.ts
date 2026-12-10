@@ -6,10 +6,6 @@ import type { AuditLogStore } from '../audit-log.js';
 import type { SceneStore } from '../overlays/scene-store.js';
 import type { DiscoveryService } from '../source/discovery/discovery-service.js';
 import type { AutomationEngine } from '../automations/automation-engine.js';
-import type { YouTubeAuthService } from '../youtube/service.js';
-import type { YouTubeAutopilot } from '../youtube/autopilot.js';
-import type { SettingsService } from '../store/settings-service.js';
-import { resolveRelayIngestKey } from '../youtube/ingest.js';
 import { AutomationWorkflowCreateSchema, AutomationWorkflowUpdateSchema } from '../automations/types.js';
 import { listMediaFiles } from '../media/media-files.js';
 
@@ -21,9 +17,6 @@ export interface AgentToolContext {
   scenes?: SceneStore;
   discovery?: DiscoveryService;
   automations?: AutomationEngine;
-  youtubeAuth?: YouTubeAuthService;
-  autopilot?: YouTubeAutopilot;
-  settingsService?: SettingsService;
   dataDir?: string;
 }
 
@@ -445,142 +438,6 @@ export function createDefaultAgentToolRegistry(): AgentToolRegistry {
     execute: async ({ workflow_id, trigger_node_id, payload }, ctx) => {
       if (!ctx.automations) throw new Error('AutomationsEngine nicht verfügbar');
       return ctx.automations.executeWorkflow(workflow_id, trigger_node_id, payload);
-    },
-  });
-
-  // 30. YouTube Broadcast & Autopilot Tools (#113)
-  registry.register({
-    name: 'relay_youtube_list_broadcasts',
-    description: 'Listet aktuelle, geplante und abgeschlossene YouTube-Broadcasts des verbundenen Kanals auf.',
-    schema: z.object({}),
-    execute: async (_params, ctx) => {
-      if (!ctx.youtubeAuth) throw new Error('YouTubeAuthService nicht verfügbar');
-      return ctx.youtubeAuth.broadcasts();
-    },
-  });
-
-  registry.register({
-    name: 'relay_youtube_create_broadcast',
-    description: 'Erstellt einen neuen geplanten YouTube-Broadcast und bindet ihn an den aktiven RELAY-Ingest.',
-    destructive: true,
-    schema: z.object({
-      title: z.string().min(1).max(100),
-      description: z.string().max(5000).optional(),
-      scheduled_start: z.string().optional().describe('ISO-8601 Startzeit (Standard: jetzt)'),
-      privacy: z.enum(['public', 'unlisted', 'private']).optional(),
-    }),
-    execute: async ({ title, description, scheduled_start, privacy }, ctx) => {
-      if (!ctx.youtubeAuth) throw new Error('YouTubeAuthService nicht verfügbar');
-      const key = resolveRelayIngestKey(
-        ctx.store,
-        ctx.supervisor.buildStatus()?.active_streamer_id ?? null,
-      );
-      return ctx.youtubeAuth.createBroadcast(
-        {
-          title,
-          description,
-          scheduled_start: scheduled_start ?? new Date().toISOString(),
-          privacy,
-        },
-        key,
-      );
-    },
-  });
-
-  registry.register({
-    name: 'relay_youtube_update_broadcast',
-    description: 'Aktualisiert Titel, Beschreibung, Startzeit oder Sichtbarkeit eines YouTube-Broadcasts.',
-    destructive: true,
-    schema: z.object({
-      broadcast_id: z.string().min(1),
-      title: z.string().min(1).max(100).optional(),
-      description: z.string().max(5000).optional(),
-      privacy: z.enum(['public', 'unlisted', 'private']).optional(),
-    }),
-    execute: async ({ broadcast_id, title, description, privacy }, ctx) => {
-      if (!ctx.youtubeAuth) throw new Error('YouTubeAuthService nicht verfügbar');
-      return ctx.youtubeAuth.updateBroadcastById(broadcast_id, { title, description, privacy });
-    },
-  });
-
-  registry.register({
-    name: 'relay_youtube_transition_broadcast',
-    description: 'Schaltet einen YouTube-Broadcast auf testing, live oder complete.',
-    destructive: true,
-    schema: z.object({
-      broadcast_id: z.string().min(1),
-      status: z.enum(['testing', 'live', 'complete']),
-    }),
-    execute: async ({ broadcast_id, status }, ctx) => {
-      if (!ctx.youtubeAuth) throw new Error('YouTubeAuthService nicht verfügbar');
-      return ctx.youtubeAuth.transitionBroadcastById(broadcast_id, status);
-    },
-  });
-
-  registry.register({
-    name: 'relay_autopilot_status',
-    description: 'Liefert den aktuellen Status des YouTube-Autopilots inkl. offener Assist-Vorschläge und Entscheidungen.',
-    schema: z.object({}),
-    execute: async (_params, ctx) => {
-      if (!ctx.autopilot) throw new Error('YouTubeAutopilot nicht verfügbar');
-      return ctx.autopilot.status();
-    },
-  });
-
-  registry.register({
-    name: 'relay_autopilot_configure',
-    description: 'Konfiguriert den YouTube-Autopilot-Modus (off, assist, autopilot) und optionale Parameter.',
-    destructive: true,
-    schema: z.object({
-      mode: z.enum(['off', 'assist', 'autopilot']).optional(),
-      ai_enabled: z.boolean().optional(),
-      lead_minutes: z.number().int().min(1).max(240).optional(),
-      strategy: z.enum(['continuous_show', 'per_streamer']).optional(),
-    }),
-    execute: async (patch, ctx) => {
-      if (!ctx.settingsService || !ctx.autopilot) {
-        throw new Error('Autopilot-Konfiguration nicht verfügbar');
-      }
-      const current = ctx.settingsService.get().youtube;
-      ctx.settingsService.update({
-        youtube: {
-          ...current,
-          autopilot: {
-            ...current.autopilot,
-            ...patch,
-          },
-        },
-      });
-      ctx.autopilot.rescheduleTimer();
-      return ctx.autopilot.status();
-    },
-  });
-
-  registry.register({
-    name: 'relay_autopilot_evaluate',
-    description: 'Führt eine sofortige Auswertung des YouTube-Autopilots (oder einen Dry-Run) durch.',
-    schema: z.object({
-      dry_run: z.boolean().default(false),
-    }),
-    execute: async ({ dry_run }, ctx) => {
-      if (!ctx.autopilot) throw new Error('YouTubeAutopilot nicht verfügbar');
-      return dry_run ? ctx.autopilot.dryRun() : ctx.autopilot.evaluateNow({ trigger: 'mcp' });
-    },
-  });
-
-  registry.register({
-    name: 'relay_autopilot_proposal_decide',
-    description: 'Genehmigt oder verwirft einen offenen Assist-Vorschlag des YouTube-Autopilots.',
-    destructive: true,
-    schema: z.object({
-      proposal_id: z.string().min(1),
-      decision: z.enum(['approve', 'reject']),
-    }),
-    execute: async ({ proposal_id, decision }, ctx) => {
-      if (!ctx.autopilot) throw new Error('YouTubeAutopilot nicht verfügbar');
-      return decision === 'approve'
-        ? ctx.autopilot.approveProposal(proposal_id)
-        : ctx.autopilot.rejectProposal(proposal_id);
     },
   });
 

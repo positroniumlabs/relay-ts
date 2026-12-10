@@ -9,7 +9,6 @@ export type AutomationNodeType =
   | 'trigger_chat_event'
   | 'trigger_gift'
   | 'trigger_webhook'
-  | 'trigger_youtube_broadcast'
   // Logic & Flow
   | 'flow_condition'
   | 'flow_delay'
@@ -27,11 +26,7 @@ export type AutomationNodeType =
   | 'action_webhook'
   | 'action_restart_sink'
   | 'action_youtube_create_broadcast'
-  | 'action_youtube_go_live'
-  | 'action_youtube_update_broadcast'
-  | 'action_youtube_set_thumbnail'
-  | 'action_youtube_autopilot'
-  | 'action_ai_generate_metadata';
+  | 'action_youtube_go_live';
 
 export interface WorkflowPosition {
   x: number;

@@ -518,15 +518,6 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
     send('queue', ctx.supervisor.buildQueueSnapshot());
     send('playback', ctx.supervisor.buildPlaybackState());
     send('soundboard', ctx.supervisor.getSoundboardState());
-    if (ctx.autopilot) {
-      const ap = ctx.autopilot.status();
-      send('autopilot', {
-        mode: ap.mode,
-        phase: ap.phase,
-        active_broadcast_id: ap.active_broadcast?.id ?? null,
-        pending_proposals: ap.pending_proposals.length,
-      });
-    }
     send('overlay_media', ctx.supervisor.getOverlayMediaState());
 
     sseClients.add(response);

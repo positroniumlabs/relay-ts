@@ -522,8 +522,6 @@ onMounted(() => {
               <option value="failover">Stream-Failover (Ausfall → Cooldown → Pausenscreen)</option>
               <option value="welcome_chat">Auto-Welcome (Live → Delay → Chat-Nachricht)</option>
               <option value="scene_switch">Szenen-Automatik (Status → Bedingung → Szene)</option>
-              <option value="yt_autopilot_live">YouTube Live-Autopilot (KI Titel → Erstellen → Go Live)</option>
-              <option value="yt_marathon_rotate">YouTube Marathon-Check (Schedule → Autopilot → Telegram)</option>
               <option value="empty">Leerer Workflow</option>
             </select>
           </div>

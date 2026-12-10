@@ -2,10 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../context.js';
 import { AppError, ValidationError } from '../../utils/errors.js';
-import {
-  YouTubeAutopilotSettingsSchema,
-  resolveStreamKey,
-} from '../../core/config/schema.js';
+import { resolveStreamKey } from '../../core/config/schema.js';
 import { resolveRelayIngestKey } from '../../core/youtube/ingest.js';
 
 const CallbackQuery = z.object({
@@ -47,14 +44,6 @@ const AutomationBody = z.object({
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
 });
-
-const AutopilotUpdateBody = YouTubeAutopilotSettingsSchema.partial();
-
-const AutopilotEvaluateBody = z
-  .object({
-    dry_run: z.boolean().optional(),
-  })
-  .optional();
 
 const ChatQuery = z.object({
   broadcast_id: z.string().min(1).max(64),
@@ -109,69 +98,6 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
       },
     });
     return service.automationStatus();
-  });
-
-  app.get('/api/youtube/autopilot', async () => {
-    if (!ctx.autopilot) {
-      throw new AppError('autopilot_unavailable', 'YouTube Autopilot nicht verfügbar', 503);
-    }
-    return ctx.autopilot.status();
-  });
-
-  app.put('/api/youtube/autopilot', writeLimit, async (request) => {
-    if (!ctx.autopilot) {
-      throw new AppError('autopilot_unavailable', 'YouTube Autopilot nicht verfügbar', 503);
-    }
-    const patch = AutopilotUpdateBody.parse(request.body ?? {});
-    const current = ctx.settingsService.get().youtube;
-    ctx.settingsService.update({
-      youtube: {
-        ...current,
-        autopilot: {
-          ...current.autopilot,
-          ...patch,
-        },
-      },
-    });
-    ctx.autopilot.rescheduleTimer();
-    if (patch.mode && patch.mode !== 'off') {
-      await ctx.autopilot.evaluateNow({ trigger: 'settings_update' });
-    }
-    return ctx.autopilot.status();
-  });
-
-  app.post('/api/youtube/autopilot/evaluate', writeLimit, async (request) => {
-    if (!ctx.autopilot) {
-      throw new AppError('autopilot_unavailable', 'YouTube Autopilot nicht verfügbar', 503);
-    }
-    const body = AutopilotEvaluateBody.parse(request.body);
-    if (body?.dry_run) {
-      return ctx.autopilot.dryRun();
-    }
-    return ctx.autopilot.evaluateNow({ trigger: 'manual_api' });
-  });
-
-  app.post('/api/youtube/autopilot/proposals/:id/approve', writeLimit, async (request) => {
-    if (!ctx.autopilot) {
-      throw new AppError('autopilot_unavailable', 'YouTube Autopilot nicht verfügbar', 503);
-    }
-    const { id } = IdParams.parse(request.params);
-    return ctx.autopilot.approveProposal(id);
-  });
-
-  app.post('/api/youtube/autopilot/proposals/:id/reject', writeLimit, async (request) => {
-    if (!ctx.autopilot) {
-      throw new AppError('autopilot_unavailable', 'YouTube Autopilot nicht verfügbar', 503);
-    }
-    const { id } = IdParams.parse(request.params);
-    return ctx.autopilot.rejectProposal(id);
-  });
-
-  app.post('/api/youtube/autopilot/ai/test', writeLimit, async () => {
-    if (!ctx.director) {
-      throw new AppError('director_unavailable', 'KI-Agent nicht verfügbar', 503);
-    }
-    return ctx.director.testConnection();
   });
 
   app.get('/api/youtube/broadcasts', async () => service.broadcasts());

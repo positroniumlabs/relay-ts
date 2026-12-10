@@ -6,7 +6,6 @@ import {
   SettingsSchema,
   StreamerSchema,
   StreamerUpdateSchema,
-  YouTubeAutopilotSettingsSchema,
 } from '../core/config/schema.js';
 import { OverlaySceneCreateSchema, OverlaySceneUpdateSchema } from '../core/overlays/scene-store.js';
 import { ScheduleRuleCreateSchema, ScheduleRuleUpdateSchema } from '../core/scheduler/scheduler.js';
@@ -122,10 +121,6 @@ const YouTubeAutomationBody = z.object({
   mode: z.enum(['off', 'relay_only', 'all']),
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
-});
-const YouTubeAutopilotUpdateBody = YouTubeAutopilotSettingsSchema.partial();
-const YouTubeAutopilotEvaluateBody = z.object({
-  dry_run: z.boolean().optional(),
 });
 const CreateBroadcastBody = z.object({
   title: z.string().min(1).max(100),
@@ -1896,44 +1891,6 @@ const routes: RouteDoc[] = [
     tag: 'youtube',
     summary: 'YouTube-Automatik konfigurieren',
     body: schemaOf(YouTubeAutomationBody),
-  },
-  {
-    method: 'get',
-    path: '/api/youtube/autopilot',
-    tag: 'youtube',
-    summary: 'Status und Entscheidungen des YouTube-Autopilots abrufen',
-  },
-  {
-    method: 'put',
-    path: '/api/youtube/autopilot',
-    tag: 'youtube',
-    summary: 'YouTube-Autopilot konfigurieren (Modus, Regeln, Templates)',
-    body: schemaOf(YouTubeAutopilotUpdateBody),
-  },
-  {
-    method: 'post',
-    path: '/api/youtube/autopilot/evaluate',
-    tag: 'youtube',
-    summary: 'Autopilot-Auswertung sofort starten oder Dry-Run ausführen',
-    body: schemaOf(YouTubeAutopilotEvaluateBody),
-  },
-  {
-    method: 'post',
-    path: '/api/youtube/autopilot/proposals/:id/approve',
-    tag: 'youtube',
-    summary: 'Assist-Vorschlag des YouTube-Autopilots freigeben und ausführen',
-  },
-  {
-    method: 'post',
-    path: '/api/youtube/autopilot/proposals/:id/reject',
-    tag: 'youtube',
-    summary: 'Assist-Vorschlag des YouTube-Autopilots verwerfen',
-  },
-  {
-    method: 'post',
-    path: '/api/youtube/autopilot/ai/test',
-    tag: 'youtube',
-    summary: 'Konfigurierte KI-Agenten-Verbindung testen',
   },
   { method: 'get', path: '/api/youtube/broadcasts', tag: 'youtube', summary: 'Broadcasts auflisten' },
   {

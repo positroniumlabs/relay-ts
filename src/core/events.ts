@@ -185,18 +185,7 @@ export type SystemEvent =
   | { type: 'scene'; data: { active_scene_id: string | null; active_scene_name: string | null } }
   | { type: 'discovery'; data: DiscoveryResponse }
   | { type: 'soundboard'; data: SoundboardState }
-  | { type: 'overlay_media'; data: OverlayMediaLiveState }
-  | {
-      type: 'autopilot';
-      data: {
-        mode: 'off' | 'assist' | 'autopilot';
-        phase: string;
-        active_broadcast_id: string | null;
-        pending_proposals: number;
-        event?: string;
-        broadcast?: Record<string, unknown>;
-      };
-    };
+  | { type: 'overlay_media'; data: OverlayMediaLiveState };
 
 export class EventBus {
   private readonly subject = new Subject<SystemEvent>();

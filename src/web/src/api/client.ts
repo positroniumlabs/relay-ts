@@ -82,10 +82,6 @@ import type {
   YouTubeBroadcastTransition,
   YouTubeBroadcastUpdate,
   YouTubeLiveChatPage,
-  AutopilotDryRunResult,
-  AutopilotStatus,
-  AiConnectionTestResult,
-  YouTubeAutopilotSettings,
   YouTubeAutomationStatus,
   YouTubeStatus,
 } from './types';
@@ -841,31 +837,6 @@ export const api = {
     },
     disconnect: () =>
       request<YouTubeStatus>('/api/youtube/oauth/disconnect', { method: 'POST' }),
-    autopilotStatus: () => request<AutopilotStatus>('/api/youtube/autopilot'),
-    updateAutopilot: (patch: Partial<YouTubeAutopilotSettings>) =>
-      request<AutopilotStatus>('/api/youtube/autopilot', {
-        method: 'PUT',
-        body: patch,
-      }),
-    evaluateAutopilot: <T extends boolean = false>(dryRun?: T) =>
-      request<T extends true ? AutopilotDryRunResult : AutopilotStatus>(
-        '/api/youtube/autopilot/evaluate',
-        { method: 'POST', body: dryRun ? { dry_run: true } : {} },
-      ),
-    approveProposal: (id: string) =>
-      request<AutopilotStatus>(
-        `/api/youtube/autopilot/proposals/${encodeURIComponent(id)}/approve`,
-        { method: 'POST' },
-      ),
-    rejectProposal: (id: string) =>
-      request<AutopilotStatus>(
-        `/api/youtube/autopilot/proposals/${encodeURIComponent(id)}/reject`,
-        { method: 'POST' },
-      ),
-    testAi: () =>
-      request<AiConnectionTestResult>('/api/youtube/autopilot/ai/test', {
-        method: 'POST',
-      }),
   },
   discovery: {
     trending: (opts?: { region?: string; language?: string; limit?: number; page?: number }) => {

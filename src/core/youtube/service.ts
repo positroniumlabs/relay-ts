@@ -737,22 +737,9 @@ export class YouTubeAuthService {
     };
   }
 
-  /** Looks up the YouTube LiveStream ID matching a stream key, or null. */
-  async resolveStreamIdForKey(streamKey: string): Promise<string | null> {
-    if (!streamKey || !this.configured || !this.options.store.read()) return null;
-    const token = await this.accessToken();
-    const stream = await this.findStreamForKey(token, streamKey);
-    return stream?.id ?? null;
-  }
-
   /** Best-effort: brings a RELAY-managed broadcast live. Never throws. */
   async onStreamStarted(streamKey: string): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
-    const settings = this.options.automation?.();
-    if (settings?.autopilot?.mode && settings.autopilot.mode !== 'off') {
-      // Handled by YouTubeAutopilot to avoid duplicate/racing transitions.
-      return;
-    }
     const policy = this.policy();
     if (!policy.autoTransition || !policy.autoStart) return;
 
@@ -812,11 +799,6 @@ export class YouTubeAuthService {
   /** Best-effort: completes only the broadcasts RELAY is allowed to manage. */
   async onStreamStopped(streamKey: string): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
-    const settings = this.options.automation?.();
-    if (settings?.autopilot?.mode && settings.autopilot.mode !== 'off') {
-      // Handled by YouTubeAutopilot (respects offline_grace_minutes & assist mode).
-      return;
-    }
     const policy = this.policy();
     if (!policy.autoTransition || !policy.autoStop) return;
 
