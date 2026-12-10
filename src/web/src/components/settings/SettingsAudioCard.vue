@@ -109,12 +109,12 @@ defineEmits<{
 
       <template v-if="soundboard">
         <hr class="settings-divider" />
-        <h3 class="settings-subtitle">Soundboard</h3>
-        <ToggleField
-          v-model="soundboard.enabled"
-          label="Soundboard-Mischung im Stream aktivieren"
-          description="Öffnet pipe:5 am YouTube-Sink für SFX-Pads und Musikbett (Änderung startet den Sink neu)."
-        />
+        <div class="row-actions" style="justify-content: space-between; align-items: center">
+          <h3 class="settings-subtitle" style="margin: 0">Soundboard-Mischung (pipe:5)</h3>
+          <RouterLink to="/media?view=soundboard" class="btn btn-ghost btn-sm">
+            Pads &amp; Mixer öffnen →
+          </RouterLink>
+        </div>
         <ToggleField
           v-model="soundboard.ducking"
           label="Automatisches Ducking"

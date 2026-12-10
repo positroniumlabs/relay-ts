@@ -76,7 +76,7 @@ function onKeydown(event: KeyboardEvent): void {
       @pointerenter="prefetchPath(entries[section.id])"
       @focus="prefetchPath(entries[section.id])"
       :aria-current="activeSection === section.id ? 'page' : undefined"
-      :aria-label="section.id === 'live' && streaming ? `${section.label} – Stream läuft` : section.label"
+      :aria-label="section.id === 'regie' && streaming ? `${section.label} – Stream läuft` : section.label"
       :aria-description="section.description"
       :title="`${section.label} – ${section.description}`"
     >
@@ -92,8 +92,8 @@ function onKeydown(event: KeyboardEvent): void {
           stroke-linejoin="round"
         />
       </svg>
-      <span v-if="section.id === 'live' && streaming" class="bnav-signal" aria-hidden="true"></span>
-      <span class="bnav-label">{{ section.label }}</span>
+      <span v-if="section.id === 'regie' && streaming" class="bnav-signal" aria-hidden="true"></span>
+      <span class="bnav-label">{{ section.shortLabel ?? section.label }}</span>
     </RouterLink>
   </nav>
 </template>

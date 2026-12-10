@@ -8,6 +8,8 @@ import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { LOG_LEVEL_LABELS, formatClockTime, formatDateTime } from '@/src/utils/format';
 
+defineProps<{ embedded?: boolean }>();
+
 type LogsTab = 'server' | 'streamer' | 'audit';
 
 const { store, refreshStreamers, clearLogs } = useStore();
@@ -290,8 +292,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
+  <div :class="embedded ? 'stack' : 'page'">
+    <div v-if="!embedded" class="page-head">
       <div>
         <h1>Logs</h1>
       </div>

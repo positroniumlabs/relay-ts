@@ -7,6 +7,8 @@ import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { formatDateTime } from '@/src/utils/format';
 
+defineProps<{ embedded?: boolean }>();
+
 const { store, refreshStreamers, refreshPlaylists } = useStore();
 const { pushToast } = useToast();
 
@@ -216,8 +218,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
+  <div :class="embedded ? 'stack' : 'page'">
+    <div v-if="!embedded" class="page-head">
       <div>
         <h1>Zeitplan</h1>
       </div>

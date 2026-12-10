@@ -290,6 +290,9 @@ onUnmounted(() => {
         </p>
       </div>
       <div class="sb-header-actions">
+        <RouterLink to="/screens?view=audio" class="btn btn-ghost btn-sm">
+          Audio-Pipeline →
+        </RouterLink>
         <button
           type="button"
           class="btn"

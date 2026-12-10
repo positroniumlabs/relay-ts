@@ -15,6 +15,8 @@ import {
   stateTone,
 } from '@/src/utils/format';
 
+defineProps<{ embedded?: boolean }>();
+
 const { store, refreshStatus } = useStore();
 const { pushToast } = useToast();
 
@@ -140,8 +142,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
+  <div :class="embedded ? 'stack' : 'page'">
+    <div v-if="!embedded" class="page-head">
       <div>
         <h1>Diagnose</h1>
       </div>
@@ -160,6 +162,17 @@ onBeforeUnmount(() => {
           Aktualisieren
         </button>
       </div>
+    </div>
+    <div v-else class="row-actions" style="justify-content: flex-end">
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        :disabled="loading || refreshing"
+        @click="loadDiagnostics(true, true)"
+      >
+        <span v-if="refreshing" class="spinner" aria-hidden="true"></span>
+        Diagnose aktualisieren
+      </button>
     </div>
 
     <div v-if="loadError" class="alert alert-error" role="alert">

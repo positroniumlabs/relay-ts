@@ -28,33 +28,39 @@ export type SettingsSectionId =
   | 'sessions'
   | 'appearance';
 
+export type SettingsGroupTabId = 'pipeline' | 'integrations' | 'security' | 'appearance';
+
 export interface SettingsSectionMeta {
   id: SettingsSectionId;
   domId: string;
   label: string;
   editable: boolean;
   restartRequired?: boolean;
+  /** Target route and optional `?view=` query parameter where this section now lives. */
+  route: '/settings' | '/screens' | '/output' | '/youtube';
+  view?: string;
+  settingsTab?: SettingsGroupTabId;
 }
 
 export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
-  { id: 'delay', domId: 'settings-delay', label: 'Verzögerung', editable: true, restartRequired: true },
-  { id: 'video', domId: 'settings-video', label: 'Video', editable: true, restartRequired: true },
-  { id: 'audio', domId: 'settings-audio', label: 'Audio', editable: true, restartRequired: true },
-  { id: 'watchdog', domId: 'settings-watchdog', label: 'Watchdog', editable: true },
-  { id: 'refresh', domId: 'settings-refresh', label: 'Auto-Refresh', editable: true },
-  { id: 'startup', domId: 'settings-startup', label: 'Startbildschirm', editable: true },
-  { id: 'pause', domId: 'settings-pause', label: 'Pause', editable: true },
-  { id: 'monitor', domId: 'settings-monitor', label: 'Online-Monitor', editable: true },
-  { id: 'earnings', domId: 'settings-earnings', label: 'Einnahmen', editable: true },
-  { id: 'chat', domId: 'settings-chat', label: 'Chat-Overlay', editable: true },
-  { id: 'title', domId: 'settings-title', label: 'YouTube & Stream-Key', editable: true },
-  { id: 'webhooks', domId: 'settings-webhooks', label: 'Webhooks', editable: true },
-  { id: 'mcp', domId: 'settings-mcp', label: 'MCP-Server & KI-Agenten', editable: true },
-  { id: 'rtmp_ingest', domId: 'settings-rtmp-ingest', label: 'RTMP Ingest (Gaming)', editable: true },
-  { id: 'tiktok_accounts', domId: 'settings-tiktok-accounts', label: 'TikTok-Konten', editable: false },
-  { id: 'appearance', domId: 'settings-appearance', label: 'Erscheinungsbild', editable: false },
-  { id: 'totp', domId: 'settings-totp', label: '2FA (TOTP)', editable: false },
-  { id: 'sessions', domId: 'settings-sessions', label: 'Sessions', editable: false },
+  { id: 'delay', domId: 'settings-delay', label: 'Verzögerung', editable: true, restartRequired: true, route: '/settings', view: 'pipeline', settingsTab: 'pipeline' },
+  { id: 'video', domId: 'settings-video', label: 'Video', editable: true, restartRequired: true, route: '/settings', view: 'pipeline', settingsTab: 'pipeline' },
+  { id: 'audio', domId: 'settings-audio', label: 'Audio & Mixer-Pipeline', editable: true, restartRequired: true, route: '/screens', view: 'audio' },
+  { id: 'watchdog', domId: 'settings-watchdog', label: 'Watchdog', editable: true, route: '/settings', view: 'pipeline', settingsTab: 'pipeline' },
+  { id: 'refresh', domId: 'settings-refresh', label: 'Auto-Refresh', editable: true, route: '/settings', view: 'pipeline', settingsTab: 'pipeline' },
+  { id: 'startup', domId: 'settings-startup', label: 'Startbildschirm', editable: true, route: '/screens', view: 'screens' },
+  { id: 'pause', domId: 'settings-pause', label: 'Pausenscreen', editable: true, route: '/screens', view: 'screens' },
+  { id: 'monitor', domId: 'settings-monitor', label: 'Online-Monitor', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'earnings', domId: 'settings-earnings', label: 'Einnahmen', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'chat', domId: 'settings-chat', label: 'Chat-Overlay', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'title', domId: 'settings-title', label: 'YouTube-Key & Ingest', editable: true, route: '/youtube', view: 'connection' },
+  { id: 'webhooks', domId: 'settings-webhooks', label: 'Webhooks', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'mcp', domId: 'settings-mcp', label: 'MCP-Server & KI-Agenten', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'rtmp_ingest', domId: 'settings-rtmp-ingest', label: 'RTMP Ingest (Gaming)', editable: true, route: '/output' },
+  { id: 'tiktok_accounts', domId: 'settings-tiktok-accounts', label: 'TikTok-Konten', editable: false, route: '/settings', view: 'security', settingsTab: 'security' },
+  { id: 'appearance', domId: 'settings-appearance', label: 'Erscheinungsbild', editable: false, route: '/settings', view: 'appearance', settingsTab: 'appearance' },
+  { id: 'totp', domId: 'settings-totp', label: '2FA (TOTP)', editable: false, route: '/settings', view: 'security', settingsTab: 'security' },
+  { id: 'sessions', domId: 'settings-sessions', label: 'Sessions', editable: false, route: '/settings', view: 'security', settingsTab: 'security' },
 ];
 
 export const EDITABLE_SETTINGS_SECTIONS: readonly EditableSettingsSectionId[] = [
@@ -69,6 +75,19 @@ export const EDITABLE_SETTINGS_SECTIONS: readonly EditableSettingsSectionId[] = 
   'earnings',
   'chat',
   'title',
+  'webhooks',
+  'mcp',
+];
+
+/** Subset of editable sections hosted directly inside `SettingsView`. */
+export const SETTINGS_VIEW_EDITABLE_SECTIONS: readonly EditableSettingsSectionId[] = [
+  'delay',
+  'video',
+  'watchdog',
+  'refresh',
+  'monitor',
+  'earnings',
+  'chat',
   'webhooks',
   'mcp',
 ];
@@ -263,11 +282,6 @@ export function buildSectionPayload(
           account_id: current.online.account_id.trim(),
           source_url: current.online.source_url.trim(),
           interval: toNumber(current.online.interval, 30),
-          auto_switch_preferred: current.online.auto_switch_preferred,
-          ...(current.online.preferred_auto_mode
-            ? { preferred_auto_mode: current.online.preferred_auto_mode }
-            : {}),
-          preempt_higher_priority: current.online.preempt_higher_priority ?? true,
           ...(secrets.onlineApiKey.trim() ? { api_key: secrets.onlineApiKey.trim() } : {}),
         },
       };

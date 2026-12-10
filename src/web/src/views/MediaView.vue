@@ -8,6 +8,8 @@ import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { formatBytes, formatDateTime, formatUptime } from '@/src/utils/format';
 
+defineProps<{ embedded?: boolean }>();
+
 const { applyQueue, refreshPlayback, refreshStatus } = useStore();
 const { pushToast } = useToast();
 const enqueueBusy = ref<string | null>(null);
@@ -168,8 +170,8 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
+  <div :class="embedded ? 'stack' : 'page'">
+    <div v-if="!embedded" class="page-head">
       <div>
         <h1>Medien</h1>
       </div>

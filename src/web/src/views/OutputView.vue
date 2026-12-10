@@ -4,13 +4,24 @@ import { api, errorMessage } from '@/src/api/client';
 import type { RecordingFile, RecordingMarker, RecordingsListResponse } from '@/src/api/types';
 import ModalDialog from '@/src/components/ModalDialog.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
+import SettingsRtmpIngestCard from '@/src/components/settings/SettingsRtmpIngestCard.vue';
 import { confirmAction } from '@/src/composables/useConfirm';
+import { useSettingsForm } from '@/src/composables/useSettingsForm';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { formatBitrate, formatBytes, formatDateTime, formatFps } from '@/src/utils/format';
 
 const { store, refreshStatus } = useStore();
 const { pushToast } = useToast();
+
+const {
+  form: ingestForm,
+  savingSection: ingestSavingSection,
+  sectionDirty: ingestSectionDirty,
+  busySaving: ingestBusySaving,
+  loadSettings: loadIngestSettings,
+  saveSection: saveIngestSection,
+} = useSettingsForm(['rtmp_ingest']);
 
 const PROVIDER_URLS: Record<'twitch' | 'kick' | 'custom', string> = {
   twitch: 'rtmp://live.twitch.tv/app',
@@ -277,6 +288,7 @@ async function submitClip(): Promise<void> {
 onMounted(() => {
   void loadSettings();
   void loadRecordings();
+  void loadIngestSettings(false, true);
 });
 </script>
 
@@ -284,14 +296,14 @@ onMounted(() => {
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>Ausgabe</h1>
+        <h1>Ausgabe &amp; Recording</h1>
       </div>
       <div class="page-actions">
         <button
           type="button"
           class="btn btn-ghost btn-sm"
           :disabled="loading || recordingsLoading"
-          @click="loadSettings(); loadRecordings();"
+          @click="loadSettings(); loadRecordings(); loadIngestSettings();"
         >
           Aktualisieren
         </button>
@@ -457,6 +469,16 @@ onMounted(() => {
           </div>
         </div>
       </section>
+
+      <SettingsRtmpIngestCard
+        v-if="ingestForm?.rtmp_ingest"
+        :rtmp="ingestForm.rtmp_ingest"
+        :dirty="ingestSectionDirty('rtmp_ingest')"
+        :saving="ingestSavingSection === 'rtmp_ingest'"
+        :busy-saving="ingestBusySaving"
+        :active-status="store.status?.rtmp_ingest ?? null"
+        @save="saveIngestSection('rtmp_ingest')"
+      />
 
       <section class="card settings-section" aria-labelledby="output-recordings-list-title">
         <div class="card-head">

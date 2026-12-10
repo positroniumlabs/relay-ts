@@ -39,7 +39,7 @@ export function toggleDesktopNavSide(): void {
   setDesktopNavSide(desktopNavSide.value === 'left' ? 'right' : 'left');
 }
 
-export type SectionId = 'live' | 'inhalte' | 'studio' | 'system';
+export type SectionId = 'regie' | 'programm' | 'studio' | 'system';
 
 export interface IconSegment {
   d: string;
@@ -54,6 +54,8 @@ export interface SectionTab {
 export interface NavSection {
   id: SectionId;
   label: string;
+  /** Compact label for narrow mobile bottom bar. */
+  shortLabel?: string;
   /** Short description for tooltips and assistive tech. */
   description: string;
   /** Destination when the section entry in the bottom nav is tapped. */
@@ -64,20 +66,23 @@ export interface NavSection {
 
 export const SECTIONS: NavSection[] = [
   {
-    id: 'live',
-    label: 'Live',
-    description: 'Cockpit, Steuerung und Discovery-Zapper',
+    id: 'regie',
+    label: 'Regie',
+    shortLabel: 'Regie',
+    description: 'Cockpit, Stream-Deck und Discovery',
     to: '/',
     segments: [{ d: 'M3 12h3.5l2.5-7 4 14 2.5-7H21' }],
     tabs: [
       { label: 'Cockpit', to: '/' },
+      { label: 'Stream-Deck', to: '/deck' },
       { label: 'Discovery', to: '/discovery' },
     ],
   },
   {
-    id: 'inhalte',
-    label: 'Inhalte',
-    description: 'Streamer, Playlists und Medien',
+    id: 'programm',
+    label: 'Programm & Quellen',
+    shortLabel: 'Programm',
+    description: 'Quellen, Mediathek und Ablaufplan',
     to: '/streamers',
     segments: [
       { d: 'M12 3 3 8l9 5 9-5-9-5z' },
@@ -85,34 +90,33 @@ export const SECTIONS: NavSection[] = [
       { d: 'M3 17l9 5 9-5' },
     ],
     tabs: [
-      { label: 'Streamer', to: '/streamers' },
-      { label: 'Playlists', to: '/playlists' },
-      { label: 'Medien', to: '/media' },
-      { label: 'Soundboard', to: '/soundboard' },
-      { label: 'Zeitplan', to: '/schedules' },
-      { label: 'Automation', to: '/automations' },
+      { label: 'Quellen', to: '/streamers' },
+      { label: 'Mediathek', to: '/media' },
+      { label: 'Programm & Automation', to: '/schedules' },
     ],
   },
   {
     id: 'studio',
-    label: 'Studio',
-    description: 'Overlays und YouTube',
-    to: '/overlays',
+    label: 'Sendung & Studio',
+    shortLabel: 'Studio',
+    description: 'YouTube, Overlays, Screens und Audio',
+    to: '/youtube',
     segments: [
       { d: 'M3 5h18v11H3z' },
       { d: 'M8 20h8M12 16v4' },
       { d: 'm10.5 8.5 4.5 2.5-4.5 2.5z', fill: true },
     ],
     tabs: [
-      { label: 'Overlays', to: '/overlays' },
-      { label: 'YouTube', to: '/youtube' },
-      { label: 'Ausgabe', to: '/output' },
+      { label: 'YouTube & Auto-Live', to: '/youtube' },
+      { label: 'Overlays & Szenen', to: '/overlays' },
+      { label: 'Screens & Audio', to: '/screens' },
     ],
   },
   {
     id: 'system',
-    label: 'System',
-    description: 'Einstellungen und Logs',
+    label: 'System & Technik',
+    shortLabel: 'System',
+    description: 'Einstellungen, Ausgabe und Diagnose',
     to: '/settings',
     segments: [
       { d: 'M4 6h16M4 12h16M4 18h16' },
@@ -120,8 +124,8 @@ export const SECTIONS: NavSection[] = [
     ],
     tabs: [
       { label: 'Einstellungen', to: '/settings' },
-      { label: 'Logs', to: '/logs' },
-      { label: 'Diagnose', to: '/diagnostics' },
+      { label: 'Ausgabe & Recording', to: '/output' },
+      { label: 'Logs & Diagnose', to: '/logs' },
     ],
   },
 ];

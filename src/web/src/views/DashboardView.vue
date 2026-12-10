@@ -510,7 +510,6 @@ onMounted(() => {
               Umschalten
             </button>
             <AutoLiveControl />
-            <RouterLink to="/deck" class="hw-btn sm">Stream-Deck</RouterLink>
             <span class="wb-head-sep" aria-hidden="true"></span>
             <button
               type="button"
@@ -725,7 +724,7 @@ onMounted(() => {
                 <span class="bus-k-name" :title="pad.name">{{ pad.name }}</span>
               </button>
 
-              <RouterLink v-if="soundboardPads.length === 0" to="/soundboard" class="bus-key">
+              <RouterLink v-if="soundboardPads.length === 0" to="/media?view=soundboard" class="bus-key">
                 <span class="bus-k-idx mono">SOUNDBOARD</span>
                 <span class="bus-k-name">Pads konfigurieren →</span>
               </RouterLink>

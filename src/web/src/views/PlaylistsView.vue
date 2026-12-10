@@ -10,6 +10,8 @@ import { useToast } from '@/src/composables/useToast';
 import { useUnsavedChanges } from '@/src/composables/useUnsavedChanges';
 import { formatNumber } from '@/src/utils/format';
 
+defineProps<{ embedded?: boolean }>();
+
 const { store, applyQueue, refreshPlayback, refreshPlaylists, refreshStatus } = useStore();
 const { pushToast } = useToast();
 
@@ -363,8 +365,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
+  <div :class="embedded ? 'stack' : 'page'">
+    <div v-if="!embedded" class="page-head">
       <div>
         <h1>Playlists</h1>
       </div>
@@ -373,6 +375,11 @@ onBeforeUnmount(() => {
           Neue Playlist
         </button>
       </div>
+    </div>
+    <div v-else class="row-actions" style="justify-content: flex-end">
+      <button type="button" class="btn btn-primary btn-sm" :disabled="busy !== null" @click="openCreate">
+        Neue Playlist
+      </button>
     </div>
 
     <PlaybackTransport />

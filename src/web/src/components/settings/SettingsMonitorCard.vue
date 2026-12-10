@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { onMounted } from 'vue';
 import ToggleField from '@/src/components/ToggleField.vue';
 import { useTikTokAccounts } from '@/src/composables/useTikTokAccounts';
 
@@ -15,7 +15,7 @@ interface OnlineModel {
   api_key_set: boolean;
 }
 
-const props = defineProps<{
+defineProps<{
   online: OnlineModel;
   apiKey: string;
   checkingOnline: boolean;
@@ -23,26 +23,6 @@ const props = defineProps<{
   saving: boolean;
   busySaving: boolean;
 }>();
-
-const preferredMode = computed<'off' | 'idle_only' | 'takeover'>({
-  get() {
-    if (props.online.preferred_auto_mode && props.online.preferred_auto_mode !== 'off') {
-      return props.online.preferred_auto_mode;
-    }
-    return props.online.auto_switch_preferred ? 'takeover' : 'off';
-  },
-  set(value) {
-    props.online.preferred_auto_mode = value;
-    props.online.auto_switch_preferred = value === 'takeover';
-  },
-});
-
-const preemptHigherPriority = computed<boolean>({
-  get: () => props.online.preempt_higher_priority ?? true,
-  set: (value) => {
-    props.online.preempt_higher_priority = value;
-  },
-});
 
 defineEmits<{
   (e: 'save'): void;
@@ -88,23 +68,10 @@ onMounted(() => {
         v-model="online.enabled"
         label="Online-Monitor aktiviert"
       />
-      <div class="field">
-        <label for="online-preferred-mode">Bevorzugte Streamer Automatik</label>
-        <select id="online-preferred-mode" v-model="preferredMode">
-          <option value="off">Aus – nur manuell starten</option>
-          <option value="idle_only">Nur starten, wenn kein Stream läuft (Idle-Only)</option>
-          <option value="takeover">Laufenden Stream übernehmen (Takeover)</option>
-        </select>
-        <p class="field-hint">
-          „Idle-Only“ startet bevorzugte Streamer nur bei Leerlauf und unterbricht keine laufenden Streams oder Playlists.
-        </p>
+      <div class="alert alert-info">
+        Auto-Live &amp; bevorzugte Streamer-Automatik:
+        <RouterLink to="/youtube?view=autolive">Im Bereich YouTube &amp; Auto-Live konfigurieren</RouterLink>
       </div>
-      <ToggleField
-        v-if="preferredMode !== 'off'"
-        v-model="preemptHigherPriority"
-        label="Höhere Priorität übernimmt laufenden Auto-Live"
-        description="Wechselt automatisch, wenn ein bevorzugter Streamer mit kleinerer Prio-Zahl online geht."
-      />
       <div class="settings-grid">
         <div class="field">
           <label for="online-provider">Quelle</label>

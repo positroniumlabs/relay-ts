@@ -23,7 +23,7 @@ export function registerPrefetchRoutes(routes: readonly RouteRecordRaw[]): void 
   }
 }
 
-export const PREFETCH_PATHS = ['/', '/streamers', '/discovery', '/overlays'] as const;
+export const PREFETCH_PATHS = ['/', '/streamers', '/youtube', '/settings'] as const;
 
 function start(path: string): void {
   if (started.has(path)) return;
