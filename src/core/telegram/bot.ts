@@ -2411,6 +2411,13 @@ export class TelegramBot {
     }
   }
 
+  /** Public helper for internal automations and YouTube Autopilot alerts. */
+  sendSystemAlert(htmlText: string): void {
+    const chatId = this.options.notify?.chatId ?? [...this.allowed][0];
+    if (!chatId || !htmlText.trim()) return;
+    void this.sendMessage(chatId, htmlText);
+  }
+
   private notify(
     category: NotifyCategory,
     text: string,

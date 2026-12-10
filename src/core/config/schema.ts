@@ -637,6 +637,46 @@ export const EarningsSettingsSchema = z.object({
   goal_bar_enabled: z.boolean().default(true),
 });
 
+export const YouTubeAutopilotSettingsSchema = z.object({
+  mode: z.enum(['off', 'assist', 'autopilot']).default('off'),
+  lead_minutes: z.number().int().min(1).max(240).default(15),
+  title_template: z.string().max(150).default('{streamer} – TikTok Live ({date})'),
+  description_template: z
+    .string()
+    .max(4000)
+    .default('Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.'),
+  privacy: z.enum(['public', 'unlisted', 'private']).default('unlisted'),
+  enable_dvr: z.boolean().default(true),
+  strategy: z.enum(['continuous_show', 'per_streamer']).default('continuous_show'),
+  update_metadata_on_switch: z.boolean().default(true),
+  auto_thumbnail: z.enum(['off', 'pause_slate', 'overlay_preview']).default('off'),
+  rotation_hours: z.number().min(0).max(11.8).default(11.5),
+  auto_complete_on_stop: z.boolean().default(true),
+  offline_grace_minutes: z.number().int().min(0).max(120).default(10),
+  fallback_action: z.enum(['none', 'playlist', 'complete']).default('none'),
+  fallback_playlist_id: z.string().max(120).default(''),
+  poll_interval_seconds: z.number().int().min(15).max(300).default(60),
+  ai_enabled: z.boolean().default(false),
+});
+
+export const AiAgentSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama', 'custom']).default('openai'),
+  base_url: z.string().max(500).default(''),
+  model: z.string().max(120).default('gpt-4o-mini'),
+  api_key: z.string().max(500).default(''),
+  system_prompt: z
+    .string()
+    .max(2000)
+    .default(
+      'Du bist ein professioneller Broadcast-Regisseur für einen TikTok-zu-YouTube-Restream. Antworte präzise auf Deutsch.',
+    ),
+  temperature: z.number().min(0).max(1.5).default(0.4),
+  timeout_ms: z.number().int().min(1000).max(60000).default(12000),
+  blocked_words: z.array(z.string().max(60)).max(50).default([]),
+  allow_auto_execute: z.boolean().default(false),
+});
+
 export const YouTubeAutomationSettingsSchema = z.object({
   auto_transition: z.boolean().default(true),
   auto_mode: z.enum(['off', 'relay_only', 'all']).default('relay_only'),
@@ -656,6 +696,7 @@ export const YouTubeAutomationSettingsSchema = z.object({
     .refine((value) => !value.trim() || /^rtmps?:\/\//i.test(value.trim()), {
       message: 'RTMP-Endpoint muss mit rtmp:// oder rtmps:// beginnen',
     }),
+  autopilot: YouTubeAutopilotSettingsSchema.default(YouTubeAutopilotSettingsSchema.parse({})),
 });
 
 export const SecondarySinkSettingsSchema = z.object({
@@ -778,6 +819,7 @@ export const SettingsSchema = z.object({
   logging: LoggingSettingsSchema.default(LoggingSettingsSchema.parse({})),
   discovery: DiscoverySettingsSchema.default(DiscoverySettingsSchema.parse({})),
   mcp: McpSettingsSchema.default(McpSettingsSchema.parse({})),
+  ai_agent: AiAgentSettingsSchema.default(AiAgentSettingsSchema.parse({})),
   rtmp_ingest: RtmpIngestSettingsSchema.default(RtmpIngestSettingsSchema.parse({})),
 });
 
@@ -796,6 +838,8 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export type SinkSettings = z.infer<typeof SinkSettingsSchema>;
 export type AudioSettings = z.infer<typeof AudioSettingsSchema>;
 export type WebhooksSettings = z.infer<typeof WebhooksSettingsSchema>;
+export type YouTubeAutopilotSettings = z.infer<typeof YouTubeAutopilotSettingsSchema>;
+export type AiAgentSettings = z.infer<typeof AiAgentSettingsSchema>;
 export type YouTubeAutomationSettings = z.infer<typeof YouTubeAutomationSettingsSchema>;
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;
 export type RecordingSettings = z.infer<typeof RecordingSettingsSchema>;

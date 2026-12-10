@@ -12653,6 +12653,312 @@
         }
       }
     },
+    "/api/youtube/autopilot": {
+      "get": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Status und Entscheidungen des YouTube-Autopilots abrufen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "YouTube-Autopilot konfigurieren (Modus, Regeln, Templates)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "assist",
+                      "autopilot"
+                    ]
+                  },
+                  "lead_minutes": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 240
+                  },
+                  "title_template": {
+                    "default": "{streamer} – TikTok Live ({date})",
+                    "type": "string",
+                    "maxLength": 150
+                  },
+                  "description_template": {
+                    "default": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "privacy": {
+                    "default": "unlisted",
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "unlisted",
+                      "private"
+                    ]
+                  },
+                  "enable_dvr": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "strategy": {
+                    "default": "continuous_show",
+                    "type": "string",
+                    "enum": [
+                      "continuous_show",
+                      "per_streamer"
+                    ]
+                  },
+                  "update_metadata_on_switch": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "auto_thumbnail": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "pause_slate",
+                      "overlay_preview"
+                    ]
+                  },
+                  "rotation_hours": {
+                    "default": 11.5,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 11.8
+                  },
+                  "auto_complete_on_stop": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "offline_grace_minutes": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "fallback_action": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "playlist",
+                      "complete"
+                    ]
+                  },
+                  "fallback_playlist_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "poll_interval_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 300
+                  },
+                  "ai_enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/autopilot/evaluate": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Autopilot-Auswertung sofort starten oder Dry-Run ausführen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dry_run": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/autopilot/proposals/:id/approve": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Assist-Vorschlag des YouTube-Autopilots freigeben und ausführen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/autopilot/proposals/:id/reject": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Assist-Vorschlag des YouTube-Autopilots verwerfen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/autopilot/ai/test": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Konfigurierte KI-Agenten-Verbindung testen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/youtube/broadcasts": {
       "get": {
         "tags": [
@@ -16268,7 +16574,25 @@
               "auto_stop": true,
               "default_privacy": "unlisted",
               "default_dvr": true,
-              "rtmp_url": ""
+              "rtmp_url": "",
+              "autopilot": {
+                "mode": "off",
+                "lead_minutes": 15,
+                "title_template": "{streamer} – TikTok Live ({date})",
+                "description_template": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                "privacy": "unlisted",
+                "enable_dvr": true,
+                "strategy": "continuous_show",
+                "update_metadata_on_switch": true,
+                "auto_thumbnail": "off",
+                "rotation_hours": 11.5,
+                "auto_complete_on_stop": true,
+                "offline_grace_minutes": 10,
+                "fallback_action": "none",
+                "fallback_playlist_id": "",
+                "poll_interval_seconds": 60,
+                "ai_enabled": false
+              }
             },
             "type": "object",
             "properties": {
@@ -16310,6 +16634,128 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 500
+              },
+              "autopilot": {
+                "default": {
+                  "mode": "off",
+                  "lead_minutes": 15,
+                  "title_template": "{streamer} – TikTok Live ({date})",
+                  "description_template": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                  "privacy": "unlisted",
+                  "enable_dvr": true,
+                  "strategy": "continuous_show",
+                  "update_metadata_on_switch": true,
+                  "auto_thumbnail": "off",
+                  "rotation_hours": 11.5,
+                  "auto_complete_on_stop": true,
+                  "offline_grace_minutes": 10,
+                  "fallback_action": "none",
+                  "fallback_playlist_id": "",
+                  "poll_interval_seconds": 60,
+                  "ai_enabled": false
+                },
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "assist",
+                      "autopilot"
+                    ]
+                  },
+                  "lead_minutes": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 240
+                  },
+                  "title_template": {
+                    "default": "{streamer} – TikTok Live ({date})",
+                    "type": "string",
+                    "maxLength": 150
+                  },
+                  "description_template": {
+                    "default": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "privacy": {
+                    "default": "unlisted",
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "unlisted",
+                      "private"
+                    ]
+                  },
+                  "enable_dvr": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "strategy": {
+                    "default": "continuous_show",
+                    "type": "string",
+                    "enum": [
+                      "continuous_show",
+                      "per_streamer"
+                    ]
+                  },
+                  "update_metadata_on_switch": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "auto_thumbnail": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "pause_slate",
+                      "overlay_preview"
+                    ]
+                  },
+                  "rotation_hours": {
+                    "default": 11.5,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 11.8
+                  },
+                  "auto_complete_on_stop": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "offline_grace_minutes": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "fallback_action": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "playlist",
+                      "complete"
+                    ]
+                  },
+                  "fallback_playlist_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "poll_interval_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 300
+                  },
+                  "ai_enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -16569,6 +17015,83 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              }
+            }
+          },
+          "ai_agent": {
+            "default": {
+              "enabled": false,
+              "provider": "openai",
+              "base_url": "",
+              "model": "gpt-4o-mini",
+              "api_key": "",
+              "system_prompt": "Du bist ein professioneller Broadcast-Regisseur für einen TikTok-zu-YouTube-Restream. Antworte präzise auf Deutsch.",
+              "temperature": 0.4,
+              "timeout_ms": 12000,
+              "blocked_words": [],
+              "allow_auto_execute": false
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "provider": {
+                "default": "openai",
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "gemini",
+                  "anthropic",
+                  "ollama",
+                  "custom"
+                ]
+              },
+              "base_url": {
+                "default": "",
+                "type": "string",
+                "maxLength": 500
+              },
+              "model": {
+                "default": "gpt-4o-mini",
+                "type": "string",
+                "maxLength": 120
+              },
+              "api_key": {
+                "default": "",
+                "type": "string",
+                "maxLength": 500
+              },
+              "system_prompt": {
+                "default": "Du bist ein professioneller Broadcast-Regisseur für einen TikTok-zu-YouTube-Restream. Antworte präzise auf Deutsch.",
+                "type": "string",
+                "maxLength": 2000
+              },
+              "temperature": {
+                "default": 0.4,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1.5
+              },
+              "timeout_ms": {
+                "default": 12000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 60000
+              },
+              "blocked_words": {
+                "default": [],
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 60
+                }
+              },
+              "allow_auto_execute": {
+                "default": false,
+                "type": "boolean"
               }
             }
           },
@@ -18877,7 +19400,25 @@
               "auto_stop": true,
               "default_privacy": "unlisted",
               "default_dvr": true,
-              "rtmp_url": ""
+              "rtmp_url": "",
+              "autopilot": {
+                "mode": "off",
+                "lead_minutes": 15,
+                "title_template": "{streamer} – TikTok Live ({date})",
+                "description_template": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                "privacy": "unlisted",
+                "enable_dvr": true,
+                "strategy": "continuous_show",
+                "update_metadata_on_switch": true,
+                "auto_thumbnail": "off",
+                "rotation_hours": 11.5,
+                "auto_complete_on_stop": true,
+                "offline_grace_minutes": 10,
+                "fallback_action": "none",
+                "fallback_playlist_id": "",
+                "poll_interval_seconds": 60,
+                "ai_enabled": false
+              }
             },
             "type": "object",
             "properties": {
@@ -18919,6 +19460,128 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 500
+              },
+              "autopilot": {
+                "default": {
+                  "mode": "off",
+                  "lead_minutes": 15,
+                  "title_template": "{streamer} – TikTok Live ({date})",
+                  "description_template": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                  "privacy": "unlisted",
+                  "enable_dvr": true,
+                  "strategy": "continuous_show",
+                  "update_metadata_on_switch": true,
+                  "auto_thumbnail": "off",
+                  "rotation_hours": 11.5,
+                  "auto_complete_on_stop": true,
+                  "offline_grace_minutes": 10,
+                  "fallback_action": "none",
+                  "fallback_playlist_id": "",
+                  "poll_interval_seconds": 60,
+                  "ai_enabled": false
+                },
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "assist",
+                      "autopilot"
+                    ]
+                  },
+                  "lead_minutes": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 240
+                  },
+                  "title_template": {
+                    "default": "{streamer} – TikTok Live ({date})",
+                    "type": "string",
+                    "maxLength": 150
+                  },
+                  "description_template": {
+                    "default": "Live-Restream von {streamer} (@{handle}) über RELAY.\nGestartet am {date} um {time}.",
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "privacy": {
+                    "default": "unlisted",
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "unlisted",
+                      "private"
+                    ]
+                  },
+                  "enable_dvr": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "strategy": {
+                    "default": "continuous_show",
+                    "type": "string",
+                    "enum": [
+                      "continuous_show",
+                      "per_streamer"
+                    ]
+                  },
+                  "update_metadata_on_switch": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "auto_thumbnail": {
+                    "default": "off",
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "pause_slate",
+                      "overlay_preview"
+                    ]
+                  },
+                  "rotation_hours": {
+                    "default": 11.5,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 11.8
+                  },
+                  "auto_complete_on_stop": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "offline_grace_minutes": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "fallback_action": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "playlist",
+                      "complete"
+                    ]
+                  },
+                  "fallback_playlist_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "poll_interval_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 300
+                  },
+                  "ai_enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -19178,6 +19841,83 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              }
+            }
+          },
+          "ai_agent": {
+            "default": {
+              "enabled": false,
+              "provider": "openai",
+              "base_url": "",
+              "model": "gpt-4o-mini",
+              "api_key": "",
+              "system_prompt": "Du bist ein professioneller Broadcast-Regisseur für einen TikTok-zu-YouTube-Restream. Antworte präzise auf Deutsch.",
+              "temperature": 0.4,
+              "timeout_ms": 12000,
+              "blocked_words": [],
+              "allow_auto_execute": false
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "provider": {
+                "default": "openai",
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "gemini",
+                  "anthropic",
+                  "ollama",
+                  "custom"
+                ]
+              },
+              "base_url": {
+                "default": "",
+                "type": "string",
+                "maxLength": 500
+              },
+              "model": {
+                "default": "gpt-4o-mini",
+                "type": "string",
+                "maxLength": 120
+              },
+              "api_key": {
+                "default": "",
+                "type": "string",
+                "maxLength": 500
+              },
+              "system_prompt": {
+                "default": "Du bist ein professioneller Broadcast-Regisseur für einen TikTok-zu-YouTube-Restream. Antworte präzise auf Deutsch.",
+                "type": "string",
+                "maxLength": 2000
+              },
+              "temperature": {
+                "default": 0.4,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1.5
+              },
+              "timeout_ms": {
+                "default": 12000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 60000
+              },
+              "blocked_words": {
+                "default": [],
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 60
+                }
+              },
+              "allow_auto_execute": {
+                "default": false,
+                "type": "boolean"
               }
             }
           },

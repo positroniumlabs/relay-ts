@@ -15,6 +15,9 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: ApiContext): 
     scenes: ctx.scenes,
     discovery: ctx.discovery,
     automations: ctx.automations,
+    youtubeAuth: ctx.youtubeAuth,
+    autopilot: ctx.autopilot,
+    settingsService: ctx.settingsService,
     dataDir: ctx.config.paths.dataDir,
   };
 

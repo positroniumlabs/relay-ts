@@ -13,6 +13,8 @@ import type {
   OverlayMediaLiveState,
   StatusPayload,
   Streamer,
+  AutopilotMode,
+  AutopilotPhase,
 } from '@/src/api/types';
 import { StatusPatchStore } from '@/src/composables/status-patch';
 import { recordStatus, resetTelemetry } from '@/src/composables/useTelemetry';
@@ -32,6 +34,12 @@ export interface StoreState {
   discovery: DiscoveryResponse | null;
   soundboard: SoundboardState | null;
   overlayMedia: OverlayMediaLiveState | null;
+  autopilot: {
+    mode: AutopilotMode;
+    phase: AutopilotPhase;
+    active_broadcast_id: string | null;
+    pending_proposals: number;
+  } | null;
   logs: LogEntry[];
   sseConnected: boolean;
   connectionMode: ConnectionMode;
@@ -58,6 +66,7 @@ export const store = reactive<StoreState>({
   discovery: null,
   soundboard: null,
   overlayMedia: null,
+  autopilot: null,
   logs: [],
   sseConnected: false,
   connectionMode: 'connecting',
@@ -347,6 +356,17 @@ function connectEvents(): void {
       const payload = JSON.parse((event as MessageEvent<string>).data) as OverlayMediaLiveState;
       if (payload && Array.isArray(payload.entries)) {
         store.overlayMedia = markRaw(payload);
+      }
+    } catch {
+      /* ignore malformed events */
+    }
+  });
+
+  source.addEventListener('autopilot', (event) => {
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as StoreState['autopilot'];
+      if (payload && payload.mode) {
+        store.autopilot = markRaw(payload);
       }
     } catch {
       /* ignore malformed events */

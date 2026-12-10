@@ -19,6 +19,9 @@ export interface AutomationSettings {
   auto_stop: boolean;
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
+  autopilot?: {
+    mode: 'off' | 'assist' | 'autopilot';
+  };
 }
 
 /** Returns true/false to override the global setting, or undefined to inherit. */

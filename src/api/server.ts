@@ -138,6 +138,9 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
         if (path.startsWith('/api/screens') && !hasScope(authInfo.apiKey.scopes, 'control:stream')) {
           return forbidden(reply, 'Fehlender Scope: control:stream');
         }
+        if (path.startsWith('/api/youtube/autopilot') && !hasScope(authInfo.apiKey.scopes, 'control:stream') && !hasScope(authInfo.apiKey.scopes, 'admin')) {
+          return forbidden(reply, 'Fehlender Scope: control:stream oder admin');
+        }
         if (path.startsWith('/api/overlays') && !hasScope(authInfo.apiKey.scopes, 'control:overlays')) {
           return forbidden(reply, 'Fehlender Scope: control:overlays');
         }

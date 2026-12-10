@@ -26,6 +26,9 @@ import { listMediaFiles, mediaFilePath } from './core/media/media-files.js';
 import { ValidationError } from './utils/errors.js';
 import { YouTubeAuthStore } from './core/youtube/auth-store.js';
 import { YouTubeAuthService } from './core/youtube/service.js';
+import { YouTubeAutopilot } from './core/youtube/autopilot.js';
+import { DirectorAgent } from './core/agent/director-agent.js';
+import { renderPausePreview } from './core/overlays/pause-preview.js';
 import { resolveRelayIngestKey } from './core/youtube/ingest.js';
 import { YouTubeBroadcastStore } from './core/youtube/broadcast-store.js';
 import { createLogger, type LogEntry, secretRedactor } from './utils/logger.js';
@@ -76,6 +79,7 @@ async function main(): Promise<void> {
   redactor.add(config.settings.online.api_key);
   redactor.add(config.settings.chat.api_key);
   redactor.add(config.settings.streaming.global_youtube_key);
+  redactor.add(config.settings.ai_agent.api_key);
   redactor.add(config.settings.webhooks.url);
   redactor.add(config.settings.webhooks.secret);
 
@@ -138,6 +142,13 @@ async function main(): Promise<void> {
     initialTargetIdc: config.media.tiktokTargetIdc,
   });
 
+  const director = new DirectorAgent(
+    () => settingsService.get().ai_agent,
+    () => settingsService.get().youtube.autopilot,
+    logger,
+  );
+  const autopilotHolder: { current?: YouTubeAutopilot } = {};
+
   const supervisor = new Supervisor({
     config,
     settingsService,
@@ -150,8 +161,14 @@ async function main(): Promise<void> {
     webhooks,
     tiktokAccounts,
     youtube: {
-      streamStarted: (key) => youtubeAuth.onStreamStarted(key),
-      streamStopped: (key) => youtubeAuth.onStreamStopped(key),
+      streamStarted: (key) => {
+        void youtubeAuth.onStreamStarted(key);
+        void autopilotHolder.current?.onStreamStarted();
+      },
+      streamStopped: (key) => {
+        void youtubeAuth.onStreamStopped(key);
+        void autopilotHolder.current?.onStreamStopped();
+      },
     },
   });
   const scheduler = new StreamScheduler({
@@ -497,6 +514,32 @@ async function main(): Promise<void> {
 
   const apiKeys = new ApiKeyStore(join(config.paths.dataDir, 'api-keys.json'), logger);
 
+  const renderThumbnailPng = (title: string, subtext: string) =>
+    renderPausePreview({
+      media: config.media,
+      settings: settingsService.get(),
+      overlaysDir: config.paths.overlaysDir,
+      logger,
+      screen: 'startup',
+      draft: { text: title, subtext },
+    }).catch(() => null);
+
+  const autopilot = new YouTubeAutopilot({
+    filePath: join(config.paths.dataDir, 'youtube-autopilot.json'),
+    logger,
+    supervisor,
+    bus,
+    youtube: youtubeAuth,
+    streamers: store,
+    director,
+    getSettings: () => settingsService.get().youtube.autopilot,
+    listSchedules: () => scheduler.list(),
+    renderThumbnailPng,
+    telegramBot,
+    audit,
+  });
+  autopilotHolder.current = autopilot;
+
   const automations = new AutomationEngine({
     filePath: join(config.paths.dataDir, 'automations.json'),
     logger,
@@ -507,6 +550,10 @@ async function main(): Promise<void> {
     webhooks,
     telegramBot,
     youtube: youtubeAuth,
+    autopilot,
+    director,
+    settingsService,
+    renderThumbnailPng,
     streamers: store,
   });
 
@@ -525,6 +572,8 @@ async function main(): Promise<void> {
     telegramAuth,
     telegramBot,
     youtubeAuth,
+    autopilot,
+    director,
     scenes,
     scheduler,
     webhooks,
@@ -536,6 +585,7 @@ async function main(): Promise<void> {
 
   scheduler.start();
   await automations.start();
+  autopilot.start();
   telegramBot?.start();
 
   try {
@@ -573,6 +623,7 @@ async function main(): Promise<void> {
     try {
       await app.close();
       scheduler.stop();
+      autopilot.stop();
       automations.stop();
       await telegramBot?.stop();
       await supervisor.shutdown();

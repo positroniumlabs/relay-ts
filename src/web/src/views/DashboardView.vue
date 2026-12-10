@@ -543,6 +543,23 @@ onMounted(() => {
             >
               Umschalten
             </button>
+            <RouterLink
+              to="/youtube"
+              class="hw-btn sm"
+              :class="{
+                'is-active': store.autopilot?.mode === 'autopilot',
+                amber: store.autopilot?.mode === 'assist' || (store.autopilot?.pending_proposals ?? 0) > 0,
+              }"
+              title="YouTube Autopilot-Status öffnen"
+            >
+              {{
+                store.autopilot?.mode === 'autopilot'
+                  ? 'AUTOPILOT'
+                  : store.autopilot?.mode === 'assist'
+                    ? `ASSIST${store.autopilot.pending_proposals ? ` (${store.autopilot.pending_proposals})` : ''}`
+                    : 'YT Auto'
+              }}
+            </RouterLink>
             <RouterLink to="/deck" class="hw-btn sm">Stream-Deck</RouterLink>
             <span class="wb-head-sep" aria-hidden="true"></span>
             <button

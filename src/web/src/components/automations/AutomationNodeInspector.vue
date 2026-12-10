@@ -65,6 +65,21 @@ const { store } = useStore();
             </div>
           </template>
 
+          <template v-else-if="node.type === 'trigger_youtube_broadcast'">
+            <div class="field">
+              <label>YouTube-Event</label>
+              <select v-model="node.parameters.event" @change="emit('save')">
+                <option value="">Alle Autopilot/Broadcast-Events</option>
+                <option value="broadcast_created">Broadcast erstellt</option>
+                <option value="went_live">Live geschaltet</option>
+                <option value="metadata_updated">Metadaten aktualisiert</option>
+                <option value="rotated">Broadcast rotiert</option>
+                <option value="completed">Broadcast beendet</option>
+                <option value="proposal_created">Assist-Vorschlag erstellt</option>
+              </select>
+            </div>
+          </template>
+
           <template v-else-if="node.type === 'trigger_vital_threshold'">
             <div class="field">
               <label>Metrik</label>
@@ -478,6 +493,91 @@ const { store } = useStore();
                 <option value="live">Live schalten</option>
                 <option value="complete">Beenden (complete)</option>
               </select>
+            </div>
+          </template>
+
+          <template v-else-if="node.type === 'action_youtube_update_broadcast'">
+            <div class="field">
+              <label>Broadcast-ID (leer = aus Kontext)</label>
+              <input
+                v-model="node.parameters.broadcast_id"
+                type="text"
+                placeholder="{{broadcast_id}}"
+                @blur="emit('save')"
+              />
+            </div>
+            <div class="field">
+              <label>Neuer Titel (optional, unterstützt Kontext-Variablen)</label>
+              <input
+                v-model="node.parameters.title"
+                type="text"
+                placeholder="{{streamer.name}} – LIVE"
+                @blur="emit('save')"
+              />
+            </div>
+            <div class="field">
+              <label>Beschreibung (optional)</label>
+              <textarea
+                :value="String(node.parameters.description ?? '')"
+                rows="3"
+                @input="node.parameters.description = ($event.target as HTMLTextAreaElement).value"
+                @blur="emit('save')"
+              ></textarea>
+            </div>
+            <div class="field">
+              <label>Sichtbarkeit</label>
+              <select v-model="node.parameters.privacy" @change="emit('save')">
+                <option value="">Unverändert</option>
+                <option value="public">Öffentlich</option>
+                <option value="unlisted">Nicht gelistet</option>
+                <option value="private">Privat</option>
+              </select>
+            </div>
+          </template>
+
+          <template v-else-if="node.type === 'action_youtube_set_thumbnail'">
+            <div class="field">
+              <label>Broadcast-ID (leer = aus Kontext)</label>
+              <input
+                v-model="node.parameters.broadcast_id"
+                type="text"
+                placeholder="{{broadcast_id}}"
+                @blur="emit('save')"
+              />
+            </div>
+            <div class="field">
+              <label>Thumbnail-Quelle</label>
+              <select v-model="node.parameters.source" @change="emit('save')">
+                <option value="overlay_preview">Overlay-Canvas Snapshot</option>
+                <option value="pause_slate">Generiertes Titel-Slate</option>
+              </select>
+            </div>
+          </template>
+
+          <template v-else-if="node.type === 'action_youtube_autopilot'">
+            <div class="field">
+              <label>Autopilot-Aktion</label>
+              <select v-model="node.parameters.action" @change="emit('save')">
+                <option value="evaluate_now">Sofort auswerten</option>
+                <option value="autopilot">Modus: AUTOPILOT aktivieren</option>
+                <option value="assist">Modus: ASSIST (Freigabe) aktivieren</option>
+                <option value="off">Modus: AUS</option>
+              </select>
+            </div>
+          </template>
+
+          <template v-else-if="node.type === 'action_ai_generate_metadata'">
+            <div class="field">
+              <label>Themen-Hinweis (optional)</label>
+              <input
+                v-model="node.parameters.topic_hint"
+                type="text"
+                placeholder="z. B. Abend-Show / Gaming-Turnier"
+                @blur="emit('save')"
+              />
+              <p class="field-hint">
+                Schreibt <code>broadcast_title</code> &amp; <code>broadcast_description</code> in den Workflow-Kontext (mit deterministischem Fallback).
+              </p>
             </div>
           </template>
 

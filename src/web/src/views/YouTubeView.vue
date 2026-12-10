@@ -14,10 +14,11 @@ import { useToast } from '@/src/composables/useToast';
 import { useStore } from '@/src/composables/useStore';
 import YouTubeBroadcastEditor from '@/src/components/YouTubeBroadcastEditor.vue';
 import YouTubeLiveChat from '@/src/components/YouTubeLiveChat.vue';
+import YouTubeAutopilotCard from '@/src/components/YouTubeAutopilotCard.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
 
 const { pushToast } = useToast();
-const { store, refreshStreamers } = useStore();
+const { store, refreshStreamers, refreshPlaylists } = useStore();
 const route = useRoute();
 const router = useRouter();
 
@@ -479,7 +480,7 @@ async function disconnect(): Promise<void> {
 }
 
 onMounted(async () => {
-  await load();
+  await Promise.allSettled([load(), refreshPlaylists()]);
   if (status.value?.connected) await loadBroadcasts();
   if (route.query.connected === '1') {
     pushToast('YouTube-Konto verbunden.', 'success');
@@ -603,6 +604,12 @@ onMounted(async () => {
           </button>
         </div>
       </section>
+
+      <YouTubeAutopilotCard
+        :connected="connected"
+        :playlists="store.playlists"
+        @broadcast-changed="loadBroadcasts()"
+      />
 
       <section class="card">
         <div class="card-head">
@@ -732,6 +739,12 @@ onMounted(async () => {
           „Nur RELAY" lässt Studio- und Quick-Live-Broadcasts unberührt.
         </p>
       </section>
+
+      <YouTubeAutopilotCard
+        :connected="connected"
+        :playlists="store.playlists"
+        @broadcast-changed="loadBroadcasts()"
+      />
 
       <section class="card">
         <div class="card-head">
