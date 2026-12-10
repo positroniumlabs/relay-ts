@@ -89,6 +89,8 @@ export interface LayerStreamTelemetry {
   sourceBitrateKbps?: number | null;
   delaySeconds?: number;
   recordingActive?: boolean;
+  autoLiveEnabled?: boolean;
+  autoLiveMode?: 'off' | 'idle_only' | 'takeover';
 }
 
 export interface LayerRenderContext {
@@ -345,6 +347,8 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       );
     case 'streamer_selected':
       return Boolean(ctx.streamer);
+    case 'auto_live_enabled':
+      return Boolean(ctx.telemetry?.autoLiveEnabled);
   }
 }
 
@@ -562,6 +566,18 @@ export function resolveLayerTemplates(
       : ctx.sample
         ? '2/6'
         : '–';
+  const autoLiveHasTelemetry = ctx.telemetry?.autoLiveEnabled !== undefined;
+  const autoLiveOn = autoLiveHasTelemetry
+    ? Boolean(ctx.telemetry?.autoLiveEnabled)
+    : Boolean(ctx.sample || ctx.forceVisibleInStudio);
+  const resolvedAutoLiveMode =
+    ctx.telemetry?.autoLiveMode && ctx.telemetry.autoLiveMode !== 'off'
+      ? ctx.telemetry.autoLiveMode === 'takeover'
+        ? 'TAKEOVER'
+        : 'IDLE'
+      : autoLiveOn
+        ? 'IDLE'
+        : 'AUS';
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
 
@@ -671,6 +687,8 @@ export function resolveLayerTemplates(
     delay_seconds:
       ctx.telemetry?.delaySeconds !== undefined ? formatNumberDe(ctx.telemetry.delaySeconds) : '0',
     recording_status: ctx.telemetry?.recordingActive ? 'REC' : ctx.sample ? 'REC' : '–',
+    auto_live: autoLiveOn ? 'EIN' : 'AUS',
+    auto_live_mode: resolvedAutoLiveMode,
     countdown,
     goal_value: goal.unavailable ? '–' : formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),

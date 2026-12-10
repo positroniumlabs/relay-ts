@@ -248,7 +248,9 @@ function onPackFile(event: Event): void {
                     ? 'Bildunterschrift (optional, leer = nur Bild)'
                     : selectedLayer.kind === 'status_hud'
                       ? 'Eigenes Label (optional, leer = Live-Status-Pill)'
-                      : selectedLayer.kind === 'gift_alerts'
+                      : selectedLayer.kind === 'autolive_hud'
+                        ? 'Eigenes Label (optional, leer = AUTOLIVE · Modus)'
+                        : selectedLayer.kind === 'gift_alerts'
                         ? 'Nachrichten-Vorlage (leer = Standard)'
                         : 'Haupttext / Label'
             }}

@@ -161,6 +161,104 @@ export function drawStatusHud(
   ctx.restore();
 }
 
+export function resolveAutoLiveHudData(
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+  mainText: string,
+) {
+  const hasTelemetry = ctx.telemetry?.autoLiveEnabled !== undefined;
+  const active = hasTelemetry
+    ? Boolean(ctx.telemetry?.autoLiveEnabled)
+    : Boolean(ctx.sample || ctx.forceVisibleInStudio);
+  const rawMode = ctx.telemetry?.autoLiveMode;
+  const modeLabel = active
+    ? rawMode === 'takeover'
+      ? 'TAKEOVER'
+      : 'IDLE'
+    : 'AUS';
+  const label = mainText.trim() || 'AUTOLIVE';
+  const dotColor = active ? layer.style.accent_color || '#22c55e' : '#64748b';
+  const key = `${active ? 1 : 0}|${modeLabel}|${label}|${dotColor}`;
+  return { active, modeLabel, label, dotColor, key };
+}
+
+export function drawAutoLiveHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: ReturnType<typeof resolveAutoLiveHudData>,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.max(8, Math.min(style.padding, Math.floor(w / 4)));
+  const cy = h / 2;
+  const weight = style.font_weight === 'bold' ? '700' : '600';
+  const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.56)));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const dotRgba = rgba(parseColor(data.dotColor, { r: 34, g: 197, b: 94, a: 1 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  let cursorX = padX;
+  const dotR = Math.max(3, Math.round(fontSize * 0.24));
+  if (data.active) {
+    ctx.save();
+    ctx.shadowColor = dotRgba;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = dotRgba;
+    ctx.beginPath();
+    ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    ctx.fillStyle = dotRgba;
+    ctx.beginPath();
+    ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  cursorX += dotR * 2 + 8;
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `${weight} ${fontSize}px ${font}`;
+  ctx.fillStyle = data.active ? mainColor : 'rgba(226,232,240,0.72)';
+
+  const modeFontSize = Math.max(9, Math.round(fontSize * 0.78));
+  ctx.font = `700 ${modeFontSize}px ${font}`;
+  const modePillPadX = 6;
+  const modePillW = Math.ceil(ctx.measureText(data.modeLabel).width + modePillPadX * 2);
+  const reserveRight = modePillW + 8 + padX;
+  const maxLabelW = Math.max(24, w - cursorX - reserveRight);
+
+  ctx.font = `${weight} ${fontSize}px ${font}`;
+  const label = truncateHudText(ctx, data.label, maxLabelW);
+  ctx.fillText(label, cursorX, cy);
+  cursorX += ctx.measureText(label).width + 8;
+
+  if (cursorX + modePillW <= w - padX + 2) {
+    const modeH = Math.min(h - 6, Math.max(14, Math.round(modeFontSize * 1.45)));
+    const modeY = cy - modeH / 2;
+    roundedRect(ctx, cursorX, modeY, modePillW, modeH, Math.min(4, modeH / 2));
+    ctx.fillStyle = data.active
+      ? 'rgba(34, 197, 94, 0.22)'
+      : 'rgba(148, 163, 184, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = data.active ? 'rgba(34, 197, 94, 0.55)' : 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.font = `700 ${modeFontSize}px ${font}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = data.active ? '#86efac' : '#cbd5e1';
+    ctx.fillText(data.modeLabel, cursorX + modePillW / 2, cy);
+  }
+  ctx.restore();
+}
+
 export function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderContext) {
   const tokOk = hasToktrackerData(ctx);
   const useSample = Boolean(ctx.sample || ctx.forceVisibleInStudio);

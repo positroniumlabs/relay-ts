@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
 import { Image as CanvasImage, loadImage, type Image } from '@napi-rs/canvas';
-import type { Settings, StreamerConfig } from '../config/schema.js';
+import {
+  isAutoLiveEnabled,
+  resolveAutoLiveMode,
+  type Settings,
+  type StreamerConfig,
+} from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import { isoOrNull } from '../../utils/format.js';
@@ -633,7 +638,15 @@ export class OverlayRuntime {
       lastGift: sample ? null : this.lastGift,
       soundboardSfx: sample ? null : this.currentSoundboardSfx,
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
-      telemetry: sample ? null : (this.getTelemetry?.() ?? null),
+      telemetry: sample
+        ? {
+            autoLiveEnabled: isAutoLiveEnabled(settings),
+            autoLiveMode: resolveAutoLiveMode(settings),
+          }
+        : (this.getTelemetry?.() ?? {
+            autoLiveEnabled: isAutoLiveEnabled(settings),
+            autoLiveMode: resolveAutoLiveMode(settings),
+          }),
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   OverlayLayerSchema,
+  isAutoLiveEnabled,
+  resolveAutoLiveMode,
   type OverlayLayer,
 } from '../src/core/config/schema.js';
 import { OverlayMediaStore } from '../src/core/overlays/media-store.js';
@@ -1003,5 +1005,79 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(resolveLayerTemplates('{{coins}} | {{session_coins}} | {{goal_percent}}', coinLayer, okCtx)).toBe(
       '5.200 | 900 | 52%',
     );
+  });
+
+  it('supports autolive_hud indicator layer, auto_live_enabled condition and {{auto_live}} tokens', () => {
+    const autoOff = structuredClone(DEFAULT_SETTINGS);
+    expect(isAutoLiveEnabled(autoOff)).toBe(false);
+    expect(resolveAutoLiveMode(autoOff)).toBe('off');
+
+    const autoIdle = structuredClone(DEFAULT_SETTINGS);
+    autoIdle.online.enabled = true;
+    autoIdle.online.preferred_auto_mode = 'idle_only';
+    autoIdle.youtube.auto_create_broadcast = true;
+    autoIdle.youtube.auto_transition = true;
+    expect(isAutoLiveEnabled(autoIdle)).toBe(true);
+    expect(resolveAutoLiveMode(autoIdle)).toBe('idle_only');
+
+    const autoTakeover = structuredClone(autoIdle);
+    autoTakeover.online.preferred_auto_mode = 'takeover';
+    expect(resolveAutoLiveMode(autoTakeover)).toBe('takeover');
+
+    const indicator = OverlayLayerSchema.parse({
+      id: 'autolive-pill',
+      name: 'AutoLive-Indikator',
+      kind: 'autolive_hud',
+      enabled: true,
+      visible_when: 'auto_live_enabled',
+      x: 2,
+      y: 8,
+      width: 22,
+      height: 6,
+      text: '',
+    });
+
+    const offCtx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      telemetry: { autoLiveEnabled: false, autoLiveMode: 'off' },
+    };
+    const onCtx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      telemetry: { autoLiveEnabled: true, autoLiveMode: 'idle_only' },
+    };
+
+    expect(isLayerVisible(indicator, offCtx)).toBe(false);
+    expect(isLayerVisible(indicator, onCtx)).toBe(true);
+    expect(resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}}', indicator, onCtx)).toBe(
+      'EIN · IDLE',
+    );
+    expect(resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}}', indicator, offCtx)).toBe(
+      'AUS · AUS',
+    );
+
+    const renderer = new MultiLayerRenderer();
+    expect(renderer.hasTimeSensitiveLayer([indicator], offCtx)).toBe(true);
+
+    const canvas = createCanvas(1280, 720);
+    const lctx = canvas.getContext('2d');
+    const offStats = renderer.render(lctx, [indicator], offCtx);
+    expect(offStats.activeLayers).toBe(0);
+
+    const onStats = renderer.render(lctx, [indicator], onCtx);
+    expect(onStats.activeLayers).toBe(1);
+    expect(onStats.renderedLayers).toBe(1);
+
+    // Works in Studio preview regardless of live condition
+    const png = renderStudioPreview({
+      settings: autoIdle,
+      overlays: { ...autoIdle.overlays, layers: [indicator] },
+      logger,
+      telemetry: { autoLiveEnabled: true, autoLiveMode: 'idle_only' },
+    });
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });
 });

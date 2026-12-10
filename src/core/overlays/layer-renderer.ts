@@ -22,12 +22,14 @@ import {
   type LayerRenderStats,
 } from './layer-templates.js';
 import {
+  drawAutoLiveHud,
   drawChatLayer,
   drawEarningsHud,
   drawGiftAlertLayer,
   drawMusicHud,
   drawQueueHud,
   drawStatusHud,
+  resolveAutoLiveHudData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
   resolveMusicHudData,
@@ -594,11 +596,22 @@ export class MultiLayerRenderer {
 
   hasTimeSensitiveLayer(layers: OverlayLayer[], ctx: LayerRenderContext): boolean {
     for (const layer of layers) {
-      if (layer.enabled && layer.visible_when === 'recording') return true;
-      if (!isLayerVisible(layer, ctx)) continue;
-      if (layer.kind === 'countdown' || layer.kind === 'status_hud') return true;
       if (
-        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
+        layer.enabled &&
+        (layer.visible_when === 'recording' || layer.visible_when === 'auto_live_enabled')
+      ) {
+        return true;
+      }
+      if (!isLayerVisible(layer, ctx)) continue;
+      if (
+        layer.kind === 'countdown' ||
+        layer.kind === 'status_hud' ||
+        layer.kind === 'autolive_hud'
+      ) {
+        return true;
+      }
+      if (
+        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {
@@ -720,6 +733,8 @@ export class MultiLayerRenderer {
           : null;
       const statusData =
         layer.kind === 'status_hud' ? resolveStatusHudData(layer, ctx, mainText) : null;
+      const autoLiveHudData =
+        layer.kind === 'autolive_hud' ? resolveAutoLiveHudData(layer, ctx, mainText) : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
@@ -751,6 +766,7 @@ export class MultiLayerRenderer {
           : '';
       const hudKey =
         statusData?.key ??
+        autoLiveHudData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
         (queueHudData
@@ -864,6 +880,8 @@ export class MultiLayerRenderer {
             drawProgressBar(lctx, w, h, layer, mainText, subText, goal);
           } else if (layer.kind === 'status_hud' && statusData) {
             drawStatusHud(lctx, w, h, layer, statusData);
+          } else if (layer.kind === 'autolive_hud' && autoLiveHudData) {
+            drawAutoLiveHud(lctx, w, h, layer, autoLiveHudData);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {

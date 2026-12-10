@@ -139,6 +139,7 @@ export type OverlayLayerKind =
   | 'video_frame'
   | 'media'
   | 'status_hud'
+  | 'autolive_hud'
   | 'earnings_hud'
   | 'music_hud'
   | 'queue_hud'
@@ -162,7 +163,8 @@ export type OverlayLayerVisibility =
   | 'recording'
   | 'gift_received'
   | 'earnings_available'
-  | 'streamer_selected';
+  | 'streamer_selected'
+  | 'auto_live_enabled';
 export type OverlayLayerAlign = 'left' | 'center' | 'right';
 export type OverlayLayerEnter =
   | 'none'

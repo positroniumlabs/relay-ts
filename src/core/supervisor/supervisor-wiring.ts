@@ -1,7 +1,12 @@
 import { join } from 'node:path';
 import { AppError, toErrorMessage } from '../../utils/errors.js';
 import { incMetric } from '../metrics.js';
-import type { Settings, StreamerConfig } from '../config/schema.js';
+import {
+  isAutoLiveEnabled,
+  resolveAutoLiveMode,
+  type Settings,
+  type StreamerConfig,
+} from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
 import { CompositorEngine } from '../relay/compositor.js';
@@ -490,6 +495,8 @@ export async function createSupervisorSubsystems(
         sourceBitrateKbps: srcStats?.bitrateKbps ?? delayStats?.pacingKbps ?? null,
         delaySeconds: delayStats?.delaySeconds ?? host.settings.delay_buffer.size,
         recordingActive: Boolean(fanoutStatus?.recording?.active),
+        autoLiveEnabled: isAutoLiveEnabled(host.settings),
+        autoLiveMode: resolveAutoLiveMode(host.settings),
       };
     },
     onMediaStateChange: () => {

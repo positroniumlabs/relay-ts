@@ -161,6 +161,7 @@ export const OverlayLayerKindSchema = z.enum([
   'video_frame',
   'media',
   'status_hud',
+  'autolive_hud',
   'earnings_hud',
   'music_hud',
   'queue_hud',
@@ -195,6 +196,7 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'gift_received',
   'earnings_available',
   'streamer_selected',
+  'auto_live_enabled',
 ]);
 
 export const OverlayLayerAlignSchema = z.enum(['left', 'center', 'right']);
@@ -866,6 +868,22 @@ export function resolvePreferredAutoMode(
     return online.preferred_auto_mode;
   }
   return online.auto_switch_preferred ? 'takeover' : 'off';
+}
+
+export function resolveAutoLiveMode(
+  settings: Pick<Settings, 'online' | 'youtube'>,
+): PreferredAutoMode {
+  if (!settings.online.enabled) return 'off';
+  const pref = resolvePreferredAutoMode(settings.online);
+  if (pref === 'off') return 'off';
+  if (!settings.youtube.auto_create_broadcast || settings.youtube.auto_transition === false) {
+    return 'off';
+  }
+  return pref;
+}
+
+export function isAutoLiveEnabled(settings: Pick<Settings, 'online' | 'youtube'>): boolean {
+  return resolveAutoLiveMode(settings) !== 'off';
 }
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;
 export type RecordingSettings = z.infer<typeof RecordingSettingsSchema>;

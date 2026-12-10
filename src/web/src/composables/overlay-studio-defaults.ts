@@ -22,6 +22,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     video_frame: 'Video-Rahmen',
     media: 'Medien',
     status_hud: 'Status-HUD',
+    autolive_hud: 'AutoLive-Indikator',
     earnings_hud: 'Einnahmen-HUD',
     music_hud: 'Musik-HUD',
     queue_hud: 'Regie-Queue',
@@ -34,6 +35,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
   const isGiftAlert = kind === 'gift_alerts';
   const isHud =
     kind === 'status_hud' ||
+    kind === 'autolive_hud' ||
     kind === 'earnings_hud' ||
     kind === 'music_hud' ||
     kind === 'queue_hud';
@@ -43,13 +45,15 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     enabled: true,
     locked: false,
     visible_when:
-      kind === 'music_hud'
-        ? 'music_playing'
-        : kind === 'queue_hud'
-          ? 'queue_active'
-          : kind === 'earnings_hud'
-            ? 'earnings_available'
-            : 'always',
+      kind === 'autolive_hud'
+        ? 'auto_live_enabled'
+        : kind === 'music_hud'
+          ? 'music_playing'
+          : kind === 'queue_hud'
+            ? 'queue_active'
+            : kind === 'earnings_hud'
+              ? 'earnings_available'
+              : 'always',
     x:
       kind === 'ticker'
         ? 0
@@ -61,7 +65,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 3
               : isGiftAlert
                 ? 63
-                : kind === 'status_hud'
+                : kind === 'status_hud' || kind === 'autolive_hud'
                   ? 2
                   : kind === 'earnings_hud' || kind === 'music_hud'
                     ? 74
@@ -81,7 +85,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 ? 8
                 : kind === 'status_hud' || kind === 'earnings_hud'
                   ? 2
-                  : kind === 'music_hud'
+                  : kind === 'autolive_hud'
+                    ? 8
+                    : kind === 'music_hud'
                     ? 10
                     : kind === 'queue_hud'
                       ? 88
@@ -101,7 +107,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                   ? 26
                   : kind === 'earnings_hud' || kind === 'music_hud'
                     ? 24
-                    : 34,
+                    : kind === 'autolive_hud'
+                      ? 20
+                      : 34,
     height:
       kind === 'ticker'
         ? 7
@@ -115,7 +123,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 ? 10
                 : kind === 'progress_bar'
                   ? 12
-                  : kind === 'status_hud' || kind === 'music_hud'
+                  : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'music_hud'
                     ? 5
                     : kind === 'earnings_hud'
                       ? 6
@@ -186,9 +194,11 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? 'rgba(0,0,0,0)'
           : isGiftAlert
             ? 'rgba(59,130,246,0.7)'
-            : isHud
-              ? 'rgba(255,255,255,0.12)'
-              : '#3b82f6@0.45',
+            : kind === 'autolive_hud'
+              ? 'rgba(34,197,94,0.5)'
+              : isHud
+                ? 'rgba(255,255,255,0.12)'
+                : '#3b82f6@0.45',
       border_width: isVideoFrame ? 5 : isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
       border_radius:
         kind === 'ticker'
@@ -197,7 +207,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 14
             : isGiftAlert
               ? 12
-              : kind === 'status_hud' || kind === 'music_hud'
+              : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'music_hud'
                 ? 18
                 : isMedia || isChat
                   ? 10
@@ -205,7 +215,15 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       glow_color: isVideoFrame ? '#3b82f6@0.75' : isGiftAlert ? '#3b82f6@0.55' : '',
       text_color: '#ffffff',
       subtext_color: '#e2e8f0@0.8',
-      accent_color: isVideoFrame ? '#38bdf8' : isGiftAlert ? '#f59e0b' : isHud ? '#22d3ee' : '#3b82f6',
+      accent_color: isVideoFrame
+        ? '#38bdf8'
+        : isGiftAlert
+          ? '#f59e0b'
+          : kind === 'autolive_hud'
+            ? '#22c55e'
+            : isHud
+              ? '#22d3ee'
+              : '#3b82f6',
       track_color: '#ffffff@0.14',
       font_size: isVideoFrame || isMedia || isHud ? 16 : isGiftAlert ? 22 : isChat ? 20 : 24,
       subtext_size: 16,
