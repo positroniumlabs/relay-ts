@@ -280,6 +280,7 @@ export async function createSupervisorSubsystems(
     },
     onPrefillDone: () => host.emitAll(),
     youtube: () => host.deps.youtube,
+    streamContext: () => ({ streamer: host.activeStreamer, tiktokTitle: host.activeTitle }),
   });
 
   const outputFanout = new OutputFanout({

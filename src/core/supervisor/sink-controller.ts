@@ -1,12 +1,20 @@
 import type { Logger } from 'pino';
-import type { Settings } from '../config/schema.js';
+import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { SinkOverlayInput, SinkSoundboardInput } from '../source/ffmpeg.js';
 import type { YouTubeSink } from '../sink/youtube-sink.js';
 import { AsyncLock } from '../../utils/process.js';
 import { toErrorMessage } from '../../utils/errors.js';
 
+export interface YouTubeStreamStartContext {
+  streamer?: StreamerConfig | null;
+  tiktokTitle?: string;
+}
+
 export interface YouTubeHooks {
-  streamStarted?: (streamKey: string) => void | Promise<void>;
+  streamStarted?: (
+    streamKey: string,
+    context?: YouTubeStreamStartContext,
+  ) => void | Promise<void>;
   streamStopped?: (streamKey: string) => void | Promise<void>;
 }
 
@@ -21,6 +29,7 @@ export interface SinkControllerDeps {
   onStopping: () => void;
   onPrefillDone: () => void;
   youtube: () => YouTubeHooks | undefined;
+  streamContext?: () => YouTubeStreamStartContext;
 }
 
 export interface SinkStartOptions {
@@ -46,6 +55,7 @@ export class SinkController {
   private readonly onStopping: () => void;
   private readonly onPrefillDone: () => void;
   private readonly youtube: () => YouTubeHooks | undefined;
+  private readonly streamContext?: () => YouTubeStreamStartContext;
 
   private currentKey = '';
   private currentFilters: string[] = [];
@@ -72,6 +82,7 @@ export class SinkController {
     this.onStopping = deps.onStopping;
     this.onPrefillDone = deps.onPrefillDone;
     this.youtube = deps.youtube;
+    this.streamContext = deps.streamContext;
   }
 
   updateSettings(settings: Settings): void {
@@ -317,8 +328,9 @@ export class SinkController {
       if (this.isShuttingDown() || !this.sink.running || this.currentKey !== key) return;
       const hook = this.youtube()?.streamStarted;
       if (!hook) return;
+      const context = this.streamContext?.();
       void Promise.resolve()
-        .then(() => hook(key))
+        .then(() => hook(key, context))
         .catch((error: unknown) => {
           this.logger.warn({ err: toErrorMessage(error) }, 'YouTube-Autostart fehlgeschlagen');
         });

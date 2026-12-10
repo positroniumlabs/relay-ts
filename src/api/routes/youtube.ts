@@ -2,7 +2,11 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../context.js';
 import { AppError, ValidationError } from '../../utils/errors.js';
-import { resolveStreamKey } from '../../core/config/schema.js';
+import {
+  BroadcastTemplateSchema,
+  resolveStreamKey,
+} from '../../core/config/schema.js';
+import { buildBroadcastMetadata } from '../../core/youtube/metadata-builder.js';
 import { resolveRelayIngestKey } from '../../core/youtube/ingest.js';
 
 const CallbackQuery = z.object({
@@ -43,6 +47,16 @@ const AutomationBody = z.object({
   mode: z.enum(['off', 'relay_only', 'all']),
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
+  auto_create_broadcast: z.boolean().optional(),
+  default_privacy: z.enum(['public', 'unlisted', 'private']).optional(),
+  default_dvr: z.boolean().optional(),
+  broadcast_template: BroadcastTemplateSchema.optional(),
+});
+
+const MetadataPreviewBody = z.object({
+  streamer_id: z.string().max(64).optional(),
+  tiktok_title: z.string().max(200).optional(),
+  template: BroadcastTemplateSchema.optional(),
 });
 
 const ChatQuery = z.object({
@@ -95,9 +109,38 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         auto_mode: body.mode === 'off' ? (current.auto_mode ?? 'relay_only') : body.mode,
         ...(body.auto_start === undefined ? {} : { auto_start: body.auto_start }),
         ...(body.auto_stop === undefined ? {} : { auto_stop: body.auto_stop }),
+        ...(body.auto_create_broadcast === undefined
+          ? {}
+          : { auto_create_broadcast: body.auto_create_broadcast }),
+        ...(body.default_privacy === undefined ? {} : { default_privacy: body.default_privacy }),
+        ...(body.default_dvr === undefined ? {} : { default_dvr: body.default_dvr }),
+        ...(body.broadcast_template === undefined
+          ? {}
+          : { broadcast_template: body.broadcast_template }),
       },
     });
     return service.automationStatus();
+  });
+
+  app.post('/api/youtube/metadata/preview', async (request) => {
+    const body = MetadataPreviewBody.parse(request.body ?? {});
+    const template = body.template ?? ctx.settingsService.get().youtube.broadcast_template;
+    const streamer =
+      (body.streamer_id ? ctx.store.get(body.streamer_id) : undefined) ??
+      ctx.store.list()[0] ?? {
+        id: 'demo',
+        name: 'Demo-Streamer',
+        tiktok: 'demo_live',
+      };
+    const rendered = buildBroadcastMetadata(template, {
+      streamer,
+      tiktokTitle: body.tiktok_title ?? 'Abend-Stream mit der Community',
+    });
+    return {
+      ...rendered,
+      title_length: rendered.title.length,
+      description_length: rendered.description.length,
+    };
   });
 
   app.get('/api/youtube/broadcasts', async () => service.broadcasts());

@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '@/src/api/client';
 import type {
+  BroadcastTemplateSettings,
+  OnlineSettings,
   YouTubeBroadcast,
   YouTubeBroadcastInput,
   YouTubeStatus,
@@ -14,6 +16,7 @@ import { useToast } from '@/src/composables/useToast';
 import { useStore } from '@/src/composables/useStore';
 import YouTubeBroadcastEditor from '@/src/components/YouTubeBroadcastEditor.vue';
 import YouTubeLiveChat from '@/src/components/YouTubeLiveChat.vue';
+import BroadcastTemplateBuilder from '@/src/components/BroadcastTemplateBuilder.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
 
 const { pushToast } = useToast();
@@ -42,6 +45,53 @@ const automationSaving = ref(false);
 const automationMode = ref<'off' | 'relay_only' | 'all'>('relay_only');
 const autoStart = ref(true);
 const autoStop = ref(true);
+const autoCreateBroadcast = ref(false);
+const defaultPrivacy = ref<'public' | 'unlisted' | 'private'>('unlisted');
+const defaultDvr = ref(true);
+
+const onlineSettings = ref<OnlineSettings | null>(null);
+const preferredAutoMode = ref<'off' | 'idle_only' | 'takeover'>('off');
+const preferredSaving = ref(false);
+const templateSaving = ref(false);
+const broadcastTemplate = ref<BroadcastTemplateSettings>({
+  title_separator: ' · ',
+  title_modules: [
+    { id: 'streamer', label: 'Streamer-Name', enabled: true, value: '{streamer}' },
+    { id: 'tiktok_title', label: 'TikTok-Titel', enabled: true, value: '{tiktok_title}' },
+    { id: 'badge', label: 'LIVE-Tag', enabled: true, value: 'LIVE' },
+    { id: 'date', label: 'Datum', enabled: false, value: '{date}' },
+  ],
+  description_modules: [
+    {
+      id: 'intro',
+      label: 'Einleitung',
+      enabled: true,
+      kind: 'intro',
+      content: 'Willkommen im Live-Restream von {streamer} (@{handle})!',
+    },
+    {
+      id: 'streamer_info',
+      label: 'Stream-Details',
+      enabled: true,
+      kind: 'streamer_info',
+      content: 'TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr',
+    },
+    {
+      id: 'streamer_note',
+      label: 'Streamer-Hinweis',
+      enabled: true,
+      kind: 'streamer_note',
+      content: '{streamer_note}',
+    },
+    {
+      id: 'hashtags',
+      label: 'Hashtags',
+      enabled: true,
+      kind: 'hashtags',
+      content: '#tiktoklive #livestream #{handle_clean}',
+    },
+  ],
+});
 
 const globalKeyEnabled = ref(false);
 const globalKeySet = ref(false);
@@ -126,6 +176,9 @@ watch(
     automationMode.value = automation.mode;
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
+    autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
+    defaultPrivacy.value = automation.default_privacy ?? 'unlisted';
+    defaultDvr.value = automation.default_dvr ?? true;
   },
   { immediate: true },
 );
@@ -153,6 +206,18 @@ async function load(): Promise<void> {
       globalKeyEnabled.value = Boolean(settings.streaming.global_key_enabled);
       globalKeySet.value = Boolean(settings.streaming.global_youtube_key_set);
       globalKeyTitleTemplate.value = settings.streaming.title_template || '{name} – LIVE';
+    }
+    if (settings?.online) {
+      onlineSettings.value = settings.online;
+      preferredAutoMode.value =
+        settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
+          ? settings.online.preferred_auto_mode
+          : settings.online.auto_switch_preferred
+            ? 'takeover'
+            : 'off';
+    }
+    if (settings?.youtube?.broadcast_template) {
+      broadcastTemplate.value = settings.youtube.broadcast_template;
     }
   } catch (err) {
     error.value = errorMessage(err);
@@ -335,6 +400,9 @@ async function saveAutomation(patch: {
   mode?: 'off' | 'relay_only' | 'all';
   auto_start?: boolean;
   auto_stop?: boolean;
+  auto_create_broadcast?: boolean;
+  default_privacy?: 'public' | 'unlisted' | 'private';
+  default_dvr?: boolean;
 }): Promise<void> {
   automationSaving.value = true;
   try {
@@ -342,16 +410,68 @@ async function saveAutomation(patch: {
       mode: patch.mode ?? automationMode.value,
       auto_start: patch.auto_start ?? autoStart.value,
       auto_stop: patch.auto_stop ?? autoStop.value,
+      auto_create_broadcast: patch.auto_create_broadcast ?? autoCreateBroadcast.value,
+      default_privacy: patch.default_privacy ?? defaultPrivacy.value,
+      default_dvr: patch.default_dvr ?? defaultDvr.value,
     });
     if (status.value) status.value = { ...status.value, automation };
     automationMode.value = automation.mode;
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
+    autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
+    defaultPrivacy.value = automation.default_privacy;
+    defaultDvr.value = automation.default_dvr;
     pushToast('YouTube-Automatik gespeichert.', 'success');
   } catch (err) {
     pushToast(errorMessage(err), 'error');
   } finally {
     automationSaving.value = false;
+  }
+}
+
+async function savePreferredAutoMode(mode: 'off' | 'idle_only' | 'takeover'): Promise<void> {
+  if (!onlineSettings.value) return;
+  preferredSaving.value = true;
+  try {
+    const nextOnline = {
+      enabled: mode !== 'off' ? true : onlineSettings.value.enabled,
+      provider: onlineSettings.value.provider,
+      account_id: onlineSettings.value.account_id,
+      source_url: onlineSettings.value.source_url,
+      interval: onlineSettings.value.interval,
+      auto_switch_preferred: mode === 'takeover',
+      preferred_auto_mode: mode,
+    };
+    const saved = await api.settings.update({ online: nextOnline });
+    onlineSettings.value = saved.online;
+    preferredAutoMode.value = mode;
+    pushToast(
+      mode === 'idle_only'
+        ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
+        : mode === 'takeover'
+          ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
+          : 'Bevorzugter Auto-Start deaktiviert.',
+      'success',
+    );
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    preferredSaving.value = false;
+  }
+}
+
+async function saveBroadcastTemplate(): Promise<void> {
+  templateSaving.value = true;
+  try {
+    await api.youtube.updateAutomation({
+      mode: automationMode.value,
+      broadcast_template: broadcastTemplate.value,
+    });
+    pushToast('Titel- & Beschreibungs-Baukasten gespeichert.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    templateSaving.value = false;
   }
 }
 
@@ -690,15 +810,48 @@ onMounted(async () => {
       <section v-if="connected" class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Automatik</h2>
+            <h2 class="card-title">Automatik &amp; Auto-Live</h2>
           </div>
-          <span class="badge" :class="automationMode === 'off' ? 'tone-muted' : 'tone-success'">
-            {{ automationMode === 'off' ? 'Aus' : automationMode === 'all' ? 'Alle' : 'Nur RELAY' }}
+          <span
+            class="badge"
+            :class="
+              automationMode === 'off'
+                ? 'tone-muted'
+                : preferredAutoMode !== 'off' && autoCreateBroadcast
+                  ? 'tone-info'
+                  : 'tone-success'
+            "
+          >
+            {{
+              automationMode === 'off'
+                ? 'Aus'
+                : preferredAutoMode === 'idle_only' && autoCreateBroadcast
+                  ? 'Auto-Live (Idle)'
+                  : automationMode === 'all'
+                    ? 'Alle'
+                    : 'Nur RELAY'
+            }}
           </span>
         </div>
         <div class="settings-grid">
           <div class="field">
-            <label for="yt-automation-mode">Modus</label>
+            <label for="yt-preferred-mode">Bevorzugte Streamer Auto-Start</label>
+            <select
+              id="yt-preferred-mode"
+              v-model="preferredAutoMode"
+              :disabled="preferredSaving || !onlineSettings"
+              @change="savePreferredAutoMode(preferredAutoMode)"
+            >
+              <option value="off">Aus – nur manuell starten</option>
+              <option value="idle_only">Nur starten, wenn kein Stream läuft (Idle-Only)</option>
+              <option value="takeover">Laufenden Stream übernehmen (Takeover)</option>
+            </select>
+            <p class="field-hint">
+              „Idle-Only“ überwacht bevorzugte Streamer und startet sie nur bei reinem Idle.
+            </p>
+          </div>
+          <div class="field">
+            <label for="yt-automation-mode">Broadcast-Modus</label>
             <select
               id="yt-automation-mode"
               v-model="automationMode"
@@ -714,8 +867,15 @@ onMounted(async () => {
             </p>
           </div>
           <ToggleField
+            :model-value="autoCreateBroadcast"
+            label="YouTube-Live automatisch erstellen"
+            description="Legt beim Streamstart einen Broadcast an, falls noch keiner existiert."
+            :disabled="automationSaving || automationMode === 'off'"
+            @update:model-value="saveAutomation({ auto_create_broadcast: $event })"
+          />
+          <ToggleField
             :model-value="autoStart"
-            label="Automatisch live"
+            label="Automatisch live schalten"
             description="Nach dem Sink-Start."
             :disabled="automationSaving || automationMode === 'off'"
             @update:model-value="saveAutomation({ auto_start: $event })"
@@ -723,14 +883,44 @@ onMounted(async () => {
           <ToggleField
             :model-value="autoStop"
             label="Automatisch beenden"
-            description="Beim Stream-Stop."
+            description="Nach Offline-Pause (pause.max_minutes) bzw. Stop."
             :disabled="automationSaving || automationMode === 'off'"
             @update:model-value="saveAutomation({ auto_stop: $event })"
           />
+          <div class="field">
+            <label for="yt-default-privacy">Standard-Sichtbarkeit (Auto-Create)</label>
+            <select
+              id="yt-default-privacy"
+              v-model="defaultPrivacy"
+              :disabled="automationSaving || automationMode === 'off'"
+              @change="saveAutomation({ default_privacy: defaultPrivacy })"
+            >
+              <option value="unlisted">Nicht gelistet</option>
+              <option value="public">Öffentlich</option>
+              <option value="private">Privat</option>
+            </select>
+          </div>
         </div>
         <p class="field-hint">
-          „Nur RELAY" lässt Studio- und Quick-Live-Broadcasts unberührt.
+          „Nur RELAY" lässt Studio- und Quick-Live-Broadcasts unberührt. Bei Offline-Abbruch wartet RELAY die konfigurierte Pause (<code>pause.max_minutes</code>) ab, bevor der Broadcast beendet wird.
         </p>
+      </section>
+
+      <section v-if="connected" class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Titel &amp; Beschreibung (Baukasten)</h2>
+            <p class="card-sub">
+              Modulare Bausteine für automatisch erstellte YouTube-Lives (inkl. Live-Vorschau).
+            </p>
+          </div>
+        </div>
+        <BroadcastTemplateBuilder
+          v-model="broadcastTemplate"
+          :streamers="store.streamers"
+          :saving="templateSaving"
+          @save="saveBroadcastTemplate"
+        />
       </section>
 
       <section class="card">

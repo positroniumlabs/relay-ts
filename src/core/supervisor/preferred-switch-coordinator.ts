@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import {
+  resolvePreferredAutoMode,
   resolveStreamKey,
   type PlaylistConfig,
   type Settings,
@@ -53,17 +54,30 @@ export class PreferredSwitchCoordinator {
 
   async maybeAutoSwitchPreferred(): Promise<void> {
     const settings = this.host.getSettings();
+    const mode = resolvePreferredAutoMode(settings.online);
     const pauseController = this.host.getPauseController();
     if (
       this.host.isShuttingDown() ||
       !settings.online.enabled ||
-      !settings.online.auto_switch_preferred ||
+      mode === 'off' ||
       this.host.playlistController.isAdvancePending ||
       this.host.getState() === 'stopping'
     ) {
       return;
     }
-    if (this.host.getState() === 'paused' && pauseController.pauseReason === 'user') return;
+    if (mode === 'idle_only') {
+      // Strictly start only when nothing is running (pure idle).
+      if (
+        this.host.getState() !== 'idle' ||
+        this.host.getActiveStreamer() !== null ||
+        Boolean(this.host.media.file) ||
+        pauseController.manualScreen !== null
+      ) {
+        return;
+      }
+    } else if (this.host.getState() === 'paused' && pauseController.pauseReason === 'user') {
+      return;
+    }
 
     const online = this.host.getOnline();
     const candidate = this.host.autoSwitch.findPreferredCandidate(
@@ -71,15 +85,27 @@ export class PreferredSwitchCoordinator {
       this.host.store.list(),
       (streamer) => online?.isOnline(streamer) ?? false,
       (streamer) => resolveStreamKey(streamer).key,
+      { idleOnly: mode === 'idle_only' },
     );
     if (!candidate) return;
 
     await this.host.lock.run(async () => {
+      const currentMode = resolvePreferredAutoMode(this.host.getSettings().online);
       if (
         this.host.isShuttingDown() ||
+        currentMode === 'off' ||
         this.host.playlistController.isAdvancePending ||
         this.host.getActiveStreamer()?.id === candidate.id ||
         this.host.autoSwitch.isSuppressed(candidate.id)
+      ) {
+        return;
+      }
+      if (
+        currentMode === 'idle_only' &&
+        (this.host.getState() !== 'idle' ||
+          this.host.getActiveStreamer() !== null ||
+          Boolean(this.host.media.file) ||
+          pauseController.manualScreen !== null)
       ) {
         return;
       }
@@ -87,26 +113,26 @@ export class PreferredSwitchCoordinator {
       if (!key) return;
 
       const previousTarget = this.host.autoSwitch.returnTarget;
-      if (!previousTarget) {
+      if (currentMode === 'takeover' && !previousTarget) {
         this.host.autoSwitch.setReturnTarget(this.capturePreferredReturnTarget());
       }
       this.host.logger.info(
-        { streamer: candidate.id, priority: candidate.priority },
-        'Bevorzugter Streamer ist online – automatischer Wechsel',
+        { streamer: candidate.id, priority: candidate.priority, mode: currentMode },
+        'Bevorzugter Streamer ist online – automatischer Start',
       );
       try {
         await this.host.startStreamerLocked(candidate, {
           key,
           allowOfflineWait: true,
-          preservePreferredReturn: true,
+          preservePreferredReturn: currentMode === 'takeover',
         });
       } catch (error) {
-        if (!previousTarget && this.host.getActiveStreamer()?.id !== candidate.id) {
+        if (currentMode === 'takeover' && !previousTarget && this.host.getActiveStreamer()?.id !== candidate.id) {
           this.host.autoSwitch.clearReturnTarget();
         }
         this.host.logger.warn(
           { streamer: candidate.id, err: toErrorMessage(error) },
-          'Automatischer Wechsel zum bevorzugten Streamer fehlgeschlagen',
+          'Automatischer Start des bevorzugten Streamers fehlgeschlagen',
         );
       }
     });

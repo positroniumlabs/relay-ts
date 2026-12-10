@@ -377,6 +377,8 @@ export const StreamerFieldsSchema = z
     group: z.string().trim().max(64).default(''),
     /** TikTok account whose session is used for this streamer ('' = active account). */
     tiktok_account: z.string().trim().max(64).default(''),
+    youtube_title_template: z.string().max(200).optional(),
+    youtube_description_note: z.string().max(2000).optional(),
     source: z.enum(['manual', 'discovery']).optional(),
     // Kept for compatibility with the Python restreamer configuration.
     video_mode: z.enum(['copy', 'reencode']).default('copy'),
@@ -399,6 +401,8 @@ export const StreamerUpdateSchema = z
     own_stream: z.boolean().optional(),
     group: z.string().trim().max(64).optional(),
     tiktok_account: z.string().trim().max(64).optional(),
+    youtube_title_template: z.string().max(200).optional(),
+    youtube_description_note: z.string().max(2000).optional(),
     source: z.enum(['manual', 'discovery']).optional(),
     video_mode: z.enum(['copy', 'reencode']).optional(),
   })
@@ -600,6 +604,7 @@ export const OnlineSettingsSchema = z.object({
   api_key: z.string().default(''),
   interval: z.number().int().min(10).max(3600).default(60),
   auto_switch_preferred: z.boolean().default(false),
+  preferred_auto_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
 });
 
 export const ChatSettingsSchema = z.object({
@@ -637,11 +642,73 @@ export const EarningsSettingsSchema = z.object({
   goal_bar_enabled: z.boolean().default(true),
 });
 
+export const TitleModuleSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60),
+  enabled: z.boolean().default(true),
+  value: z.string().max(120),
+});
+
+export const DescriptionModuleSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60),
+  enabled: z.boolean().default(true),
+  kind: z
+    .enum(['intro', 'streamer_info', 'streamer_note', 'links', 'hashtags', 'custom'])
+    .default('custom'),
+  content: z.string().max(2000),
+});
+
+export const DEFAULT_TITLE_MODULES = [
+  { id: 'streamer', label: 'Streamer-Name', enabled: true, value: '{streamer}' },
+  { id: 'tiktok_title', label: 'TikTok-Titel', enabled: true, value: '{tiktok_title}' },
+  { id: 'badge', label: 'LIVE-Tag', enabled: true, value: 'LIVE' },
+  { id: 'date', label: 'Datum', enabled: false, value: '{date}' },
+];
+
+export const DEFAULT_DESCRIPTION_MODULES = [
+  {
+    id: 'intro',
+    label: 'Einleitung',
+    enabled: true,
+    kind: 'intro' as const,
+    content: 'Willkommen im Live-Restream von {streamer} (@{handle})!',
+  },
+  {
+    id: 'streamer_info',
+    label: 'Stream-Details',
+    enabled: true,
+    kind: 'streamer_info' as const,
+    content: 'TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr',
+  },
+  {
+    id: 'streamer_note',
+    label: 'Streamer-Hinweis',
+    enabled: true,
+    kind: 'streamer_note' as const,
+    content: '{streamer_note}',
+  },
+  {
+    id: 'hashtags',
+    label: 'Hashtags',
+    enabled: true,
+    kind: 'hashtags' as const,
+    content: '#tiktoklive #livestream #{handle_clean}',
+  },
+];
+
+export const BroadcastTemplateSchema = z.object({
+  title_separator: z.string().max(12).default(' · '),
+  title_modules: z.array(TitleModuleSchema).max(12).default(DEFAULT_TITLE_MODULES),
+  description_modules: z.array(DescriptionModuleSchema).max(20).default(DEFAULT_DESCRIPTION_MODULES),
+});
+
 export const YouTubeAutomationSettingsSchema = z.object({
   auto_transition: z.boolean().default(true),
   auto_mode: z.enum(['off', 'relay_only', 'all']).default('relay_only'),
   auto_start: z.boolean().default(true),
   auto_stop: z.boolean().default(true),
+  auto_create_broadcast: z.boolean().default(false),
   default_privacy: z.enum(['public', 'unlisted', 'private']).default('unlisted'),
   default_dvr: z.boolean().default(true),
   /**
@@ -656,6 +723,7 @@ export const YouTubeAutomationSettingsSchema = z.object({
     .refine((value) => !value.trim() || /^rtmps?:\/\//i.test(value.trim()), {
       message: 'RTMP-Endpoint muss mit rtmp:// oder rtmps:// beginnen',
     }),
+  broadcast_template: BroadcastTemplateSchema.default(BroadcastTemplateSchema.parse({})),
 });
 
 export const SecondarySinkSettingsSchema = z.object({
@@ -797,6 +865,23 @@ export type SinkSettings = z.infer<typeof SinkSettingsSchema>;
 export type AudioSettings = z.infer<typeof AudioSettingsSchema>;
 export type WebhooksSettings = z.infer<typeof WebhooksSettingsSchema>;
 export type YouTubeAutomationSettings = z.infer<typeof YouTubeAutomationSettingsSchema>;
+export type BroadcastTemplateSettings = z.infer<typeof BroadcastTemplateSchema>;
+export type TitleModuleConfig = z.infer<typeof TitleModuleSchema>;
+export type DescriptionModuleConfig = z.infer<typeof DescriptionModuleSchema>;
+export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover';
+
+/**
+ * Resolves the effective preferred-streamer automation mode while keeping
+ * backwards compatibility with the legacy `auto_switch_preferred` boolean.
+ */
+export function resolvePreferredAutoMode(
+  online: Pick<Settings['online'], 'auto_switch_preferred' | 'preferred_auto_mode'>,
+): PreferredAutoMode {
+  if (online.preferred_auto_mode && online.preferred_auto_mode !== 'off') {
+    return online.preferred_auto_mode;
+  }
+  return online.auto_switch_preferred ? 'takeover' : 'off';
+}
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;
 export type RecordingSettings = z.infer<typeof RecordingSettingsSchema>;
 export type LoggingSettings = z.infer<typeof LoggingSettingsSchema>;

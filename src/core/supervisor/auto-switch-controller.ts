@@ -31,6 +31,10 @@ export class AutoSwitchController {
     this.endedPreferred.set(streamerId, Date.now());
   }
 
+  clearEnded(streamerId: string): void {
+    this.endedPreferred.delete(streamerId);
+  }
+
   cleanEnded(
     now: number,
     isStreamerOnline: (id: string) => boolean | null,
@@ -58,7 +62,9 @@ export class AutoSwitchController {
     streamers: StreamerConfig[],
     isOnline: (s: StreamerConfig) => boolean | null,
     resolveKey: (s: StreamerConfig) => string | null,
+    options?: { idleOnly?: boolean },
   ): StreamerConfig | null {
+    if (options?.idleOnly && active) return null;
     const candidates = sortStreamersByPriority(
       streamers.filter(
         (streamer) =>

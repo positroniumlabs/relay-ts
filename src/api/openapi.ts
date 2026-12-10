@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BroadcastTemplateSchema,
   OverlaysSettingsSchema,
   PlaylistSchema,
   PlaylistUpdateSchema,
@@ -121,6 +122,15 @@ const YouTubeAutomationBody = z.object({
   mode: z.enum(['off', 'relay_only', 'all']),
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
+  auto_create_broadcast: z.boolean().optional(),
+  default_privacy: z.enum(['public', 'unlisted', 'private']).optional(),
+  default_dvr: z.boolean().optional(),
+  broadcast_template: BroadcastTemplateSchema.optional(),
+});
+const YouTubeMetadataPreviewBody = z.object({
+  streamer_id: z.string().max(64).optional(),
+  tiktok_title: z.string().max(200).optional(),
+  template: BroadcastTemplateSchema.optional(),
 });
 const CreateBroadcastBody = z.object({
   title: z.string().min(1).max(100),
@@ -1891,6 +1901,13 @@ const routes: RouteDoc[] = [
     tag: 'youtube',
     summary: 'YouTube-Automatik konfigurieren',
     body: schemaOf(YouTubeAutomationBody),
+  },
+  {
+    method: 'post',
+    path: '/api/youtube/metadata/preview',
+    tag: 'youtube',
+    summary: 'Vorschau für modularen YouTube-Titel und -Beschreibung rendern',
+    body: schemaOf(YouTubeMetadataPreviewBody),
   },
   { method: 'get', path: '/api/youtube/broadcasts', tag: 'youtube', summary: 'Broadcasts auflisten' },
   {

@@ -1,5 +1,8 @@
 import type { Logger } from 'pino';
 import { AppError, NotFoundError, ValidationError, toErrorMessage } from '../../utils/errors.js';
+import { BroadcastTemplateSchema, type StreamerConfig } from '../config/schema.js';
+import type { YouTubeStreamStartContext } from '../supervisor/sink-controller.js';
+import { buildBroadcastMetadata } from './metadata-builder.js';
 import type { YouTubeAuthRecord, YouTubeAuthStore } from './auth-store.js';
 import type { YouTubeBroadcastStore } from './broadcast-store.js';
 import {
@@ -60,6 +63,9 @@ export interface YouTubeAutomationStatus {
   auto_transition: boolean;
   auto_start: boolean;
   auto_stop: boolean;
+  auto_create_broadcast: boolean;
+  default_privacy: 'public' | 'unlisted' | 'private';
+  default_dvr: boolean;
 }
 
 export type CallbackResult =
@@ -171,6 +177,7 @@ export class YouTubeAuthService {
   private readonly recentBroadcasts = new Map<string, { summary: BroadcastSummary; at: number }>();
   private readonly recentTransitions = new Map<string, { status: BroadcastTransition; at: number }>();
   private readonly liveChatIdCache = new Map<string, string>();
+  private readonly inFlightStarts = new Map<string, Promise<void>>();
   private readonly now: () => number;
 
   constructor(private readonly options: YouTubeAuthServiceOptions) {
@@ -222,6 +229,7 @@ export class YouTubeAuthService {
       auto_mode: 'relay_only' as const,
       auto_start: true,
       auto_stop: true,
+      auto_create_broadcast: false,
       default_privacy: 'unlisted' as const,
       default_dvr: true,
     };
@@ -230,6 +238,9 @@ export class YouTubeAuthService {
       auto_transition: settings.auto_transition,
       auto_start: settings.auto_start,
       auto_stop: settings.auto_stop,
+      auto_create_broadcast: Boolean(settings.auto_create_broadcast),
+      default_privacy: settings.default_privacy ?? 'unlisted',
+      default_dvr: settings.default_dvr ?? true,
     };
   }
 
@@ -737,15 +748,36 @@ export class YouTubeAuthService {
     };
   }
 
-  /** Best-effort: brings a RELAY-managed broadcast live. Never throws. */
-  async onStreamStarted(streamKey: string): Promise<void> {
+  /** Best-effort: optionally creates and brings a RELAY-managed broadcast live. Never throws. */
+  async onStreamStarted(
+    streamKey: string,
+    context?: YouTubeStreamStartContext,
+  ): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
+    const existingFlight = this.inFlightStarts.get(streamKey);
+    if (existingFlight) return existingFlight;
+
+    const task = this.runOnStreamStarted(streamKey, context).finally(() => {
+      this.inFlightStarts.delete(streamKey);
+    });
+    this.inFlightStarts.set(streamKey, task);
+    return task;
+  }
+
+  private async runOnStreamStarted(
+    streamKey: string,
+    context?: YouTubeStreamStartContext,
+  ): Promise<void> {
+    const settings = this.options.automation?.();
     const policy = this.policy();
-    if (!policy.autoTransition || !policy.autoStart) return;
+    const autoCreate = Boolean(settings?.auto_create_broadcast);
+    if (!policy.autoTransition || (!policy.autoStart && !autoCreate)) return;
 
     const managedIds =
       policy.mode === 'relay_only' ? (this.options.broadcasts?.ids() ?? new Set<string>()) : undefined;
-    if (policy.mode === 'relay_only' && (!managedIds || managedIds.size === 0)) return;
+    if (policy.mode === 'relay_only' && !autoCreate && (!managedIds || managedIds.size === 0)) {
+      return;
+    }
 
     try {
       const token = await this.accessToken();
@@ -760,16 +792,61 @@ export class YouTubeAuthService {
       );
       if (active) return;
 
-      const candidate = pickBroadcastToStart(broadcasts, stream.id, policy, undefined, {
+      let candidate = pickBroadcastToStart(broadcasts, stream.id, policy, undefined, {
         managedIds,
         now: this.now(),
       });
-      if (!candidate) return;
 
-      if (candidate.status?.lifeCycleStatus === 'created') {
-        await transitionBroadcast(token, candidate.id, 'testing').catch(() => undefined);
+      if (!candidate && autoCreate) {
+        const template =
+          settings?.broadcast_template ?? BroadcastTemplateSchema.parse({});
+        const streamer: Pick<
+          StreamerConfig,
+          'id' | 'name' | 'tiktok' | 'youtube_title_template' | 'youtube_description_note'
+        > = context?.streamer ?? {
+          id: 'relay',
+          name: 'RELAY Live',
+          tiktok: '',
+        };
+        const meta = buildBroadcastMetadata(template, {
+          streamer,
+          tiktokTitle: context?.tiktokTitle,
+          now: new Date(this.now()),
+        });
+        const created = await this.createBroadcast(
+          {
+            title: meta.title,
+            description: meta.description,
+            scheduled_start: new Date(this.now()).toISOString(),
+            privacy: settings?.default_privacy ?? this.defaults.privacy,
+            enable_dvr: settings?.default_dvr ?? this.defaults.dvr,
+          },
+          streamKey,
+        );
+        candidate = {
+          id: created.id,
+          snippet: {
+            title: created.title,
+            description: created.description,
+            scheduledStartTime: created.scheduled_start ?? undefined,
+          },
+          status: {
+            lifeCycleStatus: created.status,
+            privacyStatus: created.privacy,
+          },
+          contentDetails: {
+            boundStreamId: stream.id,
+          },
+        };
+        this.options.logger.info(
+          { broadcast: created.id, title: created.title },
+          'YouTube-Broadcast automatisch beim Streamstart erstellt',
+        );
       }
-      await transitionBroadcast(token, candidate.id, 'live');
+
+      if (!candidate || !policy.autoStart) return;
+
+      await this.transitionToLiveWithRetry(token, candidate);
       const now = this.now();
       this.rememberCachedBroadcasts(now);
       this.recentBroadcasts.set(candidate.id, {
@@ -777,7 +854,7 @@ export class YouTubeAuthService {
           ...mapBroadcast(candidate, [stream]),
           status: 'live',
           actual_start: candidate.snippet?.actualStartTime ?? new Date(now).toISOString(),
-          relay_managed: managedIds ? managedIds.has(candidate.id) : true,
+          relay_managed: managedIds ? managedIds.has(candidate.id) || autoCreate : true,
         },
         at: now,
       });
@@ -793,6 +870,28 @@ export class YouTubeAuthService {
         { err: toErrorMessage(error) },
         'YouTube-Broadcast konnte nicht automatisch gestartet werden',
       );
+    }
+  }
+
+  private async transitionToLiveWithRetry(
+    token: string,
+    candidate: LiveBroadcastResource,
+  ): Promise<void> {
+    const attempt = async () => {
+      if ((candidate.status?.lifeCycleStatus ?? 'created') === 'created') {
+        await transitionBroadcast(token, candidate.id, 'testing').catch(() => undefined);
+      }
+      await transitionBroadcast(token, candidate.id, 'live');
+    };
+    try {
+      await attempt();
+    } catch (error) {
+      if (error instanceof AppError && /invalidTransition|not.*ready|state|inactive/i.test(error.message)) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        await attempt();
+        return;
+      }
+      throw error;
     }
   }
 

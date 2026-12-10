@@ -44,6 +44,8 @@ interface StreamerForm {
   enabled: boolean;
   own_stream: boolean;
   tiktok_account: string;
+  youtube_title_template: string;
+  youtube_description_note: string;
 }
 
 const source = props.streamer;
@@ -62,6 +64,8 @@ const form = reactive<StreamerForm>({
   own_stream: source?.own_stream ?? false,
   // A deleted account falls back to the active one; saving clears the dangling id.
   tiktok_account: source?.tiktok_account_missing ? '' : (source?.tiktok_account ?? ''),
+  youtube_title_template: source?.youtube_title_template ?? '',
+  youtube_description_note: source?.youtube_description_note ?? '',
 });
 
 const idTouched = ref(source !== null);
@@ -131,6 +135,8 @@ function buildBody(): StreamerInput {
     own_stream: form.own_stream,
     group: form.group.trim(),
     tiktok_account: form.tiktok_account,
+    youtube_title_template: form.youtube_title_template.trim() || undefined,
+    youtube_description_note: form.youtube_description_note.trim() || undefined,
   };
 
   const youtubeKey = form.youtube_key.trim();
@@ -321,6 +327,28 @@ function submit(): void {
               <span>Eigener Stream</span>
             </label>
           </div>
+        </div>
+
+        <div class="field field-span-2">
+          <label for="streamer-yt-title">YouTube Titel-Override (optional)</label>
+          <input
+            id="streamer-yt-title"
+            v-model="form.youtube_title_template"
+            type="text"
+            maxlength="200"
+            placeholder="Leer = globaler Titel-Baukasten (z. B. {streamer} · {tiktok_title})"
+          />
+        </div>
+
+        <div class="field field-span-2">
+          <label for="streamer-yt-note">YouTube Beschreibungs-Baustein ({streamer_note}, optional)</label>
+          <textarea
+            id="streamer-yt-note"
+            v-model="form.youtube_description_note"
+            rows="2"
+            maxlength="2000"
+            placeholder="Individueller Text/Links für diesen Streamer im Beschreibungs-Baukasten"
+          ></textarea>
         </div>
       </div>
 

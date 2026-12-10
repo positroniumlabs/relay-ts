@@ -102,7 +102,10 @@ export interface SupervisorDeps {
   resolver?: { resolve(streamer: StreamerConfig): Promise<ResolvedStream> };
   /** Optional YouTube broadcast automation; failures must never affect the stream. */
   youtube?: {
-    streamStarted?: (streamKey: string) => void | Promise<void>;
+    streamStarted?: (
+      streamKey: string,
+      context?: { streamer?: StreamerConfig | null; tiktokTitle?: string },
+    ) => void | Promise<void>;
     streamStopped?: (streamKey: string) => void | Promise<void>;
   };
   scenes?: SceneStore;
@@ -511,6 +514,7 @@ export class Supervisor {
       if (!streamer.enabled) {
         throw new ValidationError(`Streamer "${id}" ist deaktiviert`);
       }
+      this.autoSwitch.clearEnded(streamer.id);
       const active = this.playlistController.current;
       const isQueue = active?.playlist.id === QUEUE_PLAYLIST_ID;
       let queuePlaylist: PlaylistRunState | undefined;
@@ -688,7 +692,11 @@ export class Supervisor {
 
   async stop(): Promise<StatusSnapshot> {
     return this.lock.run(async () => {
-      // A user-initiated stop should not resume the last video after a restart.
+      // A user-initiated stop should not resume the last video after a restart,
+      // and should prevent immediate re-auto-start of the stopped preferred streamer.
+      if (this.activeStreamer?.preferred) {
+        this.autoSwitch.markEnded(this.activeStreamer.id);
+      }
       this.queue.clearPlayback();
       return this.stopInternalLocked();
     });
@@ -1058,6 +1066,10 @@ export class Supervisor {
 
   private async applySettingsLocked(next: Settings, previous: Settings): Promise<StatusSnapshot> {
     return applySupervisorSettings(this as unknown as SettingsApplyHost, next, previous);
+  }
+
+  private onPreferredModeActivated(): void {
+    void this.preferredSwitch.maybeAutoSwitchPreferred();
   }
 
   async restartSink(): Promise<StatusSnapshot> {

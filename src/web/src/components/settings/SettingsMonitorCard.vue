@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import ToggleField from '@/src/components/ToggleField.vue';
 import { useTikTokAccounts } from '@/src/composables/useTikTokAccounts';
 
@@ -8,12 +8,13 @@ interface OnlineModel {
   provider: 'external' | 'tiktok';
   account_id: string;
   auto_switch_preferred: boolean;
+  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
   source_url: string;
   interval: number;
   api_key_set: boolean;
 }
 
-defineProps<{
+const props = defineProps<{
   online: OnlineModel;
   apiKey: string;
   checkingOnline: boolean;
@@ -21,6 +22,19 @@ defineProps<{
   saving: boolean;
   busySaving: boolean;
 }>();
+
+const preferredMode = computed<'off' | 'idle_only' | 'takeover'>({
+  get() {
+    if (props.online.preferred_auto_mode && props.online.preferred_auto_mode !== 'off') {
+      return props.online.preferred_auto_mode;
+    }
+    return props.online.auto_switch_preferred ? 'takeover' : 'off';
+  },
+  set(value) {
+    props.online.preferred_auto_mode = value;
+    props.online.auto_switch_preferred = value === 'takeover';
+  },
+});
 
 defineEmits<{
   (e: 'save'): void;
@@ -66,11 +80,17 @@ onMounted(() => {
         v-model="online.enabled"
         label="Online-Monitor aktiviert"
       />
-      <ToggleField
-        v-model="online.auto_switch_preferred"
-        label="Bevorzugte Streamer automatisch übernehmen"
-        description="Wechselt, sobald der Streamer live ist; danach zurück zum vorherigen Ziel."
-      />
+      <div class="field">
+        <label for="online-preferred-mode">Bevorzugte Streamer Automatik</label>
+        <select id="online-preferred-mode" v-model="preferredMode">
+          <option value="off">Aus – nur manuell starten</option>
+          <option value="idle_only">Nur starten, wenn kein Stream läuft (Idle-Only)</option>
+          <option value="takeover">Laufenden Stream übernehmen (Takeover)</option>
+        </select>
+        <p class="field-hint">
+          „Idle-Only“ startet bevorzugte Streamer nur bei Leerlauf und unterbricht keine laufenden Streams oder Playlists.
+        </p>
+      </div>
       <div class="settings-grid">
         <div class="field">
           <label for="online-provider">Quelle</label>

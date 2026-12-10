@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { LoadedConfig } from '../config/loader.js';
 import {
+  resolvePreferredAutoMode,
   resolveStreamKey,
   setGlobalStreamKeyOverride,
   type Settings,
@@ -137,6 +138,7 @@ export interface SettingsApplyHost {
   screenFallbackStreamer: () => StreamerConfig;
   emitAll: () => void;
   buildStatus: () => StatusSnapshot;
+  onPreferredModeActivated?: () => void;
 }
 
 export async function applySupervisorSettings(
@@ -325,5 +327,10 @@ export async function applySupervisorSettings(
     host.autoRefresh.stop();
   }
   host.emitAll();
+  const prevMode = resolvePreferredAutoMode(previous.online);
+  const nextMode = resolvePreferredAutoMode(next.online);
+  if (next.online.enabled && nextMode !== 'off' && (!previous.online.enabled || prevMode !== nextMode)) {
+    host.onPreferredModeActivated?.();
+  }
   return host.buildStatus();
 }

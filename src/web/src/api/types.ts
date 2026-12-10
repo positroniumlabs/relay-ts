@@ -334,6 +334,8 @@ export interface Streamer {
   tiktok_account: string;
   tiktok_account_label: string;
   tiktok_account_missing: boolean;
+  youtube_title_template?: string;
+  youtube_description_note?: string;
   source?: 'manual' | 'discovery';
   video_mode: 'copy' | 'reencode';
   status: {
@@ -877,6 +879,7 @@ export interface OnlineSettings {
   api_key_set: boolean;
   interval: number;
   auto_switch_preferred: boolean;
+  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
 }
 
 export interface SourceSettings {
@@ -1068,9 +1071,38 @@ export interface RtmpIngestSettings {
   auto_takeover: boolean;
 }
 
+export interface TitleModuleConfig {
+  id: string;
+  label: string;
+  enabled: boolean;
+  value: string;
+}
+
+export interface DescriptionModuleConfig {
+  id: string;
+  label: string;
+  enabled: boolean;
+  kind: 'intro' | 'streamer_info' | 'streamer_note' | 'links' | 'hashtags' | 'custom';
+  content: string;
+}
+
+export interface BroadcastTemplateSettings {
+  title_separator: string;
+  title_modules: TitleModuleConfig[];
+  description_modules: DescriptionModuleConfig[];
+}
+
 export interface YouTubeSettings {
   /** Dashboard-selected YouTube ingest (RTMP) endpoint; '' keeps the default. */
   rtmp_url: string;
+  auto_transition?: boolean;
+  auto_mode?: 'off' | 'relay_only' | 'all';
+  auto_start?: boolean;
+  auto_stop?: boolean;
+  auto_create_broadcast?: boolean;
+  default_privacy?: 'public' | 'unlisted' | 'private';
+  default_dvr?: boolean;
+  broadcast_template?: BroadcastTemplateSettings;
 }
 
 export interface McpSettings {
@@ -1091,6 +1123,16 @@ export interface YouTubeAutomationStatus {
   auto_transition: boolean;
   auto_start: boolean;
   auto_stop: boolean;
+  auto_create_broadcast: boolean;
+  default_privacy: 'public' | 'unlisted' | 'private';
+  default_dvr: boolean;
+}
+
+export interface BroadcastMetadataPreview {
+  title: string;
+  description: string;
+  title_length: number;
+  description_length: number;
 }
 
 export interface YouTubeStatus {
@@ -1221,6 +1263,7 @@ export interface SettingsUpdate {
     source_url: string;
     interval: number;
     auto_switch_preferred: boolean;
+    preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
     api_key?: string;
   };
   chat: {
@@ -1232,9 +1275,7 @@ export interface SettingsUpdate {
     global_key_enabled?: boolean;
     global_youtube_key?: string;
   };
-  youtube?: {
-    rtmp_url: string;
-  };
+  youtube?: Partial<YouTubeSettings>;
   overlays?: StreamerOverlaysInput;
   secondary_sink?: {
     enabled: boolean;
@@ -1449,6 +1490,8 @@ export interface StreamerInput {
   own_stream: boolean;
   group?: string;
   tiktok_account?: string;
+  youtube_title_template?: string;
+  youtube_description_note?: string;
 }
 
 export interface StudioPreviewInput {
@@ -1476,6 +1519,8 @@ export interface BulkAddInput {
   playlist_id?: string;
   group?: string;
   tiktok_account?: string;
+  youtube_title_template?: string;
+  youtube_description_note?: string;
 }
 
 export interface BulkAddResult {

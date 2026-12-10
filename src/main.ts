@@ -150,7 +150,7 @@ async function main(): Promise<void> {
     webhooks,
     tiktokAccounts,
     youtube: {
-      streamStarted: (key) => youtubeAuth.onStreamStarted(key),
+      streamStarted: (key, context) => youtubeAuth.onStreamStarted(key, context),
       streamStopped: (key) => youtubeAuth.onStreamStopped(key),
     },
   });

@@ -136,7 +136,14 @@ export class SettingsService {
     const merged = deepMerge(this.get(), clean);
     // An empty/absent api_key keeps the stored secret. Explicit null clears it.
     const raw = patch as Record<string, Record<string, unknown>>;
-    if (raw.online && !('api_key' in raw.online)) merged.online.api_key = this.current.online.api_key;
+    if (raw.online) {
+      if (!('api_key' in raw.online)) merged.online.api_key = this.current.online.api_key;
+      if ('preferred_auto_mode' in raw.online && !('auto_switch_preferred' in raw.online)) {
+        merged.online.auto_switch_preferred = raw.online.preferred_auto_mode === 'takeover';
+      } else if ('auto_switch_preferred' in raw.online && !('preferred_auto_mode' in raw.online)) {
+        merged.online.preferred_auto_mode = raw.online.auto_switch_preferred ? 'takeover' : 'off';
+      }
+    }
     if (raw.chat && !('api_key' in raw.chat)) merged.chat.api_key = this.current.chat.api_key;
     if (raw.earnings && !('api_key' in raw.earnings)) {
       merged.earnings.api_key = this.current.earnings.api_key;

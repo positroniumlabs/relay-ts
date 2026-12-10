@@ -82,6 +82,8 @@ import type {
   YouTubeBroadcastTransition,
   YouTubeBroadcastUpdate,
   YouTubeLiveChatPage,
+  BroadcastMetadataPreview,
+  BroadcastTemplateSettings,
   YouTubeAutomationStatus,
   YouTubeStatus,
 } from './types';
@@ -786,10 +788,23 @@ export const api = {
       mode: 'off' | 'relay_only' | 'all';
       auto_start?: boolean;
       auto_stop?: boolean;
+      auto_create_broadcast?: boolean;
+      default_privacy?: 'public' | 'unlisted' | 'private';
+      default_dvr?: boolean;
+      broadcast_template?: BroadcastTemplateSettings;
     }) =>
       request<YouTubeAutomationStatus>('/api/youtube/automation', {
         method: 'PUT',
         body: patch,
+      }),
+    previewMetadata: (body: {
+      streamer_id?: string;
+      tiktok_title?: string;
+      template?: BroadcastTemplateSettings;
+    }) =>
+      request<BroadcastMetadataPreview>('/api/youtube/metadata/preview', {
+        method: 'POST',
+        body,
       }),
     start: () => request<{ url: string }>('/api/youtube/oauth/start'),
     broadcasts: () => request<YouTubeBroadcastList>('/api/youtube/broadcasts'),

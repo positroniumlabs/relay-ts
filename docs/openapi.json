@@ -12617,11 +12617,363 @@
                   },
                   "auto_stop": {
                     "type": "boolean"
+                  },
+                  "auto_create_broadcast": {
+                    "type": "boolean"
+                  },
+                  "default_privacy": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "unlisted",
+                      "private"
+                    ]
+                  },
+                  "default_dvr": {
+                    "type": "boolean"
+                  },
+                  "broadcast_template": {
+                    "type": "object",
+                    "properties": {
+                      "title_separator": {
+                        "default": " · ",
+                        "type": "string",
+                        "maxLength": 12
+                      },
+                      "title_modules": {
+                        "default": [
+                          {
+                            "id": "streamer",
+                            "label": "Streamer-Name",
+                            "enabled": true,
+                            "value": "{streamer}"
+                          },
+                          {
+                            "id": "tiktok_title",
+                            "label": "TikTok-Titel",
+                            "enabled": true,
+                            "value": "{tiktok_title}"
+                          },
+                          {
+                            "id": "badge",
+                            "label": "LIVE-Tag",
+                            "enabled": true,
+                            "value": "LIVE"
+                          },
+                          {
+                            "id": "date",
+                            "label": "Datum",
+                            "enabled": false,
+                            "value": "{date}"
+                          }
+                        ],
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 120
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "value"
+                          ]
+                        }
+                      },
+                      "description_modules": {
+                        "default": [
+                          {
+                            "id": "intro",
+                            "label": "Einleitung",
+                            "enabled": true,
+                            "kind": "intro",
+                            "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                          },
+                          {
+                            "id": "streamer_info",
+                            "label": "Stream-Details",
+                            "enabled": true,
+                            "kind": "streamer_info",
+                            "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                          },
+                          {
+                            "id": "streamer_note",
+                            "label": "Streamer-Hinweis",
+                            "enabled": true,
+                            "kind": "streamer_note",
+                            "content": "{streamer_note}"
+                          },
+                          {
+                            "id": "hashtags",
+                            "label": "Hashtags",
+                            "enabled": true,
+                            "kind": "hashtags",
+                            "content": "#tiktoklive #livestream #{handle_clean}"
+                          }
+                        ],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "kind": {
+                              "default": "custom",
+                              "type": "string",
+                              "enum": [
+                                "intro",
+                                "streamer_info",
+                                "streamer_note",
+                                "links",
+                                "hashtags",
+                                "custom"
+                              ]
+                            },
+                            "content": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "content"
+                          ]
+                        }
+                      }
+                    }
                   }
                 },
                 "required": [
                   "mode"
                 ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/metadata/preview": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Vorschau für modularen YouTube-Titel und -Beschreibung rendern",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "streamer_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "tiktok_title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "template": {
+                    "type": "object",
+                    "properties": {
+                      "title_separator": {
+                        "default": " · ",
+                        "type": "string",
+                        "maxLength": 12
+                      },
+                      "title_modules": {
+                        "default": [
+                          {
+                            "id": "streamer",
+                            "label": "Streamer-Name",
+                            "enabled": true,
+                            "value": "{streamer}"
+                          },
+                          {
+                            "id": "tiktok_title",
+                            "label": "TikTok-Titel",
+                            "enabled": true,
+                            "value": "{tiktok_title}"
+                          },
+                          {
+                            "id": "badge",
+                            "label": "LIVE-Tag",
+                            "enabled": true,
+                            "value": "LIVE"
+                          },
+                          {
+                            "id": "date",
+                            "label": "Datum",
+                            "enabled": false,
+                            "value": "{date}"
+                          }
+                        ],
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 120
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "value"
+                          ]
+                        }
+                      },
+                      "description_modules": {
+                        "default": [
+                          {
+                            "id": "intro",
+                            "label": "Einleitung",
+                            "enabled": true,
+                            "kind": "intro",
+                            "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                          },
+                          {
+                            "id": "streamer_info",
+                            "label": "Stream-Details",
+                            "enabled": true,
+                            "kind": "streamer_info",
+                            "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                          },
+                          {
+                            "id": "streamer_note",
+                            "label": "Streamer-Hinweis",
+                            "enabled": true,
+                            "kind": "streamer_note",
+                            "content": "{streamer_note}"
+                          },
+                          {
+                            "id": "hashtags",
+                            "label": "Hashtags",
+                            "enabled": true,
+                            "kind": "hashtags",
+                            "content": "#tiktoklive #livestream #{handle_clean}"
+                          }
+                        ],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            },
+                            "enabled": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "kind": {
+                              "default": "custom",
+                              "type": "string",
+                              "enum": [
+                                "intro",
+                                "streamer_info",
+                                "streamer_note",
+                                "links",
+                                "hashtags",
+                                "custom"
+                              ]
+                            },
+                            "content": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "content"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -13593,6 +13945,14 @@
             "type": "string",
             "maxLength": 64
           },
+          "youtube_title_template": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "youtube_description_note": {
+            "type": "string",
+            "maxLength": 2000
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -13791,6 +14151,14 @@
           "tiktok_account": {
             "type": "string",
             "maxLength": 64
+          },
+          "youtube_title_template": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "youtube_description_note": {
+            "type": "string",
+            "maxLength": 2000
           },
           "source": {
             "type": "string",
@@ -14726,7 +15094,8 @@
               "source_url": "",
               "api_key": "",
               "interval": 60,
-              "auto_switch_preferred": false
+              "auto_switch_preferred": false,
+              "preferred_auto_mode": "off"
             },
             "type": "object",
             "properties": {
@@ -14764,6 +15133,15 @@
               "auto_switch_preferred": {
                 "default": false,
                 "type": "boolean"
+              },
+              "preferred_auto_mode": {
+                "default": "off",
+                "type": "string",
+                "enum": [
+                  "off",
+                  "idle_only",
+                  "takeover"
+                ]
               }
             }
           },
@@ -16266,9 +16644,69 @@
               "auto_mode": "relay_only",
               "auto_start": true,
               "auto_stop": true,
+              "auto_create_broadcast": false,
               "default_privacy": "unlisted",
               "default_dvr": true,
-              "rtmp_url": ""
+              "rtmp_url": "",
+              "broadcast_template": {
+                "title_separator": " · ",
+                "title_modules": [
+                  {
+                    "id": "streamer",
+                    "label": "Streamer-Name",
+                    "enabled": true,
+                    "value": "{streamer}"
+                  },
+                  {
+                    "id": "tiktok_title",
+                    "label": "TikTok-Titel",
+                    "enabled": true,
+                    "value": "{tiktok_title}"
+                  },
+                  {
+                    "id": "badge",
+                    "label": "LIVE-Tag",
+                    "enabled": true,
+                    "value": "LIVE"
+                  },
+                  {
+                    "id": "date",
+                    "label": "Datum",
+                    "enabled": false,
+                    "value": "{date}"
+                  }
+                ],
+                "description_modules": [
+                  {
+                    "id": "intro",
+                    "label": "Einleitung",
+                    "enabled": true,
+                    "kind": "intro",
+                    "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                  },
+                  {
+                    "id": "streamer_info",
+                    "label": "Stream-Details",
+                    "enabled": true,
+                    "kind": "streamer_info",
+                    "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                  },
+                  {
+                    "id": "streamer_note",
+                    "label": "Streamer-Hinweis",
+                    "enabled": true,
+                    "kind": "streamer_note",
+                    "content": "{streamer_note}"
+                  },
+                  {
+                    "id": "hashtags",
+                    "label": "Hashtags",
+                    "enabled": true,
+                    "kind": "hashtags",
+                    "content": "#tiktoklive #livestream #{handle_clean}"
+                  }
+                ]
+              }
             },
             "type": "object",
             "properties": {
@@ -16293,6 +16731,10 @@
                 "default": true,
                 "type": "boolean"
               },
+              "auto_create_broadcast": {
+                "default": false,
+                "type": "boolean"
+              },
               "default_privacy": {
                 "default": "unlisted",
                 "type": "string",
@@ -16310,6 +16752,207 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 500
+              },
+              "broadcast_template": {
+                "default": {
+                  "title_separator": " · ",
+                  "title_modules": [
+                    {
+                      "id": "streamer",
+                      "label": "Streamer-Name",
+                      "enabled": true,
+                      "value": "{streamer}"
+                    },
+                    {
+                      "id": "tiktok_title",
+                      "label": "TikTok-Titel",
+                      "enabled": true,
+                      "value": "{tiktok_title}"
+                    },
+                    {
+                      "id": "badge",
+                      "label": "LIVE-Tag",
+                      "enabled": true,
+                      "value": "LIVE"
+                    },
+                    {
+                      "id": "date",
+                      "label": "Datum",
+                      "enabled": false,
+                      "value": "{date}"
+                    }
+                  ],
+                  "description_modules": [
+                    {
+                      "id": "intro",
+                      "label": "Einleitung",
+                      "enabled": true,
+                      "kind": "intro",
+                      "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                    },
+                    {
+                      "id": "streamer_info",
+                      "label": "Stream-Details",
+                      "enabled": true,
+                      "kind": "streamer_info",
+                      "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                    },
+                    {
+                      "id": "streamer_note",
+                      "label": "Streamer-Hinweis",
+                      "enabled": true,
+                      "kind": "streamer_note",
+                      "content": "{streamer_note}"
+                    },
+                    {
+                      "id": "hashtags",
+                      "label": "Hashtags",
+                      "enabled": true,
+                      "kind": "hashtags",
+                      "content": "#tiktoklive #livestream #{handle_clean}"
+                    }
+                  ]
+                },
+                "type": "object",
+                "properties": {
+                  "title_separator": {
+                    "default": " · ",
+                    "type": "string",
+                    "maxLength": 12
+                  },
+                  "title_modules": {
+                    "default": [
+                      {
+                        "id": "streamer",
+                        "label": "Streamer-Name",
+                        "enabled": true,
+                        "value": "{streamer}"
+                      },
+                      {
+                        "id": "tiktok_title",
+                        "label": "TikTok-Titel",
+                        "enabled": true,
+                        "value": "{tiktok_title}"
+                      },
+                      {
+                        "id": "badge",
+                        "label": "LIVE-Tag",
+                        "enabled": true,
+                        "value": "LIVE"
+                      },
+                      {
+                        "id": "date",
+                        "label": "Datum",
+                        "enabled": false,
+                        "value": "{date}"
+                      }
+                    ],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "enabled": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 120
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "value"
+                      ]
+                    }
+                  },
+                  "description_modules": {
+                    "default": [
+                      {
+                        "id": "intro",
+                        "label": "Einleitung",
+                        "enabled": true,
+                        "kind": "intro",
+                        "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                      },
+                      {
+                        "id": "streamer_info",
+                        "label": "Stream-Details",
+                        "enabled": true,
+                        "kind": "streamer_info",
+                        "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                      },
+                      {
+                        "id": "streamer_note",
+                        "label": "Streamer-Hinweis",
+                        "enabled": true,
+                        "kind": "streamer_note",
+                        "content": "{streamer_note}"
+                      },
+                      {
+                        "id": "hashtags",
+                        "label": "Hashtags",
+                        "enabled": true,
+                        "kind": "hashtags",
+                        "content": "#tiktoklive #livestream #{handle_clean}"
+                      }
+                    ],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "enabled": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "default": "custom",
+                          "type": "string",
+                          "enum": [
+                            "intro",
+                            "streamer_info",
+                            "streamer_note",
+                            "links",
+                            "hashtags",
+                            "custom"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "content"
+                      ]
+                    }
+                  }
+                }
               }
             }
           },
@@ -17335,7 +17978,8 @@
               "source_url": "",
               "api_key": "",
               "interval": 60,
-              "auto_switch_preferred": false
+              "auto_switch_preferred": false,
+              "preferred_auto_mode": "off"
             },
             "type": "object",
             "properties": {
@@ -17373,6 +18017,15 @@
               "auto_switch_preferred": {
                 "default": false,
                 "type": "boolean"
+              },
+              "preferred_auto_mode": {
+                "default": "off",
+                "type": "string",
+                "enum": [
+                  "off",
+                  "idle_only",
+                  "takeover"
+                ]
               }
             }
           },
@@ -18875,9 +19528,69 @@
               "auto_mode": "relay_only",
               "auto_start": true,
               "auto_stop": true,
+              "auto_create_broadcast": false,
               "default_privacy": "unlisted",
               "default_dvr": true,
-              "rtmp_url": ""
+              "rtmp_url": "",
+              "broadcast_template": {
+                "title_separator": " · ",
+                "title_modules": [
+                  {
+                    "id": "streamer",
+                    "label": "Streamer-Name",
+                    "enabled": true,
+                    "value": "{streamer}"
+                  },
+                  {
+                    "id": "tiktok_title",
+                    "label": "TikTok-Titel",
+                    "enabled": true,
+                    "value": "{tiktok_title}"
+                  },
+                  {
+                    "id": "badge",
+                    "label": "LIVE-Tag",
+                    "enabled": true,
+                    "value": "LIVE"
+                  },
+                  {
+                    "id": "date",
+                    "label": "Datum",
+                    "enabled": false,
+                    "value": "{date}"
+                  }
+                ],
+                "description_modules": [
+                  {
+                    "id": "intro",
+                    "label": "Einleitung",
+                    "enabled": true,
+                    "kind": "intro",
+                    "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                  },
+                  {
+                    "id": "streamer_info",
+                    "label": "Stream-Details",
+                    "enabled": true,
+                    "kind": "streamer_info",
+                    "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                  },
+                  {
+                    "id": "streamer_note",
+                    "label": "Streamer-Hinweis",
+                    "enabled": true,
+                    "kind": "streamer_note",
+                    "content": "{streamer_note}"
+                  },
+                  {
+                    "id": "hashtags",
+                    "label": "Hashtags",
+                    "enabled": true,
+                    "kind": "hashtags",
+                    "content": "#tiktoklive #livestream #{handle_clean}"
+                  }
+                ]
+              }
             },
             "type": "object",
             "properties": {
@@ -18902,6 +19615,10 @@
                 "default": true,
                 "type": "boolean"
               },
+              "auto_create_broadcast": {
+                "default": false,
+                "type": "boolean"
+              },
               "default_privacy": {
                 "default": "unlisted",
                 "type": "string",
@@ -18919,6 +19636,207 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 500
+              },
+              "broadcast_template": {
+                "default": {
+                  "title_separator": " · ",
+                  "title_modules": [
+                    {
+                      "id": "streamer",
+                      "label": "Streamer-Name",
+                      "enabled": true,
+                      "value": "{streamer}"
+                    },
+                    {
+                      "id": "tiktok_title",
+                      "label": "TikTok-Titel",
+                      "enabled": true,
+                      "value": "{tiktok_title}"
+                    },
+                    {
+                      "id": "badge",
+                      "label": "LIVE-Tag",
+                      "enabled": true,
+                      "value": "LIVE"
+                    },
+                    {
+                      "id": "date",
+                      "label": "Datum",
+                      "enabled": false,
+                      "value": "{date}"
+                    }
+                  ],
+                  "description_modules": [
+                    {
+                      "id": "intro",
+                      "label": "Einleitung",
+                      "enabled": true,
+                      "kind": "intro",
+                      "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                    },
+                    {
+                      "id": "streamer_info",
+                      "label": "Stream-Details",
+                      "enabled": true,
+                      "kind": "streamer_info",
+                      "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                    },
+                    {
+                      "id": "streamer_note",
+                      "label": "Streamer-Hinweis",
+                      "enabled": true,
+                      "kind": "streamer_note",
+                      "content": "{streamer_note}"
+                    },
+                    {
+                      "id": "hashtags",
+                      "label": "Hashtags",
+                      "enabled": true,
+                      "kind": "hashtags",
+                      "content": "#tiktoklive #livestream #{handle_clean}"
+                    }
+                  ]
+                },
+                "type": "object",
+                "properties": {
+                  "title_separator": {
+                    "default": " · ",
+                    "type": "string",
+                    "maxLength": 12
+                  },
+                  "title_modules": {
+                    "default": [
+                      {
+                        "id": "streamer",
+                        "label": "Streamer-Name",
+                        "enabled": true,
+                        "value": "{streamer}"
+                      },
+                      {
+                        "id": "tiktok_title",
+                        "label": "TikTok-Titel",
+                        "enabled": true,
+                        "value": "{tiktok_title}"
+                      },
+                      {
+                        "id": "badge",
+                        "label": "LIVE-Tag",
+                        "enabled": true,
+                        "value": "LIVE"
+                      },
+                      {
+                        "id": "date",
+                        "label": "Datum",
+                        "enabled": false,
+                        "value": "{date}"
+                      }
+                    ],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "enabled": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 120
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "value"
+                      ]
+                    }
+                  },
+                  "description_modules": {
+                    "default": [
+                      {
+                        "id": "intro",
+                        "label": "Einleitung",
+                        "enabled": true,
+                        "kind": "intro",
+                        "content": "Willkommen im Live-Restream von {streamer} (@{handle})!"
+                      },
+                      {
+                        "id": "streamer_info",
+                        "label": "Stream-Details",
+                        "enabled": true,
+                        "kind": "streamer_info",
+                        "content": "TikTok-Titel: {tiktok_title}\nKanal: {tiktok_url}\nGestartet am {date} um {time} Uhr"
+                      },
+                      {
+                        "id": "streamer_note",
+                        "label": "Streamer-Hinweis",
+                        "enabled": true,
+                        "kind": "streamer_note",
+                        "content": "{streamer_note}"
+                      },
+                      {
+                        "id": "hashtags",
+                        "label": "Hashtags",
+                        "enabled": true,
+                        "kind": "hashtags",
+                        "content": "#tiktoklive #livestream #{handle_clean}"
+                      }
+                    ],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "enabled": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "default": "custom",
+                          "type": "string",
+                          "enum": [
+                            "intro",
+                            "streamer_info",
+                            "streamer_note",
+                            "links",
+                            "hashtags",
+                            "custom"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "content"
+                      ]
+                    }
+                  }
+                }
               }
             }
           },

@@ -264,6 +264,9 @@ export function buildSectionPayload(
           source_url: current.online.source_url.trim(),
           interval: toNumber(current.online.interval, 30),
           auto_switch_preferred: current.online.auto_switch_preferred,
+          ...(current.online.preferred_auto_mode
+            ? { preferred_auto_mode: current.online.preferred_auto_mode }
+            : {}),
           ...(secrets.onlineApiKey.trim() ? { api_key: secrets.onlineApiKey.trim() } : {}),
         },
       };

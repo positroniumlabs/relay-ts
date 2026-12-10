@@ -1,0 +1,363 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadConfig } from '../src/core/config/loader.js';
+import {
+  BroadcastTemplateSchema,
+  DEFAULT_SETTINGS,
+  StreamerSchema,
+  resolvePreferredAutoMode,
+} from '../src/core/config/schema.js';
+import { EventBus } from '../src/core/events.js';
+import { SettingsService } from '../src/core/store/settings-service.js';
+import { StreamerStore } from '../src/core/store/streamer-store.js';
+import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
+import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
+import { buildBroadcastMetadata } from '../src/core/youtube/metadata-builder.js';
+import { YouTubeAuthStore } from '../src/core/youtube/auth-store.js';
+import { YouTubeBroadcastStore } from '../src/core/youtube/broadcast-store.js';
+import { YouTubeAuthService } from '../src/core/youtube/service.js';
+import { buildServer } from '../src/api/server.js';
+import { AuthSessionStore } from '../src/api/session-store.js';
+import { LogRing } from '../src/utils/logger.js';
+import { AsyncLock } from '../src/utils/process.js';
+import { VERSION } from '../src/version.js';
+import type { Supervisor } from '../src/core/supervisor/supervisor.js';
+
+const logger = pino({ level: 'silent' });
+
+describe('buildBroadcastMetadata (modular title & description)', () => {
+  it('composes modular title & description and omits empty placeholder blocks', () => {
+    const template = BroadcastTemplateSchema.parse({});
+    const streamer = StreamerSchema.parse({
+      id: 'alice',
+      name: 'Alice',
+      tiktok: '@alice_live',
+    });
+
+    const withoutTitle = buildBroadcastMetadata(template, {
+      streamer,
+      now: new Date('2026-06-15T18:30:00Z'),
+    });
+    expect(withoutTitle.title).toBe('Alice · LIVE');
+    expect(withoutTitle.description).toContain('Willkommen im Live-Restream von Alice (@alice_live)!');
+    expect(withoutTitle.description).not.toContain('TikTok-Titel:');
+    expect(withoutTitle.description).toContain('#alice_live');
+
+    const withTitleAndNote = buildBroadcastMetadata(template, {
+      streamer: {
+        ...streamer,
+        youtube_description_note: 'Jeden Abend ab 20 Uhr Gaming!',
+      },
+      tiktokTitle: 'Ranked Grind',
+      now: new Date('2026-06-15T18:30:00Z'),
+    });
+    expect(withTitleAndNote.title).toBe('Alice · Ranked Grind · LIVE');
+    expect(withTitleAndNote.description).toContain('TikTok-Titel: Ranked Grind');
+    expect(withTitleAndNote.description).toContain('Jeden Abend ab 20 Uhr Gaming!');
+  });
+
+  it('respects streamer title override, disabled modules and YouTube length limits', () => {
+    const template = BroadcastTemplateSchema.parse({
+      title_separator: ' | ',
+      title_modules: [
+        { id: 's', label: 'S', enabled: true, value: '{streamer}' },
+        { id: 'x', label: 'X', enabled: false, value: 'HIDDEN' },
+      ],
+      description_modules: [
+        { id: 'a', label: 'A', enabled: true, kind: 'custom', content: 'Erster Block' },
+        { id: 'b', label: 'B', enabled: false, kind: 'custom', content: 'Ausgeschaltet' },
+        { id: 'c', label: 'C', enabled: true, kind: 'custom', content: 'Zweiter Block' },
+      ],
+    });
+
+    const res = buildBroadcastMetadata(template, {
+      streamer: {
+        id: 'bob',
+        name: 'Bob',
+        tiktok: 'bob',
+        youtube_title_template: 'Spezial: {streamer} - ' + 'A'.repeat(120),
+      },
+    });
+    expect(res.title.length).toBe(100);
+    expect(res.title.startsWith('Spezial: Bob - ')).toBe(true);
+    expect(res.description).toBe('Erster Block\n\nZweiter Block');
+  });
+});
+
+describe('PreferredSwitchCoordinator idle_only mode', () => {
+  it('starts preferred streamer only in pure idle and never interrupts running streams or screens', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-pref-idle-'));
+    try {
+      const store = new StreamerStore(
+        join(dir, 'streamers.yml'),
+        {
+          streamers: [
+            StreamerSchema.parse({
+              id: 'pref1',
+              name: 'Preferred 1',
+              tiktok: 'pref1',
+              youtube_key: 'yt-key',
+              preferred: true,
+              priority: 1,
+              enabled: true,
+            }),
+          ],
+          playlists: [],
+        },
+        logger,
+      );
+
+      let state: 'idle' | 'live' | 'paused' = 'live';
+      let activeStreamer = StreamerSchema.parse({
+        id: 'other',
+        name: 'Other',
+        tiktok: 'other',
+        youtube_key: 'yt-key',
+      });
+      let manualScreen: 'pause' | 'startup' | null = null;
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.online.enabled = true;
+      settings.online.preferred_auto_mode = 'idle_only';
+      settings.online.auto_switch_preferred = false;
+
+      const startStreamerLocked = vi.fn().mockResolvedValue({});
+      const autoSwitch = new AutoSwitchController();
+      const coordinator = new PreferredSwitchCoordinator({
+        autoSwitch,
+        lock: new AsyncLock(),
+        store,
+        logger,
+        media: { file: null, currentPosition: () => 0 } as any,
+        playlistController: { isAdvancePending: false, current: null } as any,
+        isShuttingDown: () => false,
+        getState: () => state,
+        getSettings: () => settings,
+        getActiveStreamer: () => activeStreamer,
+        getOnline: () => ({ isOnline: () => true }) as any,
+        getPauseController: () => ({ manualScreen, pauseReason: null, pauseRunning: false }) as any,
+        getSinkController: () => ({ key: 'yt-key', running: false }) as any,
+        setLastError: vi.fn(),
+        resolvePlaylist: () => null,
+        emitStreamers: vi.fn(),
+        start: vi.fn(),
+        startStreamerLocked,
+        startFileLocked: vi.fn(),
+        startPauseLocked: vi.fn(),
+        stopInternalLocked: vi.fn(),
+      });
+
+      expect(resolvePreferredAutoMode(settings.online)).toBe('idle_only');
+
+      // 1. Live stream running -> must NOT interrupt
+      await coordinator.maybeAutoSwitchPreferred();
+      expect(startStreamerLocked).not.toHaveBeenCalled();
+
+      // 2. Manual screen while idle -> must NOT interrupt
+      state = 'idle';
+      activeStreamer = null as any;
+      manualScreen = 'pause';
+      await coordinator.maybeAutoSwitchPreferred();
+      expect(startStreamerLocked).not.toHaveBeenCalled();
+
+      // 3. Pure idle -> starts preferred streamer without setting returnTarget
+      manualScreen = null;
+      await coordinator.maybeAutoSwitchPreferred();
+      expect(startStreamerLocked).toHaveBeenCalledTimes(1);
+      expect(startStreamerLocked).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'pref1' }),
+        expect.objectContaining({ key: 'yt-key', preservePreferredReturn: false }),
+      );
+      expect(autoSwitch.returnTarget).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('YouTube auto_create_broadcast & metadata preview route', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('auto-creates and starts a broadcast with modular metadata on stream start', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-yt-autocreate-'));
+    try {
+      const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
+      store.write({
+        version: 1,
+        account: { channel_id: 'ch-1', channel_title: 'Channel' },
+        tokens: {
+          access_token: 'access-tok',
+          refresh_token: 'refresh-tok',
+          token_type: 'Bearer',
+          expiry_date: Date.now() + 3_600_000,
+          scope: 'https://www.googleapis.com/auth/youtube',
+        },
+        connected_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      const broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
+      const settings = structuredClone(DEFAULT_SETTINGS.youtube);
+      settings.auto_transition = true;
+      settings.auto_mode = 'relay_only';
+      settings.auto_start = true;
+      settings.auto_stop = true;
+      settings.auto_create_broadcast = true;
+
+      let insertedBody: Record<string, unknown> | null = null;
+      const transitions: string[] = [];
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.includes('/liveStreams')) {
+            return new Response(
+              JSON.stringify({
+                items: [{ id: 'stream-1', cdn: { ingestionInfo: { streamName: 'yt-key-1' } } }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts/bind')) {
+            return new Response(JSON.stringify({ id: 'bc-created', contentDetails: { boundStreamId: 'stream-1' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts/transition')) {
+            transitions.push(url);
+            return new Response(JSON.stringify({ id: 'bc-created', status: { lifeCycleStatus: 'live' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts') && init?.method === 'POST') {
+            insertedBody = JSON.parse(String(init.body));
+            return new Response(
+              JSON.stringify({
+                id: 'bc-created',
+                snippet: insertedBody?.snippet,
+                status: { lifeCycleStatus: 'created', privacyStatus: 'unlisted' },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts')) {
+            return new Response(JSON.stringify({ items: [] }), { status: 200 });
+          }
+          return new Response('{}', { status: 200 });
+        }),
+      );
+
+      const service = new YouTubeAuthService({
+        config: {
+          clientId: 'cid',
+          clientSecret: 'csec',
+          redirectUri: 'http://localhost:3000/api/youtube/oauth/callback',
+        },
+        store,
+        broadcasts: broadcastsStore,
+        logger,
+        automation: () => settings,
+      });
+
+      const streamer = StreamerSchema.parse({
+        id: 'alice',
+        name: 'Alice',
+        tiktok: 'alice_live',
+        youtube_key: 'yt-key-1',
+        youtube_description_note: 'Regie-Hinweis!',
+      });
+
+      await service.onStreamStarted('yt-key-1', {
+        streamer,
+        tiktokTitle: 'Late Night Talk',
+      });
+
+      expect(insertedBody).not.toBeNull();
+      expect((insertedBody as any).snippet.title).toBe('Alice · Late Night Talk · LIVE');
+      expect((insertedBody as any).snippet.description).toContain('Regie-Hinweis!');
+      expect(broadcastsStore.ids().has('bc-created')).toBe(true);
+      expect(transitions.some((u) => u.includes('broadcastStatus=live'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('renders modular metadata via POST /api/youtube/metadata/preview and updates automation flags', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-yt-preview-'));
+    try {
+      const config = loadConfig({ cwd: dir, env: { API_TOKEN: 'tok', LOG_LEVEL: 'silent' } });
+      const store = new StreamerStore(
+        config.paths.streamersFile,
+        {
+          streamers: [
+            StreamerSchema.parse({
+              id: 'alice',
+              name: 'Alice',
+              tiktok: 'alice',
+              youtube_description_note: 'Custom Bio',
+            }),
+          ],
+          playlists: [],
+        },
+        logger,
+      );
+      const settingsService = new SettingsService(config.paths.settingsFile, DEFAULT_SETTINGS, logger);
+      const youtubeAuth = new YouTubeAuthService({
+        config: config.youtube,
+        store: new YouTubeAuthStore(join(config.paths.dataDir, 'yt-auth.json'), logger),
+        logger,
+        automation: () => settingsService.get().youtube,
+      });
+
+      const app = await buildServer({
+        config,
+        logger,
+        store,
+        settingsService,
+        supervisor: {} as unknown as Supervisor,
+        bus: new EventBus(),
+        ring: new LogRing(),
+        version: VERSION,
+        authSessions: new AuthSessionStore(),
+        youtubeAuth,
+      });
+      await app.ready();
+
+      const auth = { authorization: 'Bearer tok' };
+      const previewRes = await app.inject({
+        method: 'POST',
+        url: '/api/youtube/metadata/preview',
+        headers: auth,
+        payload: {
+          streamer_id: 'alice',
+          tiktok_title: 'Test Show',
+        },
+      });
+      expect(previewRes.statusCode).toBe(200);
+      expect(previewRes.json().title).toBe('Alice · Test Show · LIVE');
+      expect(previewRes.json().description).toContain('Custom Bio');
+
+      const autoPut = await app.inject({
+        method: 'PUT',
+        url: '/api/youtube/automation',
+        headers: auth,
+        payload: {
+          mode: 'relay_only',
+          auto_create_broadcast: true,
+          default_privacy: 'public',
+        },
+      });
+      expect(autoPut.statusCode).toBe(200);
+      expect(autoPut.json().auto_create_broadcast).toBe(true);
+      expect(autoPut.json().default_privacy).toBe('public');
+
+      await app.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

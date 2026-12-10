@@ -12,13 +12,17 @@ export interface AutomationPolicy {
   autoStop: boolean;
 }
 
+import type { BroadcastTemplateSettings } from '../config/schema.js';
+
 export interface AutomationSettings {
   auto_transition: boolean;
   auto_mode?: 'off' | 'relay_only' | 'all';
   auto_start: boolean;
   auto_stop: boolean;
+  auto_create_broadcast?: boolean;
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
+  broadcast_template?: BroadcastTemplateSettings;
 }
 
 /** Returns true/false to override the global setting, or undefined to inherit. */

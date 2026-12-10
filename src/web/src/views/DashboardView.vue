@@ -9,7 +9,7 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
-import type { DiscoveryHit, QueueViewEntry, Streamer } from '@/src/api/types';
+import type { DiscoveryHit, QueueViewEntry, Settings, Streamer } from '@/src/api/types';
 import LivePreview from '@/src/components/LivePreview.vue';
 import RegieQueue from '@/src/components/RegieQueue.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
@@ -58,6 +58,67 @@ const queueLoopBadge = computed(() => {
 });
 
 const busy = ref<string | null>(null);
+const settingsSnapshot = ref<Settings | null>(null);
+const autoLiveSaving = ref(false);
+
+const autoLiveActive = computed(() => {
+  const s = settingsSnapshot.value;
+  if (!s) return false;
+  const onlineMode =
+    s.online.preferred_auto_mode && s.online.preferred_auto_mode !== 'off'
+      ? s.online.preferred_auto_mode
+      : s.online.auto_switch_preferred
+        ? 'takeover'
+        : 'off';
+  return Boolean(s.online.enabled && onlineMode === 'idle_only' && s.youtube?.auto_create_broadcast);
+});
+
+async function refreshAutoLiveSettings(): Promise<void> {
+  try {
+    settingsSnapshot.value = await api.settings.get();
+  } catch {
+    /* ignore */
+  }
+}
+
+async function toggleAutoLiveMode(): Promise<void> {
+  if (!settingsSnapshot.value || autoLiveSaving.value) return;
+  autoLiveSaving.value = true;
+  const enable = !autoLiveActive.value;
+  try {
+    const current = settingsSnapshot.value;
+    const saved = await api.settings.update({
+      online: {
+        enabled: enable ? true : current.online.enabled,
+        provider: current.online.provider,
+        account_id: current.online.account_id,
+        source_url: current.online.source_url,
+        interval: current.online.interval,
+        preferred_auto_mode: enable ? 'idle_only' : 'off',
+        auto_switch_preferred: false,
+      },
+      youtube: {
+        ...(current.youtube ?? { rtmp_url: '' }),
+        auto_transition: true,
+        auto_mode: current.youtube?.auto_mode === 'all' ? 'all' : 'relay_only',
+        auto_start: true,
+        auto_stop: true,
+        auto_create_broadcast: enable,
+      },
+    });
+    settingsSnapshot.value = saved;
+    pushToast(
+      enable
+        ? 'Auto-Live aktiviert: Startet bevorzugte Streamer bei Idle + erstellt YT-Live automatisch.'
+        : 'Auto-Live deaktiviert.',
+      'success',
+    );
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    autoLiveSaving.value = false;
+  }
+}
 
 const status = computed(() => store.status);
 const state = computed(() => status.value?.state ?? null);
@@ -353,7 +414,7 @@ async function triggerSoundboardPad(id: string): Promise<void> {
 }
 
 onMounted(() => {
-  void Promise.allSettled([refreshStatus(), refreshStreamers(), refreshPlaylists()]);
+  void Promise.allSettled([refreshStatus(), refreshStreamers(), refreshPlaylists(), refreshAutoLiveSettings()]);
   discoveryFeed.start();
 });
 </script>
@@ -542,6 +603,16 @@ onMounted(() => {
               @click="runAction('stream.switch')"
             >
               Umschalten
+            </button>
+            <button
+              type="button"
+              class="hw-btn sm"
+              :class="{ 'is-active': autoLiveActive }"
+              :disabled="autoLiveSaving || !settingsSnapshot"
+              title="Bevorzugte Streamer im Idle automatisch starten & YouTube-Live anlegen/starten"
+              @click="toggleAutoLiveMode"
+            >
+              {{ autoLiveActive ? 'Auto-Live: AN' : 'Auto-Live' }}
             </button>
             <RouterLink to="/deck" class="hw-btn sm">Stream-Deck</RouterLink>
             <span class="wb-head-sep" aria-hidden="true"></span>
