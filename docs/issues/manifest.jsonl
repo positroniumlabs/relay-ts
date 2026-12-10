@@ -62,3 +62,4 @@
 {"title":"YouTube & Monitor: Echte Programmvorschau im Dashboard mit minimalem Overhead","file":"63-youtube-program-preview.md","labels":["youtube","streaming","ui","performance","api","P2"]}
 {"title":"feat: Mehrere TikTok-Lives gleichzeitig abspielen (Splitscreen / PiP / Multi-Slot)","file":"64-multi-tiktok-live-splitscreen.md","labels":["streaming","architecture","ui","api","overlays","P2"]}
 {"title":"Docs: README auf aktuellen Stand von Dokumentation, Funktionen und Screenshots bringen","file":"65-docs-readme-and-screenshots-update.md","labels":["docs","ui","P3"]}
+{"title":"feat: YouTube AUTOPILOT-Modus — automatische YT Lives planen, starten & managen (optional mit KI-Agent)","file":"66-youtube-autopilot-automation-ai-agent.md","labels":["youtube","automations","streaming","architecture","api","ui","P2"]}
