@@ -46,7 +46,7 @@ test.describe('mobile layout and navigation', () => {
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
     const links = nav.getByRole('link');
     await expect(links).toHaveCount(4);
-    for (const label of ['Regie', 'Programm', 'Studio', 'System']) {
+    for (const label of ['Regie', 'Programm & Quellen', 'Sendung & Studio', 'System & Technik']) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
     await expect(nav.getByRole('link', { name: 'Regie', exact: true })).toHaveAttribute(
@@ -73,7 +73,7 @@ test.describe('mobile layout and navigation', () => {
     await expect(page).toHaveURL(/#\/media$/);
     await expect(
       page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', {
-        name: 'Programm',
+        name: 'Programm & Quellen',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page');
