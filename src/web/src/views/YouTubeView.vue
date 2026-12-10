@@ -14,6 +14,8 @@ import { sortStreamersByPriority } from '@/src/utils/sort-streamers';
 import { confirmAction } from '@/src/composables/useConfirm';
 import { useToast } from '@/src/composables/useToast';
 import { useStore } from '@/src/composables/useStore';
+import { useAutoLive } from '@/src/composables/useAutoLive';
+import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import YouTubeBroadcastEditor from '@/src/components/YouTubeBroadcastEditor.vue';
 import YouTubeLiveChat from '@/src/components/YouTubeLiveChat.vue';
 import BroadcastTemplateBuilder from '@/src/components/BroadcastTemplateBuilder.vue';
@@ -21,6 +23,7 @@ import ToggleField from '@/src/components/ToggleField.vue';
 
 const { pushToast } = useToast();
 const { store, refreshStreamers } = useStore();
+const { refreshAutoLive, syncAutoLiveSnapshot } = useAutoLive();
 const route = useRoute();
 const router = useRouter();
 
@@ -230,6 +233,9 @@ async function load(): Promise<void> {
     }
     if (settings?.youtube?.broadcast_template) {
       broadcastTemplate.value = settings.youtube.broadcast_template;
+    }
+    if (settings) {
+      syncAutoLiveSnapshot(settings);
     }
   } catch (err) {
     error.value = errorMessage(err);
@@ -475,6 +481,7 @@ async function saveAutomation(patch: {
     metadataDailyCreditLimit.value = automation.metadata_daily_credit_limit;
     defaultPrivacy.value = automation.default_privacy;
     defaultDvr.value = automation.default_dvr;
+    void refreshAutoLive(true);
     pushToast('YouTube-Automatik gespeichert.', 'success');
   } catch (err) {
     pushToast(errorMessage(err), 'error');
@@ -502,6 +509,7 @@ async function savePreferredAutoMode(
       preempt_higher_priority: nextPreempt,
     };
     const saved = await api.settings.update({ online: nextOnline });
+    syncAutoLiveSnapshot(saved);
     onlineSettings.value = saved.online;
     preferredAutoMode.value = mode;
     preemptHigherPriority.value = saved.online.preempt_higher_priority ?? nextPreempt;
@@ -874,26 +882,29 @@ onMounted(async () => {
           <div>
             <h2 class="card-title">Automatik &amp; Auto-Live</h2>
           </div>
-          <span
-            class="badge"
-            :class="
-              automationMode === 'off'
-                ? 'tone-muted'
-                : preferredAutoMode !== 'off' && autoCreateBroadcast
-                  ? 'tone-info'
-                  : 'tone-success'
-            "
-          >
-            {{
-              automationMode === 'off'
-                ? 'Aus'
-                : preferredAutoMode === 'idle_only' && autoCreateBroadcast
-                  ? 'Auto-Live (Idle)'
-                  : automationMode === 'all'
-                    ? 'Alle'
-                    : 'Nur RELAY'
-            }}
-          </span>
+          <div class="row-actions">
+            <AutoLiveControl />
+            <span
+              class="badge"
+              :class="
+                automationMode === 'off'
+                  ? 'tone-muted'
+                  : preferredAutoMode !== 'off' && autoCreateBroadcast
+                    ? 'tone-info'
+                    : 'tone-success'
+              "
+            >
+              {{
+                automationMode === 'off'
+                  ? 'Aus'
+                  : preferredAutoMode === 'idle_only' && autoCreateBroadcast
+                    ? 'Auto-Live (Idle)'
+                    : automationMode === 'all'
+                      ? 'Alle'
+                      : 'Nur RELAY'
+              }}
+            </span>
+          </div>
         </div>
         <div class="settings-grid">
           <div class="field">

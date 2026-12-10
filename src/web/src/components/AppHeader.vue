@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import LiveMenu from '@/src/components/LiveMenu.vue';
+import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import TikTokAccountSwitcher from '@/src/components/TikTokAccountSwitcher.vue';
 import { SECTIONS, sectionEntry, sectionFor } from '@/src/navigation';
 import { prefetchPath } from '@/src/router/prefetch';
 import { openOmniSearch } from '@/src/composables/useOmniSearch';
 import { openDiscoveryPanel } from '@/src/composables/useDiscoveryPanel';
+import { useAutoLive } from '@/src/composables/useAutoLive';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
 import { useTikTokAccounts } from '@/src/composables/useTikTokAccounts';
 import { logout, useStore } from '@/src/composables/useStore';
@@ -28,6 +30,23 @@ const sectionEntries = computed<Record<string, string>>(() => {
 const { theme, preference, themeLabel, toggleTheme } = useTheme();
 const { state: pwaState, promptInstall } = usePwa();
 const { activeAccount } = useTikTokAccounts();
+const {
+  autoLiveActive,
+  autoLiveModeBadge,
+  autoLiveSaving,
+  refreshAutoLive,
+  setAutoLiveEnabled,
+} = useAutoLive();
+
+watch(
+  () => [!store.authRequired, store.authenticated, store.status?.state],
+  ([noAuth, authed]) => {
+    if (noAuth || authed) {
+      void refreshAutoLive();
+    }
+  },
+  { immediate: true },
+);
 
 const accountSwitcherRef = ref<InstanceType<typeof TikTokAccountSwitcher> | null>(null);
 const mobileMenuOpen = ref(false);
@@ -128,6 +147,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="header-status" aria-label="Systemstatus">
         <LiveMenu />
+        <AutoLiveControl class="desktop-only-inline" compact />
         <span
           v-if="store.status?.disconnect_protection?.active"
           class="badge tone-warning desktop-only-inline"
@@ -258,6 +278,21 @@ onBeforeUnmount(() => {
             aria-label="Optionen"
           >
             <!-- Account Row -->
+            <button
+              type="button"
+              class="mobile-menu-item"
+              role="menuitem"
+              :disabled="autoLiveSaving"
+              @click="setAutoLiveEnabled(!autoLiveActive)"
+            >
+              <span class="menu-item-icon" aria-hidden="true">{{ autoLiveActive ? '🟢' : '⚪' }}</span>
+              <div class="menu-item-text">
+                <span class="menu-item-title">AUTOLIVE · {{ autoLiveActive ? `EIN (${autoLiveModeBadge})` : 'AUS' }}</span>
+                <span class="menu-item-sub">Tippen zum {{ autoLiveActive ? 'Ausschalten' : 'Einschalten' }}</span>
+              </div>
+              <span class="menu-item-arrow" aria-hidden="true">›</span>
+            </button>
+
             <button
               type="button"
               class="mobile-menu-item"

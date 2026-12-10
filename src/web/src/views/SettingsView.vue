@@ -13,6 +13,7 @@ import type {
   WebhookEventType,
 } from '@/src/api/types';
 import { formatDateTime } from '@/src/utils/format';
+import { syncAutoLiveSnapshot } from '@/src/composables/useAutoLive';
 import { useStore } from '@/src/composables/useStore';
 import {
   EDITABLE_SETTINGS_SECTIONS,
@@ -616,6 +617,7 @@ async function loadSettings(silent = false, keepEdits = false): Promise<void> {
     }
     form.value = clone(settings);
     baseline.value = clone(settings);
+    syncAutoLiveSnapshot(settings);
     apiKey.value = '';
     chatApiKey.value = '';
     earningsApiKey.value = '';
@@ -669,6 +671,7 @@ async function saveSection(section: EditableSettingsSectionId): Promise<void> {
   savingSection.value = section;
   try {
     const saved = await api.settings.update(payload);
+    syncAutoLiveSnapshot(saved);
     if (form.value && baseline.value) {
       applySavedSection(section, form.value, saved);
       applySavedSection(section, baseline.value, saved);
@@ -700,6 +703,7 @@ async function save(): Promise<void> {
   saving.value = true;
   try {
     const saved = normalizeSettingsDefaults(await api.settings.update(payload));
+    syncAutoLiveSnapshot(saved);
     form.value = clone(saved);
     baseline.value = clone(saved);
     apiKey.value = '';
