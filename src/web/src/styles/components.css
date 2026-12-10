@@ -513,7 +513,7 @@ textarea:focus {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-input:disabled,
+input:not(.switch-input):disabled,
 select:disabled,
 textarea:disabled,
 input[readonly] {
@@ -734,6 +734,7 @@ select {
 }
 
 .switch-input:disabled {
+  opacity: 0;
   cursor: not-allowed;
 }
 
