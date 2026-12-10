@@ -520,4 +520,167 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('ignores same-streamer reconnects/restarts and freezes {time} to broadcast start time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-yt-reconnect-guard-'));
+    try {
+      let clockMs = Date.parse('2026-12-10T14:00:00Z'); // 15:00 Europe/Berlin
+      const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
+      store.write({
+        version: 1,
+        account: { channel_id: 'ch-1', channel_title: 'Channel' },
+        tokens: {
+          access_token: 'access-tok',
+          refresh_token: 'refresh-tok',
+          token_type: 'Bearer',
+          expiry_date: clockMs + 86_400_000,
+          scope: 'https://www.googleapis.com/auth/youtube',
+        },
+        connected_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      const bcPath = join(dir, 'yt-bc.json');
+      const broadcastsStore1 = new YouTubeBroadcastStore(bcPath, logger);
+
+      const settings = structuredClone(DEFAULT_SETTINGS.youtube);
+      settings.auto_transition = true;
+      settings.auto_mode = 'relay_only';
+      settings.auto_create_broadcast = true;
+      settings.auto_thumbnail = false;
+      settings.metadata_update_mode = 'on_streamer_change';
+      settings.metadata_time_mode = 'broadcast_start';
+      settings.metadata_preserve_live_on_reconnect = true;
+      settings.broadcast_template = {
+        ...structuredClone(DEFAULT_SETTINGS.youtube.broadcast_template),
+        title_modules: [
+          { id: 'streamer', label: 'Streamer', enabled: true, value: 'AUTOLIVE: {streamer}' },
+          { id: 'time', label: 'Zeit', enabled: true, value: '{time}' },
+        ],
+      };
+
+      const startIso = new Date(clockMs).toISOString();
+      let currentTitle = 'AUTOLIVE: Alice · 15:00';
+      const putTitles: string[] = [];
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.includes('/liveStreams')) {
+            return new Response(
+              JSON.stringify({
+                items: [{ id: 'stream-1', cdn: { ingestionInfo: { streamName: 'yt-key-1' } } }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts/bind')) {
+            return new Response(JSON.stringify({ id: 'bc-1', contentDetails: { boundStreamId: 'stream-1' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts/transition')) {
+            return new Response(JSON.stringify({ id: 'bc-1', status: { lifeCycleStatus: 'live' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts') && init?.method === 'POST') {
+            const body = JSON.parse(String(init.body));
+            currentTitle = body.snippet.title;
+            return new Response(
+              JSON.stringify({
+                id: 'bc-1',
+                snippet: body.snippet,
+                status: { lifeCycleStatus: 'created', privacyStatus: 'unlisted' },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts') && init?.method === 'PUT') {
+            const body = JSON.parse(String(init.body));
+            currentTitle = body.snippet.title;
+            putTitles.push(currentTitle);
+            return new Response(
+              JSON.stringify({
+                id: 'bc-1',
+                snippet: body.snippet,
+                status: { lifeCycleStatus: 'live', privacyStatus: 'unlisted' },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts')) {
+            return new Response(
+              JSON.stringify({
+                items: [
+                  {
+                    id: 'bc-1',
+                    snippet: {
+                      title: currentTitle,
+                      description: '',
+                      scheduledStartTime: startIso,
+                      actualStartTime: startIso,
+                    },
+                    status: { lifeCycleStatus: 'live', privacyStatus: 'unlisted' },
+                    contentDetails: { boundStreamId: 'stream-1' },
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('{}', { status: 200 });
+        }),
+      );
+
+      const alice = StreamerSchema.parse({ id: 'alice', name: 'Alice', tiktok: 'alice' });
+      const bob = StreamerSchema.parse({ id: 'bob', name: 'Bob', tiktok: 'bob' });
+
+      // Simulate existing broadcast already live and recorded for Alice
+      broadcastsStore1.upsert({
+        id: 'bc-1',
+        stream_id: 'stream-1',
+        title: currentTitle,
+        scheduled_start: startIso,
+        actual_start: startIso,
+        created_at: startIso,
+        status: 'live',
+        streamer_id: 'alice',
+      });
+      await broadcastsStore1.flush();
+
+      // Restart simulation: fresh store & fresh YouTubeAuthService 45 minutes later
+      clockMs += 45 * 60_000; // 15:45 Europe/Berlin
+      const broadcastsStore2 = new YouTubeBroadcastStore(bcPath, logger);
+      const service2 = new YouTubeAuthService({
+        config: {
+          clientId: 'cid',
+          clientSecret: 'csec',
+          redirectUri: 'http://localhost:3000/api/youtube/oauth/callback',
+        },
+        store,
+        broadcasts: broadcastsStore2,
+        logger,
+        automation: () => settings,
+        now: () => clockMs,
+      });
+
+      // Same streamer re-attaches on start/reconnect -> must NOT rewrite title with 15:45
+      await service2.onStreamStarted('yt-key-1', { streamer: alice });
+      await service2.onStreamerChanged('yt-key-1', { streamer: alice });
+      expect(putTitles).toEqual([]);
+
+      // Real streamer switch to Bob -> updates streamer name while keeping broadcast_start {time} (15:00)
+      await service2.onStreamerChanged('yt-key-1', { streamer: bob });
+      expect(putTitles).toEqual(['AUTOLIVE: Bob · 15:00']);
+
+      // metadata_update_mode: 'off' prevents further updates
+      clockMs += 200_000;
+      settings.metadata_update_mode = 'off';
+      await service2.onStreamerChanged('yt-key-1', { streamer: alice });
+      expect(putTitles).toEqual(['AUTOLIVE: Bob · 15:00']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

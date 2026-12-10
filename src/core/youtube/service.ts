@@ -76,6 +76,9 @@ export interface YouTubeAutomationStatus {
   auto_stop: boolean;
   auto_create_broadcast: boolean;
   auto_update_metadata: boolean;
+  metadata_update_mode: 'on_streamer_change' | 'always_on_start' | 'off';
+  metadata_time_mode: 'broadcast_start' | 'switch_time';
+  metadata_preserve_live_on_reconnect: boolean;
   metadata_update_cooldown_seconds: number;
   auto_thumbnail: boolean;
   auto_thumbnail_on_switch: boolean;
@@ -203,8 +206,10 @@ export class YouTubeAuthService {
       title: string;
       description: string;
       scheduledStart: string;
+      actualStart: string;
       status: string;
       relayManaged: boolean;
+      lastStreamerId: string | null;
       lastMetadataUpdateAt: number;
       lastThumbnailUpdateAt: number;
     }
@@ -268,6 +273,13 @@ export class YouTubeAuthService {
     return Boolean(clientId && clientSecret);
   }
 
+  private effectiveMetadataMode(
+    settings?: AutomationSettings,
+  ): 'on_streamer_change' | 'always_on_start' | 'off' {
+    if (settings?.auto_update_metadata === false) return 'off';
+    return settings?.metadata_update_mode ?? 'on_streamer_change';
+  }
+
   private policy(): AutomationPolicy {
     return automationPolicy(
       this.options.automation?.() ?? {
@@ -312,13 +324,17 @@ export class YouTubeAuthService {
       default_privacy: 'unlisted' as const,
       default_dvr: true,
     };
+    const metaMode = this.effectiveMetadataMode(settings);
     return {
       mode: settings.auto_transition ? (settings.auto_mode ?? 'relay_only') : 'off',
       auto_transition: settings.auto_transition,
       auto_start: settings.auto_start,
       auto_stop: settings.auto_stop,
       auto_create_broadcast: Boolean(settings.auto_create_broadcast),
-      auto_update_metadata: settings.auto_update_metadata ?? true,
+      auto_update_metadata: metaMode !== 'off',
+      metadata_update_mode: metaMode,
+      metadata_time_mode: settings.metadata_time_mode ?? 'broadcast_start',
+      metadata_preserve_live_on_reconnect: settings.metadata_preserve_live_on_reconnect ?? true,
       metadata_update_cooldown_seconds: settings.metadata_update_cooldown_seconds ?? 120,
       auto_thumbnail: settings.auto_thumbnail ?? true,
       auto_thumbnail_on_switch: settings.auto_thumbnail_on_switch ?? false,
@@ -897,15 +913,52 @@ export class YouTubeAuthService {
           ['live', 'testing'].includes(item.status?.lifeCycleStatus ?? ''),
       );
       if (active) {
-        this.rememberActiveSession(streamKey, stream.id, active, managedIds?.has(active.id) ?? true);
+        const session = this.rememberActiveSession(
+          streamKey,
+          stream.id,
+          active,
+          managedIds?.has(active.id) ?? true,
+        );
+        const metaMode = this.effectiveMetadataMode(settings);
+        const preserveLive = settings?.metadata_preserve_live_on_reconnect ?? true;
         if (context?.streamer) {
-          await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
-            updateMetadata: settings?.auto_update_metadata !== false,
-            uploadThumbnail: Boolean(
-              (settings?.auto_thumbnail ?? true) && settings?.auto_thumbnail_on_switch,
-            ),
-            bypassCooldown: true,
-          });
+          const prevStreamerId = session.lastStreamerId;
+          if (!prevStreamerId) {
+            // Hydrate ownership of an already-live broadcast so future reconnects know its owner.
+            session.lastStreamerId = context.streamer.id;
+            this.options.broadcasts?.updateMetadataTracking(active.id, {
+              streamer_id: context.streamer.id,
+              actual_start: active.snippet?.actualStartTime ?? undefined,
+            });
+          }
+          const streamerChanged = prevStreamerId !== null && prevStreamerId !== context.streamer.id;
+          const allowMetaOnAttach =
+            metaMode === 'always_on_start'
+              ? !preserveLive || streamerChanged
+              : metaMode === 'on_streamer_change' && streamerChanged;
+          const allowThumbOnAttach = Boolean(
+            (settings?.auto_thumbnail ?? true) &&
+              settings?.auto_thumbnail_on_switch &&
+              allowMetaOnAttach,
+          );
+          if (allowMetaOnAttach || allowThumbOnAttach) {
+            await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
+              updateMetadata: allowMetaOnAttach,
+              uploadThumbnail: allowThumbOnAttach,
+              bypassCooldown: false,
+            });
+          } else {
+            this.options.logger.debug(
+              {
+                broadcast: active.id,
+                streamer: context.streamer.id,
+                prevStreamerId,
+                metaMode,
+                preserveLive,
+              },
+              'Laufender Broadcast unverändert belassen (Reconnect- & Zeitschutz)',
+            );
+          }
         }
         return;
       }
@@ -974,7 +1027,22 @@ export class YouTubeAuthService {
       if (!candidate) return;
 
       const isManagedCandidate = managedIds ? managedIds.has(candidate.id) || autoCreated : true;
-      this.rememberActiveSession(streamKey, stream.id, candidate, isManagedCandidate);
+      const candidateSession = this.rememberActiveSession(
+        streamKey,
+        stream.id,
+        candidate,
+        isManagedCandidate,
+      );
+      const candidateMetaMode = this.effectiveMetadataMode(settings);
+      if (autoCreated && createdStreamer) {
+        const startedIso = new Date(this.now()).toISOString();
+        candidateSession.lastStreamerId = createdStreamer.id;
+        candidateSession.actualStart = startedIso;
+        this.options.broadcasts?.updateMetadataTracking(candidate.id, {
+          streamer_id: createdStreamer.id,
+          actual_start: startedIso,
+        });
+      }
 
       if (autoCreated && createdMeta && createdStreamer && (settings?.auto_thumbnail ?? true)) {
         const creditLimit = settings?.metadata_daily_credit_limit ?? 2000;
@@ -1008,12 +1076,15 @@ export class YouTubeAuthService {
             'AUTOLIVE-Thumbnail übersprungen (Credit-Budget erreicht)',
           );
         }
-      } else if (!autoCreated && context?.streamer && settings?.auto_update_metadata !== false) {
-        await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
-          updateMetadata: true,
-          uploadThumbnail: false,
-          bypassCooldown: true,
-        });
+      } else if (!autoCreated && context?.streamer && candidateMetaMode !== 'off') {
+        const sameStreamer = candidateSession.lastStreamerId === context.streamer.id;
+        if (candidateMetaMode === 'always_on_start' || !sameStreamer) {
+          await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
+            updateMetadata: true,
+            uploadThumbnail: false,
+            bypassCooldown: candidateSession.lastMetadataUpdateAt === 0,
+          });
+        }
       }
 
       if (!policy.autoStart) return;
@@ -1022,7 +1093,14 @@ export class YouTubeAuthService {
       this.recordQuota(50);
       const now = this.now();
       const session = this.activeBroadcastByKey.get(streamKey);
-      if (session) session.status = 'live';
+      if (session) {
+        session.status = 'live';
+        if (!session.actualStart) session.actualStart = new Date(now).toISOString();
+      }
+      this.options.broadcasts?.updateMetadataTracking(candidate.id, {
+        ...(context?.streamer ? { streamer_id: context.streamer.id } : {}),
+        actual_start: candidate.snippet?.actualStartTime ?? new Date(now).toISOString(),
+      });
       this.rememberCachedBroadcasts(now);
       this.recentBroadcasts.set(candidate.id, {
         summary: {
@@ -1082,7 +1160,8 @@ export class YouTubeAuthService {
   ): Promise<void> {
     const settings = this.options.automation?.();
     const policy = this.policy();
-    const wantMeta = settings?.auto_update_metadata !== false;
+    const metaMode = this.effectiveMetadataMode(settings);
+    const wantMeta = metaMode !== 'off';
     const wantThumb = Boolean((settings?.auto_thumbnail ?? true) && settings?.auto_thumbnail_on_switch);
     if (!policy.autoTransition || (!wantMeta && !wantThumb)) return;
 
@@ -1110,11 +1189,22 @@ export class YouTubeAuthService {
             now: this.now(),
           });
         if (!match) return;
-        this.rememberActiveSession(streamKey, stream.id, match, !managedIds || managedIds.has(match.id));
-        session = this.activeBroadcastByKey.get(streamKey);
+        session = this.rememberActiveSession(streamKey, stream.id, match, !managedIds || managedIds.has(match.id));
       }
       if (!session) return;
       if (policy.mode === 'relay_only' && !session.relayManaged) return;
+
+      if (
+        metaMode === 'on_streamer_change' &&
+        context.streamer &&
+        session.lastStreamerId === context.streamer.id
+      ) {
+        this.options.logger.debug(
+          { broadcast: session.broadcastId, streamer: context.streamer.id },
+          'Gleicher Streamer auf laufendem Broadcast – Titel-Update übersprungen (0 Credits)',
+        );
+        return;
+      }
 
       await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
         updateMetadata: wantMeta,
@@ -1135,20 +1225,31 @@ export class YouTubeAuthService {
     streamId: string,
     broadcast: LiveBroadcastResource,
     relayManaged: boolean,
-  ): void {
+  ) {
     const prev = this.activeBroadcastByKey.get(streamKey);
     const sameBroadcast = prev?.broadcastId === broadcast.id;
-    this.activeBroadcastByKey.set(streamKey, {
+    const stored = this.options.broadcasts?.get(broadcast.id);
+    const session = {
       broadcastId: broadcast.id,
       streamId,
       title: broadcast.snippet?.title ?? '',
       description: broadcast.snippet?.description ?? '',
-      scheduledStart: broadcast.snippet?.scheduledStartTime ?? new Date(this.now()).toISOString(),
+      scheduledStart:
+        broadcast.snippet?.scheduledStartTime ??
+        stored?.scheduled_start ??
+        new Date(this.now()).toISOString(),
+      actualStart:
+        broadcast.snippet?.actualStartTime ?? stored?.actual_start ?? prev?.actualStart ?? '',
       status: broadcast.status?.lifeCycleStatus ?? 'created',
       relayManaged,
-      lastMetadataUpdateAt: sameBroadcast ? prev.lastMetadataUpdateAt : 0,
+      lastStreamerId: (sameBroadcast ? prev.lastStreamerId : null) ?? stored?.streamer_id ?? null,
+      lastMetadataUpdateAt: sameBroadcast
+        ? prev.lastMetadataUpdateAt
+        : (stored?.last_metadata_update_at ?? 0),
       lastThumbnailUpdateAt: sameBroadcast ? prev.lastThumbnailUpdateAt : 0,
-    });
+    };
+    this.activeBroadcastByKey.set(streamKey, session);
+    return session;
   }
 
   private async syncBroadcastMetadataAndThumbnail(
@@ -1163,10 +1264,15 @@ export class YouTubeAuthService {
     const settings = this.options.automation?.();
     const template = settings?.broadcast_template ?? BroadcastTemplateSchema.parse({});
     const now = this.now();
+    const timeMode = settings?.metadata_time_mode ?? 'broadcast_start';
+    const anchorRaw = session.actualStart || session.scheduledStart;
+    const anchorMs = anchorRaw ? Date.parse(anchorRaw) : Number.NaN;
+    const metaDate =
+      timeMode === 'broadcast_start' && Number.isFinite(anchorMs) ? new Date(anchorMs) : new Date(now);
     const meta = buildBroadcastMetadata(template, {
       streamer: context.streamer,
       tiktokTitle: context.tiktokTitle,
-      now: new Date(now),
+      now: metaDate,
     });
     const cooldownMs = (settings?.metadata_update_cooldown_seconds ?? 120) * 1000;
     const creditLimit = settings?.metadata_daily_credit_limit ?? 2000;
@@ -1178,6 +1284,10 @@ export class YouTubeAuthService {
         session.lastMetadataUpdateAt === 0 ||
         now - session.lastMetadataUpdateAt >= cooldownMs;
       if (!changed) {
+        session.lastStreamerId = context.streamer.id;
+        this.options.broadcasts?.updateMetadataTracking(session.broadcastId, {
+          streamer_id: context.streamer.id,
+        });
         this.options.logger.debug(
           { broadcast: session.broadcastId },
           'YouTube-Metadaten unverändert – Update gespart (0 Credits)',
@@ -1206,7 +1316,12 @@ export class YouTubeAuthService {
         this.recordQuota(50, 50);
         session.title = meta.title;
         session.description = meta.description;
+        session.lastStreamerId = context.streamer.id;
         session.lastMetadataUpdateAt = now;
+        this.options.broadcasts?.updateMetadataTracking(session.broadcastId, {
+          streamer_id: context.streamer.id,
+          last_metadata_update_at: now,
+        });
         this.broadcastsCache = null;
         this.options.logger.info(
           {
@@ -1241,7 +1356,7 @@ export class YouTubeAuthService {
           handle: context.streamer.tiktok,
           title: meta.title,
           badge: 'AUTOLIVE',
-          now: new Date(now),
+          now: metaDate,
         });
         await setBroadcastThumbnail(token, session.broadcastId, png, 'image/png').catch((error) => {
           this.markQuotaIfExhausted(error);

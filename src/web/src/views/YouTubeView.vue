@@ -49,7 +49,9 @@ const automationMode = ref<'off' | 'relay_only' | 'all'>('relay_only');
 const autoStart = ref(true);
 const autoStop = ref(true);
 const autoCreateBroadcast = ref(false);
-const autoUpdateMetadata = ref(true);
+const metadataUpdateMode = ref<'on_streamer_change' | 'always_on_start' | 'off'>('on_streamer_change');
+const metadataTimeMode = ref<'broadcast_start' | 'switch_time'>('broadcast_start');
+const metadataPreserveLiveOnReconnect = ref(true);
 const metadataCooldownSeconds = ref(120);
 const autoThumbnail = ref(true);
 const autoThumbnailOnSwitch = ref(false);
@@ -186,7 +188,11 @@ watch(
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
     autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
-    autoUpdateMetadata.value = automation.auto_update_metadata ?? true;
+    metadataUpdateMode.value =
+      automation.metadata_update_mode ??
+      (automation.auto_update_metadata === false ? 'off' : 'on_streamer_change');
+    metadataTimeMode.value = automation.metadata_time_mode ?? 'broadcast_start';
+    metadataPreserveLiveOnReconnect.value = automation.metadata_preserve_live_on_reconnect ?? true;
     metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds ?? 120;
     autoThumbnail.value = automation.auto_thumbnail ?? true;
     autoThumbnailOnSwitch.value = automation.auto_thumbnail_on_switch ?? false;
@@ -439,7 +445,9 @@ async function saveAutomation(patch: {
   auto_start?: boolean;
   auto_stop?: boolean;
   auto_create_broadcast?: boolean;
-  auto_update_metadata?: boolean;
+  metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';
+  metadata_time_mode?: 'broadcast_start' | 'switch_time';
+  metadata_preserve_live_on_reconnect?: boolean;
   metadata_update_cooldown_seconds?: number;
   auto_thumbnail?: boolean;
   auto_thumbnail_on_switch?: boolean;
@@ -455,12 +463,17 @@ async function saveAutomation(patch: {
     const creditLimit = Number.isFinite(metadataDailyCreditLimit.value)
       ? Math.max(0, Math.min(10000, Math.round(metadataDailyCreditLimit.value)))
       : 2000;
+    const nextMetaMode = patch.metadata_update_mode ?? metadataUpdateMode.value;
     const automation = await api.youtube.updateAutomation({
       mode: patch.mode ?? automationMode.value,
       auto_start: patch.auto_start ?? autoStart.value,
       auto_stop: patch.auto_stop ?? autoStop.value,
       auto_create_broadcast: patch.auto_create_broadcast ?? autoCreateBroadcast.value,
-      auto_update_metadata: patch.auto_update_metadata ?? autoUpdateMetadata.value,
+      auto_update_metadata: nextMetaMode !== 'off',
+      metadata_update_mode: nextMetaMode,
+      metadata_time_mode: patch.metadata_time_mode ?? metadataTimeMode.value,
+      metadata_preserve_live_on_reconnect:
+        patch.metadata_preserve_live_on_reconnect ?? metadataPreserveLiveOnReconnect.value,
       metadata_update_cooldown_seconds:
         patch.metadata_update_cooldown_seconds ?? cooldown,
       auto_thumbnail: patch.auto_thumbnail ?? autoThumbnail.value,
@@ -474,7 +487,9 @@ async function saveAutomation(patch: {
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
     autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
-    autoUpdateMetadata.value = automation.auto_update_metadata;
+    metadataUpdateMode.value = automation.metadata_update_mode;
+    metadataTimeMode.value = automation.metadata_time_mode;
+    metadataPreserveLiveOnReconnect.value = automation.metadata_preserve_live_on_reconnect;
     metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds;
     autoThumbnail.value = automation.auto_thumbnail;
     autoThumbnailOnSwitch.value = automation.auto_thumbnail_on_switch;
@@ -967,12 +982,43 @@ onMounted(async () => {
             :disabled="preferredSaving || !onlineSettings || preferredAutoMode === 'off'"
             @update:model-value="savePreferredAutoMode(preferredAutoMode, $event)"
           />
+          <div class="field">
+            <label for="yt-meta-update-mode">Titel-Update-Verhalten</label>
+            <select
+              id="yt-meta-update-mode"
+              v-model="metadataUpdateMode"
+              :disabled="automationSaving || automationMode === 'off'"
+              @change="saveAutomation({ metadata_update_mode: metadataUpdateMode })"
+            >
+              <option value="on_streamer_change">Nur bei echtem Streamer-Wechsel (empfohlen)</option>
+              <option value="always_on_start">Bei jedem Stream-Start &amp; Wechsel</option>
+              <option value="off">Aus – Titel nie automatisch ändern</option>
+            </select>
+            <p class="field-hint">
+              „Nur bei echtem Streamer-Wechsel“ ignoriert Reconnects, Pausen und Dienst-Neustarts desselben Streamers (0 Credits).
+            </p>
+          </div>
+          <div class="field">
+            <label for="yt-meta-time-mode">Uhrzeit / Datum ({time}, {date})</label>
+            <select
+              id="yt-meta-time-mode"
+              v-model="metadataTimeMode"
+              :disabled="automationSaving || automationMode === 'off' || metadataUpdateMode === 'off'"
+              @change="saveAutomation({ metadata_time_mode: metadataTimeMode })"
+            >
+              <option value="broadcast_start">Auf Broadcast-Startzeit einfrieren (kein Uhrzeit-Sprung)</option>
+              <option value="switch_time">Aktuelle Uhrzeit bei echtem Wechsel setzen</option>
+            </select>
+            <p class="field-hint">
+              Verhindert, dass bestehende Titel/Beschreibungen nachträglich auf eine neue Uhrzeit umgeschrieben werden.
+            </p>
+          </div>
           <ToggleField
-            :model-value="autoUpdateMetadata"
-            label="Titel bei Wechsel aktualisieren"
-            description="Passt Titel &amp; Beschreibung bei Streamer-Wechsel an (50 Credits, Cooldown &amp; Budget geschützt)."
-            :disabled="automationSaving || automationMode === 'off'"
-            @update:model-value="saveAutomation({ auto_update_metadata: $event })"
+            :model-value="metadataPreserveLiveOnReconnect"
+            label="Laufenden Stream bei Reconnect schützen"
+            description="Lässt Titel &amp; Beschreibung eines bereits laufenden YouTube-Lives beim Reconnect/Restart unberührt."
+            :disabled="automationSaving || automationMode === 'off' || metadataUpdateMode === 'off'"
+            @update:model-value="saveAutomation({ metadata_preserve_live_on_reconnect: $event })"
           />
           <ToggleField
             :model-value="autoThumbnail"

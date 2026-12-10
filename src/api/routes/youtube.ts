@@ -50,6 +50,9 @@ const AutomationBody = z.object({
   auto_stop: z.boolean().optional(),
   auto_create_broadcast: z.boolean().optional(),
   auto_update_metadata: z.boolean().optional(),
+  metadata_update_mode: z.enum(['on_streamer_change', 'always_on_start', 'off']).optional(),
+  metadata_time_mode: z.enum(['broadcast_start', 'switch_time']).optional(),
+  metadata_preserve_live_on_reconnect: z.boolean().optional(),
   metadata_update_cooldown_seconds: z.number().int().min(30).max(3600).optional(),
   auto_thumbnail: z.boolean().optional(),
   auto_thumbnail_on_switch: z.boolean().optional(),
@@ -117,6 +120,17 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
   app.put('/api/youtube/automation', writeLimit, async (request) => {
     const body = AutomationBody.parse(request.body);
     const current = ctx.settingsService.get().youtube;
+    const nextMetaMode =
+      body.metadata_update_mode ??
+      (body.auto_update_metadata === false
+        ? 'off'
+        : body.auto_update_metadata === true && current.metadata_update_mode === 'off'
+          ? 'on_streamer_change'
+          : undefined);
+    const nextAutoUpdate =
+      nextMetaMode !== undefined
+        ? nextMetaMode !== 'off'
+        : body.auto_update_metadata;
     ctx.settingsService.update({
       youtube: {
         ...current,
@@ -127,9 +141,18 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         ...(body.auto_create_broadcast === undefined
           ? {}
           : { auto_create_broadcast: body.auto_create_broadcast }),
-        ...(body.auto_update_metadata === undefined
+        ...(nextAutoUpdate === undefined
           ? {}
-          : { auto_update_metadata: body.auto_update_metadata }),
+          : { auto_update_metadata: nextAutoUpdate }),
+        ...(nextMetaMode === undefined
+          ? {}
+          : { metadata_update_mode: nextMetaMode }),
+        ...(body.metadata_time_mode === undefined
+          ? {}
+          : { metadata_time_mode: body.metadata_time_mode }),
+        ...(body.metadata_preserve_live_on_reconnect === undefined
+          ? {}
+          : { metadata_preserve_live_on_reconnect: body.metadata_preserve_live_on_reconnect }),
         ...(body.metadata_update_cooldown_seconds === undefined
           ? {}
           : { metadata_update_cooldown_seconds: body.metadata_update_cooldown_seconds }),

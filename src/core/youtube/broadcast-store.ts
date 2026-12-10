@@ -9,8 +9,13 @@ export interface RelayBroadcastRecord {
   stream_id: string;
   title: string;
   scheduled_start: string;
+  actual_start?: string;
   created_at: string;
   status: string;
+  /** Last streamer ID associated with this broadcast (persisted across restarts). */
+  streamer_id?: string;
+  /** Timestamp (epoch ms) of the last automatic metadata update. */
+  last_metadata_update_at?: number;
 }
 
 interface BroadcastDocument {
@@ -65,6 +70,31 @@ export class YouTubeBroadcastStore {
     this.save();
   }
 
+  updateMetadataTracking(
+    id: string,
+    patch: { streamer_id?: string; last_metadata_update_at?: number; actual_start?: string },
+  ): void {
+    const record = this.records.get(id);
+    if (!record) return;
+    let changed = false;
+    if (patch.streamer_id !== undefined && record.streamer_id !== patch.streamer_id) {
+      record.streamer_id = patch.streamer_id;
+      changed = true;
+    }
+    if (
+      patch.last_metadata_update_at !== undefined &&
+      record.last_metadata_update_at !== patch.last_metadata_update_at
+    ) {
+      record.last_metadata_update_at = patch.last_metadata_update_at;
+      changed = true;
+    }
+    if (patch.actual_start !== undefined && record.actual_start !== patch.actual_start) {
+      record.actual_start = patch.actual_start;
+      changed = true;
+    }
+    if (changed) this.save();
+  }
+
   remove(id: string): void {
     if (!this.records.delete(id)) return;
     this.save();
@@ -87,8 +117,14 @@ export class YouTubeBroadcastStore {
             title: typeof record.title === 'string' ? record.title : '',
             scheduled_start:
               typeof record.scheduled_start === 'string' ? record.scheduled_start : '',
+            ...(typeof record.actual_start === 'string' ? { actual_start: record.actual_start } : {}),
             created_at: record.created_at,
             status: typeof record.status === 'string' ? record.status : 'created',
+            ...(typeof record.streamer_id === 'string' ? { streamer_id: record.streamer_id } : {}),
+            ...(typeof record.last_metadata_update_at === 'number' &&
+            Number.isFinite(record.last_metadata_update_at)
+              ? { last_metadata_update_at: record.last_metadata_update_at }
+              : {}),
           });
         }
       }

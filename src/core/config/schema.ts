@@ -713,6 +713,12 @@ export const YouTubeAutomationSettingsSchema = z.object({
   auto_create_broadcast: z.boolean().default(false),
   /** Update broadcast title/description when active streamer changes (quota-guarded). */
   auto_update_metadata: z.boolean().default(true),
+  /** When automatic metadata updates may trigger: only on real streamer change, on start+change, or off. */
+  metadata_update_mode: z.enum(['on_streamer_change', 'always_on_start', 'off']).default('on_streamer_change'),
+  /** Anchor `{time}`/`{date}` placeholders to broadcast start time or update on streamer switch. */
+  metadata_time_mode: z.enum(['broadcast_start', 'switch_time']).default('broadcast_start'),
+  /** Skip overwriting metadata when reconnecting/re-attaching to an already-live broadcast of the same streamer. */
+  metadata_preserve_live_on_reconnect: z.boolean().default(true),
   /** Minimum interval in seconds between automatic metadata updates on the same broadcast. */
   metadata_update_cooldown_seconds: z.number().int().min(30).max(3600).default(120),
   /** Automatically render and upload an AUTOLIVE slate thumbnail on auto-created broadcasts. */

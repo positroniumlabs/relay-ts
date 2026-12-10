@@ -12624,6 +12624,24 @@
                   "auto_update_metadata": {
                     "type": "boolean"
                   },
+                  "metadata_update_mode": {
+                    "type": "string",
+                    "enum": [
+                      "on_streamer_change",
+                      "always_on_start",
+                      "off"
+                    ]
+                  },
+                  "metadata_time_mode": {
+                    "type": "string",
+                    "enum": [
+                      "broadcast_start",
+                      "switch_time"
+                    ]
+                  },
+                  "metadata_preserve_live_on_reconnect": {
+                    "type": "boolean"
+                  },
                   "metadata_update_cooldown_seconds": {
                     "type": "integer",
                     "minimum": 30,
@@ -17095,6 +17113,9 @@
               "auto_stop": true,
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
+              "metadata_update_mode": "on_streamer_change",
+              "metadata_time_mode": "broadcast_start",
+              "metadata_preserve_live_on_reconnect": true,
               "metadata_update_cooldown_seconds": 120,
               "auto_thumbnail": true,
               "auto_thumbnail_on_switch": false,
@@ -17190,6 +17211,27 @@
                 "type": "boolean"
               },
               "auto_update_metadata": {
+                "default": true,
+                "type": "boolean"
+              },
+              "metadata_update_mode": {
+                "default": "on_streamer_change",
+                "type": "string",
+                "enum": [
+                  "on_streamer_change",
+                  "always_on_start",
+                  "off"
+                ]
+              },
+              "metadata_time_mode": {
+                "default": "broadcast_start",
+                "type": "string",
+                "enum": [
+                  "broadcast_start",
+                  "switch_time"
+                ]
+              },
+              "metadata_preserve_live_on_reconnect": {
                 "default": true,
                 "type": "boolean"
               },
@@ -20013,6 +20055,9 @@
               "auto_stop": true,
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
+              "metadata_update_mode": "on_streamer_change",
+              "metadata_time_mode": "broadcast_start",
+              "metadata_preserve_live_on_reconnect": true,
               "metadata_update_cooldown_seconds": 120,
               "auto_thumbnail": true,
               "auto_thumbnail_on_switch": false,
@@ -20108,6 +20153,27 @@
                 "type": "boolean"
               },
               "auto_update_metadata": {
+                "default": true,
+                "type": "boolean"
+              },
+              "metadata_update_mode": {
+                "default": "on_streamer_change",
+                "type": "string",
+                "enum": [
+                  "on_streamer_change",
+                  "always_on_start",
+                  "off"
+                ]
+              },
+              "metadata_time_mode": {
+                "default": "broadcast_start",
+                "type": "string",
+                "enum": [
+                  "broadcast_start",
+                  "switch_time"
+                ]
+              },
+              "metadata_preserve_live_on_reconnect": {
                 "default": true,
                 "type": "boolean"
               },

@@ -21,6 +21,9 @@ export interface AutomationSettings {
   auto_stop: boolean;
   auto_create_broadcast?: boolean;
   auto_update_metadata?: boolean;
+  metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';
+  metadata_time_mode?: 'broadcast_start' | 'switch_time';
+  metadata_preserve_live_on_reconnect?: boolean;
   metadata_update_cooldown_seconds?: number;
   auto_thumbnail?: boolean;
   auto_thumbnail_on_switch?: boolean;
