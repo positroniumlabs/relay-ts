@@ -100,6 +100,7 @@ export class TikTokSource {
     forceReencode = false,
     timestampOffset = 0,
     seekSeconds = 0,
+    forceCodecReencode = false,
   ): void {
     if (this.process?.running) throw new Error('Quelle läuft bereits');
     this.streamer = streamer;
@@ -115,10 +116,12 @@ export class TikTokSource {
       relay: this.options.relay,
       compositor: this.options.compositor,
       forceReencode,
+      forceCodecReencode,
       timestampOffset,
       seekSeconds,
     });
     let reportedDimensions = false;
+    let codecProblemReported = false;
     const process = new ManagedProcess({
       name: `source-${streamer.id}`,
       command: this.options.media.ffmpegBin,
@@ -142,9 +145,27 @@ export class TikTokSource {
           }
         }
         const lower = line.toLowerCase();
-        if (CODEC_PROBLEMS.some((needle) => lower.includes(needle))) {
+        // Live FLV streams often lack width/height until the first SPS/PPS tag arrives;
+        // killing ffmpeg on this probe notice causes needless restart loops.
+        const isFlvProbeNotice =
+          lower.includes('could not find codec parameters') &&
+          lower.includes('video: h264') &&
+          lower.includes('unspecified size');
+        if (
+          !isFlvProbeNotice &&
+          !codecProblemReported &&
+          CODEC_PROBLEMS.some((needle) => lower.includes(needle))
+        ) {
+          codecProblemReported = true;
           this.lastError = line;
-          this.options.onCodecProblem?.(line);
+          if (!forceCodecReencode && streamer.video_mode !== 'reencode' && stream.isH264) {
+            this.options.onCodecProblem?.(line);
+          } else {
+            this.options.logger.warn(
+              { source: streamer.id, line },
+              'Quell-Codec-Warnung (Re-Encoding bereits aktiv)',
+            );
+          }
           return;
         }
         if (IMPORTANT_STDERR.some((needle) => lower.includes(needle))) {
@@ -166,7 +187,12 @@ export class TikTokSource {
         streamer: streamer.id,
         vcodec: stream.vcodec,
         height: stream.height,
-        reencode: forceReencode || streamer.video_mode === 'reencode' || !stream.isH264,
+        reencode: Boolean(
+          (!this.options.compositor && forceReencode) ||
+            forceCodecReencode ||
+            streamer.video_mode === 'reencode' ||
+            !stream.isH264,
+        ),
       },
       'Stream-Quelle gestartet',
     );

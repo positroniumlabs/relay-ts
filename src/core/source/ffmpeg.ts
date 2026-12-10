@@ -71,6 +71,8 @@ export interface SourceCommandOptions {
   stream: ResolvedStream;
   relay: RelayEndpoint;
   forceReencode?: boolean;
+  /** True after an explicit codec fallback; forces libx264 even in compositor mode. */
+  forceCodecReencode?: boolean;
   timestampOffset?: number;
   /** Start offset for local videos (seconds). */
   seekSeconds?: number;
@@ -81,7 +83,7 @@ export interface SourceCommandOptions {
 }
 
 export function buildSourceCommand(options: SourceCommandOptions): string[] {
-  const { media, settings, stream, relay, forceReencode } = options;
+  const { media, settings, stream, relay, forceReencode, forceCodecReencode } = options;
   const localFile = stream.url.startsWith('/') || /^file:/i.test(stream.url);
   const isRtmp = stream.url.startsWith('rtmp://') || stream.url.startsWith('rtmps://');
   const args = [
@@ -145,6 +147,7 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   // burn an extra libx264 encode on the 19350 relay branch when the stream is already H.264.
   const reencode =
     (!options.compositor && forceReencode) ||
+    Boolean(forceCodecReencode) ||
     !stream.isH264 ||
     options.streamer.video_mode === 'reencode';
   if (reencode) {

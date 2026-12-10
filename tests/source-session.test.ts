@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, StreamerSchema } from '../src/core/config/schema.js';
 import type { TikTokSource } from '../src/core/source/tiktok-source.js';
+import { SourceRecoveryController } from '../src/core/supervisor/source-recovery.js';
 import { SourceSession } from '../src/core/supervisor/source-session.js';
+import { AsyncLock } from '../src/utils/process.js';
+import pino from 'pino';
 
 const streamer = StreamerSchema.parse({ id: 'alpha', name: 'Alpha', tiktok: 'alpha' });
 const stream = {
@@ -155,5 +158,48 @@ describe('source session', () => {
     updated.video.fps = 30;
     session.updateSettings(updated);
     expect(source.updateSettings).toHaveBeenCalledWith(updated);
+  });
+
+  it('does not loop handleCodecProblem when forceReencodeNext is already active', () => {
+    let forceReencodeNext = false;
+    const stop = vi.fn(async () => undefined);
+    const scheduleReconnect = vi.fn(() => undefined);
+    const controller = new SourceRecoveryController({
+      sourceSession: { stopping: 0, reconnecting: false, stop, scheduleReconnect } as never,
+      pauseController: { scheduleOfflinePause: vi.fn() } as never,
+      sinkController: {} as never,
+      overlayRuntime: {} as never,
+      autoRefresh: {} as never,
+      playlistController: {} as never,
+      autoSwitch: {} as never,
+      media: {} as never,
+      watchdog: {} as never,
+      lock: new AsyncLock(),
+      logger: pino({ level: 'silent' }),
+      getSettings: () => DEFAULT_SETTINGS,
+      getActiveStreamer: () => streamer,
+      getState: () => 'live',
+      isShuttingDown: () => false,
+      transitionTo: vi.fn(),
+      emitStatus: vi.fn(),
+      emitAll: vi.fn(),
+      applyConfiguredDelay: vi.fn(),
+      markSinkGrace: vi.fn(),
+      startSinkOrPrefill: vi.fn(),
+      returnToPreferredOrigin: vi.fn(async () => false),
+      setLastError: vi.fn(),
+      setActiveTitle: vi.fn(),
+      isForceReencodeNext: () => forceReencodeNext,
+      setForceReencodeNext: (val) => {
+        forceReencodeNext = val;
+      },
+    });
+
+    controller.handleCodecProblem('Could not find codec parameters');
+    expect(forceReencodeNext).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    controller.handleCodecProblem('Could not find codec parameters');
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });

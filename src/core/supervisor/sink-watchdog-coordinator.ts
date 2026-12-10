@@ -18,6 +18,7 @@ export interface SinkWatchdogDeps {
   playlistController: PlaylistController;
   overlayRuntime: OverlayRuntime;
   relay: MpegTsRelay;
+  getRelayLastDataAt?: () => Date | null;
   lock: AsyncLock;
   logger: Logger;
   webhooks?: WebhookDispatcher;
@@ -108,18 +109,24 @@ export class SinkWatchdogCoordinator {
       if (!this.deps.getActiveStreamer() || this.deps.isShuttingDown()) return;
       if (!['live', 'reconnecting'].includes(this.deps.getState())) return;
       if (this.deps.playlistController.isAdvancePending) return;
-      const last = this.deps.relay.lastData;
+      const rawLast = this.deps.getRelayLastDataAt?.() ?? this.deps.relay.lastData;
+      const startedAt = this.deps.sourceSession.startedAt;
+      const last = startedAt && (!rawLast || rawLast < startedAt) ? startedAt : rawLast;
       const settings = this.deps.getSettings();
       const stallMs = settings.watchdog.stall_timeout * 1000;
       const disconnectMs = (settings.watchdog.disconnect_stall_seconds ?? 4) * 1000;
-      const effectiveMs = disconnectMs > 0 ? Math.min(stallMs, disconnectMs) : stallMs;
+      const sourceAgeMs = startedAt ? Date.now() - startedAt.getTime() : 0;
+      const outputSec = this.deps.sourceSession.outputTimeSeconds;
+      const hasSourceMedia = !startedAt || (outputSec !== null && outputSec > 0);
       const startupStallMs = Math.min(stallMs, Math.max(10_000, disconnectMs * 2));
+      const sourceWarm = hasSourceMedia || sourceAgeMs >= startupStallMs;
+      const effectiveMs =
+        disconnectMs > 0 && sourceWarm ? Math.min(stallMs, disconnectMs) : stallMs;
       const startupStalled =
         this.deps.sourceSession.running &&
-        this.deps.sourceSession.startedAt !== null &&
-        Date.now() - this.deps.sourceSession.startedAt.getTime() >= startupStallMs &&
-        (this.deps.sourceSession.outputTimeSeconds === null ||
-          this.deps.sourceSession.outputTimeSeconds <= 0);
+        startedAt !== null &&
+        sourceAgeMs >= startupStallMs &&
+        (outputSec === null || outputSec <= 0);
       if (!startupStalled && last && Date.now() - last.getTime() < effectiveMs) {
         return;
       }

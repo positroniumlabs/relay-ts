@@ -107,9 +107,14 @@ export class SourceSession {
     forceReencode: boolean,
     offset: number,
     seekSeconds = 0,
+    forceCodecReencode = false,
   ): void {
     this.lastOutputTimeSeconds = null;
-    this.source.start(streamer, stream, forceReencode, offset, seekSeconds);
+    if (forceCodecReencode) {
+      this.source.start(streamer, stream, forceReencode, offset, seekSeconds, true);
+    } else {
+      this.source.start(streamer, stream, forceReencode, offset, seekSeconds);
+    }
   }
 
   async stop(): Promise<void> {

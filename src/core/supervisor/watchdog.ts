@@ -155,12 +155,17 @@ export class Watchdog {
         const sourceAgeMs = snapshot.sourceStartedAt
           ? now - snapshot.sourceStartedAt.getTime()
           : 0;
-        const sourceWarm = !snapshot.sourceStartedAt || sourceAgeMs >= disconnectMs;
+        const startupStallMs = Math.min(timeoutMs, Math.max(10_000, disconnectMs * 2));
+        // Keep the full stall_timeout window during cold TLS/FLV startup until the source
+        // produces actual output; only arm aggressive disconnect_stall_seconds once warm.
+        const hasSourceMedia =
+          !snapshot.sourceStartedAt ||
+          (snapshot.sourceOutputSeconds !== null && snapshot.sourceOutputSeconds > 0);
+        const sourceWarm = hasSourceMedia || sourceAgeMs >= startupStallMs;
         const effectiveRelayTimeoutMs =
           snapshot.state === 'live' && snapshot.sourceRunning && disconnectMs > 0 && sourceWarm
             ? Math.min(timeoutMs, disconnectMs)
             : timeoutMs;
-        const startupStallMs = Math.min(timeoutMs, Math.max(10_000, disconnectMs * 2));
         const startupStalled =
           snapshot.state === 'live' &&
           snapshot.sourceRunning &&

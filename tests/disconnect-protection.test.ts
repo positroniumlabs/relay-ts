@@ -92,4 +92,42 @@ describe('Disconnect Protection (#62)', () => {
     expect(scheduleReconnect).toHaveBeenCalledWith(1000);
     expect(emitAll).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores stale compositor data prior to source start during cold TLS/FLV startup', async () => {
+    const settings = SettingsSchema.parse({
+      watchdog: { stall_timeout: 30, disconnect_stall_seconds: 4 },
+    });
+    const stopSource = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new SinkWatchdogCoordinator({
+      sinkController: { running: true, key: 'yt-key' } as never,
+      sourceSession: {
+        running: true,
+        startedAt: new Date(Date.now() - 1000),
+        outputTimeSeconds: null,
+        stop: stopSource,
+      } as never,
+      pauseController: {
+        markDisconnectProtection: vi.fn(),
+        isDisconnectProtectionActive: false,
+        scheduleOfflinePause: vi.fn(),
+      } as never,
+      playlistController: { isAdvancePending: false } as never,
+      overlayRuntime: { detachEngine: vi.fn() } as never,
+      relay: { lastData: new Date(Date.now() - 60_000) } as never,
+      getRelayLastDataAt: () => new Date(Date.now() - 60_000),
+      lock: new AsyncLock(),
+      logger: pino({ level: 'silent' }),
+      getSettings: () => settings,
+      getState: () => 'live',
+      getActiveStreamer: () => ({ id: 'streamer-1', name: 'Streamer 1' }) as never,
+      isShuttingDown: () => false,
+      setLastError: vi.fn(),
+      scheduleReconnect: vi.fn(),
+      canStartOfflinePause: () => false,
+      emitAll: vi.fn(),
+    });
+
+    await coordinator.handleRelayStall(60);
+    expect(stopSource).not.toHaveBeenCalled();
+  });
 });

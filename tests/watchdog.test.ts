@@ -224,4 +224,30 @@ describe('Watchdog', () => {
     vi.advanceTimersByTime(1100);
     expect(onSourceStable).toHaveBeenCalledTimes(1);
   });
+
+  it('does not enforce disconnect_stall_seconds during cold startup before first media output', () => {
+    const onRelayStall = vi.fn();
+    const startedAt = new Date(Date.now());
+    watchdog = new Watchdog({
+      settings: settings({ disconnect_stall_seconds: 4, stall_timeout: 30 }),
+      logger,
+      snapshot: () =>
+        snapshot({
+          sourceStartedAt: startedAt,
+          relayLastDataAt: startedAt,
+          sourceOutputSeconds: null,
+        }),
+      onRelayStall,
+      onSinkDown: vi.fn(),
+      onSinkStall: vi.fn(),
+      onLowBitrate: vi.fn(),
+      onLowSourceRate: vi.fn(),
+    });
+    watchdog.start();
+    vi.advanceTimersByTime(6000);
+    expect(onRelayStall).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(4500);
+    expect(onRelayStall).toHaveBeenCalledTimes(1);
+  });
 });

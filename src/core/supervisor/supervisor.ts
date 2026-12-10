@@ -718,6 +718,7 @@ export class Supervisor {
     if (!this.shuttingDown) this.sinkController.notifyStopped(stoppingKey);
     this.overlayRuntime.stopEngine();
     this.buffer.reset();
+    this.compositor.reset();
     this.overlays.clear();
     this.overlayRuntime.resetMessages();
     this.activeStreamer = null;

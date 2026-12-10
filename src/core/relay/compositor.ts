@@ -810,6 +810,8 @@ export class CompositorEngine {
     }
     this.latestFrame = null;
     this.lastRegionCheckedSrc = null;
+    this.lastVideoDataAt = null;
+    this.lastAudioDataAt = null;
     this.awaitingFirstVideoFrame = false;
     this.awaitingFirstAudioChunk = false;
     this.syncGateStartedAt = 0;

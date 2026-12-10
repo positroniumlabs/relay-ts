@@ -1014,4 +1014,29 @@ describe('buildAudioFilter', () => {
     redactor.add('secret-yt-key');
     expect(redactor.apply(teeArg)).not.toContain('secret-yt-key');
   });
+
+  it('applies libx264 on compositor relay branch only on explicit codec fallback', () => {
+    const normalReconnect = buildSourceCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      streamer,
+      stream,
+      relay,
+      compositor: { host: '127.0.0.1', videoPort: 5001, audioPort: 5002 },
+      forceReencode: true,
+    });
+    expect(normalReconnect.join(' ')).toContain('-c:v copy');
+
+    const codecFallback = buildSourceCommand({
+      media,
+      settings: DEFAULT_SETTINGS,
+      streamer,
+      stream,
+      relay,
+      compositor: { host: '127.0.0.1', videoPort: 5001, audioPort: 5002 },
+      forceReencode: true,
+      forceCodecReencode: true,
+    });
+    expect(codecFallback.join(' ')).toContain('-c:v libx264');
+  });
 });

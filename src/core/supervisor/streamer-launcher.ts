@@ -220,13 +220,20 @@ export class StreamerLauncher {
       this.deps.watchdog.reset();
       this.deps.watchdog.clearError();
       this.deps.transitionTo('starting', 'startup screen');
-      this.scheduleStartupFinishLocked(streamer, stream, introSeconds);
+      this.scheduleStartupFinishLocked(
+        streamer,
+        stream,
+        introSeconds,
+        Boolean(options.forceReencode),
+      );
     } else {
       this.deps.sourceSession.start(
         streamer,
         stream,
         this.deps.reencodeSource(reusable),
         timestampOffset,
+        0,
+        Boolean(options.forceReencode),
       );
       this.deps.sourceSession.markProducerStarted(timestampOffset);
       this.deps.markSinkGrace();
@@ -258,6 +265,7 @@ export class StreamerLauncher {
     streamer: StreamerConfig,
     stream: ResolvedStream,
     introSeconds: number,
+    forceCodecReencode = false,
   ): void {
     this.deps.pauseController.scheduleStartupFinish(introSeconds, () => {
       void this.deps.lock.run(async () => {
@@ -276,6 +284,8 @@ export class StreamerLauncher {
           stream,
           this.deps.reencodeSource(false),
           offset,
+          0,
+          forceCodecReencode,
         );
         this.deps.sourceSession.markProducerStarted(offset);
         this.deps.markSinkGrace();

@@ -365,21 +365,29 @@ export async function createSupervisorSubsystems(
   const watchdog = new Watchdog({
     settings: host.settings,
     logger,
-    snapshot: () => ({
-      state: host.state,
-      relayLastDataAt: compositor.lastDataAt ?? relay.lastData,
-      sinkRunning: sinkController.running,
-      sinkStarting: sinkController.starting,
-      sinkStopping: sinkController.stopping,
-      sinkLastProgressAt: sinkController.lastProgressAt,
-      sourceRunning: sourceSession.running,
-      sourceStartedAt: sourceSession.startedAt,
-      sinkStartedAt: sinkController.startedAt,
-      sourceBitrateKbps: sourceSession.bitrateKbps ?? buffer?.stats().pacingKbps ?? null,
-      sourceOutputSeconds: sourceSession.outputTimeSeconds,
-      suppressStall: host.playlistController.isAdvancePending,
-      sinkGraceUntil: sinkController.graceUntil,
-    }),
+    snapshot: () => {
+      const rawRelayLastDataAt = compositor.lastDataAt ?? relay.lastData;
+      const sourceStartedAt = sourceSession.startedAt;
+      const relayLastDataAt =
+        sourceStartedAt && (!rawRelayLastDataAt || rawRelayLastDataAt < sourceStartedAt)
+          ? sourceStartedAt
+          : rawRelayLastDataAt;
+      return {
+        state: host.state,
+        relayLastDataAt,
+        sinkRunning: sinkController.running,
+        sinkStarting: sinkController.starting,
+        sinkStopping: sinkController.stopping,
+        sinkLastProgressAt: sinkController.lastProgressAt,
+        sourceRunning: sourceSession.running,
+        sourceStartedAt,
+        sinkStartedAt: sinkController.startedAt,
+        sourceBitrateKbps: sourceSession.bitrateKbps ?? buffer?.stats().pacingKbps ?? null,
+        sourceOutputSeconds: sourceSession.outputTimeSeconds,
+        suppressStall: host.playlistController.isAdvancePending,
+        sinkGraceUntil: sinkController.graceUntil,
+      };
+    },
     onRelayStall: (age) => void sinkWatchdogRef?.handleRelayStall(age),
     onSinkDown: () => sinkWatchdogRef?.scheduleSinkRestart(1000),
     onSinkStall: (age) => void sinkWatchdogRef?.handleSinkStall(age),
@@ -501,6 +509,7 @@ export async function createSupervisorSubsystems(
     playlistController: host.playlistController,
     overlayRuntime,
     relay,
+    getRelayLastDataAt: () => compositor.lastDataAt ?? relay.lastData,
     lock: host.lock,
     logger,
     webhooks: host.deps.webhooks,

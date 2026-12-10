@@ -98,6 +98,8 @@ export class SourceRecoveryController {
           stream,
           this.reencodeSource(true),
           timestampOffset,
+          0,
+          this.deps.isForceReencodeNext(),
         );
         if (!this.deps.sinkController.running && this.deps.sinkController.key) {
           this.deps.startSinkOrPrefill(
@@ -284,6 +286,8 @@ export class SourceRecoveryController {
           stream,
           this.reencodeSource(true),
           timestampOffset,
+          0,
+          this.deps.isForceReencodeNext(),
         );
         this.deps.sourceSession.markProducerStarted(timestampOffset);
         this.deps.markSinkGrace();
@@ -326,7 +330,8 @@ export class SourceRecoveryController {
     if (
       this.deps.isShuttingDown() ||
       this.deps.sourceSession.stopping > 0 ||
-      !this.deps.getActiveStreamer()
+      !this.deps.getActiveStreamer() ||
+      this.deps.isForceReencodeNext()
     ) {
       return;
     }
