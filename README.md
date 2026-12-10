@@ -67,7 +67,7 @@ playlist templates, schedules, Telegram login/control, and mobile navigation.
 | **Discovery**        | Trending, keyword/handle search, following feed, Live Zapper (MSE preview player), multi-TikTok accounts, one-click queue |
 | **Playlists**        | Saved templates (load/append into queue), auto-advance, wrap, duration or daily end time                                  |
 | **Earnings**         | TokTracker-compatible, history/charts, delta, quick period switcher, sessions, gifts/gifters, rates, goal progress bar    |
-| **YouTube**          | OAuth connection, broadcast management & auto-transition, global stream key, secondary RTMP output fanout                 |
+| **YouTube**          | OAuth connection, broadcast management, auto-create & auto-transition, modular title/description builder, global stream key |
 | **Auth & Ops**       | Password, TOTP 2FA, scoped API keys, Telegram bot, schedules, webhooks, Prometheus metrics, MCP server, Docker            |
 
 ---
@@ -329,6 +329,7 @@ online:
   api_key: ''
   interval: 60
   auto_switch_preferred: false
+  preferred_auto_mode: off   # off | idle_only | takeover
 chat:
   api_url: ''
   api_key: ''
@@ -338,6 +339,14 @@ overlays:
   text: { enabled: false, position: top-left, text: '' }
 streaming:
   title_template: '{name} – LIVE'
+youtube:
+  auto_transition: true
+  auto_mode: relay_only
+  auto_start: true
+  auto_stop: true
+  auto_create_broadcast: false
+  default_privacy: unlisted
+  default_dvr: true
 earnings:
   enabled: false
   source_url: ''
@@ -441,11 +450,25 @@ The dashboard plays the active relay stream directly in the browser (MPEG-TS
 over MSE / `mpegts.js`) via `GET /api/preview.ts`. It is a read-only tap on the
 relay and never starts or stops the YouTube sink.
 
-### YouTube Integration
+### YouTube Integration & Auto-Live Mode
 
 Under **YouTube**, you can connect a Google account via OAuth (tokens stored in
 `data/youtube-auth.json` with mode `0600`). See [`docs/YOUTUBE.md`](docs/YOUTUBE.md)
-for setup instructions.
+for full setup, quota, and automation details.
+
+- **Auto-Live (`idle_only` + `auto_create_broadcast`):** Toggle **Auto-Live**
+  directly from the Dashboard Monitor header (or under **YouTube → Automatik &
+  Auto-Live**). When RELAY is completely `idle` (no active stream, playlist,
+  queue, or manual screen), it automatically starts the highest-priority online
+  `preferred` streamer, creates and binds a new YouTube broadcast if none
+  exists at the ingest, and transitions it to `live`. On offline loss, it waits
+  through `pause.max_minutes` before stopping and completing the RELAY-managed
+  broadcast.
+- **Modular Title & Description Builder:** Configure ordered, toggleable title
+  modules (`title_modules` + separator) and description blocks
+  (`description_modules`) with placeholders (`{streamer}`, `{handle}`,
+  `{tiktok_title}`, `{streamer_note}`, `{date}`, `{time}`, `{weekday}`),
+  per-streamer overrides, and real-time preview (`POST /api/youtube/metadata/preview`).
 
 ---
 
@@ -537,9 +560,15 @@ Supported overlay placeholders: `{period}`, `{net}`, `{gross}`, `{coins}`,
 ## Online Monitor
 
 Polls an external overview JSON API (`external`) or checks TikTok rooms directly
-(`tiktok`) using session cookies. With `ONLINE_AUTO_SWITCH_PREFERRED=true`, a
-higher-priority preferred streamer takes over automatically and returns to the
-previous queue/streamer position once finished.
+(`tiktok`) using session cookies. Supports three preferred-streamer modes via
+`online.preferred_auto_mode`:
+- `off`: manual start only.
+- `idle_only`: automatically starts the highest-priority online `preferred`
+  streamer **only when RELAY is pure `idle`** (never interrupts running
+  streams, playlists, queue items, or manual screens).
+- `takeover` (legacy `ONLINE_AUTO_SWITCH_PREFERRED=true`): takes over from
+  lower-priority/non-preferred streams and restores the previous target once
+  finished.
 
 ---
 
@@ -586,6 +615,8 @@ Details: [`docs/OPENAPI.md`](docs/OPENAPI.md).
 | `GET`    | `/api/media` / `POST /api/media/upload`  | List or upload local videos       |
 | `GET`    | `/api/preview.ts`                        | Live MPEG-TS preview              |
 | `GET`    | `/api/youtube/status` / `/broadcasts`    | YouTube status & broadcasts       |
+| `PUT`    | `/api/youtube/automation`                | Configure YouTube automation & templates |
+| `POST`   | `/api/youtube/metadata/preview`          | Render modular title/description preview |
 | `POST`   | `/api/youtube/broadcasts`                | Create & bind broadcast           |
 | `GET`    | `/api/earnings` / `/history`             | Earnings status & history         |
 | `GET`    | `/api/events`                            | SSE stream (status, queue, logs)  |

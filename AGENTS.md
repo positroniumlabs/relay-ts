@@ -111,11 +111,19 @@ Wichtige Pfade:
   bevorzugten/ersten aktivierten Streamers genutzt, sonst `YOUTUBE_STREAM_KEY`;
   `pause.max_minutes` gilt nur für automatische Offline-Pausen.
 - Bevorzugte Streamer (`preferred`) und Auto-Start-Kandidaten werden über
-  `priority` geordnet (kleinere Zahl gewinnt). Ein automatischer Wechsel zum
-  bevorzugten Streamer merkt sich den vorherigen Streamer bzw. die Playlist
-  inklusive Index; endet der bevorzugte Stream, wird das vorherige Ziel
-  wiederhergestellt. Solange der Streamer weiter live ist, laufen normale
-  Reconnects weiter.
+  `priority` geordnet (kleinere Zahl gewinnt). `settings.online.preferred_auto_mode`
+  (`off` | `idle_only` | `takeover`, abwärtskompatibel über `resolvePreferredAutoMode`
+  zu `auto_switch_preferred`) steuert die Automatik:
+  - `idle_only` (**Auto-Live**): Startet den höchstpriorisierten `preferred`-Streamer
+    **ausschließlich bei reinem `idle`** (`state === 'idle'`, kein aktiver Streamer,
+    keine Media-/Playlist-Wiedergabe, kein manueller Screen) und merkt sich kein
+    Rückkehrziel.
+  - `takeover`: Übernimmt auch aus laufenden Nicht-Preferred-Streams/Playlists
+    und stellt das vorherige Ziel nach Ende wieder her.
+  Bei manuellem Stopp eines bevorzugten Streamers sperrt `supervisor.stop()`
+  ihn über `autoSwitch.markEnded()` für 5 Minuten (bzw. bis zum Offline-Check),
+  damit er nicht sofort wieder neu startet. Solange der Streamer weiter live
+  ist, laufen normale Reconnects bis `pause.max_minutes`.
 - Online-Monitor (`settings.online.provider`): `external` pollt `source_url`
   (z. B. TokTracker-Overview), `tiktok` prüft alle aktivierten Streamer direkt
   über `api-live/user/room` (Cookies aus `data/cookies.txt`, max. 4 parallel,
@@ -465,12 +473,30 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
   Fehlermeldungen; `GOOGLE_CLIENT_SECRET` ist im Redactor registriert.
 - `invalid_grant` beim Refresh löscht die Verbindung und verlangt erneutes
   Verbinden (`youtube_reconnect_required`).
-- Auto-Transition läuft über `SupervisorDeps.youtube` als best-effort Hook:
-  Der Start erfolgt erst nach dem Sink-Start, nur für Broadcasts aus der
-  RELAY-Registry (`data/youtube-broadcasts.json`) und nur ±30 Minuten um die
-  geplante Zeit; ein vollständiger Stop beendet nur RELAY-Broadcasts.
-  Studio-/Quick-Live-Broadcasts bleiben unberührt. Fehler dürfen den Stream
-  nie beeinflussen.
+- Auto-Transition & Auto-Create laufen über `SupervisorDeps.youtube` als
+  best-effort Hook (`SinkController` reicht `streamer` + `tiktokTitle` an
+  `YouTubeAuthService.onStreamStarted(streamKey, context)` durch):
+  Der Start erfolgt erst nach dem Sink-Start; im Modus `relay_only` werden nur
+  Broadcasts aus der RELAY-Registry (`data/youtube-broadcasts.json`) ±30 Minuten
+  um die geplante Zeit gestartet. Ist `settings.youtube.auto_create_broadcast`
+  aktiv und existiert am Ziel-Ingest kein startbarer/aktiver Broadcast, legt
+  `onStreamStarted` (mit In-Flight-Lock pro `streamKey`) automatisch einen
+  neuen `relay_managed`-Broadcast an, bindet ihn und schaltet ihn mit
+  Retry-Schutz (`testing` → `live`) live. Ein vollständiger Stop (nach
+  `pause.max_minutes` oder manuellem Stopp) beendet nur RELAY-Broadcasts.
+  Studio-/Quick-Live-Broadcasts bleiben unberührt; Fehler beeinflussen den
+  Stream nie.
+- **Modularer Titel- & Beschreibungs-Baukasten:** `src/core/youtube/metadata-builder.ts`
+  (`buildBroadcastMetadata`) setzt Titel (`title_modules`, `title_separator`)
+  und Beschreibung (`description_modules`) aus `settings.youtube.broadcast_template`
+  zusammen, unterstützt Platzhalter (`{streamer}`, `{handle}`, `{handle_clean}`,
+  `{tiktok_url}`, `{tiktok_title}`, `{streamer_note}`, `{date}`, `{time}`,
+  `{weekday}`), überspringt leere Module/Zeilen sauber, berücksichtigt
+  Pro-Streamer-Overrides (`streamer.youtube_title_template`,
+  `streamer.youtube_description_note`) und begrenzt auf 100 / 5000 Zeichen.
+  Live-Vorschau über `POST /api/youtube/metadata/preview` und
+  `BroadcastTemplateBuilder.vue`; 1-Klick-Umschalter „Auto-Live“ im Cockpit
+  (`DashboardView.vue`).
 - YouTube-Automation-Nodes: Der Automation-Baukasten kennt
   `action_youtube_create_broadcast` (Broadcast mit Titel/Beschreibung/Sichtbarkeit
   und geplantem Start als `start_in_minutes`-Offset; gebunden am aktiven RELAY-Ingest
