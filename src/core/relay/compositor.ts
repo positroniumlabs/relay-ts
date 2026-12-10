@@ -67,11 +67,13 @@ const AUDIO_BYTES_PER_MS = (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER
 export const COMPOSITOR_AUDIO_FRAME_BYTES =
   (AUDIO_SAMPLE_RATE * AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE * AUDIO_TICK_MS) / 1000; // 3840
 
-const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms max jitter buffer
+const MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 12; // 240 ms preroll/delay cap
 const LIVE_TARGET_BUFFER_MS = 240;
+const STEADY_LIVE_TARGET_BUFFER_MS = 400; // 400 ms steady jitter buffer absorbs TikTok CDN bursts while capping latency <0.45s
+const STEADY_MAX_LIVE_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 20; // 400 ms steady audio headroom
 const MAX_PREROLL_AUDIO_BYTES = COMPOSITOR_AUDIO_FRAME_BYTES * 300; // 6s max A/V source startup skew buffer
 const MAX_PREROLL_VIDEO_SECONDS = 6;
-const AV_SELF_HEAL_SKEW_MULTIPLIER = 2;
+const AV_SELF_HEAL_SKEW_MULTIPLIER = 3;
 const SOURCE_TIMELINE_JITTER_MS = 350;
 const SYNC_GATE_AUDIO_CONNECT_TIMEOUT_MS = 1_500;
 const SYNC_GATE_STREAM_TIMEOUT_MS = 5_000;
@@ -79,7 +81,7 @@ const MAX_VIDEO_BACKPRESSURE_FRAMES = 120; // ~8s @ 15fps (absorbs loudnorm/RTMP
 const MAX_AUDIO_BACKPRESSURE_FRAMES = 400; // 8s @ 20ms (matches video backpressure headroom)
 
 function monotonicNow(): number {
-  return Math.floor(performance.now());
+  return performance.now();
 }
 
 function makeBlackYuv420pFrame(width: number, height: number): Buffer {
@@ -509,6 +511,14 @@ export class CompositorEngine {
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
+    const identityOrDisabled =
+      !this.currentLayout.enabled ||
+      (this.currentLayout.scale === 100 &&
+        this.currentLayout.position_x === 50 &&
+        this.currentLayout.position_y === 50);
+    if (!this.layoutPlan && identityOrDisabled) {
+      return src;
+    }
     if (src !== this.lastRegionCheckedSrc) {
       this.lastRegionCheckedSrc = src;
       if (!this.detectedRegion) {
@@ -791,7 +801,7 @@ export class CompositorEngine {
       buf !== this.blackFrame &&
       buf !== this.activeScratch &&
       !this.inFlightOut.has(buf) &&
-      this.freeVideoPool.length < 16
+      this.freeVideoPool.length < 32
     ) {
       if (this.lastTransformedSrc === buf) this.lastTransformedSrc = null;
       if (this.lastNvSrc === buf) this.lastNvSrc = null;
@@ -1039,16 +1049,16 @@ export class CompositorEngine {
 
   private balanceLiveQueues(): void {
     if (!this.hasSyncedLiveStreams()) return;
-    const maxLiveFrames = Math.max(4, Math.round(this.fps * 0.25));
+    const maxLiveFrames = Math.max(8, Math.round(this.fps * 0.45));
     const hardMaxFrames = Math.max(maxLiveFrames, this.fps * MAX_PREROLL_VIDEO_SECONDS);
     const frameMs = 1000 / this.fps;
     const commonTailMs = Math.min(this.videoTailMs(), this.audioTailMs());
-    const targetHeadMs = Math.max(0, commonTailMs - LIVE_TARGET_BUFFER_MS);
+    const targetHeadMs = Math.max(0, commonTailMs - STEADY_LIVE_TARGET_BUFFER_MS);
 
     if (this.liveVideoQueue.length > maxLiveFrames && this.videoHeadMs() < targetHeadMs) {
       this.trimLiveVideoToHeadMs(targetHeadMs);
     }
-    if (this.audioQueueBytes > MAX_LIVE_AUDIO_BYTES && this.audioHeadMs() < targetHeadMs) {
+    if (this.audioQueueBytes > STEADY_MAX_LIVE_AUDIO_BYTES && this.audioHeadMs() < targetHeadMs) {
       this.trimAudioToHeadMs(targetHeadMs);
     }
 
@@ -1230,8 +1240,8 @@ export class CompositorEngine {
         this.sinkVideoTicksEmitted * videoIntervalMs,
         this.sinkAudioTicksEmitted * AUDIO_TICK_MS,
       );
-      if (elapsed - minEmittedMs > 2_000) {
-        // Shift the shared origin once so both streams stay tightly locked together.
+      if (elapsed - minEmittedMs > 5_000) {
+        // Shift the shared origin only on major stalls (>5s) so sub-second pauses catch up smoothly.
         this.sinkClockOriginMs = now - minEmittedMs;
       }
 
@@ -1240,7 +1250,7 @@ export class CompositorEngine {
       const audioBusy = this.hasAudioBackpressure();
       let steps = 0;
 
-      while (steps < 12) {
+      while (steps < 16) {
         const videoEmittedMs = this.sinkVideoTicksEmitted * videoIntervalMs;
         const audioEmittedMs = this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
         const videoDue = videoEmittedMs <= adjElapsed;
@@ -1270,7 +1280,8 @@ export class CompositorEngine {
       const nextVideoAt = this.sinkClockOriginMs + this.sinkVideoTicksEmitted * videoIntervalMs;
       const nextAudioAt = this.sinkClockOriginMs + this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
       const nextAt = Math.min(nextVideoAt, nextAudioAt);
-      const delay = Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(nextAt - monotonicNow())));
+      const nowAfter = monotonicNow();
+      const delay = nextAt <= nowAfter ? 1 : Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(nextAt - nowAfter)));
       this.masterTimer = setTimeout(scheduleMaster, delay);
       this.masterTimer.unref?.();
     };

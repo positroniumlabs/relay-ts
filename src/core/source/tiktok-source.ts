@@ -201,7 +201,7 @@ export class TikTokSource {
   async stop(): Promise<void> {
     const process = this.process;
     this.process = undefined;
-    if (process) await process.stop();
+    if (process) await process.stop(1500);
     this.streamer = undefined;
     this.stream = undefined;
   }

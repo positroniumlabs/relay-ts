@@ -558,7 +558,8 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
       profile: 'high',
       level: '4.0',
       keyframeLimits: true,
-      bufsizeKbps: bitrate,
+      // Give compositor 1.5x VBV headroom so 2s IDR frames don't choke with filler CBR.
+      bufsizeKbps: compositorMode ? Math.round(bitrate * 1.5) : bitrate,
     }),
     '-force_key_frames',
     'expr:gte(t,n_forced*2)',
