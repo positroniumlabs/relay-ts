@@ -9,6 +9,7 @@ interface OnlineModel {
   account_id: string;
   auto_switch_preferred: boolean;
   preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+  preempt_higher_priority?: boolean;
   source_url: string;
   interval: number;
   api_key_set: boolean;
@@ -33,6 +34,13 @@ const preferredMode = computed<'off' | 'idle_only' | 'takeover'>({
   set(value) {
     props.online.preferred_auto_mode = value;
     props.online.auto_switch_preferred = value === 'takeover';
+  },
+});
+
+const preemptHigherPriority = computed<boolean>({
+  get: () => props.online.preempt_higher_priority ?? true,
+  set: (value) => {
+    props.online.preempt_higher_priority = value;
   },
 });
 
@@ -91,6 +99,12 @@ onMounted(() => {
           „Idle-Only“ startet bevorzugte Streamer nur bei Leerlauf und unterbricht keine laufenden Streams oder Playlists.
         </p>
       </div>
+      <ToggleField
+        v-if="preferredMode !== 'off'"
+        v-model="preemptHigherPriority"
+        label="Höhere Priorität übernimmt laufenden Auto-Live"
+        description="Wechselt automatisch, wenn ein bevorzugter Streamer mit kleinerer Prio-Zahl online geht."
+      />
       <div class="settings-grid">
         <div class="field">
           <label for="online-provider">Quelle</label>

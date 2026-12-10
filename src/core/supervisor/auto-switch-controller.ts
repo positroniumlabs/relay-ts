@@ -13,10 +13,19 @@ export interface PreferredReturnTarget {
 
 export class AutoSwitchController {
   private preferredReturn: PreferredReturnTarget | null = null;
+  private autoActiveId: string | null = null;
   private readonly endedPreferred = new Map<string, number>();
 
   get returnTarget(): PreferredReturnTarget | null {
     return this.preferredReturn;
+  }
+
+  get autoActivePreferredId(): string | null {
+    return this.autoActiveId;
+  }
+
+  markAutoActivePreferred(streamerId: string | null): void {
+    this.autoActiveId = streamerId;
   }
 
   setReturnTarget(target: PreferredReturnTarget | null): void {
@@ -62,9 +71,15 @@ export class AutoSwitchController {
     streamers: StreamerConfig[],
     isOnline: (s: StreamerConfig) => boolean | null,
     resolveKey: (s: StreamerConfig) => string | null,
-    options?: { idleOnly?: boolean },
+    options?: { idleOnly?: boolean; preemptHigherPriority?: boolean },
   ): StreamerConfig | null {
-    if (options?.idleOnly && active) return null;
+    const canPreemptAuto =
+      options?.preemptHigherPriority !== false &&
+      active !== null &&
+      active.preferred &&
+      active.id === this.autoActiveId;
+
+    if (options?.idleOnly && active && !canPreemptAuto) return null;
     const candidates = sortStreamersByPriority(
       streamers.filter(
         (streamer) =>
@@ -81,8 +96,10 @@ export class AutoSwitchController {
     const candidate = candidates[0]!;
     if (active?.preferred) {
       // A manually selected preferred streamer is never replaced.
-      // After an automatic takeover only a strictly better priority may take over.
-      if (!this.preferredReturn) return null;
+      // Auto-started preferred streams (takeover or idle_only) may only be
+      // preempted by a strictly higher priority (smaller priority number).
+      if (options?.preemptHigherPriority === false) return null;
+      if (!this.preferredReturn && active.id !== this.autoActiveId) return null;
       if (candidate.priority >= active.priority) return null;
     }
     return candidate;

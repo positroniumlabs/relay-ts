@@ -789,6 +789,11 @@ export const api = {
       auto_start?: boolean;
       auto_stop?: boolean;
       auto_create_broadcast?: boolean;
+      auto_update_metadata?: boolean;
+      metadata_update_cooldown_seconds?: number;
+      auto_thumbnail?: boolean;
+      auto_thumbnail_on_switch?: boolean;
+      metadata_daily_credit_limit?: number;
       default_privacy?: 'public' | 'unlisted' | 'private';
       default_dvr?: boolean;
       broadcast_template?: BroadcastTemplateSettings;
@@ -806,6 +811,43 @@ export const api = {
         method: 'POST',
         body,
       }),
+    previewThumbnailSlate: async (body: {
+      streamer_id?: string;
+      tiktok_title?: string;
+      title?: string;
+      badge?: string;
+      accent_color?: string;
+      template?: BroadcastTemplateSettings;
+    }): Promise<Blob> => {
+      const response = await fetch('/api/youtube/thumbnail/slate/preview', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        throw new Error(`Thumbnail-Vorschau fehlgeschlagen (${response.status})`);
+      }
+      return response.blob();
+    },
+    uploadSlateThumbnail: (
+      id: string,
+      body?: {
+        streamer_id?: string;
+        tiktok_title?: string;
+        title?: string;
+        badge?: string;
+        accent_color?: string;
+        template?: BroadcastTemplateSettings;
+      },
+    ) =>
+      request<{ ok: boolean; thumbnail_url: string | null }>(
+        `/api/youtube/broadcasts/${encodeURIComponent(id)}/thumbnail/slate`,
+        {
+          method: 'POST',
+          body: body ?? {},
+        },
+      ),
     start: () => request<{ url: string }>('/api/youtube/oauth/start'),
     broadcasts: () => request<YouTubeBroadcastList>('/api/youtube/broadcasts'),
     chat: (broadcastId: string, pageToken?: string) => {

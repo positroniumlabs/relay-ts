@@ -66,12 +66,20 @@ export class PreferredSwitchCoordinator {
       return;
     }
     if (mode === 'idle_only') {
-      // Strictly start only when nothing is running (pure idle).
+      const active = this.host.getActiveStreamer();
+      const canPreemptAutoPreferred =
+        settings.online.preempt_higher_priority !== false &&
+        active !== null &&
+        active.preferred &&
+        active.id === this.host.autoSwitch.autoActivePreferredId &&
+        !(this.host.getState() === 'paused' && pauseController.pauseReason === 'user');
+      // Start only from pure idle unless an auto-started preferred streamer can be preempted.
       if (
-        this.host.getState() !== 'idle' ||
-        this.host.getActiveStreamer() !== null ||
-        Boolean(this.host.media.file) ||
-        pauseController.manualScreen !== null
+        !canPreemptAutoPreferred &&
+        (this.host.getState() !== 'idle' ||
+          active !== null ||
+          Boolean(this.host.media.file) ||
+          pauseController.manualScreen !== null)
       ) {
         return;
       }
@@ -85,27 +93,48 @@ export class PreferredSwitchCoordinator {
       this.host.store.list(),
       (streamer) => online?.isOnline(streamer) ?? false,
       (streamer) => resolveStreamKey(streamer).key,
-      { idleOnly: mode === 'idle_only' },
+      {
+        idleOnly: mode === 'idle_only',
+        preemptHigherPriority: settings.online.preempt_higher_priority !== false,
+      },
     );
     if (!candidate) return;
 
     await this.host.lock.run(async () => {
-      const currentMode = resolvePreferredAutoMode(this.host.getSettings().online);
+      const currentSettings = this.host.getSettings();
+      const currentMode = resolvePreferredAutoMode(currentSettings.online);
+      const currentActive = this.host.getActiveStreamer();
+      const preemptEnabled = currentSettings.online.preempt_higher_priority !== false;
       if (
         this.host.isShuttingDown() ||
         currentMode === 'off' ||
         this.host.playlistController.isAdvancePending ||
-        this.host.getActiveStreamer()?.id === candidate.id ||
+        currentActive?.id === candidate.id ||
         this.host.autoSwitch.isSuppressed(candidate.id)
       ) {
         return;
       }
+      if (currentMode === 'idle_only') {
+        const canPreempt =
+          preemptEnabled &&
+          currentActive !== null &&
+          currentActive.preferred &&
+          currentActive.id === this.host.autoSwitch.autoActivePreferredId &&
+          !(this.host.getState() === 'paused' && pauseController.pauseReason === 'user');
+        if (
+          !canPreempt &&
+          (this.host.getState() !== 'idle' ||
+            currentActive !== null ||
+            Boolean(this.host.media.file) ||
+            pauseController.manualScreen !== null)
+        ) {
+          return;
+        }
+      }
       if (
-        currentMode === 'idle_only' &&
-        (this.host.getState() !== 'idle' ||
-          this.host.getActiveStreamer() !== null ||
-          Boolean(this.host.media.file) ||
-          pauseController.manualScreen !== null)
+        currentActive &&
+        currentActive.preferred &&
+        (!preemptEnabled || candidate.priority >= currentActive.priority)
       ) {
         return;
       }
@@ -113,23 +142,39 @@ export class PreferredSwitchCoordinator {
       if (!key) return;
 
       const previousTarget = this.host.autoSwitch.returnTarget;
+      const previousAutoId = this.host.autoSwitch.autoActivePreferredId;
       if (currentMode === 'takeover' && !previousTarget) {
         this.host.autoSwitch.setReturnTarget(this.capturePreferredReturnTarget());
       }
       this.host.logger.info(
-        { streamer: candidate.id, priority: candidate.priority, mode: currentMode },
-        'Bevorzugter Streamer ist online – automatischer Start',
+        {
+          streamer: candidate.id,
+          priority: candidate.priority,
+          mode: currentMode,
+          preempted: currentActive?.id ?? null,
+        },
+        currentActive?.preferred
+          ? 'Bevorzugter Streamer mit höherer Priorität ist online – Wechsel'
+          : 'Bevorzugter Streamer ist online – automatischer Start',
       );
       try {
         await this.host.startStreamerLocked(candidate, {
           key,
           allowOfflineWait: true,
           preservePreferredReturn: currentMode === 'takeover',
+          autoPreferredSwitch: true,
         });
       } catch (error) {
-        if (currentMode === 'takeover' && !previousTarget && this.host.getActiveStreamer()?.id !== candidate.id) {
+        if (
+          currentMode === 'takeover' &&
+          !previousTarget &&
+          this.host.getActiveStreamer()?.id !== candidate.id
+        ) {
           this.host.autoSwitch.clearReturnTarget();
         }
+        this.host.autoSwitch.markAutoActivePreferred(
+          this.host.getActiveStreamer()?.id === previousAutoId ? previousAutoId : null,
+        );
         this.host.logger.warn(
           { streamer: candidate.id, err: toErrorMessage(error) },
           'Automatischer Start des bevorzugten Streamers fehlgeschlagen',
@@ -171,6 +216,7 @@ export class PreferredSwitchCoordinator {
     const target = this.host.autoSwitch.returnTarget;
     if (!target) return false;
     this.host.autoSwitch.clearReturnTarget();
+    this.host.autoSwitch.markAutoActivePreferred(null);
     const pauseController = this.host.getPauseController();
     pauseController.clearOfflinePauseTimer();
     const ended = this.host.getActiveStreamer();

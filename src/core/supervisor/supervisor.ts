@@ -106,6 +106,10 @@ export interface SupervisorDeps {
       streamKey: string,
       context?: { streamer?: StreamerConfig | null; tiktokTitle?: string },
     ) => void | Promise<void>;
+    streamContextChanged?: (
+      streamKey: string,
+      context?: { streamer?: StreamerConfig | null; tiktokTitle?: string },
+    ) => void | Promise<void>;
     streamStopped?: (streamKey: string) => void | Promise<void>;
   };
   scenes?: SceneStore;
@@ -555,6 +559,7 @@ export class Supervisor {
   ): Promise<StatusSnapshot> {
     if (this.shuttingDown) throw new AppError('shutting_down', 'Der Dienst wird beendet', 503);
     this.autoSwitch.clearReturnTarget();
+    this.autoSwitch.markAutoActivePreferred(null);
     const path = this.media.validateMediaFile(this.deps.config.paths.dataDir, file);
     const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
     this.sinkController.clearStartTimer();
@@ -726,6 +731,7 @@ export class Supervisor {
     this.media.stop();
     this.playlistController.detach();
     this.autoSwitch.clearReturnTarget();
+    this.autoSwitch.markAutoActivePreferred(null);
     this.sinkController.key = '';
     this.sinkController.filters = [];
     this.sinkController.overlayInput = undefined;

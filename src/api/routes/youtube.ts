@@ -8,6 +8,7 @@ import {
 } from '../../core/config/schema.js';
 import { buildBroadcastMetadata } from '../../core/youtube/metadata-builder.js';
 import { resolveRelayIngestKey } from '../../core/youtube/ingest.js';
+import { renderYouTubeThumbnailSlatePng } from '../../core/youtube/thumbnail-slate.js';
 
 const CallbackQuery = z.object({
   code: z.string().max(2048).optional(),
@@ -48,6 +49,11 @@ const AutomationBody = z.object({
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
   auto_create_broadcast: z.boolean().optional(),
+  auto_update_metadata: z.boolean().optional(),
+  metadata_update_cooldown_seconds: z.number().int().min(30).max(3600).optional(),
+  auto_thumbnail: z.boolean().optional(),
+  auto_thumbnail_on_switch: z.boolean().optional(),
+  metadata_daily_credit_limit: z.number().int().min(0).max(10000).optional(),
   default_privacy: z.enum(['public', 'unlisted', 'private']).optional(),
   default_dvr: z.boolean().optional(),
   broadcast_template: BroadcastTemplateSchema.optional(),
@@ -56,6 +62,15 @@ const AutomationBody = z.object({
 const MetadataPreviewBody = z.object({
   streamer_id: z.string().max(64).optional(),
   tiktok_title: z.string().max(200).optional(),
+  template: BroadcastTemplateSchema.optional(),
+});
+
+const ThumbnailSlateBody = z.object({
+  streamer_id: z.string().max(64).optional(),
+  tiktok_title: z.string().max(200).optional(),
+  title: z.string().max(120).optional(),
+  badge: z.string().max(32).optional(),
+  accent_color: z.string().max(32).optional(),
   template: BroadcastTemplateSchema.optional(),
 });
 
@@ -112,6 +127,21 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         ...(body.auto_create_broadcast === undefined
           ? {}
           : { auto_create_broadcast: body.auto_create_broadcast }),
+        ...(body.auto_update_metadata === undefined
+          ? {}
+          : { auto_update_metadata: body.auto_update_metadata }),
+        ...(body.metadata_update_cooldown_seconds === undefined
+          ? {}
+          : { metadata_update_cooldown_seconds: body.metadata_update_cooldown_seconds }),
+        ...(body.auto_thumbnail === undefined
+          ? {}
+          : { auto_thumbnail: body.auto_thumbnail }),
+        ...(body.auto_thumbnail_on_switch === undefined
+          ? {}
+          : { auto_thumbnail_on_switch: body.auto_thumbnail_on_switch }),
+        ...(body.metadata_daily_credit_limit === undefined
+          ? {}
+          : { metadata_daily_credit_limit: body.metadata_daily_credit_limit }),
         ...(body.default_privacy === undefined ? {} : { default_privacy: body.default_privacy }),
         ...(body.default_dvr === undefined ? {} : { default_dvr: body.default_dvr }),
         ...(body.broadcast_template === undefined
@@ -141,6 +171,34 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
       title_length: rendered.title.length,
       description_length: rendered.description.length,
     };
+  });
+
+  app.post('/api/youtube/thumbnail/slate/preview', async (request, reply) => {
+    const body = ThumbnailSlateBody.parse(request.body ?? {});
+    const template = body.template ?? ctx.settingsService.get().youtube.broadcast_template;
+    const streamer =
+      (body.streamer_id ? ctx.store.get(body.streamer_id) : undefined) ??
+      ctx.store.list().find((s) => s.enabled && s.preferred) ??
+      ctx.store.list()[0] ?? {
+        id: 'demo',
+        name: 'Demo-Streamer',
+        tiktok: 'demo_live',
+      };
+    const rendered = buildBroadcastMetadata(template, {
+      streamer,
+      tiktokTitle: body.tiktok_title ?? 'Abend-Stream mit der Community',
+    });
+    const png = renderYouTubeThumbnailSlatePng({
+      streamerName: streamer.name,
+      handle: streamer.tiktok,
+      title: body.title?.trim() || rendered.title,
+      badge: body.badge?.trim() || 'AUTOLIVE',
+      accentColor: body.accent_color,
+    });
+    return reply
+      .header('content-type', 'image/png')
+      .header('cache-control', 'no-store')
+      .send(png);
   });
 
   app.get('/api/youtube/broadcasts', async () => service.broadcasts());
@@ -250,6 +308,39 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
     }
 
     return service.setBroadcastThumbnail(id, buffer, mimeType);
+  });
+
+  app.post('/api/youtube/broadcasts/:id/thumbnail/slate', writeLimit, async (request) => {
+    const { id } = IdParams.parse(request.params);
+    const body = ThumbnailSlateBody.parse(request.body ?? {});
+    const status = ctx.supervisor.buildStatus?.();
+    const activeStreamer = status?.active_streamer_id
+      ? ctx.store.get(status.active_streamer_id)
+      : undefined;
+    const streamer =
+      (body.streamer_id ? ctx.store.get(body.streamer_id) : undefined) ??
+      activeStreamer ??
+      ctx.store.list().find((s) => s.enabled && s.preferred) ??
+      ctx.store.list()[0] ?? {
+        id: 'relay',
+        name: 'RELAY Live',
+        tiktok: '',
+      };
+    const list = await service.broadcasts().catch(() => null);
+    const currentBroadcast = list?.items.find((b) => b.id === id);
+    const template = body.template ?? ctx.settingsService.get().youtube.broadcast_template;
+    const fallbackTitle = buildBroadcastMetadata(template, {
+      streamer,
+      tiktokTitle: body.tiktok_title ?? undefined,
+    }).title;
+    const png = renderYouTubeThumbnailSlatePng({
+      streamerName: streamer.name,
+      handle: streamer.tiktok,
+      title: body.title?.trim() || currentBroadcast?.title || fallbackTitle,
+      badge: body.badge?.trim() || 'AUTOLIVE',
+      accentColor: body.accent_color,
+    });
+    return service.setBroadcastThumbnail(id, png, 'image/png');
   });
 
   app.post('/api/youtube/broadcasts/:id/transition', writeLimit, async (request) => {

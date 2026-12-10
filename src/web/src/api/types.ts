@@ -880,6 +880,7 @@ export interface OnlineSettings {
   interval: number;
   auto_switch_preferred: boolean;
   preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+  preempt_higher_priority?: boolean;
 }
 
 export interface SourceSettings {
@@ -1118,14 +1119,29 @@ export interface StreamingSettings {
   global_youtube_key_set: boolean;
 }
 
+export interface YouTubeQuotaStatus {
+  used_today: number;
+  auto_update_used_today: number;
+  auto_update_daily_limit: number;
+  daily_quota_limit: number;
+  exhausted: boolean;
+  reset_date_pt: string;
+}
+
 export interface YouTubeAutomationStatus {
   mode: 'off' | 'relay_only' | 'all';
   auto_transition: boolean;
   auto_start: boolean;
   auto_stop: boolean;
   auto_create_broadcast: boolean;
+  auto_update_metadata: boolean;
+  metadata_update_cooldown_seconds: number;
+  auto_thumbnail: boolean;
+  auto_thumbnail_on_switch: boolean;
+  metadata_daily_credit_limit: number;
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
+  quota?: YouTubeQuotaStatus;
 }
 
 export interface BroadcastMetadataPreview {
@@ -1264,6 +1280,7 @@ export interface SettingsUpdate {
     interval: number;
     auto_switch_preferred: boolean;
     preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+    preempt_higher_priority?: boolean;
     api_key?: string;
   };
   chat: {

@@ -231,10 +231,11 @@ export async function updateBroadcast(
   id: string,
   body: BroadcastUpdateBody,
 ): Promise<LiveBroadcastResource> {
+  const parts = [body.snippet ? 'snippet' : '', body.status ? 'status' : ''].filter(Boolean);
   return request<LiveBroadcastResource>(
     accessToken,
     '/liveBroadcasts',
-    { part: 'snippet,status' },
+    { part: parts.join(',') || 'snippet' },
     { method: 'PUT', body: { id, ...body } },
   );
 }

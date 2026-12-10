@@ -123,6 +123,11 @@ const YouTubeAutomationBody = z.object({
   auto_start: z.boolean().optional(),
   auto_stop: z.boolean().optional(),
   auto_create_broadcast: z.boolean().optional(),
+  auto_update_metadata: z.boolean().optional(),
+  metadata_update_cooldown_seconds: z.number().int().min(30).max(3600).optional(),
+  auto_thumbnail: z.boolean().optional(),
+  auto_thumbnail_on_switch: z.boolean().optional(),
+  metadata_daily_credit_limit: z.number().int().min(0).max(10000).optional(),
   default_privacy: z.enum(['public', 'unlisted', 'private']).optional(),
   default_dvr: z.boolean().optional(),
   broadcast_template: BroadcastTemplateSchema.optional(),
@@ -130,6 +135,14 @@ const YouTubeAutomationBody = z.object({
 const YouTubeMetadataPreviewBody = z.object({
   streamer_id: z.string().max(64).optional(),
   tiktok_title: z.string().max(200).optional(),
+  template: BroadcastTemplateSchema.optional(),
+});
+const YouTubeThumbnailSlateBody = z.object({
+  streamer_id: z.string().max(64).optional(),
+  tiktok_title: z.string().max(200).optional(),
+  title: z.string().max(120).optional(),
+  badge: z.string().max(32).optional(),
+  accent_color: z.string().max(32).optional(),
   template: BroadcastTemplateSchema.optional(),
 });
 const CreateBroadcastBody = z.object({
@@ -1909,6 +1922,13 @@ const routes: RouteDoc[] = [
     summary: 'Vorschau für modularen YouTube-Titel und -Beschreibung rendern',
     body: schemaOf(YouTubeMetadataPreviewBody),
   },
+  {
+    method: 'post',
+    path: '/api/youtube/thumbnail/slate/preview',
+    tag: 'youtube',
+    summary: 'Vorschau-PNG des AUTOLIVE-Thumbnail-Slates (1280x720) rendern',
+    body: schemaOf(YouTubeThumbnailSlateBody),
+  },
   { method: 'get', path: '/api/youtube/broadcasts', tag: 'youtube', summary: 'Broadcasts auflisten' },
   {
     method: 'get',
@@ -1959,6 +1979,13 @@ const routes: RouteDoc[] = [
     path: '/api/youtube/broadcasts/:id/thumbnail',
     tag: 'youtube',
     summary: 'Thumbnail für einen YouTube-Broadcast hochladen (JPEG/PNG bis 2 MB)',
+  },
+  {
+    method: 'post',
+    path: '/api/youtube/broadcasts/:id/thumbnail/slate',
+    tag: 'youtube',
+    summary: 'AUTOLIVE-Slate-Thumbnail erzeugen und für den Broadcast hochladen',
+    body: schemaOf(YouTubeThumbnailSlateBody),
   },
   {
     method: 'delete',

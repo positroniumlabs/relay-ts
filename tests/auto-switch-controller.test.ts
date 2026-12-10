@@ -140,4 +140,74 @@ describe('AutoSwitchController', () => {
     const candidates = controller.autoStartCandidates([s1, s2, s3]);
     expect(candidates.map((c) => c.id)).toEqual(['s2', 's1']);
   });
+
+  it('preempts an auto-started preferred streamer only for strictly higher priority', () => {
+    const controller = new AutoSwitchController();
+    const lowPrio = StreamerSchema.parse({
+      id: 'low',
+      name: 'Low',
+      tiktok: 'low',
+      preferred: true,
+      priority: 5,
+    });
+    const highPrio = StreamerSchema.parse({
+      id: 'high',
+      name: 'High',
+      tiktok: 'high',
+      preferred: true,
+      priority: 1,
+    });
+    const equalPrio = StreamerSchema.parse({
+      id: 'equal',
+      name: 'Equal',
+      tiktok: 'equal',
+      preferred: true,
+      priority: 5,
+    });
+
+    // Manually started preferred streamer (autoActivePreferredId is null) -> never preempted in idleOnly
+    expect(
+      controller.findPreferredCandidate(
+        lowPrio,
+        [lowPrio, highPrio],
+        () => true,
+        () => 'key',
+        { idleOnly: true, preemptHigherPriority: true },
+      ),
+    ).toBeNull();
+
+    // Auto-started preferred streamer -> strictly higher priority preempts in idle_only
+    controller.markAutoActivePreferred(lowPrio.id);
+    expect(
+      controller.findPreferredCandidate(
+        lowPrio,
+        [lowPrio, highPrio, equalPrio],
+        () => true,
+        () => 'key',
+        { idleOnly: true, preemptHigherPriority: true },
+      )?.id,
+    ).toBe('high');
+
+    // Equal or lower priority never preempts
+    expect(
+      controller.findPreferredCandidate(
+        lowPrio,
+        [lowPrio, equalPrio],
+        () => true,
+        () => 'key',
+        { idleOnly: true, preemptHigherPriority: true },
+      ),
+    ).toBeNull();
+
+    // Disabled preemption flag blocks switch even when auto-started
+    expect(
+      controller.findPreferredCandidate(
+        lowPrio,
+        [lowPrio, highPrio],
+        () => true,
+        () => 'key',
+        { idleOnly: true, preemptHigherPriority: false },
+      ),
+    ).toBeNull();
+  });
 });

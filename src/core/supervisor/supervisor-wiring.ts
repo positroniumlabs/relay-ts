@@ -642,6 +642,15 @@ export async function createSupervisorSubsystems(
     setStartingStreamerId: (id) => {
       host.startingStreamerId = id;
     },
+    onStreamContextChanged: (key, context) => {
+      const hook = host.deps.youtube?.streamContextChanged;
+      if (!hook) return;
+      void Promise.resolve()
+        .then(() => hook(key, context))
+        .catch((error: unknown) => {
+          logger.warn({ err: toErrorMessage(error) }, 'YouTube-Metadaten-Update fehlgeschlagen');
+        });
+    },
   });
 
   const rtmpIngest = new RtmpIngestServer({

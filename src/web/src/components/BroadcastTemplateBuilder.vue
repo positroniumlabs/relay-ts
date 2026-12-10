@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type {
   BroadcastMetadataPreview,
@@ -54,6 +54,8 @@ const previewTiktokTitle = ref('Abend-Stream mit der Community');
 const preview = ref<BroadcastMetadataPreview | null>(null);
 const previewError = ref('');
 const previewLoading = ref(false);
+const slatePreviewUrl = ref('');
+const slatePreviewLoading = ref(false);
 const activeTitleIndex = ref<number | null>(null);
 const activeDescIndex = ref<number | null>(null);
 
@@ -190,17 +192,34 @@ function resetDefaults(): void {
 
 async function refreshPreview(): Promise<void> {
   previewLoading.value = true;
+  slatePreviewLoading.value = true;
   previewError.value = '';
   try {
-    preview.value = await api.youtube.previewMetadata({
-      streamer_id: previewStreamerId.value || undefined,
-      tiktok_title: previewTiktokTitle.value,
-      template: props.modelValue,
-    });
+    const [meta, slateBlob] = await Promise.all([
+      api.youtube.previewMetadata({
+        streamer_id: previewStreamerId.value || undefined,
+        tiktok_title: previewTiktokTitle.value,
+        template: props.modelValue,
+      }),
+      api.youtube
+        .previewThumbnailSlate({
+          streamer_id: previewStreamerId.value || undefined,
+          tiktok_title: previewTiktokTitle.value,
+          badge: 'AUTOLIVE',
+          template: props.modelValue,
+        })
+        .catch(() => null),
+    ]);
+    preview.value = meta;
+    if (slateBlob) {
+      if (slatePreviewUrl.value) URL.revokeObjectURL(slatePreviewUrl.value);
+      slatePreviewUrl.value = URL.createObjectURL(slateBlob);
+    }
   } catch (err) {
     previewError.value = errorMessage(err);
   } finally {
     previewLoading.value = false;
+    slatePreviewLoading.value = false;
   }
 }
 
@@ -226,6 +245,10 @@ onMounted(() => {
     previewStreamerId.value = activeStreamerChoices.value[0].id;
   }
   void refreshPreview();
+});
+
+onUnmounted(() => {
+  if (slatePreviewUrl.value) URL.revokeObjectURL(slatePreviewUrl.value);
 });
 
 function setTitleModuleField(
@@ -487,6 +510,18 @@ function setDescModuleField(
           </div>
           <pre class="preview-desc">{{ preview.description || '– (leer) –' }}</pre>
         </div>
+        <div class="preview-item">
+          <div class="preview-meta">
+            <span>AUTOLIVE Thumbnail-Slate (1280 × 720)</span>
+            <span class="mono">{{ slatePreviewLoading ? 'Rendert…' : 'PNG' }}</span>
+          </div>
+          <img
+            v-if="slatePreviewUrl"
+            :src="slatePreviewUrl"
+            alt="AUTOLIVE Thumbnail Slate Vorschau"
+            class="slate-preview-img"
+          />
+        </div>
       </div>
       <p v-else-if="previewLoading" class="muted small">Vorschau wird berechnet…</p>
     </div>
@@ -618,6 +653,16 @@ function setDescModuleField(
   border: 1px solid var(--border);
   border-radius: var(--radius-card, 3px);
   padding: 12px;
+}
+.slate-preview-img {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-card, 3px);
+  border: 1px solid var(--border);
+  background: #070b14;
 }
 .preview-output {
   display: flex;

@@ -46,11 +46,17 @@ const automationMode = ref<'off' | 'relay_only' | 'all'>('relay_only');
 const autoStart = ref(true);
 const autoStop = ref(true);
 const autoCreateBroadcast = ref(false);
+const autoUpdateMetadata = ref(true);
+const metadataCooldownSeconds = ref(120);
+const autoThumbnail = ref(true);
+const autoThumbnailOnSwitch = ref(false);
+const metadataDailyCreditLimit = ref(2000);
 const defaultPrivacy = ref<'public' | 'unlisted' | 'private'>('unlisted');
 const defaultDvr = ref(true);
 
 const onlineSettings = ref<OnlineSettings | null>(null);
 const preferredAutoMode = ref<'off' | 'idle_only' | 'takeover'>('off');
+const preemptHigherPriority = ref(true);
 const preferredSaving = ref(false);
 const templateSaving = ref(false);
 const broadcastTemplate = ref<BroadcastTemplateSettings>({
@@ -177,6 +183,11 @@ watch(
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
     autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
+    autoUpdateMetadata.value = automation.auto_update_metadata ?? true;
+    metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds ?? 120;
+    autoThumbnail.value = automation.auto_thumbnail ?? true;
+    autoThumbnailOnSwitch.value = automation.auto_thumbnail_on_switch ?? false;
+    metadataDailyCreditLimit.value = automation.metadata_daily_credit_limit ?? 2000;
     defaultPrivacy.value = automation.default_privacy ?? 'unlisted';
     defaultDvr.value = automation.default_dvr ?? true;
   },
@@ -209,6 +220,7 @@ async function load(): Promise<void> {
     }
     if (settings?.online) {
       onlineSettings.value = settings.online;
+      preemptHigherPriority.value = settings.online.preempt_higher_priority ?? true;
       preferredAutoMode.value =
         settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
           ? settings.online.preferred_auto_mode
@@ -341,6 +353,26 @@ async function onThumbnailFileSelected(event: Event): Promise<void> {
   }
 }
 
+async function applyAutoSlateThumbnail(broadcast: YouTubeBroadcast): Promise<void> {
+  if (actingId.value !== null || uploadingThumbnailId.value !== null) return;
+  uploadingThumbnailId.value = broadcast.id;
+  try {
+    const res = await api.youtube.uploadSlateThumbnail(broadcast.id, {
+      badge: 'AUTOLIVE',
+      template: broadcastTemplate.value,
+    });
+    if (res.ok && res.thumbnail_url) {
+      broadcast.thumbnail_url = res.thumbnail_url;
+    }
+    pushToast('AUTOLIVE-Thumbnail-Slate erzeugt und hochgeladen.', 'success');
+    await load();
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    uploadingThumbnailId.value = null;
+  }
+}
+
 async function saveBroadcast(payload: {
   id: string | null;
   body: YouTubeBroadcastInput;
@@ -401,16 +433,33 @@ async function saveAutomation(patch: {
   auto_start?: boolean;
   auto_stop?: boolean;
   auto_create_broadcast?: boolean;
+  auto_update_metadata?: boolean;
+  metadata_update_cooldown_seconds?: number;
+  auto_thumbnail?: boolean;
+  auto_thumbnail_on_switch?: boolean;
+  metadata_daily_credit_limit?: number;
   default_privacy?: 'public' | 'unlisted' | 'private';
   default_dvr?: boolean;
 }): Promise<void> {
   automationSaving.value = true;
   try {
+    const cooldown = Number.isFinite(metadataCooldownSeconds.value)
+      ? Math.max(30, Math.min(3600, Math.round(metadataCooldownSeconds.value)))
+      : 120;
+    const creditLimit = Number.isFinite(metadataDailyCreditLimit.value)
+      ? Math.max(0, Math.min(10000, Math.round(metadataDailyCreditLimit.value)))
+      : 2000;
     const automation = await api.youtube.updateAutomation({
       mode: patch.mode ?? automationMode.value,
       auto_start: patch.auto_start ?? autoStart.value,
       auto_stop: patch.auto_stop ?? autoStop.value,
       auto_create_broadcast: patch.auto_create_broadcast ?? autoCreateBroadcast.value,
+      auto_update_metadata: patch.auto_update_metadata ?? autoUpdateMetadata.value,
+      metadata_update_cooldown_seconds:
+        patch.metadata_update_cooldown_seconds ?? cooldown,
+      auto_thumbnail: patch.auto_thumbnail ?? autoThumbnail.value,
+      auto_thumbnail_on_switch: patch.auto_thumbnail_on_switch ?? autoThumbnailOnSwitch.value,
+      metadata_daily_credit_limit: patch.metadata_daily_credit_limit ?? creditLimit,
       default_privacy: patch.default_privacy ?? defaultPrivacy.value,
       default_dvr: patch.default_dvr ?? defaultDvr.value,
     });
@@ -419,6 +468,11 @@ async function saveAutomation(patch: {
     autoStart.value = automation.auto_start;
     autoStop.value = automation.auto_stop;
     autoCreateBroadcast.value = Boolean(automation.auto_create_broadcast);
+    autoUpdateMetadata.value = automation.auto_update_metadata;
+    metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds;
+    autoThumbnail.value = automation.auto_thumbnail;
+    autoThumbnailOnSwitch.value = automation.auto_thumbnail_on_switch;
+    metadataDailyCreditLimit.value = automation.metadata_daily_credit_limit;
     defaultPrivacy.value = automation.default_privacy;
     defaultDvr.value = automation.default_dvr;
     pushToast('YouTube-Automatik gespeichert.', 'success');
@@ -429,9 +483,13 @@ async function saveAutomation(patch: {
   }
 }
 
-async function savePreferredAutoMode(mode: 'off' | 'idle_only' | 'takeover'): Promise<void> {
+async function savePreferredAutoMode(
+  mode: 'off' | 'idle_only' | 'takeover',
+  preempt?: boolean,
+): Promise<void> {
   if (!onlineSettings.value) return;
   preferredSaving.value = true;
+  const nextPreempt = preempt ?? preemptHigherPriority.value;
   try {
     const nextOnline = {
       enabled: mode !== 'off' ? true : onlineSettings.value.enabled,
@@ -441,16 +499,20 @@ async function savePreferredAutoMode(mode: 'off' | 'idle_only' | 'takeover'): Pr
       interval: onlineSettings.value.interval,
       auto_switch_preferred: mode === 'takeover',
       preferred_auto_mode: mode,
+      preempt_higher_priority: nextPreempt,
     };
     const saved = await api.settings.update({ online: nextOnline });
     onlineSettings.value = saved.online;
     preferredAutoMode.value = mode;
+    preemptHigherPriority.value = saved.online.preempt_higher_priority ?? nextPreempt;
     pushToast(
-      mode === 'idle_only'
-        ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
-        : mode === 'takeover'
-          ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
-          : 'Bevorzugter Auto-Start deaktiviert.',
+      preempt !== undefined
+        ? `Prioritäts-Wechsel ${nextPreempt ? 'aktiviert' : 'deaktiviert'}.`
+        : mode === 'idle_only'
+          ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
+          : mode === 'takeover'
+            ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
+            : 'Bevorzugter Auto-Start deaktiviert.',
       'success',
     );
   } catch (err) {
@@ -887,6 +949,34 @@ onMounted(async () => {
             :disabled="automationSaving || automationMode === 'off'"
             @update:model-value="saveAutomation({ auto_stop: $event })"
           />
+          <ToggleField
+            :model-value="preemptHigherPriority"
+            label="Höhere Priorität übernimmt"
+            description="Laufenden Auto-Live wechseln, wenn ein bevorzugter Streamer mit kleinerer Prio-Zahl online geht."
+            :disabled="preferredSaving || !onlineSettings || preferredAutoMode === 'off'"
+            @update:model-value="savePreferredAutoMode(preferredAutoMode, $event)"
+          />
+          <ToggleField
+            :model-value="autoUpdateMetadata"
+            label="Titel bei Wechsel aktualisieren"
+            description="Passt Titel &amp; Beschreibung bei Streamer-Wechsel an (50 Credits, Cooldown &amp; Budget geschützt)."
+            :disabled="automationSaving || automationMode === 'off'"
+            @update:model-value="saveAutomation({ auto_update_metadata: $event })"
+          />
+          <ToggleField
+            :model-value="autoThumbnail"
+            label="AUTOLIVE-Thumbnail generieren"
+            description="Rendert automatisch ein 1280×720 AUTOLIVE-Slate beim Broadcast-Start."
+            :disabled="automationSaving || automationMode === 'off'"
+            @update:model-value="saveAutomation({ auto_thumbnail: $event })"
+          />
+          <ToggleField
+            :model-value="autoThumbnailOnSwitch"
+            label="Thumbnail bei Wechsel aktualisieren"
+            description="Erneuert auch beim Streamer-Wechsel das AUTOLIVE-Thumbnail (+50 Credits)."
+            :disabled="automationSaving || automationMode === 'off' || !autoThumbnail"
+            @update:model-value="saveAutomation({ auto_thumbnail_on_switch: $event })"
+          />
           <div class="field">
             <label for="yt-default-privacy">Standard-Sichtbarkeit (Auto-Create)</label>
             <select
@@ -899,6 +989,44 @@ onMounted(async () => {
               <option value="public">Öffentlich</option>
               <option value="private">Privat</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="yt-metadata-cooldown">Update-Cooldown (Sekunden)</label>
+            <input
+              id="yt-metadata-cooldown"
+              v-model.number="metadataCooldownSeconds"
+              type="number"
+              min="30"
+              max="3600"
+              :disabled="automationSaving || automationMode === 'off'"
+              @change="saveAutomation({ metadata_update_cooldown_seconds: metadataCooldownSeconds })"
+            />
+            <p class="field-hint">
+              Mindestabstand zwischen automatischen Titel-Updates (spart API-Credits).
+            </p>
+          </div>
+          <div class="field">
+            <label for="yt-credit-limit">Auto-Update Credit-Limit / Tag</label>
+            <input
+              id="yt-credit-limit"
+              v-model.number="metadataDailyCreditLimit"
+              type="number"
+              min="0"
+              max="10000"
+              step="50"
+              :disabled="automationSaving || automationMode === 'off'"
+              @change="saveAutomation({ metadata_daily_credit_limit: metadataDailyCreditLimit })"
+            />
+            <p class="field-hint">
+              Begrenzt Hintergrund-Updates (z. B. 2000 von 10000 Tages-Credits, 0 = unbegrenzt).
+              <template v-if="status?.automation.quota">
+                <br />
+                Heute geschätzt:
+                <strong>{{ status.automation.quota.auto_update_used_today }}</strong>
+                / {{ status.automation.quota.auto_update_daily_limit || '∞' }} Auto-Credits
+                (Gesamt: {{ status.automation.quota.used_today }} / {{ status.automation.quota.daily_quota_limit }}).
+              </template>
+            </p>
           </div>
         </div>
         <p class="field-hint">
@@ -1077,6 +1205,15 @@ onMounted(async () => {
                         aria-hidden="true"
                       ></span>
                       Thumbnail
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs"
+                      title="AUTOLIVE-Slate-Thumbnail automatisch erzeugen und hochladen"
+                      :disabled="actingId !== null || uploadingThumbnailId !== null"
+                      @click="applyAutoSlateThumbnail(broadcast)"
+                    >
+                      AUTOLIVE-Slate
                     </button>
                     <button
                       type="button"

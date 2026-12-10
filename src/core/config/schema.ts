@@ -605,6 +605,8 @@ export const OnlineSettingsSchema = z.object({
   interval: z.number().int().min(10).max(3600).default(60),
   auto_switch_preferred: z.boolean().default(false),
   preferred_auto_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
+  /** Allow higher-priority preferred streamers to preempt an active auto-started preferred stream. */
+  preempt_higher_priority: z.boolean().default(true),
 });
 
 export const ChatSettingsSchema = z.object({
@@ -709,6 +711,16 @@ export const YouTubeAutomationSettingsSchema = z.object({
   auto_start: z.boolean().default(true),
   auto_stop: z.boolean().default(true),
   auto_create_broadcast: z.boolean().default(false),
+  /** Update broadcast title/description when active streamer changes (quota-guarded). */
+  auto_update_metadata: z.boolean().default(true),
+  /** Minimum interval in seconds between automatic metadata updates on the same broadcast. */
+  metadata_update_cooldown_seconds: z.number().int().min(30).max(3600).default(120),
+  /** Automatically render and upload an AUTOLIVE slate thumbnail on auto-created broadcasts. */
+  auto_thumbnail: z.boolean().default(true),
+  /** Also re-upload the AUTOLIVE slate thumbnail when switching streamers (+50 credits). */
+  auto_thumbnail_on_switch: z.boolean().default(false),
+  /** Daily YouTube Data API credit budget reserved for automatic metadata/thumbnail updates (0 = no cap). */
+  metadata_daily_credit_limit: z.number().int().min(0).max(10000).default(2000),
   default_privacy: z.enum(['public', 'unlisted', 'private']).default('unlisted'),
   default_dvr: z.boolean().default(true),
   /**

@@ -20,6 +20,11 @@ export interface AutomationSettings {
   auto_start: boolean;
   auto_stop: boolean;
   auto_create_broadcast?: boolean;
+  auto_update_metadata?: boolean;
+  metadata_update_cooldown_seconds?: number;
+  auto_thumbnail?: boolean;
+  auto_thumbnail_on_switch?: boolean;
+  metadata_daily_credit_limit?: number;
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
   broadcast_template?: BroadcastTemplateSettings;

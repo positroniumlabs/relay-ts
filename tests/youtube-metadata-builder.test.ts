@@ -16,6 +16,7 @@ import { StreamerStore } from '../src/core/store/streamer-store.js';
 import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
 import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
 import { buildBroadcastMetadata } from '../src/core/youtube/metadata-builder.js';
+import { renderYouTubeThumbnailSlatePng } from '../src/core/youtube/thumbnail-slate.js';
 import { YouTubeAuthStore } from '../src/core/youtube/auth-store.js';
 import { YouTubeBroadcastStore } from '../src/core/youtube/broadcast-store.js';
 import { YouTubeAuthService } from '../src/core/youtube/service.js';
@@ -209,11 +210,19 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
 
       let insertedBody: Record<string, unknown> | null = null;
       const transitions: string[] = [];
+      let thumbnailUploads = 0;
 
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string | URL, init?: RequestInit) => {
           const url = String(input);
+          if (url.includes('/upload/youtube/v3/thumbnails/set')) {
+            thumbnailUploads += 1;
+            return new Response(
+              JSON.stringify({ items: [{ default: { url: 'https://img.example/thumb.png' } }] }),
+              { status: 200 },
+            );
+          }
           if (url.includes('/liveStreams')) {
             return new Response(
               JSON.stringify({
@@ -281,6 +290,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       expect((insertedBody as any).snippet.description).toContain('Regie-Hinweis!');
       expect(broadcastsStore.ids().has('bc-created')).toBe(true);
       expect(transitions.some((u) => u.includes('broadcastStatus=live'))).toBe(true);
+      expect(thumbnailUploads).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -355,7 +365,157 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       expect(autoPut.json().auto_create_broadcast).toBe(true);
       expect(autoPut.json().default_privacy).toBe('public');
 
+      const slateRes = await app.inject({
+        method: 'POST',
+        url: '/api/youtube/thumbnail/slate/preview',
+        headers: auth,
+        payload: {
+          streamer_id: 'alice',
+          tiktok_title: 'Test Show',
+          badge: 'AUTOLIVE',
+        },
+      });
+      expect(slateRes.statusCode).toBe(200);
+      expect(slateRes.headers['content-type']).toContain('image/png');
+      expect(slateRes.rawPayload.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+
       await app.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('renders a 1280x720 PNG thumbnail slate and enforces credit cooldown and budget guards on switch', async () => {
+    const png = renderYouTubeThumbnailSlatePng({
+      streamerName: 'Alice',
+      handle: '@alice_live',
+      title: 'Alice · Late Night · LIVE',
+      badge: 'AUTOLIVE',
+    });
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(png.readUInt32BE(16)).toBe(1280);
+    expect(png.readUInt32BE(20)).toBe(720);
+
+    const dir = mkdtempSync(join(tmpdir(), 'relay-yt-credits-'));
+    try {
+      let clockMs = Date.parse('2026-12-10T18:00:00Z');
+      const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
+      store.write({
+        version: 1,
+        account: { channel_id: 'ch-1', channel_title: 'Channel' },
+        tokens: {
+          access_token: 'access-tok',
+          refresh_token: 'refresh-tok',
+          token_type: 'Bearer',
+          expiry_date: clockMs + 3_600_000,
+          scope: 'https://www.googleapis.com/auth/youtube',
+        },
+        connected_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      const broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
+      const settings = structuredClone(DEFAULT_SETTINGS.youtube);
+      settings.auto_transition = true;
+      settings.auto_mode = 'relay_only';
+      settings.auto_create_broadcast = true;
+      settings.auto_update_metadata = true;
+      settings.metadata_update_cooldown_seconds = 120;
+      settings.auto_thumbnail = false;
+      settings.metadata_daily_credit_limit = 50;
+
+      const updatedTitles: string[] = [];
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.includes('/liveStreams')) {
+            return new Response(
+              JSON.stringify({
+                items: [{ id: 'stream-1', cdn: { ingestionInfo: { streamName: 'yt-key-1' } } }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts/bind')) {
+            return new Response(JSON.stringify({ id: 'bc-1', contentDetails: { boundStreamId: 'stream-1' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts/transition')) {
+            return new Response(JSON.stringify({ id: 'bc-1', status: { lifeCycleStatus: 'live' } }), {
+              status: 200,
+            });
+          }
+          if (url.includes('/liveBroadcasts') && init?.method === 'POST') {
+            const body = JSON.parse(String(init.body));
+            return new Response(
+              JSON.stringify({
+                id: 'bc-1',
+                snippet: body.snippet,
+                status: { lifeCycleStatus: 'created', privacyStatus: 'unlisted' },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts') && init?.method === 'PUT') {
+            const body = JSON.parse(String(init.body));
+            updatedTitles.push(body.snippet.title);
+            return new Response(
+              JSON.stringify({
+                id: 'bc-1',
+                snippet: body.snippet,
+                status: { lifeCycleStatus: 'live', privacyStatus: 'unlisted' },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/liveBroadcasts')) {
+            return new Response(JSON.stringify({ items: [] }), { status: 200 });
+          }
+          return new Response('{}', { status: 200 });
+        }),
+      );
+
+      const service = new YouTubeAuthService({
+        config: {
+          clientId: 'cid',
+          clientSecret: 'csec',
+          redirectUri: 'http://localhost:3000/api/youtube/oauth/callback',
+        },
+        store,
+        broadcasts: broadcastsStore,
+        logger,
+        automation: () => settings,
+        now: () => clockMs,
+      });
+
+      const alice = StreamerSchema.parse({ id: 'alice', name: 'Alice', tiktok: 'alice' });
+      const bob = StreamerSchema.parse({ id: 'bob', name: 'Bob', tiktok: 'bob' });
+      const carol = StreamerSchema.parse({ id: 'carol', name: 'Carol', tiktok: 'carol' });
+
+      await service.onStreamStarted('yt-key-1', { streamer: alice, tiktokTitle: 'Show A' });
+
+      // Same streamer + same title -> diff guard saves 50 credits
+      clockMs += 1000;
+      await service.onStreamerChanged('yt-key-1', { streamer: alice, tiktokTitle: 'Show A' });
+      expect(updatedTitles).toEqual([]);
+
+      // Switch to Bob -> 1 update (50 auto credits)
+      clockMs += 1000;
+      await service.onStreamerChanged('yt-key-1', { streamer: bob, tiktokTitle: 'Show B' });
+      expect(updatedTitles).toEqual(['Bob · Show B · LIVE']);
+      expect(service.quotaStatus().auto_update_used_today).toBe(50);
+
+      // Immediate switch to Carol inside 120s cooldown -> skipped
+      clockMs += 10_000;
+      await service.onStreamerChanged('yt-key-1', { streamer: carol, tiktokTitle: 'Show C' });
+      expect(updatedTitles).toEqual(['Bob · Show B · LIVE']);
+
+      // Past cooldown, but daily credit limit (50) reached -> still skipped
+      clockMs += 200_000;
+      await service.onStreamerChanged('yt-key-1', { streamer: carol, tiktokTitle: 'Show C' });
+      expect(updatedTitles).toEqual(['Bob · Show B · LIVE']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

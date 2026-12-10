@@ -267,6 +267,7 @@ export function buildSectionPayload(
           ...(current.online.preferred_auto_mode
             ? { preferred_auto_mode: current.online.preferred_auto_mode }
             : {}),
+          preempt_higher_priority: current.online.preempt_higher_priority ?? true,
           ...(secrets.onlineApiKey.trim() ? { api_key: secrets.onlineApiKey.trim() } : {}),
         },
       };

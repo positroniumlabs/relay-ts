@@ -151,6 +151,7 @@ async function main(): Promise<void> {
     tiktokAccounts,
     youtube: {
       streamStarted: (key, context) => youtubeAuth.onStreamStarted(key, context),
+      streamContextChanged: (key, context) => youtubeAuth.onStreamerChanged(key, context),
       streamStopped: (key) => youtubeAuth.onStreamStopped(key),
     },
   });

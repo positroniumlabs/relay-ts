@@ -34,6 +34,8 @@ export interface StartStreamerOptions {
   intro?: boolean;
   forceReencode?: boolean;
   preservePreferredReturn?: boolean;
+  /** True when initiated automatically by PreferredSwitchCoordinator (idle_only/takeover). */
+  autoPreferredSwitch?: boolean;
 }
 
 export interface StreamerLauncherDeps {
@@ -81,6 +83,10 @@ export interface StreamerLauncherDeps {
   setLastError: (err: string | null) => void;
   setForceReencodeNext: (val: boolean) => void;
   setStartingStreamerId: (id: string | null) => void;
+  onStreamContextChanged?: (
+    key: string,
+    context: { streamer: StreamerConfig; tiktokTitle?: string },
+  ) => void;
 }
 
 export class StreamerLauncher {
@@ -185,6 +191,7 @@ export class StreamerLauncher {
     this.deps.applyConfiguredDelay();
 
     this.deps.setActiveStreamer(streamer);
+    this.deps.autoSwitch.markAutoActivePreferred(options.autoPreferredSwitch ? streamer.id : null);
     this.deps.setStartingStreamerId(null);
     this.deps.media.stop();
     this.deps.queue.clearPlayback();
@@ -195,6 +202,9 @@ export class StreamerLauncher {
     this.deps.sinkController.signature = signature;
     this.deps.setStartedAt(new Date());
     this.deps.setActiveTitle(stream.title);
+    if (reusable && activeStreamer && activeStreamer.id !== streamer.id) {
+      this.deps.onStreamContextChanged?.(key, { streamer, tiktokTitle: stream.title });
+    }
     this.deps.pauseController.pauseReason = null;
     this.deps.pauseController.manualScreen = null;
     this.deps.pauseController.clearPauseLimit();
