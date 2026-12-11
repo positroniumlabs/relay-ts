@@ -1,7 +1,8 @@
 # Issue-Entwürfe
 
-Hier liegen die Issue-Texte für die [Roadmap](../ROADMAP.md). Die Dateien sind
-GitHub-Issue-Bodies und können direkt in ein Issue kopiert werden.
+Hier liegen die offenen Issue-Texte für die [Roadmap](../ROADMAP.md). Die Dateien sind
+GitHub-Issue-Bodies und können direkt in ein Issue kopiert werden. Abgeschlossene
+Issue-Entwürfe sind unter [../archive/issues/](../archive/issues) archiviert.
 
 ## Import per GitHub CLI
 

@@ -1,65 +1,6 @@
-{"title":"Security: CSRF, Token-URLs und Proxy-IPs härten","file":"01-security-hardening.md","labels":["security","P0","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Auth: serverseitige, widerrufbare Sessions","file":"02-auth-sessions.md","labels":["security","P0","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Reliability: Supervisor aufteilen und Zustandsmaschine explizit machen","file":"03-supervisor-split.md","labels":["reliability","P1","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Tests: Integrationstests für Pause und Reconnect mit Fake-ffmpeg","file":"04-integration-pause-tests.md","labels":["reliability","testing","P1","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Pause: Asset-Upload, Validierung und Vorschau","file":"05-pause-asset-upload.md","labels":["pause","enhancement","P2","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Overlay-Studio: Drag/Resize, Live-Nachrichten und Presets","file":"06-overlay-studio-drag-live.md","labels":["overlay","enhancement","P2","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Ops: Metriken, Health-Details, Backup und Logrotation","file":"07-observability-backup.md","labels":["ops","observability","P2","v0.3.0"],"milestone":"v0.3.0"}
-{"title":"Earnings: Verlauf, Charts und Zeitraum-Schnellwahl","file":"08-earnings-history.md","labels":["earnings","enhancement","P3","v0.4.0"],"milestone":"v0.4.0"}
-{"title":"Telegram: Steuerung, Benachrichtigungen und Session-Liste","file":"09-telegram-control.md","labels":["telegram","enhancement","P3","v0.4.0"],"milestone":"v0.4.0"}
-{"title":"Mobile: Accessibility und E2E-Tests","file":"10-mobile-accessibility.md","labels":["mobile","accessibility","testing","P3","v0.4.0"],"milestone":"v0.4.0"}
-{"title":"Tech Debt: Per-Streamer-Overlays entfernen und Migration abschließen","file":"11-remove-per-streamer-overlays.md","labels":["tech-debt","P4","v0.5.0"],"milestone":"v0.5.0"}
-{"title":"API: OpenAPI generieren und typisierten Client ableiten","file":"12-openapi-typed-client.md","labels":["tech-debt","api","P4","v0.5.0"],"milestone":"v0.5.0"}
-{"title":"YouTube: Live-Chat per Data API im Dashboard anzeigen","file":"13-youtube-live-chat.md","labels":["youtube","enhancement","P3"]}
-{"title":"Overlay: benannte Szenen und Layout-Profile mit Schnellwechsel","file":"14-overlay-scenes.md","labels":["overlay","enhancement","P2"]}
-{"title":"Automatik: Zeitplan-Scheduler für Streamer, Playlists und Screens","file":"15-stream-scheduler.md","labels":["enhancement","reliability","P2"]}
-{"title":"Audio: Lautheits-Normalisierung (LUFS) und Stille-/Pegel-Erkennung","file":"16-audio-normalization.md","labels":["enhancement","reliability","P2"]}
-{"title":"Ops: Prometheus-Metriken und Alerting-Webhooks (Discord/HTTP)","file":"17-prometheus-webhooks.md","labels":["ops","observability","P2"]}
-{"title":"Aufnahmen: Highlight-Marker, Remux zu MP4 und Übernahme in Medien","file":"18-recording-clips-media.md","labels":["enhancement","P3"]}
-{"title":"System: Backup-Export und -Wiederherstellung im Dashboard","file":"19-dashboard-backup-restore.md","labels":["ops","security","P3"]}
-{"title":"Tech Debt: Supervisor-Rest und große Vue-Views modularisieren","file":"20-supervisor-ui-refactor.md","labels":["tech-debt","reliability","P4"]}
-{"title":"Relay: Puffer-Abbau durch 1.01x-Catch-Up-Pacing erzwingen","file":"21-relay-catchup-pacing.md","labels":["reliability","P1"]}
-{"title":"Sink: Signal zum YouTube-RTMP-Endpoint stabilisieren","file":"22-youtube-rtmp-stability.md","labels":["reliability","youtube","P1"]}
-{"title":"Stream absichern: Endlosbild senden bei Verbindungsverlust (Disconnect Protection)","file":"23-disconnect-protection.md","labels":["reliability","P1","observability","media","recording","performance"]}
-{"title":"YouTube: Thumbnails über Cockpit einfügen","file":"24-youtube-cockpit-thumbnails.md","labels":["youtube","enhancement","accessibility","mobile","P2"]}
-{"title":"System: Hardwarespezifikationen prüfen und Optimierungsempfehlungen ausgeben","file":"25-system-specs-recommendations.md","labels":["ops","observability","diagnostics","P3"]}
-{"title":"Stream: Automatisches Auffinden und Hinzufügen neuer Streamer (Discovery)","file":"26-stream-discovery.md","labels":["enhancement","playlists","queue","streaming","api","accessibility","P2"]}
-{"title":"Bug: YouTube-Audio-Encoding für iOS-Clients analysieren und stabilisieren","file":"27-youtube-ios-audio-encoding.md","labels":["bug","reliability","youtube","P1"]}
-{"title":"Overlay: Optionaler Säulen-Monitor (Top-Banner für Stats/Ziel + Chat-Monitor links)","file":"28-top-banner-overlay.md","labels":["overlay","enhancement","P2","chat","earnings"]}
-{"title":"Overlay: Starship-Cockpit Canvas (CPU-schonendes Sci-Fi HUD für Stream & Regie)","file":"29-cockpit-canvas-starship.md","labels":["overlay","enhancement","performance","P2","chat","earnings"]}
-{"title":"UI: Desktop-Navigation als vertikale Pille an der Seite statt am Boden","file":"30-desktop-side-nav-pill.md","labels":["enhancement","accessibility","mobile","P3"]}
-{"title":"Telegram: Bot-Modernisierung und vollständige Ausschöpfung der Telegram Bot API","file":"31-telegram-bot-modernization.md","labels":["telegram","enhancement","P2","api","ops"]}
-{"title":"Discovery: Trending-Feed reparieren und Freitext-/Keyword-Suche ermöglichen","file":"32-discovery-trending-and-keyword-search.md","labels":["bug","enhancement","P1","stream","discovery"]}
-{"title":"Discovery: TikTok Live-Zapper (Feed-Player mit Pfeil-Navigation & HTTP-FLV-Preview)","file":"33-discovery-live-zapper.md","labels":["enhancement","P2","stream","discovery"]}
-{"title":"Agenten-Steuerung: Intern (Regie-Agent) und extern per MCP (Model Context Protocol)","file":"34-agent-control-mcp.md","labels":["enhancement","api","P2","ops"]}
-{"title":"Streamer: Gruppenverwaltung und automatische Discovery-Gruppe","file":"35-streamer-groups.md","labels":["enhancement","playlists","streaming","P2"]}
-{"title":"Live-Room Webcast (Chat & Einnahmen), Säulenmonitor-Polish, Discovery Following-Tab & TikTok Account-Switcher","file":"36-webcast-direct-pillar-following-accounts.md","labels":["enhancement","chat","earnings","overlay","P2"]}
-{"title":"Automatisierungsbaukasten-System mit visueller UI (Trigger, Conditions & Actions)","file":"37-automations-builder-ui.md","labels":["enhancement","automation","ui","api","P2"]}
-{"title":"RTMP-Ingest: Externen RTMP-Endpoint für Gaming-Streams einbauen (mit konfigurierbarem Stream-Key)","file":"38-external-rtmp-ingest-endpoint.md","labels":["enhancement","streaming","source","P2"]}
-{"title":"API-Zugang konfigurieren und Keys erzeugen und managen","file":"39-api-access-and-key-management.md","labels":["enhancement","security","api","P2"]}
-{"title":"API-Key-Scopes für GET-Routen durchsetzen (read:*-Scopes werden nicht geprüft)","file":"40-api-key-scope-enforcement-for-get-routes.md","labels":["security","api","P1"]}
-{"title":"API-Key-Store asynchron und gedrosselt persistieren (kein Sync-Write pro Request)","file":"41-api-key-store-async-throttled-persist.md","labels":["api","tech-debt","P2"]}
-{"title":"x-forwarded-proto nur bei vertrauenswürdigem Proxy für Secure-Cookie beachten","file":"42-secure-cookie-x-forwarded-proto-trust.md","labels":["security","P3"]}
-{"title":"RTMP-Ingest-Stream-Key im Status-Snapshot schwärzen","file":"43-redact-rtmp-ingest-stream-key-in-status.md","labels":["security","api","P3"]}
-{"title":"Versionsangabe in AGENTS.md aktualisieren","file":"44-agents-md-version-drift.md","labels":["tech-debt","P4"]}
-{"title":"Dashboard-Redesign: Anwenderfreundlichkeit, Geschwindigkeit und App-Gefühl","file":"45-dashboard-redesign.md","labels":["ui","ux","frontend","P2"]}
-{"title":"Discovery: Handlichkeit und Einbau ins Cockpit","file":"46-discovery-cockpit.md","labels":["ui","ux","frontend","P2"]}
-{"title":"Queue als zentrale Abspielsteuerung der App","file":"47-queue-central-playback.md","labels":["queue","streaming","ui","ux","api","P2"]}
-{"title":"TikTok-Session pro Streamer festlegen","file":"48-tiktok-session-per-streamer.md","labels":["streaming","api","security","ui","P2"]}
-{"title":"Musik-Soundboard parallel zum Stream","file":"49-music-soundboard.md","labels":["streaming","api","ui","media","P2"]}
-{"title":"UI: Lokale Klassen-Duplikate zugunsten globaler Klassen auflösen","file":"50-ui-remove-local-class-duplicates.md","labels":["tech-debt","ui","frontend","P3"]}
-{"title":"UI: Design-QA-Pass nach Workbench-Token-Migration (Dark & Light)","file":"51-ui-workbench-design-qa-pass.md","labels":["ui","ux","frontend","P2"]}
 {"title":"UI: Automations-Node-Farben semantisch schärfen","file":"52-ui-automations-node-color-semantics.md","labels":["ui","frontend","automations","P3"]}
 {"title":"Docs: ROADMAP.md neu aufsetzen (0.37–0.44 nachtragen)","file":"53-roadmap-rewrite.md","labels":["tech-debt","docs","P4"]}
-{"title":"Architektur: Taktgebundener OBS-Compositor statt MPEG-TS-Sink-Reuse","file":"54-obs-compositor-sink-bridge.md","labels":["architecture","streaming","stability","P1"]}
-{"title":"Overlays: Komplett-Rewrite der Overlay-Engine ohne Sink-Neustart + dynamische GIFs & Bilder","file":"55-dynamic-overlay-media-gifs.md","labels":["architecture","overlays","streaming","ui","api","P1"]}
 {"title":"Docs: Dokumentation in Wiki spiegeln und langfristig ablösen","file":"56-docs-wiki-mirror-and-migration.md","labels":["docs","tech-debt","P3"]}
-{"title":"Overlays: Overlay-Studio Pro & Skia Multi-Layer-Engine (Widgets, Goal-Bars, Templates, Animationen)","file":"57-obs-html-overlays-or-studio-pro.md","labels":["architecture","overlays","performance","ui","api","P2"]}
-{"title":"Earnings & Overlays: TokTracker Gift Counter einbauen und Gift-Alerts im Overlay senden","file":"58-toktracker-gift-counter-and-alerts.md","labels":["earnings","overlays","ui","api","P2"]}
-{"title":"Overlays: Mehr Variablen & Goal-Quellen in Ebenen Pro exponieren","file":"59-ebenen-pro-variablen-ausbauen.md","labels":["overlays","ui","api","P2"]}
-{"title":"Overlays: Overlay-Studio stückweise komplett auf das Ebenen-Pro-Modell übertragen","file":"60-overlay-studio-migration-to-ebenen-pro.md","labels":["architecture","overlays","ui","api","P2"]}
-{"title":"UI: Cockpit-UX, visuelle Hierarchie, Farbsemantik & Bediensicherheit schärfen","file":"62-ui-cockpit-ux-overhaul.md","labels":["ui","ux","frontend","P2"]}
-{"title":"YouTube & Monitor: Echte Programmvorschau im Dashboard mit minimalem Overhead","file":"63-youtube-program-preview.md","labels":["youtube","streaming","ui","performance","api","P2"]}
 {"title":"feat: Mehrere TikTok-Lives gleichzeitig abspielen (Splitscreen / PiP / Multi-Slot)","file":"64-multi-tiktok-live-splitscreen.md","labels":["streaming","architecture","ui","api","overlays","P2"]}
 {"title":"Docs: README auf aktuellen Stand von Dokumentation, Funktionen und Screenshots bringen","file":"65-docs-readme-and-screenshots-update.md","labels":["docs","ui","P3"]}
 {"title":"feat: TV-Programm-Planer mit Timeline-GUI, IF-Conditions & Video-/Musik-Pausenüberbrückern","file":"66-tv-program-planner-and-fillers.md","labels":["automations","streaming","architecture","api","ui","media","playlists","P2"]}
