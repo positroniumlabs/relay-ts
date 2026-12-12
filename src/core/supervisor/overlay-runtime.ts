@@ -642,10 +642,12 @@ export class OverlayRuntime {
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),
             autoLiveMode: resolveAutoLiveMode(settings),
+            assistActive: resolveAutoLiveMode(settings) === 'assist',
           }
         : (this.getTelemetry?.() ?? {
             autoLiveEnabled: isAutoLiveEnabled(settings),
             autoLiveMode: resolveAutoLiveMode(settings),
+            assistActive: resolveAutoLiveMode(settings) === 'assist',
           }),
       maxDimension,
       videoAspect,

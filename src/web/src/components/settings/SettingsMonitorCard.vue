@@ -8,8 +8,10 @@ interface OnlineModel {
   provider: 'external' | 'tiktok';
   account_id: string;
   auto_switch_preferred: boolean;
-  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover' | 'assist';
   preempt_higher_priority?: boolean;
+  assist_fallback_mode?: 'off' | 'idle_only' | 'takeover';
+  assist_fallback_offline_minutes?: number;
   source_url: string;
   interval: number;
   api_key_set: boolean;

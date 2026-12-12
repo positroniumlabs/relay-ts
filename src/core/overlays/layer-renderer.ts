@@ -611,7 +611,7 @@ export class MultiLayerRenderer {
         return true;
       }
       if (
-        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
+        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {

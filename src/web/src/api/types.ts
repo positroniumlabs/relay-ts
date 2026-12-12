@@ -843,6 +843,19 @@ export interface PauseAsset {
   warning: string | null;
 }
 
+export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover' | 'assist';
+export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover';
+export type YouTubeAutoStartMode = 'off' | 'always' | 'window_only';
+export type YouTubeAutoStopMode = 'off' | 'always' | 'idle_only';
+
+export interface AutoStartTimeWindow {
+  enabled: boolean;
+  days: number[];
+  start_time: string;
+  end_time: string;
+  timezone: string;
+}
+
 export interface OnlineSettings {
   enabled: boolean;
   provider: 'external' | 'tiktok';
@@ -851,8 +864,10 @@ export interface OnlineSettings {
   api_key_set: boolean;
   interval: number;
   auto_switch_preferred: boolean;
-  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+  preferred_auto_mode?: PreferredAutoMode;
   preempt_higher_priority?: boolean;
+  assist_fallback_mode?: AssistFallbackMode;
+  assist_fallback_offline_minutes?: number;
 }
 
 export interface SourceSettings {
@@ -1070,8 +1085,15 @@ export interface YouTubeSettings {
   rtmp_url: string;
   auto_transition?: boolean;
   auto_mode?: 'off' | 'relay_only' | 'all';
-  auto_start?: boolean;
-  auto_stop?: boolean;
+  auto_start?: boolean | YouTubeAutoStartMode;
+  auto_stop?: boolean | YouTubeAutoStopMode;
+  auto_start_window_minutes?: number;
+  auto_start_delay_seconds?: number;
+  auto_stop_delay_seconds?: number;
+  auto_stop_idle_minutes?: number;
+  auto_transition_retries?: number;
+  auto_transition_backoff_seconds?: number;
+  auto_start_time_window?: AutoStartTimeWindow;
   auto_create_broadcast?: boolean;
   auto_update_metadata?: boolean;
   metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -1113,6 +1135,15 @@ export interface YouTubeAutomationStatus {
   auto_transition: boolean;
   auto_start: boolean;
   auto_stop: boolean;
+  auto_start_mode: YouTubeAutoStartMode;
+  auto_stop_mode: YouTubeAutoStopMode;
+  auto_start_window_minutes: number;
+  auto_start_delay_seconds: number;
+  auto_stop_delay_seconds: number;
+  auto_stop_idle_minutes: number;
+  auto_transition_retries: number;
+  auto_transition_backoff_seconds: number;
+  auto_start_time_window: AutoStartTimeWindow;
   auto_create_broadcast: boolean;
   auto_update_metadata: boolean;
   metadata_update_mode: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -1125,6 +1156,72 @@ export interface YouTubeAutomationStatus {
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
   quota?: YouTubeQuotaStatus;
+}
+
+export type YouTubeAutomationEventKind =
+  | 'broadcast_created'
+  | 'transition_live'
+  | 'transition_complete'
+  | 'transition_failed'
+  | 'metadata_updated'
+  | 'thumbnail_updated'
+  | 'auto_stop_scheduled'
+  | 'auto_stop_cancelled'
+  | 'assist_hint'
+  | 'preferred_switch'
+  | 'preferred_delay'
+  | 'window_blocked';
+
+export interface YouTubeAutomationHistoryEntry {
+  id: string;
+  timestamp: string;
+  kind: YouTubeAutomationEventKind;
+  broadcast_id: string | null;
+  broadcast_title: string | null;
+  streamer_id: string | null;
+  reason: string;
+  message: string;
+  delay_seconds: number;
+  attempts: number;
+  status: 'ok' | 'pending' | 'warning' | 'error';
+}
+
+export interface YouTubeAssistHint {
+  broadcast_id: string;
+  broadcast_title: string;
+  status: string;
+  message: string;
+  suggested_action: 'go_live';
+  detected_at: string;
+}
+
+export interface YouTubePendingStartDelayView {
+  streamer_id: string;
+  streamer_name: string;
+  ready_at: string;
+  remaining_seconds: number;
+}
+
+export interface YouTubePendingStopTimerView {
+  stream_key_masked: string;
+  broadcast_id: string | null;
+  execute_at: string;
+  remaining_seconds: number;
+  mode: 'delay' | 'idle_only';
+}
+
+export interface YouTubeAutomationRuntimeState {
+  auto_live_mode: PreferredAutoMode;
+  effective_mode: PreferredAutoMode;
+  assist_active: boolean;
+  assist_streamer_id: string | null;
+  assist_fallback_active: boolean;
+  within_start_window: boolean;
+  pending_start_delays: YouTubePendingStartDelayView[];
+  pending_stop_timers: YouTubePendingStopTimerView[];
+  assist_hint: YouTubeAssistHint | null;
+  last_transition: YouTubeAutomationHistoryEntry | null;
+  history: YouTubeAutomationHistoryEntry[];
 }
 
 export interface BroadcastMetadataPreview {
@@ -1262,8 +1359,10 @@ export interface SettingsUpdate {
     source_url: string;
     interval: number;
     auto_switch_preferred?: boolean;
-    preferred_auto_mode?: 'off' | 'idle_only' | 'takeover';
+    preferred_auto_mode?: PreferredAutoMode;
     preempt_higher_priority?: boolean;
+    assist_fallback_mode?: AssistFallbackMode;
+    assist_fallback_offline_minutes?: number;
     api_key?: string;
   };
   chat: {

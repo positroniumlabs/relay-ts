@@ -1,6 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { AppError, NotFoundError, ValidationError, toErrorMessage } from '../../utils/errors.js';
-import { BroadcastTemplateSchema, type StreamerConfig } from '../config/schema.js';
+import {
+  BroadcastTemplateSchema,
+  resolveYouTubeAutoStartMode,
+  resolveYouTubeAutoStopMode,
+  type AutoStartTimeWindow,
+  type PreferredAutoMode,
+  type StreamerConfig,
+  type YouTubeAutoStartMode,
+  type YouTubeAutoStopMode,
+} from '../config/schema.js';
 import type { YouTubeStreamStartContext } from '../supervisor/sink-controller.js';
 import { buildBroadcastMetadata } from './metadata-builder.js';
 import { renderYouTubeThumbnailSlatePng } from './thumbnail-slate.js';
@@ -8,6 +18,7 @@ import type { YouTubeAuthRecord, YouTubeAuthStore } from './auth-store.js';
 import type { YouTubeBroadcastStore } from './broadcast-store.js';
 import {
   automationPolicy,
+  isWithinAutoStartWindow,
   pickBroadcastToStart,
   pickBroadcastsToComplete,
   type AutomationPolicy,
@@ -74,6 +85,15 @@ export interface YouTubeAutomationStatus {
   auto_transition: boolean;
   auto_start: boolean;
   auto_stop: boolean;
+  auto_start_mode: YouTubeAutoStartMode;
+  auto_stop_mode: YouTubeAutoStopMode;
+  auto_start_window_minutes: number;
+  auto_start_delay_seconds: number;
+  auto_stop_delay_seconds: number;
+  auto_stop_idle_minutes: number;
+  auto_transition_retries: number;
+  auto_transition_backoff_seconds: number;
+  auto_start_time_window: AutoStartTimeWindow;
   auto_create_broadcast: boolean;
   auto_update_metadata: boolean;
   metadata_update_mode: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -86,6 +106,80 @@ export interface YouTubeAutomationStatus {
   default_privacy: 'public' | 'unlisted' | 'private';
   default_dvr: boolean;
   quota: YouTubeQuotaStatus;
+}
+
+export type YouTubeAutomationEventKind =
+  | 'broadcast_created'
+  | 'transition_live'
+  | 'transition_complete'
+  | 'transition_failed'
+  | 'metadata_updated'
+  | 'thumbnail_updated'
+  | 'auto_stop_scheduled'
+  | 'auto_stop_cancelled'
+  | 'assist_hint'
+  | 'preferred_switch'
+  | 'preferred_delay'
+  | 'window_blocked';
+
+export interface YouTubeAutomationHistoryEntry {
+  id: string;
+  timestamp: string;
+  kind: YouTubeAutomationEventKind;
+  broadcast_id: string | null;
+  broadcast_title: string | null;
+  streamer_id: string | null;
+  reason: string;
+  message: string;
+  delay_seconds: number;
+  attempts: number;
+  status: 'ok' | 'pending' | 'warning' | 'error';
+}
+
+export interface YouTubeAssistHint {
+  broadcast_id: string;
+  broadcast_title: string;
+  status: string;
+  message: string;
+  suggested_action: 'go_live';
+  detected_at: string;
+}
+
+export interface YouTubePendingStartDelayView {
+  streamer_id: string;
+  streamer_name: string;
+  ready_at: string;
+  remaining_seconds: number;
+}
+
+export interface YouTubePendingStopTimerView {
+  stream_key_masked: string;
+  broadcast_id: string | null;
+  execute_at: string;
+  remaining_seconds: number;
+  mode: 'delay' | 'idle_only';
+}
+
+export interface AutoLiveRuntimeContext {
+  autoLiveMode: PreferredAutoMode;
+  assistActive: boolean;
+  assistStreamerId: string | null;
+  assistFallbackActive: boolean;
+  pendingStartDelays: YouTubePendingStartDelayView[];
+}
+
+export interface YouTubeAutomationRuntimeState {
+  auto_live_mode: PreferredAutoMode;
+  effective_mode: PreferredAutoMode;
+  assist_active: boolean;
+  assist_streamer_id: string | null;
+  assist_fallback_active: boolean;
+  within_start_window: boolean;
+  pending_start_delays: YouTubePendingStartDelayView[];
+  pending_stop_timers: YouTubePendingStopTimerView[];
+  assist_hint: YouTubeAssistHint | null;
+  last_transition: YouTubeAutomationHistoryEntry | null;
+  history: YouTubeAutomationHistoryEntry[];
 }
 
 export type CallbackResult =
@@ -177,8 +271,19 @@ export interface YouTubeAuthServiceOptions {
   store: YouTubeAuthStore;
   logger: Logger;
   now?: () => number;
+  /** Optional sleep override for deterministic retry tests. */
+  sleep?: (ms: number) => Promise<void>;
   /** Global automation defaults; per-broadcast overrides can be layered later. */
   automation?: () => AutomationSettings;
+  /** Returns true when RELAY should assist a self-managed stream instead of controlling start/stop. */
+  isAssistMode?: () => boolean;
+  /** Supplies live AutoLive/Preferred-Switch context for runtime observability. */
+  autoLiveContext?: () => AutoLiveRuntimeContext;
+  /** Emitted whenever a notable automation transition or Assist hint occurs. */
+  onAutomationEvent?: (
+    event: YouTubeAutomationHistoryEntry,
+    state: YouTubeAutomationRuntimeState,
+  ) => void;
   /** Registry of broadcasts created through RELAY. */
   broadcasts?: YouTubeBroadcastStore;
   /** Invoked when a revoked refresh token clears the stored auth. */
@@ -214,14 +319,30 @@ export class YouTubeAuthService {
       lastThumbnailUpdateAt: number;
     }
   >();
+  private readonly pendingStopTimers = new Map<
+    string,
+    {
+      timer: NodeJS.Timeout;
+      executeAt: number;
+      broadcastId: string | null;
+      mode: 'delay' | 'idle_only';
+    }
+  >();
+  private readonly automationHistory: YouTubeAutomationHistoryEntry[] = [];
+  private assistHint: YouTubeAssistHint | null = null;
+  private assistHintStreamKey: string | null = null;
+  private lastWindowBlockedAt = 0;
   private quotaDatePt = '';
   private quotaUsedToday = 0;
   private autoUpdateCreditsUsedToday = 0;
   private quotaExhausted = false;
   private readonly now: () => number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
 
   constructor(private readonly options: YouTubeAuthServiceOptions) {
     this.now = options.now ?? Date.now;
+    this.sleepFn =
+      options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.quotaDatePt = ptDateKey(this.now());
   }
 
@@ -290,6 +411,7 @@ export class YouTubeAuthService {
         default_privacy: 'unlisted',
         default_dvr: true,
       },
+      this.now(),
     );
   }
 
@@ -325,11 +447,28 @@ export class YouTubeAuthService {
       default_dvr: true,
     };
     const metaMode = this.effectiveMetadataMode(settings);
+    const autoStartMode = resolveYouTubeAutoStartMode(settings.auto_start);
+    const autoStopMode = resolveYouTubeAutoStopMode(settings.auto_stop);
     return {
       mode: settings.auto_transition ? (settings.auto_mode ?? 'relay_only') : 'off',
       auto_transition: settings.auto_transition,
-      auto_start: settings.auto_start,
-      auto_stop: settings.auto_stop,
+      auto_start: autoStartMode !== 'off',
+      auto_stop: autoStopMode !== 'off',
+      auto_start_mode: autoStartMode,
+      auto_stop_mode: autoStopMode,
+      auto_start_window_minutes: settings.auto_start_window_minutes ?? 30,
+      auto_start_delay_seconds: settings.auto_start_delay_seconds ?? 0,
+      auto_stop_delay_seconds: settings.auto_stop_delay_seconds ?? 0,
+      auto_stop_idle_minutes: settings.auto_stop_idle_minutes ?? 15,
+      auto_transition_retries: settings.auto_transition_retries ?? 2,
+      auto_transition_backoff_seconds: settings.auto_transition_backoff_seconds ?? 3,
+      auto_start_time_window: settings.auto_start_time_window ?? {
+        enabled: false,
+        days: [0, 1, 2, 3, 4, 5, 6],
+        start_time: '18:00',
+        end_time: '23:00',
+        timezone: 'Europe/Berlin',
+      },
       auto_create_broadcast: Boolean(settings.auto_create_broadcast),
       auto_update_metadata: metaMode !== 'off',
       metadata_update_mode: metaMode,
@@ -343,6 +482,84 @@ export class YouTubeAuthService {
       default_dvr: settings.default_dvr ?? true,
       quota: this.quotaStatus(),
     };
+  }
+
+  automationState(): YouTubeAutomationRuntimeState {
+    const now = this.now();
+    const settings = this.options.automation?.();
+    const ctx = this.options.autoLiveContext?.();
+    const autoStartMode = resolveYouTubeAutoStartMode(settings?.auto_start);
+    const enforceWindow =
+      autoStartMode === 'window_only' ||
+      (autoStartMode === 'always' && Boolean(settings?.auto_start_time_window?.enabled));
+    const withinWindow = enforceWindow
+      ? isWithinAutoStartWindow(settings?.auto_start_time_window, now)
+      : true;
+    const pendingStopTimers: YouTubePendingStopTimerView[] = [];
+    for (const [key, entry] of this.pendingStopTimers) {
+      pendingStopTimers.push({
+        stream_key_masked: maskStreamKey(key),
+        broadcast_id: entry.broadcastId,
+        execute_at: new Date(entry.executeAt).toISOString(),
+        remaining_seconds: Math.max(0, Math.ceil((entry.executeAt - now) / 1000)),
+        mode: entry.mode,
+      });
+    }
+    const lastTransition =
+      this.automationHistory.find(
+        (item) =>
+          item.kind === 'transition_live' ||
+          item.kind === 'transition_complete' ||
+          item.kind === 'transition_failed' ||
+          item.kind === 'broadcast_created',
+      ) ?? null;
+    const configuredMode: PreferredAutoMode =
+      ctx?.autoLiveMode ?? (this.options.isAssistMode?.() ? 'assist' : 'off');
+    return {
+      auto_live_mode: configuredMode,
+      effective_mode: ctx?.assistFallbackActive ? 'takeover' : configuredMode,
+      assist_active: ctx?.assistActive ?? Boolean(this.options.isAssistMode?.()),
+      assist_streamer_id: ctx?.assistStreamerId ?? null,
+      assist_fallback_active: ctx?.assistFallbackActive ?? false,
+      within_start_window: withinWindow,
+      pending_start_delays: ctx?.pendingStartDelays ?? [],
+      pending_stop_timers: pendingStopTimers,
+      assist_hint: this.assistHint ? { ...this.assistHint } : null,
+      last_transition: lastTransition,
+      history: [...this.automationHistory],
+    };
+  }
+
+  recordAutomationEvent(input: {
+    kind: YouTubeAutomationEventKind;
+    broadcast_id?: string | null;
+    broadcast_title?: string | null;
+    streamer_id?: string | null;
+    reason: string;
+    message: string;
+    delay_seconds?: number;
+    attempts?: number;
+    status?: 'ok' | 'pending' | 'warning' | 'error';
+  }): YouTubeAutomationHistoryEntry {
+    const entry: YouTubeAutomationHistoryEntry = {
+      id: randomUUID(),
+      timestamp: new Date(this.now()).toISOString(),
+      kind: input.kind,
+      broadcast_id: input.broadcast_id ?? null,
+      broadcast_title: input.broadcast_title ?? null,
+      streamer_id: input.streamer_id ?? null,
+      reason: input.reason,
+      message: input.message,
+      delay_seconds: input.delay_seconds ?? 0,
+      attempts: input.attempts ?? 1,
+      status: input.status ?? 'ok',
+    };
+    this.automationHistory.unshift(entry);
+    if (this.automationHistory.length > 50) {
+      this.automationHistory.length = 50;
+    }
+    this.options.onAutomationEvent?.(entry, this.automationState());
+    return entry;
   }
 
   begin(redirectUriOverride?: string): { url: string } {
@@ -451,7 +668,15 @@ export class YouTubeAuthService {
     return { ok: true };
   }
 
+  dispose(): void {
+    for (const entry of this.pendingStopTimers.values()) {
+      clearTimeout(entry.timer);
+    }
+    this.pendingStopTimers.clear();
+  }
+
   async disconnect(): Promise<void> {
+    this.dispose();
     const record = this.options.store.read();
     if (record) {
       const revoked = await revokeToken(record.tokens.refresh_token || record.tokens.access_token);
@@ -465,6 +690,9 @@ export class YouTubeAuthService {
     this.recentBroadcasts.clear();
     this.recentTransitions.clear();
     this.liveChatIdCache.clear();
+    this.activeBroadcastByKey.clear();
+    this.assistHint = null;
+    this.assistHintStreamKey = null;
     this.options.logger.info('YouTube-Konto getrennt');
   }
 
@@ -779,6 +1007,25 @@ export class YouTubeAuthService {
     this.recentTransitions.set(id, { status, at: now });
     this.broadcastsCache = null;
     this.options.broadcasts?.updateStatus(id, status);
+    if (this.assistHint?.broadcast_id === id && (status === 'live' || status === 'complete')) {
+      this.assistHint = null;
+      this.assistHintStreamKey = null;
+    }
+    const title = this.recentBroadcasts.get(id)?.summary.title ?? null;
+    if (status === 'live' || status === 'complete') {
+      this.recordAutomationEvent({
+        kind: status === 'live' ? 'transition_live' : 'transition_complete',
+        broadcast_id: id,
+        broadcast_title: title,
+        reason: 'manual_transition',
+        message:
+          status === 'live'
+            ? `Broadcast „${title ?? id}“ manuell live geschaltet.`
+            : `Broadcast „${title ?? id}“ manuell beendet.`,
+        attempts: 1,
+        status: 'ok',
+      });
+    }
     this.options.logger.info({ broadcast: id, status }, 'YouTube-Broadcast-Status gesetzt');
     return { ok: true, status };
   }
@@ -875,6 +1122,7 @@ export class YouTubeAuthService {
     context?: YouTubeStreamStartContext,
   ): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
+    this.cancelPendingStop(streamKey, 'stream_restarted');
     const existingFlight = this.inFlightStarts.get(streamKey);
     if (existingFlight) return existingFlight;
 
@@ -885,18 +1133,52 @@ export class YouTubeAuthService {
     return task;
   }
 
+  private cancelPendingStop(streamKey: string, reason: string): void {
+    const pending = this.pendingStopTimers.get(streamKey);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingStopTimers.delete(streamKey);
+    this.recordAutomationEvent({
+      kind: 'auto_stop_cancelled',
+      broadcast_id: pending.broadcastId,
+      reason,
+      message: 'Geplanter Auto-Stop abgebrochen – Stream wieder aktiv.',
+      status: 'ok',
+    });
+  }
+
   private async runOnStreamStarted(
     streamKey: string,
     context?: YouTubeStreamStartContext,
   ): Promise<void> {
     const settings = this.options.automation?.();
     const policy = this.policy();
-    const autoCreate = Boolean(settings?.auto_create_broadcast);
-    if (!policy.autoTransition || (!policy.autoStart && !autoCreate)) return;
+    const assistMode = Boolean(this.options.isAssistMode?.());
+    const autoCreate = !assistMode && Boolean(settings?.auto_create_broadcast);
+    if (!policy.autoTransition) return;
+
+    if (!assistMode && policy.autoStartMode === 'window_only' && !policy.withinWindow) {
+      const now = this.now();
+      if (now - this.lastWindowBlockedAt >= 60_000) {
+        this.lastWindowBlockedAt = now;
+        this.recordAutomationEvent({
+          kind: 'window_blocked',
+          streamer_id: context?.streamer?.id ?? null,
+          reason: 'outside_time_window',
+          message: 'YouTube Auto-Start übersprungen (außerhalb des konfigurierten Zeitfensters).',
+          status: 'warning',
+        });
+      }
+      return;
+    }
+
+    if (!assistMode && !policy.autoStart && !autoCreate) return;
 
     const managedIds =
-      policy.mode === 'relay_only' ? (this.options.broadcasts?.ids() ?? new Set<string>()) : undefined;
-    if (policy.mode === 'relay_only' && !autoCreate && (!managedIds || managedIds.size === 0)) {
+      !assistMode && policy.mode === 'relay_only'
+        ? (this.options.broadcasts?.ids() ?? new Set<string>())
+        : undefined;
+    if (!assistMode && policy.mode === 'relay_only' && !autoCreate && (!managedIds || managedIds.size === 0)) {
       return;
     }
 
@@ -912,6 +1194,81 @@ export class YouTubeAuthService {
           item.contentDetails?.boundStreamId === stream.id &&
           ['live', 'testing'].includes(item.status?.lifeCycleStatus ?? ''),
       );
+      if (assistMode) {
+        const target =
+          active ??
+          broadcasts.find(
+            (item) =>
+              item.contentDetails?.boundStreamId === stream.id &&
+              ['ready', 'created'].includes(item.status?.lifeCycleStatus ?? ''),
+          );
+        if (!target) return;
+        const targetStatus = target.status?.lifeCycleStatus ?? 'created';
+        const session = this.rememberActiveSession(
+          streamKey,
+          stream.id,
+          target,
+          managedIds?.has(target.id) ?? true,
+        );
+        const metaMode = this.effectiveMetadataMode(settings);
+        const preserveLive = settings?.metadata_preserve_live_on_reconnect ?? true;
+        if (context?.streamer && metaMode !== 'off') {
+          const prevStreamerId = session.lastStreamerId;
+          if (!prevStreamerId) {
+            session.lastStreamerId = context.streamer.id;
+            this.options.broadcasts?.updateMetadataTracking(target.id, {
+              streamer_id: context.streamer.id,
+              actual_start: target.snippet?.actualStartTime ?? undefined,
+            });
+          }
+          const streamerChanged = prevStreamerId !== null && prevStreamerId !== context.streamer.id;
+          const isAlreadyLive = targetStatus === 'live';
+          const allowMeta =
+            metaMode === 'always_on_start'
+              ? !isAlreadyLive || !preserveLive || streamerChanged
+              : metaMode === 'on_streamer_change' && (streamerChanged || !isAlreadyLive);
+          const allowThumb = Boolean(
+            (settings?.auto_thumbnail ?? true) && settings?.auto_thumbnail_on_switch && allowMeta,
+          );
+          if (allowMeta || allowThumb) {
+            await this.syncBroadcastMetadataAndThumbnail(token, streamKey, context, {
+              updateMetadata: allowMeta,
+              uploadThumbnail: allowThumb,
+              bypassCooldown: false,
+            });
+          }
+        }
+        if (targetStatus === 'testing' || targetStatus === 'ready') {
+          const title = target.snippet?.title ?? 'Broadcast';
+          const message =
+            targetStatus === 'testing'
+              ? `Assist: Broadcast „${title}“ ist im Status „testing“ – bereit zum Live-Schalten.`
+              : `Assist: Broadcast „${title}“ ist bereit („ready“) – bei Bedarf jetzt live gehen.`;
+          this.assistHint = {
+            broadcast_id: target.id,
+            broadcast_title: title,
+            status: targetStatus,
+            message,
+            suggested_action: 'go_live',
+            detected_at: new Date(this.now()).toISOString(),
+          };
+          this.assistHintStreamKey = streamKey;
+          this.recordAutomationEvent({
+            kind: 'assist_hint',
+            broadcast_id: target.id,
+            broadcast_title: title,
+            streamer_id: context?.streamer?.id ?? null,
+            reason: `assist_${targetStatus}`,
+            message,
+            status: 'warning',
+          });
+        } else if (targetStatus === 'live' && this.assistHint?.broadcast_id === target.id) {
+          this.assistHint = null;
+          this.assistHintStreamKey = null;
+        }
+        return;
+      }
+
       if (active) {
         const session = this.rememberActiveSession(
           streamKey,
@@ -966,6 +1323,7 @@ export class YouTubeAuthService {
       let candidate = pickBroadcastToStart(broadcasts, stream.id, policy, undefined, {
         managedIds,
         now: this.now(),
+        windowMs: policy.startWindowMs,
       });
       let autoCreated = false;
       let createdMeta: { title: string; description: string } | null = null;
@@ -1018,6 +1376,15 @@ export class YouTubeAuthService {
             boundStreamId: stream.id,
           },
         };
+        this.recordAutomationEvent({
+          kind: 'broadcast_created',
+          broadcast_id: created.id,
+          broadcast_title: created.title,
+          streamer_id: streamer.id,
+          reason: 'auto_create_on_start',
+          message: `AutoLive hat Broadcast „${created.title}“ erstellt.`,
+          status: 'ok',
+        });
         this.options.logger.info(
           { broadcast: created.id, title: created.title },
           'YouTube-Broadcast automatisch beim Streamstart erstellt',
@@ -1089,7 +1456,12 @@ export class YouTubeAuthService {
 
       if (!policy.autoStart) return;
 
-      await this.transitionToLiveWithRetry(token, candidate);
+      const { attempts } = await this.transitionWithRetry(
+        token,
+        candidate.id,
+        'live',
+        candidate.status?.lifeCycleStatus,
+      );
       this.recordQuota(50);
       const now = this.now();
       const session = this.activeBroadcastByKey.get(streamKey);
@@ -1102,6 +1474,7 @@ export class YouTubeAuthService {
         actual_start: candidate.snippet?.actualStartTime ?? new Date(now).toISOString(),
       });
       this.rememberCachedBroadcasts(now);
+      const title = candidate.snippet?.title ?? candidate.id;
       this.recentBroadcasts.set(candidate.id, {
         summary: {
           ...mapBroadcast(candidate, [stream]),
@@ -1114,14 +1487,34 @@ export class YouTubeAuthService {
       this.recentTransitions.set(candidate.id, { status: 'live', at: now });
       this.options.broadcasts?.updateStatus(candidate.id, 'live');
       this.broadcastsCache = null;
+      this.recordAutomationEvent({
+        kind: 'transition_live',
+        broadcast_id: candidate.id,
+        broadcast_title: title,
+        streamer_id: context?.streamer?.id ?? null,
+        reason: autoCreated ? 'auto_created_start' : 'scheduled_window_match',
+        message: `AutoLive hat Broadcast „${title}“ live geschaltet.`,
+        attempts,
+        status: 'ok',
+      });
       this.options.logger.info(
-        { broadcast: candidate.id, mode: policy.mode },
+        { broadcast: candidate.id, mode: policy.mode, attempts },
         'YouTube-Broadcast automatisch live geschaltet',
       );
     } catch (error) {
       this.markQuotaIfExhausted(error);
+      const errMsg = toErrorMessage(error);
+      const attempts = (error as { attempts?: number })?.attempts ?? 1;
+      this.recordAutomationEvent({
+        kind: 'transition_failed',
+        streamer_id: context?.streamer?.id ?? null,
+        reason: 'auto_start_failed',
+        message: `AutoLive Start fehlgeschlagen: ${errMsg}`,
+        attempts,
+        status: 'error',
+      });
       this.options.logger.warn(
-        { err: toErrorMessage(error) },
+        { err: errMsg, attempts },
         'YouTube-Broadcast konnte nicht automatisch gestartet werden',
       );
     }
@@ -1160,14 +1553,17 @@ export class YouTubeAuthService {
   ): Promise<void> {
     const settings = this.options.automation?.();
     const policy = this.policy();
+    const assistMode = Boolean(this.options.isAssistMode?.());
     const metaMode = this.effectiveMetadataMode(settings);
     const wantMeta = metaMode !== 'off';
     const wantThumb = Boolean((settings?.auto_thumbnail ?? true) && settings?.auto_thumbnail_on_switch);
     if (!policy.autoTransition || (!wantMeta && !wantThumb)) return;
 
     const managedIds =
-      policy.mode === 'relay_only' ? (this.options.broadcasts?.ids() ?? new Set<string>()) : undefined;
-    if (policy.mode === 'relay_only' && (!managedIds || managedIds.size === 0)) return;
+      !assistMode && policy.mode === 'relay_only'
+        ? (this.options.broadcasts?.ids() ?? new Set<string>())
+        : undefined;
+    if (!assistMode && policy.mode === 'relay_only' && (!managedIds || managedIds.size === 0)) return;
 
     try {
       const token = await this.accessToken();
@@ -1187,12 +1583,13 @@ export class YouTubeAuthService {
           pickBroadcastToStart(broadcasts, stream.id, policy, undefined, {
             managedIds,
             now: this.now(),
+            windowMs: policy.startWindowMs,
           });
         if (!match) return;
         session = this.rememberActiveSession(streamKey, stream.id, match, !managedIds || managedIds.has(match.id));
       }
       if (!session) return;
-      if (policy.mode === 'relay_only' && !session.relayManaged) return;
+      if (!assistMode && policy.mode === 'relay_only' && !session.relayManaged) return;
 
       if (
         metaMode === 'on_streamer_change' &&
@@ -1323,6 +1720,18 @@ export class YouTubeAuthService {
           last_metadata_update_at: now,
         });
         this.broadcastsCache = null;
+        const assistMode = Boolean(this.options.isAssistMode?.());
+        this.recordAutomationEvent({
+          kind: 'metadata_updated',
+          broadcast_id: session.broadcastId,
+          broadcast_title: meta.title,
+          streamer_id: context.streamer.id,
+          reason: assistMode ? 'assist_metadata_sync' : 'streamer_metadata_sync',
+          message: assistMode
+            ? `Assist: Titel & Beschreibung aktualisiert („${meta.title}“).`
+            : `Titel & Beschreibung aktualisiert („${meta.title}“).`,
+          status: 'ok',
+        });
         this.options.logger.info(
           {
             broadcast: session.broadcastId,
@@ -1365,6 +1774,15 @@ export class YouTubeAuthService {
         this.recordQuota(50, 50);
         session.lastThumbnailUpdateAt = now;
         this.broadcastsCache = null;
+        this.recordAutomationEvent({
+          kind: 'thumbnail_updated',
+          broadcast_id: session.broadcastId,
+          broadcast_title: meta.title,
+          streamer_id: context.streamer.id,
+          reason: this.options.isAssistMode?.() ? 'assist_thumbnail_sync' : 'streamer_thumbnail_sync',
+          message: `AUTOLIVE-Thumbnail aktualisiert (${context.streamer.name}).`,
+          status: 'ok',
+        });
         this.options.logger.info(
           { broadcast: session.broadcastId, streamer: context.streamer.id },
           'AUTOLIVE-Thumbnail nach Streamer-Wechsel aktualisiert (50 Credits)',
@@ -1373,31 +1791,128 @@ export class YouTubeAuthService {
     }
   }
 
-  private async transitionToLiveWithRetry(
-    token: string,
-    candidate: LiveBroadcastResource,
-  ): Promise<void> {
-    const attempt = async () => {
-      if ((candidate.status?.lifeCycleStatus ?? 'created') === 'created') {
-        await transitionBroadcast(token, candidate.id, 'testing').catch(() => undefined);
+  private isRetryableTransitionError(error: unknown): boolean {
+    if (error instanceof YouTubeApiError) {
+      if (
+        error.reason === 'quota_exceeded' ||
+        error.statusCode === 401 ||
+        error.statusCode === 403 ||
+        error.statusCode === 404
+      ) {
+        return false;
       }
-      await transitionBroadcast(token, candidate.id, 'live');
-    };
-    try {
-      await attempt();
-    } catch (error) {
-      if (error instanceof AppError && /invalidTransition|not.*ready|state|inactive/i.test(error.message)) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await attempt();
-        return;
-      }
-      throw error;
+      if (error.statusCode >= 500 || error.statusCode === 429) return true;
+      return /invalidTransition|not.*ready|state|inactive|timeout|temporar/i.test(error.message);
     }
+    if (error instanceof AppError) {
+      return /invalidTransition|not.*ready|state|inactive|timeout/i.test(error.message);
+    }
+    return true;
+  }
+
+  private async transitionWithRetry(
+    token: string,
+    broadcastId: string,
+    status: BroadcastTransition,
+    initialStatus?: string,
+  ): Promise<{ attempts: number }> {
+    const settings = this.options.automation?.();
+    const maxRetries = Math.max(0, settings?.auto_transition_retries ?? 2);
+    const backoffSeconds = Math.max(1, settings?.auto_transition_backoff_seconds ?? 3);
+
+    const attemptTransition = async () => {
+      if (status === 'live' && (initialStatus ?? 'created') === 'created') {
+        await transitionBroadcast(token, broadcastId, 'testing').catch(() => undefined);
+      }
+      await transitionBroadcast(token, broadcastId, status);
+    };
+
+    for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
+      try {
+        await attemptTransition();
+        return { attempts: attempt };
+      } catch (error) {
+        if (attempt > maxRetries || !this.isRetryableTransitionError(error)) {
+          if (error && typeof error === 'object') {
+            (error as { attempts?: number }).attempts = attempt;
+          }
+          throw error;
+        }
+        const delayMs = backoffSeconds * 1000 * attempt;
+        this.options.logger.warn(
+          { broadcast: broadcastId, status, attempt, maxRetries, delayMs, err: toErrorMessage(error) },
+          'YouTube-Transition fehlgeschlagen – erneuter Versuch nach Backoff',
+        );
+        await this.sleepFn(delayMs);
+      }
+    }
+    return { attempts: maxRetries + 1 };
   }
 
   /** Best-effort: completes only the broadcasts RELAY is allowed to manage. */
   async onStreamStopped(streamKey: string): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
+    if (this.assistHintStreamKey === streamKey) {
+      this.assistHint = null;
+      this.assistHintStreamKey = null;
+    }
+    if (this.options.isAssistMode?.()) {
+      this.options.logger.info('Assist-Modus aktiv – Broadcast wird beim Stopp nicht beendet');
+      return;
+    }
+    const settings = this.options.automation?.();
+    const policy = this.policy();
+    if (!policy.autoTransition || !policy.autoStop) return;
+
+    const delayMs = Math.max(0, settings?.auto_stop_delay_seconds ?? 0) * 1000;
+    const idleMs =
+      policy.autoStopMode === 'idle_only'
+        ? Math.max(0, settings?.auto_stop_idle_minutes ?? 15) * 60_000
+        : 0;
+    const waitMs = Math.max(delayMs, idleMs);
+
+    if (waitMs <= 0) {
+      await this.executeOnStreamStopped(streamKey, 0);
+      return;
+    }
+
+    this.cancelPendingStop(streamKey, 'rescheduled');
+    const delaySeconds = Math.round(waitMs / 1000);
+    const mode: 'delay' | 'idle_only' = policy.autoStopMode === 'idle_only' ? 'idle_only' : 'delay';
+    const session = this.activeBroadcastByKey.get(streamKey);
+    const executeAt = this.now() + waitMs;
+    const timer = setTimeout(() => {
+      this.pendingStopTimers.delete(streamKey);
+      void this.executeOnStreamStopped(streamKey, delaySeconds);
+    }, waitMs);
+    timer.unref?.();
+    this.pendingStopTimers.set(streamKey, {
+      timer,
+      executeAt,
+      broadcastId: session?.broadcastId ?? null,
+      mode,
+    });
+    this.recordAutomationEvent({
+      kind: 'auto_stop_scheduled',
+      broadcast_id: session?.broadcastId ?? null,
+      broadcast_title: session?.title ?? null,
+      reason: mode === 'idle_only' ? 'idle_cooldown' : 'stop_delay',
+      message:
+        mode === 'idle_only'
+          ? `Auto-Stop in ${Math.round(delaySeconds / 60)} Min. geplant (Leerlauf-Schutz).`
+          : `Auto-Stop in ${delaySeconds} s geplant (Cooldown).`,
+      delay_seconds: delaySeconds,
+      status: 'pending',
+    });
+    this.options.logger.info(
+      { delaySeconds, mode, broadcast: session?.broadcastId ?? null },
+      'YouTube Auto-Stop verzögert geplant',
+    );
+  }
+
+  private async executeOnStreamStopped(streamKey: string, delaySeconds: number): Promise<void> {
+    if (!streamKey || !this.configured || !this.options.store.read()) return;
+    if (this.options.isAssistMode?.()) return;
     const policy = this.policy();
     if (!policy.autoTransition || !policy.autoStop) return;
 
@@ -1415,26 +1930,56 @@ export class YouTubeAuthService {
       });
       const now = this.now();
       if (live.length > 0) this.rememberCachedBroadcasts(now);
+      let completedCount = 0;
       for (const item of live) {
-        await transitionBroadcast(token, item.id, 'complete')
-          .then(() => {
-            this.options.broadcasts?.updateStatus(item.id, 'complete');
-            this.recentTransitions.set(item.id, { status: 'complete', at: now });
-            const existing = this.recentBroadcasts.get(item.id);
-            if (existing) {
-              this.recentBroadcasts.set(item.id, {
-                summary: { ...existing.summary, status: 'complete' },
-                at: now,
-              });
-            }
-          })
-          .catch(() => undefined);
+        try {
+          const { attempts } = await this.transitionWithRetry(
+            token,
+            item.id,
+            'complete',
+            item.status?.lifeCycleStatus,
+          );
+          completedCount += 1;
+          this.recordQuota(50);
+          this.options.broadcasts?.updateStatus(item.id, 'complete');
+          this.recentTransitions.set(item.id, { status: 'complete', at: now });
+          const existing = this.recentBroadcasts.get(item.id);
+          if (existing) {
+            this.recentBroadcasts.set(item.id, {
+              summary: { ...existing.summary, status: 'complete' },
+              at: now,
+            });
+          }
+          const title = item.snippet?.title ?? item.id;
+          this.recordAutomationEvent({
+            kind: 'transition_complete',
+            broadcast_id: item.id,
+            broadcast_title: title,
+            reason: policy.autoStopMode === 'idle_only' ? 'idle_timeout' : 'stream_stopped',
+            message: `AutoLive hat Broadcast „${title}“ beendet.`,
+            delay_seconds: delaySeconds,
+            attempts,
+            status: 'ok',
+          });
+        } catch (itemErr) {
+          const attempts = (itemErr as { attempts?: number })?.attempts ?? 1;
+          this.recordAutomationEvent({
+            kind: 'transition_failed',
+            broadcast_id: item.id,
+            broadcast_title: item.snippet?.title ?? item.id,
+            reason: 'auto_stop_failed',
+            message: `Auto-Stop fehlgeschlagen: ${toErrorMessage(itemErr)}`,
+            delay_seconds: delaySeconds,
+            attempts,
+            status: 'error',
+          });
+        }
       }
-      if (live.length > 0) this.broadcastsCache = null;
-      if (live.length > 0) {
+      if (completedCount > 0) {
+        this.broadcastsCache = null;
         this.activeBroadcastByKey.delete(streamKey);
         this.options.logger.info(
-          { broadcasts: live.map((item) => item.id), mode: policy.mode },
+          { broadcasts: live.map((item) => item.id), mode: policy.mode, delaySeconds },
           'YouTube-Broadcasts automatisch beendet',
         );
       }
@@ -1503,6 +2048,12 @@ export class YouTubeAuthService {
       if (entry.createdAt < cutoff) this.pending.delete(state);
     }
   }
+}
+
+function maskStreamKey(key: string): string {
+  const trimmed = key.trim();
+  if (trimmed.length <= 6) return '***';
+  return `${trimmed.slice(0, 3)}…${trimmed.slice(-3)}`;
 }
 
 function ptDateKey(epochMs: number): string {

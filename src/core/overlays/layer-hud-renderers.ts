@@ -174,12 +174,17 @@ export function resolveAutoLiveHudData(
   const modeLabel = active
     ? rawMode === 'takeover'
       ? 'TAKEOVER'
-      : 'IDLE'
+      : rawMode === 'assist'
+        ? 'ASSIST'
+        : 'IDLE'
     : 'AUS';
+  const isAssist = active && rawMode === 'assist';
   const label = mainText.trim() || 'AUTOLIVE';
-  const dotColor = active ? layer.style.accent_color || '#22c55e' : '#64748b';
+  const dotColor = active
+    ? layer.style.accent_color || (isAssist ? '#3b82f6' : '#22c55e')
+    : '#64748b';
   const key = `${active ? 1 : 0}|${modeLabel}|${label}|${dotColor}`;
-  return { active, modeLabel, label, dotColor, key };
+  return { active, isAssist, modeLabel, label, dotColor, key };
 }
 
 export function drawAutoLiveHud(
@@ -244,16 +249,22 @@ export function drawAutoLiveHud(
     const modeY = cy - modeH / 2;
     roundedRect(ctx, cursorX, modeY, modePillW, modeH, Math.min(4, modeH / 2));
     ctx.fillStyle = data.active
-      ? 'rgba(34, 197, 94, 0.22)'
+      ? data.isAssist
+        ? 'rgba(59, 130, 246, 0.22)'
+        : 'rgba(34, 197, 94, 0.22)'
       : 'rgba(148, 163, 184, 0.16)';
     ctx.fill();
-    ctx.strokeStyle = data.active ? 'rgba(34, 197, 94, 0.55)' : 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeStyle = data.active
+      ? data.isAssist
+        ? 'rgba(59, 130, 246, 0.55)'
+        : 'rgba(34, 197, 94, 0.55)'
+      : 'rgba(148, 163, 184, 0.35)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.font = `700 ${modeFontSize}px ${font}`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = data.active ? '#86efac' : '#cbd5e1';
+    ctx.fillStyle = data.active ? (data.isAssist ? '#93c5fd' : '#86efac') : '#cbd5e1';
     ctx.fillText(data.modeLabel, cursorX + modePillW / 2, cy);
   }
   ctx.restore();

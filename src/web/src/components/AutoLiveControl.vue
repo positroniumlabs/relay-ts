@@ -10,6 +10,7 @@ const {
   autoLiveSaving,
   autoLiveActive,
   autoLivePartial,
+  isAssistMode,
   autoLiveModeBadge,
   setAutoLiveEnabled,
 } = useAutoLive();
@@ -21,16 +22,19 @@ const {
     :class="{
       'is-compact': compact,
       'is-active': autoLiveActive,
+      'is-assist': isAssistMode,
       'is-partial': autoLivePartial,
     }"
     role="group"
     aria-label="AUTOLIVE-Modus Steuerung"
     :title="
-      autoLiveActive
-        ? `AUTOLIVE ist EIN (${autoLiveModeBadge}) – bevorzugte Streamer + YT Auto-Create/Start aktiv`
-        : autoLivePartial
-          ? 'AUTOLIVE ist nur teilweise aktiv (z. B. Auto-Create oder Idle-Start einzeln ausgeschaltet)'
-          : 'AUTOLIVE ist AUS – kein automatischer Start bevorzugter Streamer mit YT-Live'
+      isAssistMode
+        ? 'AUTOLIVE ASSIST – begleitet aktive Streams (Metadaten & Status) ohne Start/Stop'
+        : autoLiveActive
+          ? `AUTOLIVE ist EIN (${autoLiveModeBadge}) – bevorzugte Streamer + YT Auto-Create/Start aktiv`
+          : autoLivePartial
+            ? 'AUTOLIVE ist nur teilweise aktiv (z. B. Auto-Create oder Idle-Start einzeln ausgeschaltet)'
+            : 'AUTOLIVE ist AUS – kein automatischer Start bevorzugter Streamer mit YT-Live'
     "
   >
     <span class="autolive-indicator" role="status" aria-live="polite">
@@ -87,6 +91,11 @@ const {
   background: rgba(20, 83, 45, 0.22);
 }
 
+.autolive-unit.is-assist {
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(30, 58, 138, 0.24);
+}
+
 .autolive-unit.is-partial {
   border-color: rgba(245, 158, 11, 0.42);
 }
@@ -119,6 +128,11 @@ const {
   box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
 }
 
+.autolive-unit.is-assist .autolive-led {
+  background: #3b82f6;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.85);
+}
+
 .autolive-unit.is-partial .autolive-led {
   background: #f59e0b;
   box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
@@ -135,6 +149,11 @@ const {
 .autolive-unit.is-active .autolive-state {
   background: rgba(22, 163, 74, 0.28);
   color: #86efac;
+}
+
+.autolive-unit.is-assist .autolive-state {
+  background: rgba(37, 99, 235, 0.3);
+  color: #93c5fd;
 }
 
 .autolive-btns {

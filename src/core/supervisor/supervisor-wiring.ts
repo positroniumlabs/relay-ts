@@ -86,6 +86,7 @@ export interface SupervisorWiringHost {
   buildStatus(): StatusSnapshot;
   buildQueueSnapshot(): QueueSnapshot;
   activeSceneName?(): string | null;
+  isAssistModeActive?(): boolean;
   triggerGiftAlert(event: GiftAlertEvent): void;
   transitionTo(next: StreamState, reason?: string): void;
   emitStatus(): void;
@@ -497,6 +498,7 @@ export async function createSupervisorSubsystems(
         recordingActive: Boolean(fanoutStatus?.recording?.active),
         autoLiveEnabled: isAutoLiveEnabled(host.settings),
         autoLiveMode: resolveAutoLiveMode(host.settings),
+        assistActive: host.isAssistModeActive?.() ?? resolveAutoLiveMode(host.settings) === 'assist',
       };
     },
     onMediaStateChange: () => {

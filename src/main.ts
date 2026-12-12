@@ -106,6 +106,7 @@ async function main(): Promise<void> {
     redact: redactor.apply,
   });
   const telegramAuth = new TelegramAuthStore();
+  const supervisorRef: { current?: Supervisor } = {};
   const youtubeAuth = new YouTubeAuthService({
     config: config.youtube,
     store: new YouTubeAuthStore(join(config.paths.dataDir, 'youtube-auth.json'), logger),
@@ -115,6 +116,18 @@ async function main(): Promise<void> {
     ),
     logger,
     automation: () => settingsService.get().youtube,
+    isAssistMode: () => supervisorRef.current?.isAssistModeActive() ?? false,
+    autoLiveContext: () =>
+      supervisorRef.current?.getAutoLiveRuntimeContext() ?? {
+        autoLiveMode: 'off',
+        assistActive: false,
+        assistStreamerId: null,
+        assistFallbackActive: false,
+        pendingStartDelays: [],
+      },
+    onAutomationEvent: (event, state) => {
+      bus.emit({ type: 'youtube_automation', data: { event, state } });
+    },
     onReconnectRequired: () => {
       webhooks.notify(
         'youtube_auth_required',
@@ -155,6 +168,7 @@ async function main(): Promise<void> {
       streamStopped: (key) => youtubeAuth.onStreamStopped(key),
     },
   });
+  supervisorRef.current = supervisor;
   const scheduler = new StreamScheduler({
     path: join(config.paths.dataDir, 'schedules.json'),
     logger,
@@ -576,6 +590,7 @@ async function main(): Promise<void> {
       scheduler.stop();
       automations.stop();
       await telegramBot?.stop();
+      youtubeAuth.dispose();
       await supervisor.shutdown();
       await apiKeys.flush();
       await flush();

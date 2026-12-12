@@ -12152,6 +12152,30 @@
         }
       }
     },
+    "/api/youtube/automation/state": {
+      "get": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Laufzeitstatus, aktive Delays/Cooldowns und Historie der AutoLive-Automatik",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/youtube/automation": {
       "put": {
         "tags": [
@@ -12175,10 +12199,124 @@
                     ]
                   },
                   "auto_start": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "always",
+                          "window_only"
+                        ]
+                      }
+                    ]
                   },
                   "auto_stop": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "always",
+                          "idle_only"
+                        ]
+                      }
+                    ]
+                  },
+                  "auto_start_mode": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "window_only"
+                    ]
+                  },
+                  "auto_stop_mode": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "idle_only"
+                    ]
+                  },
+                  "auto_start_window_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  },
+                  "auto_start_delay_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "auto_stop_delay_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "auto_stop_idle_minutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1440
+                  },
+                  "auto_transition_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10
+                  },
+                  "auto_transition_backoff_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "auto_start_time_window": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "days": {
+                        "default": [
+                          0,
+                          1,
+                          2,
+                          3,
+                          4,
+                          5,
+                          6
+                        ],
+                        "minItems": 1,
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        }
+                      },
+                      "start_time": {
+                        "default": "18:00",
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "end_time": {
+                        "default": "23:00",
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "default": "Europe/Berlin",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    }
                   },
                   "auto_create_broadcast": {
                     "type": "boolean"
@@ -15120,7 +15258,9 @@
               "interval": 60,
               "auto_switch_preferred": false,
               "preferred_auto_mode": "off",
-              "preempt_higher_priority": true
+              "preempt_higher_priority": true,
+              "assist_fallback_mode": "off",
+              "assist_fallback_offline_minutes": 0
             },
             "type": "object",
             "properties": {
@@ -15165,12 +15305,28 @@
                 "enum": [
                   "off",
                   "idle_only",
-                  "takeover"
+                  "takeover",
+                  "assist"
                 ]
               },
               "preempt_higher_priority": {
                 "default": true,
                 "type": "boolean"
+              },
+              "assist_fallback_mode": {
+                "default": "off",
+                "type": "string",
+                "enum": [
+                  "off",
+                  "idle_only",
+                  "takeover"
+                ]
+              },
+              "assist_fallback_offline_minutes": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
               }
             }
           },
@@ -16527,6 +16683,27 @@
               "auto_mode": "relay_only",
               "auto_start": true,
               "auto_stop": true,
+              "auto_start_window_minutes": 30,
+              "auto_start_delay_seconds": 0,
+              "auto_stop_delay_seconds": 0,
+              "auto_stop_idle_minutes": 15,
+              "auto_transition_retries": 2,
+              "auto_transition_backoff_seconds": 3,
+              "auto_start_time_window": {
+                "enabled": false,
+                "days": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ],
+                "start_time": "18:00",
+                "end_time": "23:00",
+                "timezone": "Europe/Berlin"
+              },
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
               "metadata_update_mode": "on_streamer_change",
@@ -16616,11 +16793,130 @@
               },
               "auto_start": {
                 "default": true,
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "window_only"
+                    ]
+                  }
+                ]
               },
               "auto_stop": {
                 "default": true,
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "idle_only"
+                    ]
+                  }
+                ]
+              },
+              "auto_start_window_minutes": {
+                "default": 30,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "auto_start_delay_seconds": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "auto_stop_delay_seconds": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "auto_stop_idle_minutes": {
+                "default": 15,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "auto_transition_retries": {
+                "default": 2,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "auto_transition_backoff_seconds": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "auto_start_time_window": {
+                "default": {
+                  "enabled": false,
+                  "days": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                  ],
+                  "start_time": "18:00",
+                  "end_time": "23:00",
+                  "timezone": "Europe/Berlin"
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "default": [
+                      0,
+                      1,
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ],
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "start_time": {
+                    "default": "18:00",
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "end_time": {
+                    "default": "23:00",
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "timezone": {
+                    "default": "Europe/Berlin",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
               },
               "auto_create_broadcast": {
                 "default": false,
@@ -17916,7 +18212,9 @@
               "interval": 60,
               "auto_switch_preferred": false,
               "preferred_auto_mode": "off",
-              "preempt_higher_priority": true
+              "preempt_higher_priority": true,
+              "assist_fallback_mode": "off",
+              "assist_fallback_offline_minutes": 0
             },
             "type": "object",
             "properties": {
@@ -17961,12 +18259,28 @@
                 "enum": [
                   "off",
                   "idle_only",
-                  "takeover"
+                  "takeover",
+                  "assist"
                 ]
               },
               "preempt_higher_priority": {
                 "default": true,
                 "type": "boolean"
+              },
+              "assist_fallback_mode": {
+                "default": "off",
+                "type": "string",
+                "enum": [
+                  "off",
+                  "idle_only",
+                  "takeover"
+                ]
+              },
+              "assist_fallback_offline_minutes": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
               }
             }
           },
@@ -19323,6 +19637,27 @@
               "auto_mode": "relay_only",
               "auto_start": true,
               "auto_stop": true,
+              "auto_start_window_minutes": 30,
+              "auto_start_delay_seconds": 0,
+              "auto_stop_delay_seconds": 0,
+              "auto_stop_idle_minutes": 15,
+              "auto_transition_retries": 2,
+              "auto_transition_backoff_seconds": 3,
+              "auto_start_time_window": {
+                "enabled": false,
+                "days": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ],
+                "start_time": "18:00",
+                "end_time": "23:00",
+                "timezone": "Europe/Berlin"
+              },
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
               "metadata_update_mode": "on_streamer_change",
@@ -19412,11 +19747,130 @@
               },
               "auto_start": {
                 "default": true,
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "window_only"
+                    ]
+                  }
+                ]
               },
               "auto_stop": {
                 "default": true,
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "always",
+                      "idle_only"
+                    ]
+                  }
+                ]
+              },
+              "auto_start_window_minutes": {
+                "default": 30,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "auto_start_delay_seconds": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "auto_stop_delay_seconds": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "auto_stop_idle_minutes": {
+                "default": 15,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "auto_transition_retries": {
+                "default": 2,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "auto_transition_backoff_seconds": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "auto_start_time_window": {
+                "default": {
+                  "enabled": false,
+                  "days": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                  ],
+                  "start_time": "18:00",
+                  "end_time": "23:00",
+                  "timezone": "Europe/Berlin"
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "default": [
+                      0,
+                      1,
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ],
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "start_time": {
+                    "default": "18:00",
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "end_time": {
+                    "default": "23:00",
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "timezone": {
+                    "default": "Europe/Berlin",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
               },
               "auto_create_broadcast": {
                 "default": false,

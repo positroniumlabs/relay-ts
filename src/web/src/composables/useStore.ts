@@ -13,7 +13,10 @@ import type {
   OverlayMediaLiveState,
   StatusPayload,
   Streamer,
+  YouTubeAutomationHistoryEntry,
+  YouTubeAutomationRuntimeState,
 } from '@/src/api/types';
+import { applyAutomationPush } from '@/src/composables/useAutoLive';
 import { StatusPatchStore } from '@/src/composables/status-patch';
 import { recordStatus, resetTelemetry } from '@/src/composables/useTelemetry';
 
@@ -347,6 +350,20 @@ function connectEvents(): void {
       const payload = JSON.parse((event as MessageEvent<string>).data) as OverlayMediaLiveState;
       if (payload && Array.isArray(payload.entries)) {
         store.overlayMedia = markRaw(payload);
+      }
+    } catch {
+      /* ignore malformed events */
+    }
+  });
+
+  source.addEventListener('youtube_automation', (event) => {
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as {
+        event?: YouTubeAutomationHistoryEntry;
+        state?: YouTubeAutomationRuntimeState;
+      };
+      if (payload && typeof payload === 'object') {
+        applyAutomationPush(payload);
       }
     } catch {
       /* ignore malformed events */

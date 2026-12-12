@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../context.js';
 import { AppError, ValidationError } from '../../utils/errors.js';
 import {
+  AutoStartTimeWindowSchema,
   BroadcastTemplateSchema,
   resolveStreamKey,
 } from '../../core/config/schema.js';
@@ -46,8 +47,17 @@ const AssignBody = z.object({
 
 const AutomationBody = z.object({
   mode: z.enum(['off', 'relay_only', 'all']),
-  auto_start: z.boolean().optional(),
-  auto_stop: z.boolean().optional(),
+  auto_start: z.union([z.boolean(), z.enum(['off', 'always', 'window_only'])]).optional(),
+  auto_stop: z.union([z.boolean(), z.enum(['off', 'always', 'idle_only'])]).optional(),
+  auto_start_mode: z.enum(['off', 'always', 'window_only']).optional(),
+  auto_stop_mode: z.enum(['off', 'always', 'idle_only']).optional(),
+  auto_start_window_minutes: z.number().int().min(1).max(1440).optional(),
+  auto_start_delay_seconds: z.number().int().min(0).max(3600).optional(),
+  auto_stop_delay_seconds: z.number().int().min(0).max(3600).optional(),
+  auto_stop_idle_minutes: z.number().int().min(0).max(1440).optional(),
+  auto_transition_retries: z.number().int().min(0).max(10).optional(),
+  auto_transition_backoff_seconds: z.number().int().min(1).max(60).optional(),
+  auto_start_time_window: AutoStartTimeWindowSchema.optional(),
   auto_create_broadcast: z.boolean().optional(),
   auto_update_metadata: z.boolean().optional(),
   metadata_update_mode: z.enum(['on_streamer_change', 'always_on_start', 'off']).optional(),
@@ -117,6 +127,8 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
 
   app.get('/api/youtube/status', async () => service.status());
 
+  app.get('/api/youtube/automation/state', async () => service.automationState());
+
   app.put('/api/youtube/automation', writeLimit, async (request) => {
     const body = AutomationBody.parse(request.body);
     const current = ctx.settingsService.get().youtube;
@@ -131,13 +143,41 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
       nextMetaMode !== undefined
         ? nextMetaMode !== 'off'
         : body.auto_update_metadata;
+    const nextAutoStart = body.auto_start_mode ?? body.auto_start;
+    const nextAutoStop = body.auto_stop_mode ?? body.auto_stop;
+    const nextTimeWindow =
+      body.auto_start_time_window ??
+      (nextAutoStart === 'window_only'
+        ? { ...current.auto_start_time_window, enabled: true }
+        : nextAutoStart === 'always' || nextAutoStart === 'off' || nextAutoStart === false
+          ? { ...current.auto_start_time_window, enabled: false }
+          : undefined);
     ctx.settingsService.update({
       youtube: {
         ...current,
         auto_transition: body.mode !== 'off',
         auto_mode: body.mode === 'off' ? (current.auto_mode ?? 'relay_only') : body.mode,
-        ...(body.auto_start === undefined ? {} : { auto_start: body.auto_start }),
-        ...(body.auto_stop === undefined ? {} : { auto_stop: body.auto_stop }),
+        ...(nextAutoStart === undefined ? {} : { auto_start: nextAutoStart }),
+        ...(nextAutoStop === undefined ? {} : { auto_stop: nextAutoStop }),
+        ...(body.auto_start_window_minutes === undefined
+          ? {}
+          : { auto_start_window_minutes: body.auto_start_window_minutes }),
+        ...(body.auto_start_delay_seconds === undefined
+          ? {}
+          : { auto_start_delay_seconds: body.auto_start_delay_seconds }),
+        ...(body.auto_stop_delay_seconds === undefined
+          ? {}
+          : { auto_stop_delay_seconds: body.auto_stop_delay_seconds }),
+        ...(body.auto_stop_idle_minutes === undefined
+          ? {}
+          : { auto_stop_idle_minutes: body.auto_stop_idle_minutes }),
+        ...(body.auto_transition_retries === undefined
+          ? {}
+          : { auto_transition_retries: body.auto_transition_retries }),
+        ...(body.auto_transition_backoff_seconds === undefined
+          ? {}
+          : { auto_transition_backoff_seconds: body.auto_transition_backoff_seconds }),
+        ...(nextTimeWindow === undefined ? {} : { auto_start_time_window: nextTimeWindow }),
         ...(body.auto_create_broadcast === undefined
           ? {}
           : { auto_create_broadcast: body.auto_create_broadcast }),

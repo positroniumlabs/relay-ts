@@ -90,7 +90,8 @@ export interface LayerStreamTelemetry {
   delaySeconds?: number;
   recordingActive?: boolean;
   autoLiveEnabled?: boolean;
-  autoLiveMode?: 'off' | 'idle_only' | 'takeover';
+  autoLiveMode?: 'off' | 'idle_only' | 'takeover' | 'assist';
+  assistActive?: boolean;
 }
 
 export interface LayerRenderContext {
@@ -574,10 +575,16 @@ export function resolveLayerTemplates(
     ctx.telemetry?.autoLiveMode && ctx.telemetry.autoLiveMode !== 'off'
       ? ctx.telemetry.autoLiveMode === 'takeover'
         ? 'TAKEOVER'
-        : 'IDLE'
+        : ctx.telemetry.autoLiveMode === 'assist'
+          ? 'ASSIST'
+          : 'IDLE'
       : autoLiveOn
         ? 'IDLE'
         : 'AUS';
+  const assistActive =
+    ctx.telemetry?.assistActive !== undefined
+      ? Boolean(ctx.telemetry.assistActive)
+      : ctx.telemetry?.autoLiveMode === 'assist' && autoLiveOn;
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
 
@@ -689,6 +696,7 @@ export function resolveLayerTemplates(
     recording_status: ctx.telemetry?.recordingActive ? 'REC' : ctx.sample ? 'REC' : '–',
     auto_live: autoLiveOn ? 'EIN' : 'AUS',
     auto_live_mode: resolvedAutoLiveMode,
+    assist_active: assistActive ? 'EIN' : 'AUS',
     countdown,
     goal_value: goal.unavailable ? '–' : formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),

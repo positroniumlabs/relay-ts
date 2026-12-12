@@ -1,11 +1,19 @@
 import type { Logger } from 'pino';
 import {
+  isAutoLiveEnabled,
+  resolveAutoLiveMode,
   resolvePreferredAutoMode,
   resolveStreamKey,
+  resolveYouTubeAutoStartMode,
   type PlaylistConfig,
   type Settings,
   type StreamerConfig,
 } from '../config/schema.js';
+import { isWithinAutoStartWindow } from '../youtube/automation.js';
+import type {
+  AutoLiveRuntimeContext,
+  YouTubePendingStartDelayView,
+} from '../youtube/service.js';
 import { toErrorMessage } from '../../utils/errors.js';
 import type { AsyncLock } from '../../utils/process.js';
 import type { StatusSnapshot, StreamState } from '../events.js';
@@ -17,6 +25,7 @@ import type { PauseController } from './pause-controller.js';
 import type { PlaylistController, PlaylistStartOptions } from './playlist-controller.js';
 import type { SinkController } from './sink-controller.js';
 import type { StartStreamerOptions } from './streamer-launcher.js';
+import { sortStreamersByPriority } from '../streamer-order.js';
 
 export interface PreferredSwitchHost {
   autoSwitch: AutoSwitchController;
@@ -47,24 +56,268 @@ export interface PreferredSwitchHost {
 
 /**
  * Coordinates automatic preferred-streamer takeovers, restoration of the prior
- * playback target when a preferred streamer ends, and startup auto-start.
+ * playback target when a preferred streamer ends, Assist mode fallback, and
+ * startup auto-start.
  */
 export class PreferredSwitchCoordinator {
+  private readonly onlineFirstSeenAt = new Map<string, number>();
+  private readonly seenPreferredOnline = new Set<string>();
+  private readonly preferredOfflineSince = new Map<string, number>();
+  private assistStartedAt: number | null = null;
+  private delayRecheckTimer?: NodeJS.Timeout;
+  private assistFallbackActiveState = false;
+
   constructor(private readonly host: PreferredSwitchHost) {}
+
+  dispose(): void {
+    if (this.delayRecheckTimer) {
+      clearTimeout(this.delayRecheckTimer);
+      this.delayRecheckTimer = undefined;
+    }
+  }
+
+  private scheduleRecheck(delayMs: number): void {
+    if (this.host.isShuttingDown()) return;
+    if (this.delayRecheckTimer) {
+      clearTimeout(this.delayRecheckTimer);
+    }
+    const clamped = Math.max(50, Math.min(delayMs, 3_600_000));
+    this.delayRecheckTimer = setTimeout(() => {
+      this.delayRecheckTimer = undefined;
+      void this.maybeAutoSwitchPreferred();
+    }, clamped);
+    this.delayRecheckTimer.unref?.();
+  }
+
+  private syncPresence(settings: Settings, now: number): void {
+    const online = this.host.getOnline();
+    const mode = resolvePreferredAutoMode(settings.online);
+    if (mode === 'assist') {
+      this.assistStartedAt ??= now;
+    } else {
+      this.assistStartedAt = null;
+      this.assistFallbackActiveState = false;
+    }
+
+    const preferred = this.host.store.list().filter((s) => s.enabled && s.preferred);
+    const preferredIds = new Set(preferred.map((s) => s.id));
+    for (const id of this.onlineFirstSeenAt.keys()) {
+      if (!preferredIds.has(id)) this.onlineFirstSeenAt.delete(id);
+    }
+    for (const id of this.preferredOfflineSince.keys()) {
+      if (!preferredIds.has(id)) this.preferredOfflineSince.delete(id);
+    }
+
+    for (const streamer of preferred) {
+      const status = online?.isOnline(streamer);
+      if (status === true) {
+        if (!this.onlineFirstSeenAt.has(streamer.id)) {
+          this.onlineFirstSeenAt.set(streamer.id, now);
+        }
+        this.seenPreferredOnline.add(streamer.id);
+        this.preferredOfflineSince.delete(streamer.id);
+      } else if (status === false) {
+        this.onlineFirstSeenAt.delete(streamer.id);
+        if (!this.preferredOfflineSince.has(streamer.id)) {
+          this.preferredOfflineSince.set(streamer.id, now);
+        }
+      }
+    }
+  }
+
+  private evaluateMode(
+    settings: Settings,
+    now: number,
+  ): {
+    switchMode: 'off' | 'idle_only' | 'takeover';
+    assistActive: boolean;
+    assistStreamerId: string | null;
+    assistFallbackActive: boolean;
+    nextRecheckMs: number | null;
+  } {
+    const mode = resolvePreferredAutoMode(settings.online);
+    if (!settings.online.enabled || mode === 'off') {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: false,
+        assistStreamerId: null,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    const ytStartMode = resolveYouTubeAutoStartMode(settings.youtube.auto_start);
+    const enforceWindow =
+      isAutoLiveEnabled(settings) &&
+      settings.youtube.auto_create_broadcast &&
+      (ytStartMode === 'window_only' ||
+        (ytStartMode === 'always' && Boolean(settings.youtube.auto_start_time_window?.enabled)));
+    if (enforceWindow && !isWithinAutoStartWindow(settings.youtube.auto_start_time_window, now)) {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: mode === 'assist',
+        assistStreamerId: null,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    if (mode !== 'assist') {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: mode,
+        assistActive: false,
+        assistStreamerId: null,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    const online = this.host.getOnline();
+    const active = this.host.getActiveStreamer();
+    const preferred = sortStreamersByPriority(
+      this.host.store.list().filter((s) => s.enabled && s.preferred),
+    );
+    const primary = preferred[0] ?? null;
+
+    if (active?.preferred && online?.isOnline(active) !== false) {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: true,
+        assistStreamerId: active.id,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    const onlinePreferred = preferred.find((s) => online?.isOnline(s) === true) ?? null;
+    const fallbackMode = settings.online.assist_fallback_mode ?? 'off';
+
+    if (primary && online?.isOnline(primary) === true) {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: true,
+        assistStreamerId: primary.id,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    if (fallbackMode === 'off') {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: true,
+        assistStreamerId: onlinePreferred?.id ?? active?.id ?? primary?.id ?? null,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    if (!primary) {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: true,
+        assistStreamerId: null,
+        assistFallbackActive: false,
+        nextRecheckMs: null,
+      };
+    }
+
+    const offlineDelayMs = Math.max(0, settings.online.assist_fallback_offline_minutes ?? 0) * 60_000;
+    const offlineSince = this.preferredOfflineSince.get(primary.id) ?? this.assistStartedAt ?? now;
+    const elapsedOffline = now - offlineSince;
+    if (offlineDelayMs > 0 && elapsedOffline < offlineDelayMs) {
+      this.assistFallbackActiveState = false;
+      return {
+        switchMode: 'off',
+        assistActive: true,
+        assistStreamerId: onlinePreferred?.id ?? primary.id,
+        assistFallbackActive: false,
+        nextRecheckMs: offlineDelayMs - elapsedOffline + 50,
+      };
+    }
+
+    this.assistFallbackActiveState = true;
+    return {
+      switchMode: fallbackMode,
+      assistActive: false,
+      assistStreamerId: null,
+      assistFallbackActive: true,
+      nextRecheckMs: null,
+    };
+  }
+
+  isAssistModeActive(): boolean {
+    const settings = this.host.getSettings();
+    const autoMode = resolveAutoLiveMode(settings);
+    if (autoMode !== 'assist') return false;
+    return !this.assistFallbackActiveState;
+  }
+
+  getRuntimeContext(): AutoLiveRuntimeContext {
+    const now = Date.now();
+    const settings = this.host.getSettings();
+    this.syncPresence(settings, now);
+    const evalResult = this.evaluateMode(settings, now);
+    const autoLiveMode = resolveAutoLiveMode(settings);
+    const startDelayMs = Math.max(0, settings.youtube.auto_start_delay_seconds ?? 0) * 1000;
+    const pendingStartDelays: YouTubePendingStartDelayView[] = [];
+    if (startDelayMs > 0 && evalResult.switchMode !== 'off') {
+      const online = this.host.getOnline();
+      const preferred = sortStreamersByPriority(
+        this.host.store.list().filter((s) => s.enabled && s.preferred),
+      );
+      for (const s of preferred) {
+        if (online?.isOnline(s) !== true) continue;
+        const firstSeen = this.onlineFirstSeenAt.get(s.id);
+        if (!firstSeen) continue;
+        const remainingMs = startDelayMs - (now - firstSeen);
+        if (remainingMs > 0) {
+          pendingStartDelays.push({
+            streamer_id: s.id,
+            streamer_name: s.name,
+            ready_at: new Date(firstSeen + startDelayMs).toISOString(),
+            remaining_seconds: Math.ceil(remainingMs / 1000),
+          });
+        }
+      }
+    }
+    return {
+      autoLiveMode,
+      assistActive: evalResult.assistActive,
+      assistStreamerId: evalResult.assistStreamerId,
+      assistFallbackActive: evalResult.assistFallbackActive,
+      pendingStartDelays,
+    };
+  }
 
   async maybeAutoSwitchPreferred(): Promise<void> {
     const settings = this.host.getSettings();
-    const mode = resolvePreferredAutoMode(settings.online);
     const pauseController = this.host.getPauseController();
     if (
       this.host.isShuttingDown() ||
       !settings.online.enabled ||
-      mode === 'off' ||
       this.host.playlistController.isAdvancePending ||
       this.host.getState() === 'stopping'
     ) {
       return;
     }
+
+    const now = Date.now();
+    this.syncPresence(settings, now);
+    const evaluation = this.evaluateMode(settings, now);
+    if (evaluation.nextRecheckMs !== null) {
+      this.scheduleRecheck(evaluation.nextRecheckMs);
+    }
+    const mode = evaluation.switchMode;
+    if (mode === 'off') return;
+
     if (mode === 'idle_only') {
       const active = this.host.getActiveStreamer();
       const canPreemptAutoPreferred =
@@ -88,21 +341,43 @@ export class PreferredSwitchCoordinator {
     }
 
     const online = this.host.getOnline();
+    const startDelayMs = Math.max(0, settings.youtube.auto_start_delay_seconds ?? 0) * 1000;
+    let soonestDelayMs: number | null = null;
+    const isOnlineReady = (streamer: StreamerConfig): boolean => {
+      if (online?.isOnline(streamer) !== true) return false;
+      if (startDelayMs <= 0) return true;
+      const firstSeen = this.onlineFirstSeenAt.get(streamer.id) ?? now;
+      const remaining = startDelayMs - (now - firstSeen);
+      if (remaining > 0) {
+        soonestDelayMs = soonestDelayMs === null ? remaining : Math.min(soonestDelayMs, remaining);
+        return false;
+      }
+      return true;
+    };
+
     const candidate = this.host.autoSwitch.findPreferredCandidate(
       this.host.getActiveStreamer(),
       this.host.store.list(),
-      (streamer) => online?.isOnline(streamer) ?? false,
+      isOnlineReady,
       (streamer) => resolveStreamKey(streamer).key,
       {
         idleOnly: mode === 'idle_only',
         preemptHigherPriority: settings.online.preempt_higher_priority !== false,
       },
     );
-    if (!candidate) return;
+    if (!candidate) {
+      if (soonestDelayMs !== null) {
+        this.scheduleRecheck(soonestDelayMs + 50);
+      }
+      return;
+    }
 
     await this.host.lock.run(async () => {
       const currentSettings = this.host.getSettings();
-      const currentMode = resolvePreferredAutoMode(currentSettings.online);
+      const evalNow = Date.now();
+      this.syncPresence(currentSettings, evalNow);
+      const currentEval = this.evaluateMode(currentSettings, evalNow);
+      const currentMode = currentEval.switchMode;
       const currentActive = this.host.getActiveStreamer();
       const preemptEnabled = currentSettings.online.preempt_higher_priority !== false;
       if (
@@ -151,6 +426,7 @@ export class PreferredSwitchCoordinator {
           streamer: candidate.id,
           priority: candidate.priority,
           mode: currentMode,
+          assistFallback: currentEval.assistFallbackActive,
           preempted: currentActive?.id ?? null,
         },
         currentActive?.preferred

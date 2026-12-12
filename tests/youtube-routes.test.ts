@@ -301,7 +301,13 @@ describe('YouTube routes', () => {
       method: 'PUT',
       url: '/api/youtube/automation',
       headers: auth,
-      payload: { mode: 'relay_only', auto_start: true, auto_stop: true },
+      payload: {
+        mode: 'relay_only',
+        auto_start: true,
+        auto_stop: true,
+        auto_start_window_minutes: 60,
+        auto_transition_retries: 3,
+      },
     });
     expect(restored.statusCode).toBe(200);
     expect(restored.json()).toMatchObject({
@@ -309,6 +315,24 @@ describe('YouTube routes', () => {
       auto_transition: true,
       auto_start: true,
       auto_stop: true,
+      auto_start_mode: 'always',
+      auto_stop_mode: 'always',
+      auto_start_window_minutes: 60,
+      auto_transition_retries: 3,
+    });
+
+    const stateRes = await app.inject({
+      method: 'GET',
+      url: '/api/youtube/automation/state',
+      headers: auth,
+    });
+    expect(stateRes.statusCode).toBe(200);
+    expect(stateRes.json()).toMatchObject({
+      auto_live_mode: 'off',
+      within_start_window: true,
+      pending_start_delays: [],
+      pending_stop_timers: [],
+      assist_hint: null,
     });
 
     const disconnect = await app.inject({

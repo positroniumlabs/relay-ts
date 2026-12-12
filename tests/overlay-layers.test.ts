@@ -1024,6 +1024,12 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     autoTakeover.online.preferred_auto_mode = 'takeover';
     expect(resolveAutoLiveMode(autoTakeover)).toBe('takeover');
 
+    const autoAssist = structuredClone(autoIdle);
+    autoAssist.online.preferred_auto_mode = 'assist';
+    autoAssist.youtube.auto_create_broadcast = false;
+    expect(resolveAutoLiveMode(autoAssist)).toBe('assist');
+    expect(isAutoLiveEnabled(autoAssist)).toBe(true);
+
     const indicator = OverlayLayerSchema.parse({
       id: 'autolive-pill',
       name: 'AutoLive-Indikator',
@@ -1049,12 +1055,22 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       nowMs: Date.now(),
       telemetry: { autoLiveEnabled: true, autoLiveMode: 'idle_only' },
     };
+    const assistCtx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      telemetry: { autoLiveEnabled: true, autoLiveMode: 'assist', assistActive: true },
+    };
 
     expect(isLayerVisible(indicator, offCtx)).toBe(false);
     expect(isLayerVisible(indicator, onCtx)).toBe(true);
+    expect(isLayerVisible(indicator, assistCtx)).toBe(true);
     expect(resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}}', indicator, onCtx)).toBe(
       'EIN · IDLE',
     );
+    expect(
+      resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}} · {{assist_active}}', indicator, assistCtx),
+    ).toBe('EIN · ASSIST · EIN');
     expect(resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}}', indicator, offCtx)).toBe(
       'AUS · AUS',
     );

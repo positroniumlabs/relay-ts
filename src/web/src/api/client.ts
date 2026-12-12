@@ -6,6 +6,7 @@ import type {
   AuthMe,
   AuthMethods,
   AuthSessionInfo,
+  AutoStartTimeWindow,
   LoginResult,
   TotpEnableResponse,
   TotpSetupResponse,
@@ -84,7 +85,10 @@ import type {
   YouTubeLiveChatPage,
   BroadcastMetadataPreview,
   BroadcastTemplateSettings,
+  YouTubeAutomationRuntimeState,
   YouTubeAutomationStatus,
+  YouTubeAutoStartMode,
+  YouTubeAutoStopMode,
   YouTubeStatus,
 } from './types';
 
@@ -784,10 +788,21 @@ export const api = {
   },
   youtube: {
     status: () => request<YouTubeStatus>('/api/youtube/status'),
+    automationState: () =>
+      request<YouTubeAutomationRuntimeState>('/api/youtube/automation/state'),
     updateAutomation: (patch: {
       mode: 'off' | 'relay_only' | 'all';
-      auto_start?: boolean;
-      auto_stop?: boolean;
+      auto_start?: boolean | YouTubeAutoStartMode;
+      auto_stop?: boolean | YouTubeAutoStopMode;
+      auto_start_mode?: YouTubeAutoStartMode;
+      auto_stop_mode?: YouTubeAutoStopMode;
+      auto_start_window_minutes?: number;
+      auto_start_delay_seconds?: number;
+      auto_stop_delay_seconds?: number;
+      auto_stop_idle_minutes?: number;
+      auto_transition_retries?: number;
+      auto_transition_backoff_seconds?: number;
+      auto_start_time_window?: AutoStartTimeWindow;
       auto_create_broadcast?: boolean;
       auto_update_metadata?: boolean;
       metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';

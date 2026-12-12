@@ -486,8 +486,23 @@ export function applyEnvSettings(
   set(['earnings', 'overlay_font_size'], parseNumber(env.EARNINGS_OVERLAY_FONT_SIZE));
   set(['youtube', 'auto_transition'], parseBoolean(env.YOUTUBE_AUTO_TRANSITION));
   set(['youtube', 'auto_mode'], env.YOUTUBE_AUTO_MODE?.trim() || undefined);
-  set(['youtube', 'auto_start'], parseBoolean(env.YOUTUBE_AUTO_START));
-  set(['youtube', 'auto_stop'], parseBoolean(env.YOUTUBE_AUTO_STOP));
+  set(
+    ['youtube', 'auto_start'],
+    parseBoolean(env.YOUTUBE_AUTO_START) ?? (env.YOUTUBE_AUTO_START?.trim() || undefined),
+  );
+  set(
+    ['youtube', 'auto_stop'],
+    parseBoolean(env.YOUTUBE_AUTO_STOP) ?? (env.YOUTUBE_AUTO_STOP?.trim() || undefined),
+  );
+  set(['youtube', 'auto_start_window_minutes'], parseNumber(env.YOUTUBE_AUTO_START_WINDOW_MINUTES));
+  set(['youtube', 'auto_start_delay_seconds'], parseNumber(env.YOUTUBE_AUTO_START_DELAY_SECONDS));
+  set(['youtube', 'auto_stop_delay_seconds'], parseNumber(env.YOUTUBE_AUTO_STOP_DELAY_SECONDS));
+  set(['youtube', 'auto_stop_idle_minutes'], parseNumber(env.YOUTUBE_AUTO_STOP_IDLE_MINUTES));
+  set(['youtube', 'auto_transition_retries'], parseNumber(env.YOUTUBE_AUTO_TRANSITION_RETRIES));
+  set(
+    ['youtube', 'auto_transition_backoff_seconds'],
+    parseNumber(env.YOUTUBE_AUTO_TRANSITION_BACKOFF_SECONDS),
+  );
   set(['youtube', 'default_privacy'], env.YOUTUBE_DEFAULT_PRIVACY?.trim() || undefined);
   set(['youtube', 'default_dvr'], parseBoolean(env.YOUTUBE_DEFAULT_DVR));
   set(['webhooks', 'enabled'], parseBoolean(env.WEBHOOK_ENABLED));

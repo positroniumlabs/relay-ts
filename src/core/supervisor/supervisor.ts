@@ -512,6 +512,14 @@ export class Supervisor {
     await this.preferredSwitch.autoStart();
   }
 
+  isAssistModeActive(): boolean {
+    return this.preferredSwitch.isAssistModeActive();
+  }
+
+  getAutoLiveRuntimeContext() {
+    return this.preferredSwitch.getRuntimeContext();
+  }
+
   async start(id: string): Promise<StatusSnapshot> {
     return this.lock.run(async () => {
       const streamer = this.deps.store.require(id);
@@ -1100,6 +1108,7 @@ export class Supervisor {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.persistMediaProgress();
+    this.preferredSwitch.dispose();
     this.online.stop();
     this.earnings?.stop();
     this.watchdog.stop();

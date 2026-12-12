@@ -3,8 +3,11 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '@/src/api/client';
 import type {
+  AssistFallbackMode,
+  AutoStartTimeWindow,
   BroadcastTemplateSettings,
   OnlineSettings,
+  PreferredAutoMode,
   YouTubeBroadcast,
   YouTubeBroadcastInput,
   YouTubeStatus,
@@ -26,7 +29,14 @@ type YouTubeViewTab = 'broadcasts' | 'autolive' | 'connection';
 
 const { pushToast } = useToast();
 const { store, refreshStreamers } = useStore();
-const { refreshAutoLive, syncAutoLiveSnapshot } = useAutoLive();
+const {
+  automationState,
+  assistTransitioning,
+  refreshAutoLive,
+  refreshAutomationState,
+  syncAutoLiveSnapshot,
+  goLiveFromAssistHint,
+} = useAutoLive();
 const route = useRoute();
 const router = useRouter();
 
@@ -50,10 +60,25 @@ const actingId = ref<string | null>(null);
 const automationSaving = ref(false);
 const metadataCooldownSeconds = ref(120);
 const metadataDailyCreditLimit = ref(2000);
+const autoStartWindowMinutes = ref(30);
+const autoStartDelaySeconds = ref(0);
+const autoStopDelaySeconds = ref(0);
+const autoStopIdleMinutes = ref(15);
+const autoTransitionRetries = ref(2);
+const autoTransitionBackoffSeconds = ref(3);
+const autoStartTimeWindow = ref<AutoStartTimeWindow>({
+  enabled: false,
+  days: [0, 1, 2, 3, 4, 5, 6],
+  start_time: '18:00',
+  end_time: '23:00',
+  timezone: 'Europe/Berlin',
+});
 
 const onlineSettings = ref<OnlineSettings | null>(null);
-const preferredAutoMode = ref<'off' | 'idle_only' | 'takeover'>('off');
+const preferredAutoMode = ref<PreferredAutoMode>('off');
 const preemptHigherPriority = ref(true);
+const assistFallbackMode = ref<AssistFallbackMode>('off');
+const assistFallbackOfflineMinutes = ref(0);
 const preferredSaving = ref(false);
 const templateSaving = ref(false);
 const broadcastTemplate = ref<BroadcastTemplateSettings>({
@@ -150,6 +175,18 @@ watch(
     if (!automation) return;
     metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds ?? 120;
     metadataDailyCreditLimit.value = automation.metadata_daily_credit_limit ?? 2000;
+    autoStartWindowMinutes.value = automation.auto_start_window_minutes ?? 30;
+    autoStartDelaySeconds.value = automation.auto_start_delay_seconds ?? 0;
+    autoStopDelaySeconds.value = automation.auto_stop_delay_seconds ?? 0;
+    autoStopIdleMinutes.value = automation.auto_stop_idle_minutes ?? 15;
+    autoTransitionRetries.value = automation.auto_transition_retries ?? 2;
+    autoTransitionBackoffSeconds.value = automation.auto_transition_backoff_seconds ?? 3;
+    if (automation.auto_start_time_window) {
+      autoStartTimeWindow.value = {
+        ...automation.auto_start_time_window,
+        days: [...automation.auto_start_time_window.days],
+      };
+    }
   },
   { immediate: true },
 );
@@ -183,6 +220,8 @@ async function load(): Promise<void> {
     if (settings?.online) {
       onlineSettings.value = settings.online;
       preemptHigherPriority.value = settings.online.preempt_higher_priority ?? true;
+      assistFallbackMode.value = settings.online.assist_fallback_mode ?? 'off';
+      assistFallbackOfflineMinutes.value = settings.online.assist_fallback_offline_minutes ?? 0;
       preferredAutoMode.value =
         settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
           ? settings.online.preferred_auto_mode
@@ -195,6 +234,9 @@ async function load(): Promise<void> {
     }
     if (settings) {
       syncAutoLiveSnapshot(settings);
+    }
+    if (ytStatus.connected) {
+      void refreshAutomationState(true);
     }
   } catch (err) {
     error.value = errorMessage(err);
@@ -411,8 +453,27 @@ async function saveAutomation(patch: YouTubeAutomationPatch): Promise<void> {
     const nextMetaMode = patch.metadata_update_mode ?? current.metadata_update_mode;
     const automation = await api.youtube.updateAutomation({
       mode: patch.mode ?? current.mode,
-      auto_start: patch.auto_start ?? current.auto_start,
-      auto_stop: patch.auto_stop ?? current.auto_stop,
+      auto_start_mode: patch.auto_start_mode ?? current.auto_start_mode,
+      auto_stop_mode: patch.auto_stop_mode ?? current.auto_stop_mode,
+      auto_start_window_minutes:
+        patch.auto_start_window_minutes ??
+        Math.max(1, Math.min(1440, Math.round(autoStartWindowMinutes.value || 30))),
+      auto_start_delay_seconds:
+        patch.auto_start_delay_seconds ??
+        Math.max(0, Math.min(3600, Math.round(autoStartDelaySeconds.value || 0))),
+      auto_stop_delay_seconds:
+        patch.auto_stop_delay_seconds ??
+        Math.max(0, Math.min(3600, Math.round(autoStopDelaySeconds.value || 0))),
+      auto_stop_idle_minutes:
+        patch.auto_stop_idle_minutes ??
+        Math.max(0, Math.min(1440, Math.round(autoStopIdleMinutes.value || 15))),
+      auto_transition_retries:
+        patch.auto_transition_retries ??
+        Math.max(0, Math.min(10, Math.round(autoTransitionRetries.value ?? 2))),
+      auto_transition_backoff_seconds:
+        patch.auto_transition_backoff_seconds ??
+        Math.max(1, Math.min(60, Math.round(autoTransitionBackoffSeconds.value || 3))),
+      auto_start_time_window: patch.auto_start_time_window ?? autoStartTimeWindow.value,
       auto_create_broadcast: patch.auto_create_broadcast ?? Boolean(current.auto_create_broadcast),
       auto_update_metadata: nextMetaMode !== 'off',
       metadata_update_mode: nextMetaMode,
@@ -430,6 +491,7 @@ async function saveAutomation(patch: YouTubeAutomationPatch): Promise<void> {
     metadataCooldownSeconds.value = automation.metadata_update_cooldown_seconds;
     metadataDailyCreditLimit.value = automation.metadata_daily_credit_limit;
     void refreshAutoLive(true);
+    void refreshAutomationState(true);
     pushToast('YouTube-Automatik gespeichert.', 'success');
   } catch (err) {
     pushToast(errorMessage(err), 'error');
@@ -439,12 +501,19 @@ async function saveAutomation(patch: YouTubeAutomationPatch): Promise<void> {
 }
 
 async function savePreferredAutoMode(
-  mode: 'off' | 'idle_only' | 'takeover',
+  mode: PreferredAutoMode,
   preempt?: boolean,
+  fallbackMode?: AssistFallbackMode,
+  fallbackMinutes?: number,
 ): Promise<void> {
   if (!onlineSettings.value) return;
   preferredSaving.value = true;
   const nextPreempt = preempt ?? preemptHigherPriority.value;
+  const nextFallback = fallbackMode ?? assistFallbackMode.value;
+  const nextFallbackMin = Math.max(
+    0,
+    Math.min(1440, Math.round(fallbackMinutes ?? assistFallbackOfflineMinutes.value ?? 0)),
+  );
   try {
     const nextOnline = {
       enabled: mode !== 'off' ? true : onlineSettings.value.enabled,
@@ -455,20 +524,29 @@ async function savePreferredAutoMode(
       auto_switch_preferred: mode === 'takeover',
       preferred_auto_mode: mode,
       preempt_higher_priority: nextPreempt,
+      assist_fallback_mode: nextFallback,
+      assist_fallback_offline_minutes: nextFallbackMin,
     };
     const saved = await api.settings.update({ online: nextOnline });
     syncAutoLiveSnapshot(saved);
     onlineSettings.value = saved.online;
     preferredAutoMode.value = mode;
     preemptHigherPriority.value = saved.online.preempt_higher_priority ?? nextPreempt;
+    assistFallbackMode.value = saved.online.assist_fallback_mode ?? nextFallback;
+    assistFallbackOfflineMinutes.value = saved.online.assist_fallback_offline_minutes ?? nextFallbackMin;
+    void refreshAutomationState(true);
     pushToast(
       preempt !== undefined
         ? `Prioritäts-Wechsel ${nextPreempt ? 'aktiviert' : 'deaktiviert'}.`
-        : mode === 'idle_only'
-          ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
-          : mode === 'takeover'
-            ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
-            : 'Bevorzugter Auto-Start deaktiviert.',
+        : fallbackMode !== undefined || fallbackMinutes !== undefined
+          ? 'Assist-Fallback gespeichert.'
+          : mode === 'assist'
+            ? 'Assist-Modus aktiviert (begleitet aktive Streams ohne Auto-Start/Stop).'
+            : mode === 'idle_only'
+              ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
+              : mode === 'takeover'
+                ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
+                : 'Bevorzugter Auto-Start deaktiviert.',
       'success',
     );
   } catch (err) {
@@ -690,11 +768,22 @@ onMounted(async () => {
       <YouTubeAutoLiveTab
         v-else-if="activeTab === 'autolive'"
         v-model:preferred-auto-mode="preferredAutoMode"
+        v-model:assist-fallback-mode="assistFallbackMode"
+        v-model:assist-fallback-offline-minutes="assistFallbackOfflineMinutes"
         v-model:broadcast-template="broadcastTemplate"
         v-model:metadata-cooldown-seconds="metadataCooldownSeconds"
         v-model:metadata-daily-credit-limit="metadataDailyCreditLimit"
+        v-model:auto-start-window-minutes="autoStartWindowMinutes"
+        v-model:auto-start-delay-seconds="autoStartDelaySeconds"
+        v-model:auto-stop-delay-seconds="autoStopDelaySeconds"
+        v-model:auto-stop-idle-minutes="autoStopIdleMinutes"
+        v-model:auto-transition-retries="autoTransitionRetries"
+        v-model:auto-transition-backoff-seconds="autoTransitionBackoffSeconds"
+        v-model:auto-start-time-window="autoStartTimeWindow"
         :connected="connected"
         :automation="status.automation"
+        :automation-state="automationState"
+        :assist-transitioning="assistTransitioning"
         :online-settings="onlineSettings"
         :preempt-higher-priority="preemptHigherPriority"
         :preferred-saving="preferredSaving"
@@ -704,6 +793,8 @@ onMounted(async () => {
         @save-preferred-auto-mode="savePreferredAutoMode"
         @save-automation="saveAutomation"
         @save-broadcast-template="saveBroadcastTemplate"
+        @go-live-hint="goLiveFromAssistHint"
+        @refresh-state="refreshAutomationState(true)"
         @open-connection="activeTab = 'connection'"
       />
 

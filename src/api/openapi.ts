@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AutoStartTimeWindowSchema,
   BroadcastTemplateSchema,
   OverlaysSettingsSchema,
   PlaylistSchema,
@@ -120,8 +121,17 @@ const StudioPreviewBody = z.object({
 const OverlaySaveBody = z.object({ overlays: OverlaysSettingsSchema });
 const YouTubeAutomationBody = z.object({
   mode: z.enum(['off', 'relay_only', 'all']),
-  auto_start: z.boolean().optional(),
-  auto_stop: z.boolean().optional(),
+  auto_start: z.union([z.boolean(), z.enum(['off', 'always', 'window_only'])]).optional(),
+  auto_stop: z.union([z.boolean(), z.enum(['off', 'always', 'idle_only'])]).optional(),
+  auto_start_mode: z.enum(['off', 'always', 'window_only']).optional(),
+  auto_stop_mode: z.enum(['off', 'always', 'idle_only']).optional(),
+  auto_start_window_minutes: z.number().int().min(1).max(1440).optional(),
+  auto_start_delay_seconds: z.number().int().min(0).max(3600).optional(),
+  auto_stop_delay_seconds: z.number().int().min(0).max(3600).optional(),
+  auto_stop_idle_minutes: z.number().int().min(0).max(1440).optional(),
+  auto_transition_retries: z.number().int().min(0).max(10).optional(),
+  auto_transition_backoff_seconds: z.number().int().min(1).max(60).optional(),
+  auto_start_time_window: AutoStartTimeWindowSchema.optional(),
   auto_create_broadcast: z.boolean().optional(),
   auto_update_metadata: z.boolean().optional(),
   metadata_update_mode: z.enum(['on_streamer_change', 'always_on_start', 'off']).optional(),
@@ -1911,6 +1921,12 @@ const routes: RouteDoc[] = [
 
   // YouTube
   { method: 'get', path: '/api/youtube/status', tag: 'youtube', summary: 'YouTube-Verbindungsstatus' },
+  {
+    method: 'get',
+    path: '/api/youtube/automation/state',
+    tag: 'youtube',
+    summary: 'Laufzeitstatus, aktive Delays/Cooldowns und Historie der AutoLive-Automatik',
+  },
   {
     method: 'put',
     path: '/api/youtube/automation',

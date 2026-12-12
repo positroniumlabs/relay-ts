@@ -573,9 +573,13 @@ export const OnlineSettingsSchema = z.object({
   api_key: z.string().default(''),
   interval: z.number().int().min(10).max(3600).default(60),
   auto_switch_preferred: z.boolean().default(false),
-  preferred_auto_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
+  preferred_auto_mode: z.enum(['off', 'idle_only', 'takeover', 'assist']).default('off'),
   /** Allow higher-priority preferred streamers to preempt an active auto-started preferred stream. */
   preempt_higher_priority: z.boolean().default(true),
+  /** Fallback AutoLive mode when `preferred_auto_mode` is `assist` and the assisted streamer is offline. */
+  assist_fallback_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
+  /** Minutes the preferred streamer must be offline before assist fallback activates (0 = immediate). */
+  assist_fallback_offline_minutes: z.number().int().min(0).max(1440).default(0),
 });
 
 export const ChatSettingsSchema = z.object({
@@ -674,11 +678,47 @@ export const BroadcastTemplateSchema = z.object({
   description_modules: z.array(DescriptionModuleSchema).max(20).default(DEFAULT_DESCRIPTION_MODULES),
 });
 
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const AutoStartTimeWindowSchema = z.object({
+  enabled: z.boolean().default(false),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7).default([0, 1, 2, 3, 4, 5, 6]),
+  start_time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Startzeit muss HH:MM sein')
+    .default('18:00'),
+  end_time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Endzeit muss HH:MM sein')
+    .default('23:00'),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .default('Europe/Berlin')
+    .refine(isValidTimeZone, 'Ungültige Zeitzone'),
+});
+
 export const YouTubeAutomationSettingsSchema = z.object({
   auto_transition: z.boolean().default(true),
   auto_mode: z.enum(['off', 'relay_only', 'all']).default('relay_only'),
-  auto_start: z.boolean().default(true),
-  auto_stop: z.boolean().default(true),
+  auto_start: z.union([z.boolean(), z.enum(['off', 'always', 'window_only'])]).default(true),
+  auto_stop: z.union([z.boolean(), z.enum(['off', 'always', 'idle_only'])]).default(true),
+  auto_start_window_minutes: z.number().int().min(1).max(1440).default(30),
+  auto_start_delay_seconds: z.number().int().min(0).max(3600).default(0),
+  auto_stop_delay_seconds: z.number().int().min(0).max(3600).default(0),
+  auto_stop_idle_minutes: z.number().int().min(0).max(1440).default(15),
+  auto_transition_retries: z.number().int().min(0).max(10).default(2),
+  auto_transition_backoff_seconds: z.number().int().min(1).max(60).default(3),
+  auto_start_time_window: AutoStartTimeWindowSchema.default(AutoStartTimeWindowSchema.parse({})),
   auto_create_broadcast: z.boolean().default(false),
   /** Update broadcast title/description when active streamer changes (quota-guarded). */
   auto_update_metadata: z.boolean().default(true),
@@ -855,7 +895,27 @@ export type YouTubeAutomationSettings = z.infer<typeof YouTubeAutomationSettings
 export type BroadcastTemplateSettings = z.infer<typeof BroadcastTemplateSchema>;
 export type TitleModuleConfig = z.infer<typeof TitleModuleSchema>;
 export type DescriptionModuleConfig = z.infer<typeof DescriptionModuleSchema>;
-export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover';
+export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover' | 'assist';
+export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover';
+export type YouTubeAutoStartMode = 'off' | 'always' | 'window_only';
+export type YouTubeAutoStopMode = 'off' | 'always' | 'idle_only';
+export type AutoStartTimeWindow = z.infer<typeof AutoStartTimeWindowSchema>;
+
+export function resolveYouTubeAutoStartMode(
+  value: boolean | YouTubeAutoStartMode | undefined,
+): YouTubeAutoStartMode {
+  if (value === false || value === 'off') return 'off';
+  if (value === 'window_only') return 'window_only';
+  return 'always';
+}
+
+export function resolveYouTubeAutoStopMode(
+  value: boolean | YouTubeAutoStopMode | undefined,
+): YouTubeAutoStopMode {
+  if (value === false || value === 'off') return 'off';
+  if (value === 'idle_only') return 'idle_only';
+  return 'always';
+}
 
 /**
  * Resolves the effective preferred-streamer automation mode while keeping
@@ -876,7 +936,9 @@ export function resolveAutoLiveMode(
   if (!settings.online.enabled) return 'off';
   const pref = resolvePreferredAutoMode(settings.online);
   if (pref === 'off') return 'off';
-  if (!settings.youtube.auto_create_broadcast || settings.youtube.auto_transition === false) {
+  if (settings.youtube.auto_transition === false) return 'off';
+  if (pref === 'assist') return 'assist';
+  if (!settings.youtube.auto_create_broadcast) {
     return 'off';
   }
   return pref;

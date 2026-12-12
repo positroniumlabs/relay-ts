@@ -6,6 +6,10 @@ import type { EarningsSnapshot } from './earnings/monitor.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
 import type { OverlayMediaLiveState } from './overlays/media-types.js';
+import type {
+  YouTubeAutomationHistoryEntry,
+  YouTubeAutomationRuntimeState,
+} from './youtube/service.js';
 
 export type StreamState = 'idle' | 'starting' | 'live' | 'reconnecting' | 'paused' | 'stopping' | 'error';
 
@@ -185,7 +189,11 @@ export type SystemEvent =
   | { type: 'scene'; data: { active_scene_id: string | null; active_scene_name: string | null } }
   | { type: 'discovery'; data: DiscoveryResponse }
   | { type: 'soundboard'; data: SoundboardState }
-  | { type: 'overlay_media'; data: OverlayMediaLiveState };
+  | { type: 'overlay_media'; data: OverlayMediaLiveState }
+  | {
+      type: 'youtube_automation';
+      data: { event: YouTubeAutomationHistoryEntry; state: YouTubeAutomationRuntimeState };
+    };
 
 export class EventBus {
   private readonly subject = new Subject<SystemEvent>();

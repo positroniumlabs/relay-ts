@@ -60,7 +60,16 @@ const queueLoopBadge = computed(() => {
 });
 
 const busy = ref<string | null>(null);
-const { autoLiveActive, autoLiveModeBadge, refreshAutoLive } = useAutoLive();
+const {
+  autoLiveActive,
+  isAssistMode,
+  autoLiveModeBadge,
+  automationState,
+  assistTransitioning,
+  refreshAutoLive,
+  refreshAutomationState,
+  goLiveFromAssistHint,
+} = useAutoLive();
 
 const status = computed(() => store.status);
 const state = computed(() => status.value?.state ?? null);
@@ -319,7 +328,13 @@ async function triggerSoundboardPad(id: string): Promise<void> {
 }
 
 onMounted(() => {
-  void Promise.allSettled([refreshStatus(), refreshStreamers(), refreshPlaylists(), refreshAutoLive(true)]);
+  void Promise.allSettled([
+    refreshStatus(),
+    refreshStreamers(),
+    refreshPlaylists(),
+    refreshAutoLive(true),
+    refreshAutomationState(true),
+  ]);
   discoveryFeed.start();
 });
 </script>
@@ -535,14 +550,25 @@ onMounted(() => {
               <span v-if="activeStreamer" class="wb-master-qual mono">{{ activeStreamer.quality }}</span>
               <span
                 v-if="autoLiveActive"
-                class="tally-pill mono is-live"
-                title="AUTOLIVE ist eingeschaltet"
+                class="tally-pill mono"
+                :class="isAssistMode ? 'is-assist' : 'is-live'"
+                :title="isAssistMode ? 'AUTOLIVE Assist-Modus aktiv' : 'AUTOLIVE ist eingeschaltet'"
               >
                 <span class="led" aria-hidden="true"></span>
                 AUTOLIVE {{ autoLiveModeBadge }}
               </span>
             </div>
             <div class="wb-master-right">
+              <button
+                v-if="automationState?.assist_hint"
+                type="button"
+                class="hw-btn sm pvw"
+                :disabled="assistTransitioning"
+                :title="automationState.assist_hint.message"
+                @click="goLiveFromAssistHint(automationState.assist_hint.broadcast_id)"
+              >
+                {{ assistTransitioning ? 'Schalte live…' : 'Assist: Jetzt live gehen' }}
+              </button>
               <template v-if="pgmTallyMode === 'idle'">
                 <button
                   type="button"
@@ -868,6 +894,14 @@ onMounted(() => {
 }
 .tally-pill.is-live .led {
   background: var(--success);
+}
+.tally-pill.is-assist {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(30, 58, 138, 0.25);
+  color: #93c5fd;
+}
+.tally-pill.is-assist .led {
+  background: #3b82f6;
 }
 
 :deep(.rack-section ){
