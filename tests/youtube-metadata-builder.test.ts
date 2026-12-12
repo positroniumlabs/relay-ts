@@ -185,6 +185,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
 
   it('auto-creates and starts a broadcast with modular metadata on stream start', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-yt-autocreate-'));
+    let broadcastsStore: YouTubeBroadcastStore | undefined;
     try {
       const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
       store.write({
@@ -200,7 +201,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
         connected_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
-      const broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
+      broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
       const settings = structuredClone(DEFAULT_SETTINGS.youtube);
       settings.auto_transition = true;
       settings.auto_mode = 'relay_only';
@@ -292,6 +293,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       expect(transitions.some((u) => u.includes('broadcastStatus=live'))).toBe(true);
       expect(thumbnailUploads).toBe(1);
     } finally {
+      await broadcastsStore?.flush();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -397,6 +399,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
     expect(png.readUInt32BE(20)).toBe(720);
 
     const dir = mkdtempSync(join(tmpdir(), 'relay-yt-credits-'));
+    let broadcastsStore: YouTubeBroadcastStore | undefined;
     try {
       let clockMs = Date.parse('2026-12-10T18:00:00Z');
       const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
@@ -413,7 +416,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
         connected_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
-      const broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
+      broadcastsStore = new YouTubeBroadcastStore(join(dir, 'yt-bc.json'), logger);
       const settings = structuredClone(DEFAULT_SETTINGS.youtube);
       settings.auto_transition = true;
       settings.auto_mode = 'relay_only';
@@ -517,12 +520,15 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       await service.onStreamerChanged('yt-key-1', { streamer: carol, tiktokTitle: 'Show C' });
       expect(updatedTitles).toEqual(['Bob · Show B · LIVE']);
     } finally {
+      await broadcastsStore?.flush();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it('ignores same-streamer reconnects/restarts and freezes {time} to broadcast start time', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-yt-reconnect-guard-'));
+    let broadcastsStore1: YouTubeBroadcastStore | undefined;
+    let broadcastsStore2: YouTubeBroadcastStore | undefined;
     try {
       let clockMs = Date.parse('2026-12-10T14:00:00Z'); // 15:00 Europe/Berlin
       const store = new YouTubeAuthStore(join(dir, 'yt-auth.json'), logger);
@@ -540,7 +546,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
         updated_at: new Date().toISOString(),
       });
       const bcPath = join(dir, 'yt-bc.json');
-      const broadcastsStore1 = new YouTubeBroadcastStore(bcPath, logger);
+      broadcastsStore1 = new YouTubeBroadcastStore(bcPath, logger);
 
       const settings = structuredClone(DEFAULT_SETTINGS.youtube);
       settings.auto_transition = true;
@@ -651,7 +657,7 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
 
       // Restart simulation: fresh store & fresh YouTubeAuthService 45 minutes later
       clockMs += 45 * 60_000; // 15:45 Europe/Berlin
-      const broadcastsStore2 = new YouTubeBroadcastStore(bcPath, logger);
+      broadcastsStore2 = new YouTubeBroadcastStore(bcPath, logger);
       const service2 = new YouTubeAuthService({
         config: {
           clientId: 'cid',
@@ -680,6 +686,8 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
       await service2.onStreamerChanged('yt-key-1', { streamer: alice });
       expect(putTitles).toEqual(['AUTOLIVE: Bob · 15:00']);
     } finally {
+      await broadcastsStore1?.flush();
+      await broadcastsStore2?.flush();
       rmSync(dir, { recursive: true, force: true });
     }
   });
