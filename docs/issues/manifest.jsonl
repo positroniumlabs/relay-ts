@@ -5,3 +5,4 @@
 {"title":"Docs: README auf aktuellen Stand von Dokumentation, Funktionen und Screenshots bringen","file":"65-docs-readme-and-screenshots-update.md","labels":["docs","ui","P3"]}
 {"title":"feat: TV-Programm-Planer mit Timeline-GUI, IF-Conditions & Video-/Musik-Pausenüberbrückern","file":"66-tv-program-planner-and-fillers.md","labels":["automations","streaming","architecture","api","ui","media","playlists","P2"]}
 {"title":"refactor: App aufräumen – neue UI-Gruppierungen & Ballast/Altlasten abwerfen","file":"67-app-cleanup-regrouping-and-trim-ballast.md","labels":["ui","ux","architecture","tech-debt","cleanup","P2"]}
+{"title":"feat: AutoLive konfigurierbarer machen & Assist-Modus für aktive Streams","file":"68-autolive-configurable-and-assist-mode.md","labels":["youtube","streaming","automations","ui","api","reliability","P2"]}
