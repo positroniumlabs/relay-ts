@@ -28,6 +28,7 @@ import {
   resolveLayerTemplates,
   type LayerRenderContext,
 } from '../src/core/overlays/layer-renderer.js';
+import { resolveAutoLiveHudData } from '../src/core/overlays/layer-hud-renderers.js';
 import { UnifiedOverlayEngine } from '../src/core/overlays/unified-overlay-engine.js';
 import { renderStudioPreview } from '../src/core/overlays/studio-preview.js';
 import { loadConfig } from '../src/core/config/loader.js';
@@ -1086,6 +1087,38 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     const onStats = renderer.render(lctx, [indicator], onCtx);
     expect(onStats.activeLayers).toBe(1);
     expect(onStats.renderedLayers).toBe(1);
+
+    // Mode-specific semantic colors + subtext support
+    const defaultStyledIndicator = OverlayLayerSchema.parse({
+      ...indicator,
+      subtext: '{{streamer}}',
+      style: {
+        ...indicator.style,
+        accent_color: '#22c55e',
+        border_color: 'rgba(34,197,94,0.55)',
+      },
+    });
+    const assistHud = resolveAutoLiveHudData(defaultStyledIndicator, assistCtx, '', 'Alice');
+    expect(assistHud.modeLabel).toBe('ASSIST');
+    expect(assistHud.dotColor).toBe('#3b82f6');
+    expect(assistHud.outerBorderColor).toContain('59, 130, 246');
+    expect(assistHud.sub).toBe('Alice');
+
+    const takeoverHud = resolveAutoLiveHudData(
+      defaultStyledIndicator,
+      { ...onCtx, telemetry: { autoLiveEnabled: true, autoLiveMode: 'takeover' } },
+      '',
+    );
+    expect(takeoverHud.modeLabel).toBe('TAKEOVER');
+    expect(takeoverHud.dotColor).toBe('#f59e0b');
+    expect(takeoverHud.outerBorderColor).toContain('245, 158, 11');
+
+    const assistStats = renderer.render(lctx, [defaultStyledIndicator], {
+      ...assistCtx,
+      streamer: { name: 'Alice', tiktok: 'alice', status: 'LIVE' },
+    });
+    expect(assistStats.activeLayers).toBe(1);
+    expect(assistStats.renderedLayers).toBe(1);
 
     // Works in Studio preview regardless of live condition
     const png = renderStudioPreview({

@@ -108,7 +108,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                   : kind === 'earnings_hud' || kind === 'music_hud'
                     ? 24
                     : kind === 'autolive_hud'
-                      ? 20
+                      ? 24
                       : 34,
     height:
       kind === 'ticker'

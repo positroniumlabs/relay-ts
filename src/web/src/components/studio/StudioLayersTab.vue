@@ -266,6 +266,9 @@ function onPackFile(event: Event): void {
           <p v-if="selectedLayer.kind === 'ticker'" class="field-hint">
             Mehrere Zeilen laufen automatisch nacheinander mit Trennzeichen durch (bis 4.000 Zeichen).
           </p>
+          <p v-else-if="selectedLayer.kind === 'autolive_hud'" class="field-hint">
+            Farben passen sich automatisch an den aktiven Modus an (IDLE grün, TAKEOVER amber, ASSIST blau). Im Untertext kannst du z. B. <code>&#123;&#123;streamer&#125;&#125;</code> anzeigen lassen.
+          </p>
           <div class="layers-var-picker">
             <div class="layers-var-toolbar">
               <div class="layers-var-cats" role="tablist" aria-label="Variablen-Kategorien">
@@ -321,12 +324,18 @@ function onPackFile(event: Event): void {
           "
           class="field"
         >
-          <label for="layer-subtext">Untertext (optional)</label>
+          <label for="layer-subtext">
+            <template v-if="selectedLayer.kind === 'autolive_hud'">
+              Untertext / Zusatzinfo (z. B. <code>&#123;&#123;streamer&#125;&#125;</code>)
+            </template>
+            <template v-else>Untertext (optional)</template>
+          </label>
           <input
             id="layer-subtext"
             v-model="selectedLayer.subtext"
             type="text"
             maxlength="500"
+            :placeholder="selectedLayer.kind === 'autolive_hud' ? 'z. B. {{streamer}}' : undefined"
             @focus="activeTextTarget = 'subtext'"
           />
         </div>

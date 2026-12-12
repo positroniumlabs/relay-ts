@@ -161,30 +161,76 @@ export function drawStatusHud(
   ctx.restore();
 }
 
+export interface AutoLiveHudPalette {
+  dot: string;
+  pillBg: string;
+  pillBorder: string;
+  pillText: string;
+  outerBorder: string;
+}
+
+const AUTOLIVE_PALETTES: Record<'IDLE' | 'TAKEOVER' | 'ASSIST' | 'AUS', AutoLiveHudPalette> = {
+  IDLE: {
+    dot: '#22c55e',
+    pillBg: 'rgba(34, 197, 94, 0.22)',
+    pillBorder: 'rgba(34, 197, 94, 0.55)',
+    pillText: '#86efac',
+    outerBorder: 'rgba(34, 197, 94, 0.55)',
+  },
+  TAKEOVER: {
+    dot: '#f59e0b',
+    pillBg: 'rgba(245, 158, 11, 0.22)',
+    pillBorder: 'rgba(245, 158, 11, 0.58)',
+    pillText: '#fcd34d',
+    outerBorder: 'rgba(245, 158, 11, 0.55)',
+  },
+  ASSIST: {
+    dot: '#3b82f6',
+    pillBg: 'rgba(59, 130, 246, 0.24)',
+    pillBorder: 'rgba(59, 130, 246, 0.6)',
+    pillText: '#93c5fd',
+    outerBorder: 'rgba(59, 130, 246, 0.58)',
+  },
+  AUS: {
+    dot: '#64748b',
+    pillBg: 'rgba(148, 163, 184, 0.16)',
+    pillBorder: 'rgba(148, 163, 184, 0.35)',
+    pillText: '#cbd5e1',
+    outerBorder: 'rgba(148, 163, 184, 0.35)',
+  },
+};
+
 export function resolveAutoLiveHudData(
   layer: OverlayLayer,
   ctx: LayerRenderContext,
   mainText: string,
+  subText = '',
 ) {
   const hasTelemetry = ctx.telemetry?.autoLiveEnabled !== undefined;
   const active = hasTelemetry
     ? Boolean(ctx.telemetry?.autoLiveEnabled)
     : Boolean(ctx.sample || ctx.forceVisibleInStudio);
   const rawMode = ctx.telemetry?.autoLiveMode;
-  const modeLabel = active
+  const modeLabel: 'IDLE' | 'TAKEOVER' | 'ASSIST' | 'AUS' = active
     ? rawMode === 'takeover'
       ? 'TAKEOVER'
       : rawMode === 'assist'
         ? 'ASSIST'
         : 'IDLE'
     : 'AUS';
-  const isAssist = active && rawMode === 'assist';
+  const palette = AUTOLIVE_PALETTES[modeLabel];
+  const isAssist = modeLabel === 'ASSIST';
   const label = mainText.trim() || 'AUTOLIVE';
-  const dotColor = active
-    ? layer.style.accent_color || (isAssist ? '#3b82f6' : '#22c55e')
-    : '#64748b';
-  const key = `${active ? 1 : 0}|${modeLabel}|${label}|${dotColor}`;
-  return { active, isAssist, modeLabel, label, dotColor, key };
+  const sub = subText.trim();
+  const rawAccent = layer.style.accent_color.trim();
+  const hasCustomAccent = Boolean(rawAccent) && rawAccent.toLowerCase() !== '#22c55e';
+  const dotColor = active ? (hasCustomAccent ? rawAccent : palette.dot) : palette.dot;
+  const rawBorder = layer.style.border_color.trim();
+  const usesDefaultBorder =
+    !rawBorder || /^rgba\(\s*34\s*,\s*197\s*,\s*94/i.test(rawBorder);
+  const outerBorderColor = usesDefaultBorder ? palette.outerBorder : rawBorder;
+  const key = `${active ? 1 : 0}|${modeLabel}|${label}|${sub}|${dotColor}|${outerBorderColor}`;
+  return { active, isAssist, modeLabel, label, sub, dotColor, outerBorderColor, palette, key };
 }
 
 export function drawAutoLiveHud(
@@ -200,7 +246,9 @@ export function drawAutoLiveHud(
   const cy = h / 2;
   const weight = style.font_weight === 'bold' ? '700' : '600';
   const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.56)));
+  const subSize = Math.max(9, Math.min(style.subtext_size || Math.round(fontSize * 0.8), Math.round(h * 0.46)));
   const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const subColor = rgba(parseColor(style.subtext_color, { r: 203, g: 213, b: 225, a: 0.85 }));
   const dotRgba = rgba(parseColor(data.dotColor, { r: 34, g: 197, b: 94, a: 1 }));
 
   ctx.save();
@@ -210,62 +258,82 @@ export function drawAutoLiveHud(
 
   let cursorX = padX;
   const dotR = Math.max(3, Math.round(fontSize * 0.24));
+  const dotCx = cursorX + dotR;
   if (data.active) {
+    // Soft outer tally ring + glowing core LED
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = dotRgba;
+    ctx.beginPath();
+    ctx.arc(dotCx, cy, dotR * 1.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     ctx.save();
     ctx.shadowColor = dotRgba;
     ctx.shadowBlur = 8;
     ctx.fillStyle = dotRgba;
     ctx.beginPath();
-    ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.arc(dotCx, cy, dotR, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   } else {
     ctx.fillStyle = dotRgba;
     ctx.beginPath();
-    ctx.arc(cursorX + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.arc(dotCx, cy, dotR, 0, Math.PI * 2);
     ctx.fill();
   }
-  cursorX += dotR * 2 + 8;
+  cursorX += dotR * 2 + 9;
+
+  const modeFontSize = Math.max(9, Math.round(fontSize * 0.76));
+  ctx.font = `700 ${modeFontSize}px ${font}`;
+  const modePillPadX = 7;
+  const modePillW = Math.ceil(ctx.measureText(data.modeLabel).width + modePillPadX * 2);
+  const modeH = Math.min(h - 6, Math.max(14, Math.round(modeFontSize * 1.48)));
+  const modeY = cy - modeH / 2;
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.font = `${weight} ${fontSize}px ${font}`;
-  ctx.fillStyle = data.active ? mainColor : 'rgba(226,232,240,0.72)';
-
-  const modeFontSize = Math.max(9, Math.round(fontSize * 0.78));
-  ctx.font = `700 ${modeFontSize}px ${font}`;
-  const modePillPadX = 6;
-  const modePillW = Math.ceil(ctx.measureText(data.modeLabel).width + modePillPadX * 2);
+  const hasSub = Boolean(data.sub);
   const reserveRight = modePillW + 8 + padX;
-  const maxLabelW = Math.max(24, w - cursorX - reserveRight);
-
-  ctx.font = `${weight} ${fontSize}px ${font}`;
+  const maxLabelW = hasSub
+    ? Math.max(24, Math.floor((w - cursorX - reserveRight) * 0.65))
+    : Math.max(24, w - cursorX - reserveRight);
   const label = truncateHudText(ctx, data.label, maxLabelW);
+  ctx.fillStyle = data.active ? mainColor : 'rgba(226,232,240,0.72)';
   ctx.fillText(label, cursorX, cy);
   cursorX += ctx.measureText(label).width + 8;
 
-  if (cursorX + modePillW <= w - padX + 2) {
-    const modeH = Math.min(h - 6, Math.max(14, Math.round(modeFontSize * 1.45)));
-    const modeY = cy - modeH / 2;
-    roundedRect(ctx, cursorX, modeY, modePillW, modeH, Math.min(4, modeH / 2));
-    ctx.fillStyle = data.active
-      ? data.isAssist
-        ? 'rgba(59, 130, 246, 0.22)'
-        : 'rgba(34, 197, 94, 0.22)'
-      : 'rgba(148, 163, 184, 0.16)';
+  // Anchor mode pill cleanly right after the label (or flush right when subtext is present)
+  const pillX = hasSub
+    ? Math.max(cursorX, w - padX - modePillW)
+    : Math.min(cursorX, w - padX - modePillW);
+
+  if (pillX >= cursorX - 2 && pillX + modePillW <= w - padX + 2) {
+    roundedRect(ctx, pillX, modeY, modePillW, modeH, Math.min(4, modeH / 2));
+    ctx.fillStyle = data.palette.pillBg;
     ctx.fill();
-    ctx.strokeStyle = data.active
-      ? data.isAssist
-        ? 'rgba(59, 130, 246, 0.55)'
-        : 'rgba(34, 197, 94, 0.55)'
-      : 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeStyle = data.palette.pillBorder;
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.font = `700 ${modeFontSize}px ${font}`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = data.active ? (data.isAssist ? '#93c5fd' : '#86efac') : '#cbd5e1';
-    ctx.fillText(data.modeLabel, cursorX + modePillW / 2, cy);
+    ctx.fillStyle = data.palette.pillText;
+    ctx.fillText(data.modeLabel, pillX + modePillW / 2, cy);
+  }
+
+  if (hasSub) {
+    const subStart = cursorX;
+    const subAvail = (pillX >= cursorX ? pillX : w - padX) - subStart - 8;
+    if (subAvail > 28) {
+      ctx.font = `500 ${subSize}px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = subColor;
+      const subDisplay = truncateHudText(ctx, `· ${data.sub}`, subAvail);
+      ctx.fillText(subDisplay, subStart, cy);
+    }
   }
   ctx.restore();
 }

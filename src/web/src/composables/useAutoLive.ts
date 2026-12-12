@@ -116,6 +116,16 @@ export function useAutoLive() {
     );
   });
 
+  const assistFallbackLabel = computed<string | null>(() => {
+    const s = settingsSnapshot.value;
+    if (!s || preferredMode.value !== 'assist') return null;
+    const fb = s.online.assist_fallback_mode ?? 'off';
+    if (fb === 'off') return null;
+    const mins = s.online.assist_fallback_offline_minutes ?? 0;
+    const modeName = fb === 'takeover' ? 'TAKEOVER' : 'IDLE';
+    return mins > 0 ? `Fallback ${modeName} (${mins}m Offline)` : `Fallback ${modeName}`;
+  });
+
   const autoLiveActive = computed<boolean>(() => {
     const s = settingsSnapshot.value;
     if (!s) return false;
@@ -231,6 +241,7 @@ export function useAutoLive() {
     autoLiveActive,
     autoLivePartial,
     isAssistMode,
+    assistFallbackLabel,
     autoLiveModeBadge,
     preferredMode,
     refreshAutoLive,

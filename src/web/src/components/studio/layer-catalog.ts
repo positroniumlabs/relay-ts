@@ -698,7 +698,8 @@ export const LAYER_TEMPLATES: {
   {
     id: 'autolive-hud',
     label: 'AutoLive-Indikator',
-    description: 'Broadcast-Badge mit Status-LED und Modus (IDLE / TAKEOVER), sichtbar wenn Auto-Live aktiv ist',
+    description:
+      'Broadcast-Badge mit Status-LED und Modus (IDLE / TAKEOVER / ASSIST), sichtbar wenn Auto-Live aktiv ist',
     build: () => ({
       name: 'AutoLive-Indikator',
       kind: 'autolive_hud',
@@ -707,7 +708,7 @@ export const LAYER_TEMPLATES: {
       visible_when: 'auto_live_enabled',
       x: 2,
       y: 8,
-      width: 20,
+      width: 24,
       height: 5,
       opacity: 1,
       text: '',

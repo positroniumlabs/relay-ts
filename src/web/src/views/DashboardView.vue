@@ -63,6 +63,7 @@ const busy = ref<string | null>(null);
 const {
   autoLiveActive,
   isAssistMode,
+  assistFallbackLabel,
   autoLiveModeBadge,
   automationState,
   assistTransitioning,
@@ -70,6 +71,25 @@ const {
   refreshAutomationState,
   goLiveFromAssistHint,
 } = useAutoLive();
+
+const assistStreamerLabel = computed<string | null>(() => {
+  const id =
+    automationState.value?.assist_streamer_id ??
+    (activeStreamer.value?.preferred ? activeStreamer.value.id : null);
+  if (!id) return null;
+  return store.streamers.find((s) => s.id === id)?.name ?? id;
+});
+
+const showStageAssistBar = computed<boolean>(() => {
+  const st = automationState.value;
+  return Boolean(
+    isAssistMode.value ||
+      st?.assist_active ||
+      st?.assist_fallback_active ||
+      st?.assist_hint ||
+      (st && (st.pending_start_delays.length > 0 || st.pending_stop_timers.length > 0)),
+  );
+});
 
 const status = computed(() => store.status);
 const state = computed(() => status.value?.state ?? null);
@@ -417,7 +437,11 @@ onMounted(() => {
                   ></span>
                   <span class="row-info">
                     <span class="name" :title="s.name">{{ s.name }}</span>
-                    <span class="sub mono">@{{ s.tiktok.replace(/^@/, '') }} · Prio {{ s.priority }}</span>
+                    <span class="sub mono">
+                      @{{ s.tiktok.replace(/^@/, '') }} · Prio {{ s.priority }}
+                      <template v-if="s.preferred && isAssistMode"> · ★ Assist</template>
+                      <template v-else-if="s.preferred"> · ★ Prio</template>
+                    </span>
                   </span>
                 </button>
                 <div class="row-actions">
@@ -590,6 +614,67 @@ onMounted(() => {
               <span v-else class="wb-master-metrics mono tabular">
                 {{ formatUptime(status?.uptime_seconds) }} · {{ formatBitrate(status?.sink.bitrate_kbps) }} · {{ formatFps(status?.sink.fps) }}
               </span>
+            </div>
+          </div>
+
+          <!-- Assist- & AutoLive-Statusleiste im Cockpit -->
+          <div
+            v-if="showStageAssistBar"
+            class="wb-assist-bar"
+            :class="{
+              'is-hint': Boolean(automationState?.assist_hint),
+              'is-fallback': Boolean(automationState?.assist_fallback_active),
+            }"
+            role="status"
+            aria-live="polite"
+          >
+            <div class="wb-assist-left">
+              <span
+                class="tally-pill mono"
+                :class="automationState?.assist_hint || automationState?.assist_fallback_active ? 'is-warn' : 'is-assist'"
+              >
+                <span class="led" aria-hidden="true"></span>
+                {{
+                  automationState?.assist_fallback_active
+                    ? 'ASSIST · FALLBACK'
+                    : isAssistMode || automationState?.assist_active
+                      ? 'ASSIST AKTIV'
+                      : 'AUTOLIVE TIMER'
+                }}
+              </span>
+              <span class="wb-assist-copy">
+                <template v-if="automationState?.assist_hint">
+                  <strong>{{ automationState.assist_hint.broadcast_title }}:</strong>
+                  {{ automationState.assist_hint.message }}
+                </template>
+                <template v-else-if="isAssistMode || automationState?.assist_active">
+                  <strong>{{ assistStreamerLabel ? `Begleitet ${assistStreamerLabel}` : 'Standby für Eigen-Stream' }}</strong>
+                  · Metadaten &amp; Thumbnail synchron, Start/Stop manuell
+                  <template v-if="assistFallbackLabel"> · {{ assistFallbackLabel }}</template>
+                </template>
+                <template v-else-if="automationState?.pending_start_delays.length">
+                  Start-Verzögerung: {{ automationState.pending_start_delays[0]?.streamer_name }} in
+                  {{ automationState.pending_start_delays[0]?.remaining_seconds }} s
+                </template>
+                <template v-else-if="automationState?.pending_stop_timers.length">
+                  Auto-Stop geplant ({{ automationState.pending_stop_timers[0]?.mode === 'idle_only' ? 'Idle' : 'Cooldown' }}):
+                  {{ automationState.pending_stop_timers[0]?.remaining_seconds }} s
+                </template>
+              </span>
+            </div>
+            <div class="wb-assist-actions">
+              <button
+                v-if="automationState?.assist_hint"
+                type="button"
+                class="hw-btn sm pvw"
+                :disabled="assistTransitioning"
+                @click="goLiveFromAssistHint(automationState.assist_hint.broadcast_id)"
+              >
+                {{ assistTransitioning ? 'Schalte live…' : '▶ Jetzt live gehen' }}
+              </button>
+              <RouterLink to="/youtube?view=autolive" class="hw-btn sm">
+                AutoLive →
+              </RouterLink>
             </div>
           </div>
 
@@ -1431,6 +1516,60 @@ onMounted(() => {
   font-size: 10.5px;
   color: var(--text-dim);
   padding: 8px 4px;
+}
+
+.wb-assist-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  border: 1px solid rgba(59, 130, 246, 0.42);
+  border-left: 3px solid #3b82f6;
+  border-radius: var(--radius-control);
+}
+
+.wb-assist-bar.is-hint,
+.wb-assist-bar.is-fallback {
+  border-color: var(--warning-border);
+  border-left-color: var(--warning);
+}
+
+.wb-assist-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+}
+
+.wb-assist-copy {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.wb-assist-copy strong {
+  color: var(--text-strong);
+}
+
+.wb-assist-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tally-pill.is-warn {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.tally-pill.is-warn .led {
+  background: var(--warning);
 }
 
 .wb-mob-tabs {

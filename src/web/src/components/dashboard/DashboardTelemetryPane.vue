@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type { ChatAnalyticsSnapshot, EarningsPeriod, TitlePreview } from '@/src/api/types';
+import { useAutoLive } from '@/src/composables/useAutoLive';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import { formatBitrate, formatFps, formatNumber } from '@/src/utils/format';
@@ -22,6 +23,16 @@ const emit = defineEmits<{
 }>();
 
 const { store, refreshEarnings: syncEarnings } = useStore();
+const {
+  autoLiveActive,
+  autoLivePartial,
+  isAssistMode,
+  assistFallbackLabel,
+  autoLiveModeBadge,
+  automationState,
+  assistTransitioning,
+  goLiveFromAssistHint,
+} = useAutoLive();
 const { pushToast } = useToast();
 
 const status = computed(() => store.status);
@@ -325,6 +336,69 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 1b. AutoLive & Assist Status (sichtbar wenn aktiv/teilweise aktiv) -->
+      <section
+        v-if="autoLiveActive || autoLivePartial || isAssistMode"
+        class="rack-section"
+        aria-label="AutoLive und Assist"
+      >
+        <div class="rack-label">
+          <span>AutoLive &amp; Assist</span>
+          <span
+            class="tally-pill mono"
+            :class="isAssistMode ? 'is-assist' : autoLiveActive ? 'is-live' : 'is-warn'"
+          >
+            {{ autoLiveModeBadge }}
+          </span>
+        </div>
+        <div class="oled wb-assist-oled">
+          <div class="wb-assist-oled-row">
+            <span class="t-k">
+              <span
+                class="t-dot"
+                :class="
+                  automationState?.assist_hint || automationState?.assist_fallback_active
+                    ? 'is-warn'
+                    : isAssistMode
+                      ? 'is-info'
+                      : 'is-ok'
+                "
+                aria-hidden="true"
+              ></span>
+              {{
+                isAssistMode
+                  ? automationState?.assist_streamer_id
+                    ? `Begleitet ${automationState.assist_streamer_id}`
+                    : 'Assist-Standby'
+                  : autoLiveActive
+                    ? `AutoLive (${autoLiveModeBadge})`
+                    : 'Teilweise aktiv'
+              }}
+            </span>
+            <RouterLink to="/youtube?view=autolive" class="hw-link-btn">Konfig →</RouterLink>
+          </div>
+          <span v-if="assistFallbackLabel" class="t-s mono">{{ assistFallbackLabel }}</span>
+          <span v-if="automationState?.last_transition" class="t-s mono">
+            Letzte: {{ automationState.last_transition.kind }}
+            <template v-if="automationState.last_transition.attempts > 1">
+              ({{ automationState.last_transition.attempts }}×)
+            </template>
+          </span>
+          <span v-else-if="automationState?.history[0]" class="t-s mono">
+            {{ automationState.history[0].message }}
+          </span>
+          <button
+            v-if="automationState?.assist_hint"
+            type="button"
+            class="hw-btn sm pvw wb-assist-golive"
+            :disabled="assistTransitioning"
+            @click="goLiveFromAssistHint(automationState.assist_hint.broadcast_id)"
+          >
+            {{ assistTransitioning ? 'Schalte live…' : '▶ Jetzt live gehen' }}
+          </button>
+        </div>
+      </section>
+
       <!-- 2. Live Chat & Overlay-Einblendung -->
       <section class="rack-section" aria-label="Live Chat und Overlay-Nachricht">
         <div class="rack-label">
@@ -551,6 +625,36 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
+}
+
+.wb-assist-oled {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wb-assist-oled-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wb-assist-golive {
+  margin-top: 2px;
+  width: 100%;
+}
+
+.tally-pill.is-assist {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(30, 58, 138, 0.25);
+  color: #93c5fd;
+}
+
+.tally-pill.is-live {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
 }
 .wb-earn-val {
   font-size: 16px;

@@ -734,7 +734,7 @@ export class MultiLayerRenderer {
       const statusData =
         layer.kind === 'status_hud' ? resolveStatusHudData(layer, ctx, mainText) : null;
       const autoLiveHudData =
-        layer.kind === 'autolive_hud' ? resolveAutoLiveHudData(layer, ctx, mainText) : null;
+        layer.kind === 'autolive_hud' ? resolveAutoLiveHudData(layer, ctx, mainText, subText) : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
@@ -865,7 +865,14 @@ export class MultiLayerRenderer {
         } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {
           drawGiftAlertLayer(lctx, w, h, layer, ctx, activeGiftForLayer);
         } else {
-          drawLayerBackground(lctx, w, h, layer, glowBoost);
+          const bgLayer =
+            autoLiveHudData && autoLiveHudData.outerBorderColor !== layer.style.border_color
+              ? {
+                  ...layer,
+                  style: { ...layer.style, border_color: autoLiveHudData.outerBorderColor },
+                }
+              : layer;
+          drawLayerBackground(lctx, w, h, bgLayer, glowBoost);
           if (layer.kind === 'media') {
             drawMediaLayer(
               lctx,
