@@ -176,6 +176,69 @@ describe('PreferredSwitchCoordinator idle_only mode', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('starts preferred streamer in idle_only mode when state is error without an active source', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-pref-error-'));
+    try {
+      const store = new StreamerStore(
+        join(dir, 'streamers.yml'),
+        {
+          streamers: [
+            StreamerSchema.parse({
+              id: 'pref1',
+              name: 'Preferred 1',
+              tiktok: 'pref1',
+              youtube_key: 'yt-key',
+              preferred: true,
+              priority: 1,
+              enabled: true,
+            }),
+          ],
+          playlists: [],
+        },
+        logger,
+      );
+
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.online.enabled = true;
+      settings.online.preferred_auto_mode = 'idle_only';
+      settings.online.auto_switch_preferred = false;
+
+      const startStreamerLocked = vi.fn().mockResolvedValue({});
+      const coordinator = new PreferredSwitchCoordinator({
+        autoSwitch: new AutoSwitchController(),
+        lock: new AsyncLock(),
+        store,
+        logger,
+        media: { file: null, currentPosition: () => 0 } as any,
+        playlistController: { isAdvancePending: false, current: null } as any,
+        isShuttingDown: () => false,
+        getState: () => 'error',
+        getSettings: () => settings,
+        getActiveStreamer: () => null,
+        getOnline: () => ({ isOnline: () => true }) as any,
+        getPauseController: () => ({ manualScreen: null, pauseReason: null, pauseRunning: false }) as any,
+        getSinkController: () => ({ key: 'yt-key', running: false }) as any,
+        setLastError: vi.fn(),
+        resolvePlaylist: () => null,
+        emitStreamers: vi.fn(),
+        start: vi.fn(),
+        startStreamerLocked,
+        startFileLocked: vi.fn(),
+        startPauseLocked: vi.fn(),
+        stopInternalLocked: vi.fn(),
+      });
+
+      await coordinator.maybeAutoSwitchPreferred();
+      expect(startStreamerLocked).toHaveBeenCalledTimes(1);
+      expect(startStreamerLocked).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'pref1' }),
+        expect.objectContaining({ key: 'yt-key' }),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('YouTube auto_create_broadcast & metadata preview route', () => {

@@ -85,6 +85,17 @@ export function mapHttpAuditAction(method: string, url: string): MappedAuditActi
     return { action: 'playlist.delete', target: decodeURIComponent(match[1]!) };
   }
 
+  // Unified playback transport (#94)
+  if (path === '/api/playback/play' && method === 'POST') {
+    return { action: 'playback.play', target: null };
+  }
+  if (path === '/api/playback/stop' && method === 'POST') {
+    return { action: 'playback.stop', target: null };
+  }
+  if (path === '/api/playback/enqueue' && method === 'POST') {
+    return { action: 'playback.enqueue', target: null };
+  }
+
   // Regie queue
   if (path === '/api/queue/play' && method === 'POST') return { action: 'queue.play', target: null };
   if (path === '/api/queue/next' && method === 'POST') return { action: 'queue.next', target: null };

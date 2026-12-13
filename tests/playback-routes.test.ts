@@ -14,6 +14,7 @@ import { buildServer } from '../src/api/server.js';
 import { AuthSessionStore } from '../src/api/session-store.js';
 import { LogRing } from '../src/utils/logger.js';
 import { VERSION } from '../src/version.js';
+import { StreamerOfflineError } from '../src/utils/errors.js';
 import type { PlaybackState } from '../src/core/events.js';
 
 const logger = pino({ level: 'silent' });
@@ -53,6 +54,7 @@ describe('Playback API routes', () => {
       buildPlaybackState: vi.fn(() => currentState),
       playlistsView: vi.fn().mockReturnValue([]),
       queuePlay: vi.fn(async () => ({ state: 'live' })),
+      streamersView: vi.fn(() => []),
       queueNext: vi.fn(async () => ({ state: 'live' })),
       queuePrevious: vi.fn(async () => ({ state: 'live' })),
       queueSetLoop: vi.fn(async () => ({ entries: [], playing: true, index: 0, loop: true })),
@@ -241,5 +243,50 @@ describe('Playback API routes', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(supervisor.seekActiveVideo).toHaveBeenCalledWith(25);
+  });
+
+  it('POST /api/playback/play falls back to an online enabled streamer when queue head is offline', async () => {
+    const app2 = app as unknown as { __setState: (next: PlaybackState) => void };
+    app2.__setState(state({ source: 'idle', playing: false, paused: false, current: null, next: null, queue_index: null }));
+
+    supervisor.buildQueueSnapshot.mockReturnValueOnce({
+      entries: [{ id: 'e-off', channel: 'alpha', kind: 'streamer', label: 'Alpha', duration_seconds: null }],
+      playing: false,
+      index: 0,
+      loop: false,
+    });
+    supervisor.streamersView.mockReturnValueOnce([
+      { id: 'alpha', enabled: true, preferred: false, priority: 1, status: { online: false } },
+      { id: 'bravo', enabled: true, preferred: true, priority: 2, status: { online: true } },
+    ]);
+    supervisor.queuePlay.mockRejectedValueOnce(new StreamerOfflineError('alpha'));
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/playback/play',
+      headers: auth,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(supervisor.queuePlay).toHaveBeenCalledWith(0);
+    expect(supervisor.queuePlayNow).toHaveBeenCalledWith('bravo');
+
+    // Without any live candidate, StreamerOfflineError still propagates as 409.
+    supervisor.buildQueueSnapshot.mockReturnValueOnce({
+      entries: [{ id: 'e-off', channel: 'alpha', kind: 'streamer', label: 'Alpha', duration_seconds: null }],
+      playing: false,
+      index: 0,
+      loop: false,
+    });
+    supervisor.streamersView.mockReturnValueOnce([
+      { id: 'alpha', enabled: true, preferred: false, priority: 1, status: { online: false } },
+    ]);
+    supervisor.queuePlay.mockRejectedValueOnce(new StreamerOfflineError('alpha'));
+
+    const offlineRes = await app.inject({
+      method: 'POST',
+      url: '/api/playback/play',
+      headers: auth,
+    });
+    expect(offlineRes.statusCode).toBe(409);
   });
 });

@@ -232,7 +232,13 @@ const pvwTarget = computed<{
     }
   }
   const nextQ = nextQueueEntry.value;
-  if (nextQ) {
+  const firstStandby = streamers.value.find((s) => s.status.online && !s.status.active);
+  const nextQStreamer =
+    nextQ?.entry.kind === 'streamer'
+      ? streamers.value.find((s) => s.id === nextQ.entry.channel)
+      : undefined;
+  const nextQConfirmedOffline = nextQStreamer ? nextQStreamer.status.online === false : false;
+  if (nextQ && !(nextQConfirmedOffline && firstStandby)) {
     return {
       kind: 'queue',
       title: nextQ.entry.label,
@@ -241,7 +247,6 @@ const pvwTarget = computed<{
       queueIndex: nextQ.index,
     };
   }
-  const firstStandby = streamers.value.find((s) => s.status.online && !s.status.active);
   if (firstStandby) {
     return {
       kind: 'streamer',
@@ -249,6 +254,15 @@ const pvwTarget = computed<{
       sub: `@${firstStandby.tiktok.replace(/^@/, '')} · LIVE`,
       tag: `STANDBY · PRIO ${firstStandby.priority}`,
       streamer: firstStandby,
+    };
+  }
+  if (nextQ) {
+    return {
+      kind: 'queue',
+      title: nextQ.entry.label,
+      sub: `${nextQ.entry.kind.toUpperCase()} · Cue #${nextQ.index + 1}`,
+      tag: `QUEUE #${nextQ.index + 1}`,
+      queueIndex: nextQ.index,
     };
   }
   return {

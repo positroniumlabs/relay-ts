@@ -411,11 +411,11 @@ export class PreferredSwitchCoordinator {
         !this.host.media.file &&
         pauseController.manualScreen !== null &&
         allowScreenOverride;
-      // Start only from pure idle (or screen when idle_allow_while_screen is enabled) unless preempting.
+      // Start only from idle/error without an active target (or screen when idle_allow_while_screen is enabled) unless preempting.
       if (
         !canPreemptAutoPreferred &&
         !onlyManualScreen &&
-        (this.host.getState() !== 'idle' ||
+        ((this.host.getState() !== 'idle' && this.host.getState() !== 'error') ||
           active !== null ||
           Boolean(this.host.media.file) ||
           pauseController.manualScreen !== null)
@@ -512,7 +512,7 @@ export class PreferredSwitchCoordinator {
         if (
           !canPreempt &&
           !onlyScreen &&
-          (this.host.getState() !== 'idle' ||
+          ((this.host.getState() !== 'idle' && this.host.getState() !== 'error') ||
             currentActive !== null ||
             Boolean(this.host.media.file) ||
             pauseController.manualScreen !== null)

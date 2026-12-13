@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ApiContext } from '../context.js';
 import { formatZodError } from '../../core/config/schema.js';
-import { NotFoundError, ValidationError } from '../../utils/errors.js';
+import { NotFoundError, StreamerOfflineError, ValidationError } from '../../utils/errors.js';
 
 const SeekBodySchema = z.object({
   seconds: z.coerce.number().finite().min(0).max(24 * 60 * 60),
@@ -49,17 +49,24 @@ export async function registerPlaybackRoutes(app: FastifyInstance, ctx: ApiConte
     }
     // Nothing is running: the regie queue is the default play surface (#94).
     const queue = supervisor().buildQueueSnapshot();
-    if (queue.entries.length > 0) {
-      return { ok: true, status: await supervisor().queuePlay(queue.index ?? 0) };
-    }
     const enabled = (supervisor().streamersView?.() ?? [])
       .filter((streamer) => streamer.enabled)
       .sort((a, b) => a.priority - b.priority);
-    const candidate =
+    const liveCandidate =
       enabled.find((s) => s.preferred && s.status.online === true) ??
-      enabled.find((s) => s.status.online === true) ??
-      enabled.find((s) => s.preferred) ??
-      enabled[0];
+      enabled.find((s) => s.status.online === true);
+    if (queue.entries.length > 0) {
+      try {
+        return { ok: true, status: await supervisor().queuePlay(queue.index ?? 0) };
+      } catch (err) {
+        // Stale offline queue entry shouldn't block starting an available live streamer.
+        if (!(err instanceof StreamerOfflineError) || !liveCandidate) {
+          throw err;
+        }
+        return { ok: true, status: await supervisor().queuePlayNow(liveCandidate.id) };
+      }
+    }
+    const candidate = liveCandidate ?? enabled.find((s) => s.preferred) ?? enabled[0];
     if (candidate) {
       return { ok: true, status: await supervisor().queuePlayNow(candidate.id) };
     }
