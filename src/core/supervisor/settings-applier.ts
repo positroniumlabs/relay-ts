@@ -56,6 +56,7 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
     previous.video.video_bitrate !== next.video.video_bitrate ||
     previous.video.audio_bitrate !== next.video.audio_bitrate ||
     previous.video.preset !== next.video.preset ||
+    previous.video.tune !== next.video.tune ||
     videoEncoderChanged;
 
   const overlaysChanged = JSON.stringify(previous.overlays) !== JSON.stringify(next.overlays);

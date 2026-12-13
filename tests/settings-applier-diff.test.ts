@@ -20,4 +20,12 @@ describe('settings diff', () => {
     expect(diff.sinkTimeoutChanged).toBe(true);
     expect(diff.youtubeRtmpChanged).toBe(false);
   });
+
+  it('flags a changed video.tune so sink re-encodes immediately', () => {
+    const diff = diffSettings(DEFAULT_SETTINGS, {
+      ...DEFAULT_SETTINGS,
+      video: { ...DEFAULT_SETTINGS.video, tune: 'off' },
+    });
+    expect(diff.videoEncodeChanged).toBe(true);
+  });
 });

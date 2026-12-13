@@ -350,7 +350,7 @@ function measureStage(): void {
   const style = getComputedStyle(stage);
   const width = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const rawHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  const viewportCap = Math.max(300, window.innerHeight - 480);
+  const viewportCap = Math.max(460, window.innerHeight - 280);
   const height = rawHeight > 0 ? Math.min(rawHeight, viewportCap) : viewportCap;
   fitCanvas(width, height);
 }
