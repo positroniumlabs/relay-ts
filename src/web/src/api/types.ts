@@ -400,6 +400,7 @@ export interface StatusPayload {
     duration_seconds: number;
     position_seconds: number;
   } | null;
+  replay_chat?: ReplayChatStatus | null;
   secondary_sink?: {
     enabled: boolean;
     provider: 'twitch' | 'kick' | 'custom';
@@ -1417,6 +1418,50 @@ export interface SettingsUpdate {
   rtmp_ingest?: Partial<RtmpIngestSettings>;
 }
 
+export type ChatlogAnchorMode = 'first_message' | 'custom';
+
+export interface ReplayChatStatus {
+  active: boolean;
+  file: string;
+  session_id: string | number | null;
+  streamer_username: string | null;
+  message_count: number;
+  time_offset_seconds: number;
+  anchor_mode: ChatlogAnchorMode;
+}
+
+export interface MediaChatlogBinding {
+  filename: string;
+  chatlog_id: string;
+  enabled: boolean;
+  streamer_username: string | null;
+  session_id: string | number | null;
+  anchor_mode: ChatlogAnchorMode;
+  anchor_time: string;
+  first_message_at: string;
+  last_message_at: string;
+  time_offset_seconds: number;
+  message_count: number;
+  duration_seconds: number;
+  imported_at: string;
+}
+
+export interface MediaChatlogSampleMessage {
+  id: string;
+  t_seconds: number;
+  username: string;
+  display_name?: string;
+  text: string;
+  created_at: string;
+  badges?: string[];
+  tier?: string;
+}
+
+export interface MediaChatlogResponse {
+  binding: MediaChatlogBinding | null;
+  sample_messages: MediaChatlogSampleMessage[];
+}
+
 export interface MediaFile {
   filename: string;
   path: string;
@@ -1428,6 +1473,7 @@ export interface MediaFile {
   is_h264?: boolean | null;
   codec?: string | null;
   thumbnail_url?: string;
+  chatlog?: MediaChatlogBinding | null;
 }
 
 export interface MediaStorageSummary {
