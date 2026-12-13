@@ -2675,19 +2675,33 @@ select {
 
 .overlay-studio-layout {
   display: grid;
-  grid-template-columns: minmax(340px, 0.78fr) minmax(560px, 1.22fr);
+  grid-template-columns: minmax(0, 1.7fr) minmax(360px, 1fr);
   align-items: start;
   gap: 14px;
 }
 
 @media (min-width: 1440px) {
   .overlay-studio-layout {
-    grid-template-columns: minmax(380px, 0.72fr) minmax(680px, 1.38fr);
+    grid-template-columns: minmax(0, 1.85fr) minmax(420px, 1fr);
   }
 }
 
+.overlay-studio-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.overlay-studio-inspector .studio-grid {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.overlay-studio-inspector .studio-test-form {
+  grid-template-columns: minmax(90px, 0.35fr) minmax(0, 1fr) auto;
+}
+
 .overlay-preview-card {
-  grid-row: span 2;
   position: sticky;
   top: calc(var(--header-h) + 12px);
 }
@@ -4941,7 +4955,7 @@ select {
 /* ------------------------------------------------------------------ Overlay studio · compact editor */
 
 .studio-stage {
-  height: var(--studio-stage-h, clamp(300px, calc(100dvh - 480px), 620px));
+  height: var(--studio-stage-h, clamp(460px, calc(100dvh - 280px), 840px));
   min-height: 0;
   background-color: var(--oled, #07080a);
   background-image:
@@ -5262,6 +5276,7 @@ body.studio-positioning {
   }
 
   .page.is-positioning .page-head,
+  .page.is-positioning .overlay-studio-inspector,
   .page.is-positioning .overlay-settings-card,
   .page.is-positioning .studio-savebar {
     display: none;
@@ -5341,7 +5356,6 @@ body.studio-positioning {
 
 @media (min-width: 641px) and (max-width: 1024px) {
   .overlay-preview-card {
-    grid-row: span 2;
     position: sticky;
     top: calc(var(--header-h) + 42px);
     z-index: 20;
@@ -5349,7 +5363,7 @@ body.studio-positioning {
 
   .overlay-studio-layout {
     display: grid;
-    grid-template-columns: minmax(0, 0.74fr) minmax(360px, 1.26fr);
+    grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
     align-items: start;
     gap: 12px;
   }

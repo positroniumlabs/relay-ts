@@ -30,7 +30,7 @@ function submitCreate(): void {
 </script>
 
 <template>
-  <section class="card" style="padding: 12px 14px; margin-bottom: 12px">
+  <section class="card" style="padding: 10px 14px; margin-bottom: 4px">
     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end">
       <div class="field" style="flex: 1 1 180px; margin: 0">
         <label for="studio-scene-select">Gespeicherte Szene</label>

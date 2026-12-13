@@ -859,61 +859,62 @@ onBeforeUnmount(() => {
       />
 
       <div class="overlay-studio-layout">
-      <OverlayStudioPreview
-        :image-url="previewUrl"
-        :error="previewError"
-        :resolution="resolution"
-        :section="activeSection"
-        :video-layout="videoLayout"
-        :preview-aspect="previewAspect"
-        :media-entries="store.overlayMedia?.entries ?? []"
-        :selected-media-id="selectedMediaId"
-        :custom-layers="draft.layers ?? []"
-        :selected-layer-id="selectedLayerId"
-        :selected-layer-ids="selectedLayerIds"
-        :messages="chatStatus?.messages ?? 0"
-        :canvas-active="chatStatus?.canvas_active ?? false"
-        :can-undo="canUndo"
-        :can-redo="canRedo"
-        :compact="compact"
-        :collapsed="previewCollapsed"
-        @update:collapsed="togglePreviewCollapsed"
-        v-model:sample="sample"
-        v-model:positioning="positioning"
-        @select-section="selectSection($event, { focus: false, announce: true })"
-        @video-patch="setVideoLayout"
-        @media-patch="onMediaPatch"
-        @select-media="selectMediaItem"
-        @layer-patch="onLayerPatch"
-        @select-layer="selectLayer"
-        @position="setPosition"
-        @undo="undo"
-        @redo="redo"
-        @export="exportPreset"
-        @import="importFile"
-        @commit="commitDrag"
-      />
+        <OverlayStudioPreview
+          :image-url="previewUrl"
+          :error="previewError"
+          :resolution="resolution"
+          :section="activeSection"
+          :video-layout="videoLayout"
+          :preview-aspect="previewAspect"
+          :media-entries="store.overlayMedia?.entries ?? []"
+          :selected-media-id="selectedMediaId"
+          :custom-layers="draft.layers ?? []"
+          :selected-layer-id="selectedLayerId"
+          :selected-layer-ids="selectedLayerIds"
+          :messages="chatStatus?.messages ?? 0"
+          :canvas-active="chatStatus?.canvas_active ?? false"
+          :can-undo="canUndo"
+          :can-redo="canRedo"
+          :compact="compact"
+          :collapsed="previewCollapsed"
+          @update:collapsed="togglePreviewCollapsed"
+          v-model:sample="sample"
+          v-model:positioning="positioning"
+          @select-section="selectSection($event, { focus: false, announce: true })"
+          @video-patch="setVideoLayout"
+          @media-patch="onMediaPatch"
+          @select-media="selectMediaItem"
+          @layer-patch="onLayerPatch"
+          @select-layer="selectLayer"
+          @position="setPosition"
+          @undo="undo"
+          @redo="redo"
+          @export="exportPreset"
+          @import="importFile"
+          @commit="commitDrag"
+        />
 
-      <StudioLayerOverview
-        :draft="draft"
-        :earnings="earnings"
-        :video-layout="videoLayout"
-        :media-entries="store.overlayMedia?.entries ?? []"
-        :active-section="activeSection"
-        :selected-layer-id="selectedLayerId"
-        :selected-layer-ids="selectedLayerIds"
-        :layer-stats="layerStats"
-        @select-section="selectSection($event, { focus: false, announce: true })"
-        @select-layer="selectLayer"
-        @add-kind="addLayerKind"
-        @add-quick-preset="addQuickPreset"
-        @duplicate="duplicateLayer"
-        @remove="removeLayer"
-        @move-z="moveLayerZ"
-        @toggle-core-module="toggleCoreModule"
-      />
+        <div class="overlay-studio-inspector">
+          <StudioLayerOverview
+            :draft="draft"
+            :earnings="earnings"
+            :video-layout="videoLayout"
+            :media-entries="store.overlayMedia?.entries ?? []"
+            :active-section="activeSection"
+            :selected-layer-id="selectedLayerId"
+            :selected-layer-ids="selectedLayerIds"
+            :layer-stats="layerStats"
+            @select-section="selectSection($event, { focus: false, announce: true })"
+            @select-layer="selectLayer"
+            @add-kind="addLayerKind"
+            @add-quick-preset="addQuickPreset"
+            @duplicate="duplicateLayer"
+            @remove="removeLayer"
+            @move-z="moveLayerZ"
+            @toggle-core-module="toggleCoreModule"
+          />
 
-      <section class="card overlay-settings-card">
+          <section class="card overlay-settings-card" aria-label="Ebenen-Einstellungen">
         <div
           class="studio-tabs"
           role="tablist"
@@ -984,8 +985,9 @@ onBeforeUnmount(() => {
           @update:preview-aspect="previewAspect = $event"
           @reset="resetVideoLayout"
         />
-      </section>
-    </div>
+          </section>
+        </div>
+      </div>
     </template>
 
     <div v-if="draft && dirty" class="studio-savebar" role="region" aria-label="Ungespeicherte Änderungen">
