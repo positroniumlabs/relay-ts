@@ -1304,7 +1304,8 @@ export class UnifiedOverlayEngine {
 
     this.syncRuntimeStateToWorker();
 
-    const frameIntervalMs = 1000 / this.fps;
+    // +5% write headroom so ffmpeg's overlay filter never throttles CompositorEngine while waiting on [2:v].
+    const frameIntervalMs = 1000 / (this.fps * 1.05);
     const now = performance.now();
     // Catch up smoothly after transient pipe/RTMP stalls without dropping PTS slots;
     // only reset the origin after an extreme (> 30s) blockage.
