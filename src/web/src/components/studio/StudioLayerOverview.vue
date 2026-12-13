@@ -31,6 +31,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   media: 'Medien',
   status_hud: 'Status',
   autolive_hud: 'AutoLive',
+  shutdown_countdown: 'Abschalt-Timer',
   earnings_hud: 'Einnahmen',
   music_hud: 'Musik',
   queue_hud: 'Queue',
@@ -47,6 +48,7 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
   offline: 'Offline',
   streamer_selected: 'Streamer',
   auto_live_enabled: 'AutoLive',
+  shutdown_countdown_active: 'Countdown',
   music_playing: 'Musik',
   music_paused: 'Musik-Pause',
   soundboard_active: 'Audio',
@@ -128,6 +130,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'countdown'); $emit('selectSection', 'layers')">
           + Timer
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'shutdown_countdown'); $emit('selectSection', 'layers')">
+          + Abschalt-Timer
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'video_frame'); $emit('selectSection', 'layers')">
           + Rahmen

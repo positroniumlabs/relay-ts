@@ -1,15 +1,296 @@
 import type {
   OverlayLayer,
   OverlayLayerKind,
+  OverlayLayerStyle,
   OverlayLayerVisibility,
 } from '@/src/api/types';
 
-export const LAYER_TEMPLATES: {
+export interface LayerTemplateItem {
   id: string;
   label: string;
   description: string;
   build: () => Omit<OverlayLayer, 'id' | 'z_index'>;
+}
+
+export const CARD_THEME_PRESETS: {
+  id: string;
+  label: string;
+  style: Partial<OverlayLayerStyle>;
 }[] = [
+  {
+    id: 'cobalt',
+    label: 'Cobalt Dunkel',
+    style: {
+      bg_color: '#0f172a@0.9',
+      bg_gradient_end: '#1e293b@0.9',
+      bg_gradient_direction: 'diagonal',
+      border_color: '#3b82f6@0.55',
+      border_width: 1,
+      accent_color: '#3b82f6',
+      text_color: '#ffffff',
+      subtext_color: '#cbd5e1@0.9',
+      glow_color: '',
+      text_shadow: false,
+    },
+  },
+  {
+    id: 'glass',
+    label: 'Glas Dark',
+    style: {
+      bg_color: 'rgba(15,23,42,0.58)',
+      bg_gradient_end: 'rgba(30,41,59,0.42)',
+      bg_gradient_direction: 'vertical',
+      border_color: 'rgba(255,255,255,0.22)',
+      border_width: 1,
+      accent_color: '#38bdf8',
+      text_color: '#ffffff',
+      subtext_color: '#e2e8f0@0.88',
+      glow_color: '',
+      text_shadow: true,
+    },
+  },
+  {
+    id: 'amber',
+    label: 'Broadcast Amber',
+    style: {
+      bg_color: '#1c1917@0.92',
+      bg_gradient_end: '#292524@0.92',
+      bg_gradient_direction: 'horizontal',
+      border_color: '#f59e0b@0.65',
+      border_width: 1,
+      accent_color: '#f59e0b',
+      text_color: '#fef3c7',
+      subtext_color: '#fde68a@0.85',
+      glow_color: '#f59e0b@0.25',
+      text_shadow: false,
+    },
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald Live',
+    style: {
+      bg_color: '#052e16@0.88',
+      bg_gradient_end: '#064e3b@0.88',
+      bg_gradient_direction: 'diagonal',
+      border_color: '#10b981@0.6',
+      border_width: 1,
+      accent_color: '#10b981',
+      text_color: '#ecfdf5',
+      subtext_color: '#a7f3d0@0.88',
+      glow_color: '',
+      text_shadow: false,
+    },
+  },
+  {
+    id: 'light',
+    label: 'Clean Hell',
+    style: {
+      bg_color: '#f8fafc@0.95',
+      bg_gradient_end: '#e2e8f0@0.95',
+      bg_gradient_direction: 'vertical',
+      border_color: '#cbd5e1',
+      border_width: 1,
+      accent_color: '#2563eb',
+      text_color: '#0f172a',
+      subtext_color: '#334155',
+      glow_color: '',
+      text_shadow: false,
+    },
+  },
+  {
+    id: 'neon',
+    label: 'Cyber Glow',
+    style: {
+      bg_color: '#090d16@0.9',
+      bg_gradient_end: '#1e1b4b@0.9',
+      bg_gradient_direction: 'diagonal',
+      border_color: '#8b5cf6@0.85',
+      border_width: 2,
+      accent_color: '#a855f7',
+      text_color: '#ffffff',
+      subtext_color: '#ddd6fe@0.9',
+      glow_color: '#8b5cf6@0.45',
+      text_shadow: true,
+    },
+  },
+];
+
+function cardTemplateBase(
+  overrides: Partial<Omit<OverlayLayer, 'id' | 'z_index' | 'style'>> & {
+    style?: Partial<OverlayLayerStyle>;
+  },
+): Omit<OverlayLayer, 'id' | 'z_index'> {
+  return {
+    name: 'Info-Karte',
+    kind: 'card',
+    enabled: true,
+    locked: false,
+    visible_when: 'always',
+    x: 6,
+    y: 78,
+    width: 36,
+    height: 12,
+    opacity: 1,
+    text: 'Titel',
+    subtext: 'Untertitel',
+    speed: 90,
+    separator: '   •   ',
+    goal_source: 'coins',
+    goal_target: 10000,
+    goal_value: 0,
+    goal_unit: 'Coins',
+    show_percent: true,
+    countdown_mode: 'duration',
+    countdown_seconds: 300,
+    countdown_started_at: '',
+    countdown_until: '',
+    ...overrides,
+    style: {
+      bg_color: '#0f172a@0.9',
+      bg_gradient_end: '#1e293b@0.9',
+      bg_gradient_direction: 'diagonal',
+      border_color: '#3b82f6@0.55',
+      border_width: 1,
+      border_radius: 10,
+      glow_color: '',
+      accent_bar: 'none',
+      accent_bar_width: 5,
+      text_color: '#ffffff',
+      subtext_color: '#cbd5e1@0.9',
+      accent_color: '#3b82f6',
+      track_color: '#ffffff@0.14',
+      font_size: 22,
+      subtext_size: 15,
+      font_weight: 'bold',
+      align: 'left',
+      vertical_align: 'middle',
+      line_gap: 4,
+      text_shadow: false,
+      padding: 14,
+      ...(overrides.style ?? {}),
+    },
+    animation: overrides.animation ?? { enter: 'fade', enter_ms: 250, loop: 'none' },
+  };
+}
+
+/** Variable-free starter cards with free text or blank container layout. */
+export const CARD_STARTER_TEMPLATES: LayerTemplateItem[] = [
+  {
+    id: 'card-clean',
+    label: 'Standard-Karte',
+    description: 'Schlichte Info-Karte mit festem Titel & Untertitel (ohne Variablen)',
+    build: () =>
+      cardTemplateBase({
+        name: 'Standard-Karte',
+        text: 'Überschrift',
+        subtext: 'Beschreibung oder Hinweis',
+      }),
+  },
+  {
+    id: 'card-accent-left',
+    label: 'Akzent-Karte (Links)',
+    description: 'Broadcast-Karte mit farbigem Akzentstreifen links (ohne Variablen)',
+    build: () =>
+      cardTemplateBase({
+        name: 'Akzent-Karte',
+        text: 'Aktuelles Thema',
+        subtext: 'Kurze Zusatzinfo für Zuschauer',
+        style: {
+          accent_bar: 'left',
+          accent_bar_width: 6,
+          accent_color: '#3b82f6',
+          border_color: 'rgba(148,163,184,0.28)',
+          border_radius: 6,
+        },
+      }),
+  },
+  {
+    id: 'card-glass',
+    label: 'Glas-Karte',
+    description: 'Leicht transparente Verlaufs-Karte mit Text-Schatten (ohne Variablen)',
+    build: () =>
+      cardTemplateBase({
+        name: 'Glas-Karte',
+        text: 'Hinweis',
+        subtext: 'Text frei anpassbar',
+        style: {
+          bg_color: 'rgba(15,23,42,0.56)',
+          bg_gradient_end: 'rgba(30,41,59,0.38)',
+          bg_gradient_direction: 'vertical',
+          border_color: 'rgba(255,255,255,0.24)',
+          text_shadow: true,
+          border_radius: 12,
+        },
+      }),
+  },
+  {
+    id: 'card-banner',
+    label: 'Banner (Zentriert)',
+    description: 'Zentrierter Ankündigungs-Banner mit Akzentstreifen oben (ohne Variablen)',
+    build: () =>
+      cardTemplateBase({
+        name: 'Banner-Karte',
+        x: 24,
+        y: 6,
+        width: 52,
+        height: 11,
+        text: 'Sonder-Ausgabe',
+        subtext: 'Willkommen im Stream',
+        style: {
+          align: 'center',
+          accent_bar: 'top',
+          accent_bar_width: 4,
+          accent_color: '#38bdf8',
+          font_size: 24,
+        },
+      }),
+  },
+  {
+    id: 'card-highlight',
+    label: 'Hinweis-Karte (Amber)',
+    description: 'Auffällige Warmton-Karte für wichtige Infos (ohne Variablen)',
+    build: () =>
+      cardTemplateBase({
+        name: 'Hinweis-Karte',
+        x: 60,
+        y: 78,
+        width: 34,
+        height: 12,
+        text: 'Wichtige Info',
+        subtext: 'Chat-Befehle oder Hinweis hier eintragen',
+        style: {
+          bg_color: '#1c1917@0.9',
+          bg_gradient_end: '#292524@0.9',
+          bg_gradient_direction: 'horizontal',
+          border_color: '#f59e0b@0.65',
+          accent_bar: 'left',
+          accent_bar_width: 6,
+          accent_color: '#f59e0b',
+          text_color: '#fef3c7',
+          subtext_color: '#fde68a@0.88',
+        },
+      }),
+  },
+  {
+    id: 'card-blank',
+    label: 'Blanko-Box (Leer)',
+    description: 'Leere Design-Fläche ohne Text zum Hinterlegen eigener Elemente',
+    build: () =>
+      cardTemplateBase({
+        name: 'Blanko-Box',
+        text: '',
+        subtext: '',
+        style: {
+          bg_color: '#0f172a@0.72',
+          bg_gradient_end: '',
+          border_color: 'rgba(148,163,184,0.35)',
+          border_radius: 10,
+        },
+      }),
+  },
+];
+
+export const LAYER_TEMPLATES: LayerTemplateItem[] = [
   {
     id: 'lower-third',
     label: 'Lower Third Pro',
@@ -747,6 +1028,57 @@ export const LAYER_TEMPLATES: {
     }),
   },
   {
+    id: 'shutdown-countdown-hud',
+    label: 'Stream-Ende Countdown',
+    description:
+      'Live-Abschalt-Countdown mit Zielzeit und Fortschrittsbalken – erscheint automatisch, wenn ein Abschalt-Countdown läuft',
+    build: () => ({
+      name: 'Stream-Ende Countdown',
+      kind: 'shutdown_countdown',
+      enabled: true,
+      locked: false,
+      visible_when: 'shutdown_countdown_active',
+      x: 2,
+      y: 15,
+      width: 28,
+      height: 10,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.82)',
+        bg_gradient_end: '',
+        border_color: 'rgba(245,158,11,0.55)',
+        border_width: 1,
+        border_radius: 10,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#e2e8f0@0.82',
+        accent_color: '#f59e0b',
+        track_color: '#ffffff@0.14',
+        font_size: 24,
+        subtext_size: 13,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 12,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
     id: 'earnings-hud',
     label: 'Einnahmen-HUD',
     description: 'Kompakte TokTracker-Pill mit Coins, Betrag und optionalem Zielbalken',
@@ -1095,6 +1427,10 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{time_short}}', label: 'Uhrzeit (kurz)', category: 'tech', sample: '21:45', hint: 'Aktuelle Uhrzeit ohne Sekunden (HH:MM)' },
   { token: '{{date}}', label: 'Datum', category: 'tech', sample: '07.12.2026', hint: 'Aktuelles Datum (TT.MM.JJJJ)' },
   { token: '{{countdown}}', label: 'Timer', category: 'tech', sample: '05:00', hint: 'Aktueller Countdown / Timer-Wert' },
+  { token: '{{shutdown_countdown}}', label: 'Abschalt-Timer', category: 'tech', sample: '29:45', hint: 'Restzeit des Stream-Ende-Countdowns' },
+  { token: '{{shutdown_target}}', label: 'Abschalt-Ziel', category: 'tech', sample: '23:30 Uhr', hint: 'Ziel-Uhrzeit des Stream-Ende-Countdowns' },
+  { token: '{{shutdown_label}}', label: 'Abschalt-Label', category: 'tech', sample: 'Stream endet in', hint: 'Label des aktiven Abschalt-Countdowns' },
+  { token: '{{auto_live_timer}}', label: 'AutoLive-Timer', category: 'tech', sample: '00:15', hint: 'Verbleibende AutoLive-Startverzögerung' },
   { token: '{{goal_value}}', label: 'Goal-Stand', category: 'tech', sample: '6.400', hint: 'Aktueller Wert des Goal-Balkens' },
   { token: '{{goal_target}}', label: 'Goal-Ziel', category: 'tech', sample: '10.000', hint: 'Zielwert des Goal-Balkens' },
   { token: '{{goal_percent}}', label: 'Goal-%', category: 'tech', sample: '64%', hint: 'Fortschritt in Prozent' },
@@ -1126,6 +1462,7 @@ export const VISIBILITY_GROUPS: {
       { value: 'offline', label: 'Nur wenn Streamer offline' },
       { value: 'streamer_selected', label: 'Nur wenn Streamer aktiv ist' },
       { value: 'auto_live_enabled', label: 'Nur wenn Auto-Live aktiviert ist' },
+      { value: 'shutdown_countdown_active', label: 'Nur bei aktivem Abschalt-Countdown' },
     ],
   },
   {
@@ -1159,6 +1496,7 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   media: 'Medien-Ebene (GIFs & Bilder)',
   status_hud: 'Status-HUD (Live · Streamer · Uptime)',
   autolive_hud: 'AutoLive-Indikator (LED & Modus)',
+  shutdown_countdown: 'Stream-Ende Countdown (Abschalt-HUD)',
   earnings_hud: 'Einnahmen-HUD (Coins · Umsatz · Ziel)',
   music_hud: 'Musik-HUD (Now Playing)',
   queue_hud: 'Queue-HUD (Regie-Leiste)',

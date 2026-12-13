@@ -24,6 +24,7 @@ import {
   formatNumberDe,
   hasToktrackerData,
   resolveGoalMetrics,
+  resolveShutdownCountdownValues,
   stateLabel,
   type LayerRenderContext,
 } from './layer-templates.js';
@@ -169,7 +170,10 @@ export interface AutoLiveHudPalette {
   outerBorder: string;
 }
 
-const AUTOLIVE_PALETTES: Record<'IDLE' | 'TAKEOVER' | 'ASSIST' | 'AUS', AutoLiveHudPalette> = {
+const AUTOLIVE_PALETTES: Record<
+  'IDLE' | 'TAKEOVER' | 'ASSIST' | 'FALLBACK' | 'AUS',
+  AutoLiveHudPalette
+> = {
   IDLE: {
     dot: '#22c55e',
     pillBg: 'rgba(34, 197, 94, 0.22)',
@@ -191,6 +195,13 @@ const AUTOLIVE_PALETTES: Record<'IDLE' | 'TAKEOVER' | 'ASSIST' | 'AUS', AutoLive
     pillText: '#93c5fd',
     outerBorder: 'rgba(59, 130, 246, 0.58)',
   },
+  FALLBACK: {
+    dot: '#f59e0b',
+    pillBg: 'rgba(245, 158, 11, 0.24)',
+    pillBorder: 'rgba(59, 130, 246, 0.65)',
+    pillText: '#fde68a',
+    outerBorder: 'rgba(245, 158, 11, 0.6)',
+  },
   AUS: {
     dot: '#64748b',
     pillBg: 'rgba(148, 163, 184, 0.16)',
@@ -211,17 +222,21 @@ export function resolveAutoLiveHudData(
     ? Boolean(ctx.telemetry?.autoLiveEnabled)
     : Boolean(ctx.sample || ctx.forceVisibleInStudio);
   const rawMode = ctx.telemetry?.autoLiveMode;
-  const modeLabel: 'IDLE' | 'TAKEOVER' | 'ASSIST' | 'AUS' = active
+  const modeLabel: 'IDLE' | 'TAKEOVER' | 'ASSIST' | 'FALLBACK' | 'AUS' = active
     ? rawMode === 'takeover'
       ? 'TAKEOVER'
       : rawMode === 'assist'
-        ? 'ASSIST'
+        ? ctx.telemetry?.assistFallbackActive
+          ? 'FALLBACK'
+          : 'ASSIST'
         : 'IDLE'
     : 'AUS';
   const palette = AUTOLIVE_PALETTES[modeLabel];
   const isAssist = modeLabel === 'ASSIST';
   const label = mainText.trim() || 'AUTOLIVE';
-  const sub = subText.trim();
+  const timerSec = ctx.telemetry?.autoLiveTimerSeconds ?? null;
+  const timerSub = timerSec && timerSec > 0 ? `in ${timerSec}s` : '';
+  const sub = subText.trim() || timerSub;
   const rawAccent = layer.style.accent_color.trim();
   const hasCustomAccent = Boolean(rawAccent) && rawAccent.toLowerCase() !== '#22c55e';
   const dotColor = active ? (hasCustomAccent ? rawAccent : palette.dot) : palette.dot;
@@ -581,6 +596,127 @@ export function drawQueueHud(
     ctx.fillStyle = isActive ? accentRgba : mainColor;
     ctx.fillText(rawLabel, x, rowY);
     x += lw;
+  }
+  ctx.restore();
+}
+
+export function resolveShutdownCountdownHudData(
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+  mainText: string,
+  subText = '',
+) {
+  const info = resolveShutdownCountdownValues(ctx);
+  const label = mainText.trim() || info.labelText;
+  const sub =
+    subText.trim() ||
+    (info.targetText && info.targetText !== '–' ? `bis ${info.targetText}` : '');
+  const accent = info.urgent ? '#ef4444' : layer.style.accent_color || '#f59e0b';
+  const dotColor = info.active || ctx.sample || ctx.forceVisibleInStudio ? accent : '#64748b';
+  const key = `${info.active ? 1 : 0}|${info.remainingText}|${label}|${sub}|${info.urgent ? 1 : 0}|${Math.round(info.ratio * 40)}|${accent}`;
+  return {
+    active: info.active,
+    remainingText: info.remainingText,
+    label,
+    sub,
+    ratio: info.ratio,
+    urgent: info.urgent,
+    accent,
+    dotColor,
+    key,
+  };
+}
+
+export function drawShutdownCountdownHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: ReturnType<typeof resolveShutdownCountdownHudData>,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.max(10, Math.min(style.padding, Math.floor(w / 4)));
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const subColor = rgba(parseColor(style.subtext_color, { r: 226, g: 232, b: 240, a: 0.82 }));
+  const accentRgba = rgba(parseColor(data.accent, { r: 245, g: 158, b: 11, a: 1 }));
+  const dotRgba = rgba(parseColor(data.dotColor, { r: 245, g: 158, b: 11, a: 1 }));
+  const trackRgba = rgba(parseColor(style.track_color, { r: 255, g: 255, b: 255, a: 0.14 }));
+
+  const compact = h <= 52;
+  const labelSize = Math.max(9, Math.min(style.subtext_size || 13, compact ? 13 : 16));
+  const timerSize = Math.max(14, Math.min(style.font_size || 24, compact ? Math.round(h * 0.56) : Math.round(h * 0.44)));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  if (compact) {
+    const cy = (h - 4) / 2;
+    const dotR = Math.max(3, Math.round(timerSize * 0.2));
+    let x = padX;
+    ctx.fillStyle = dotRgba;
+    ctx.beginPath();
+    ctx.arc(x + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+    x += dotR * 2 + 8;
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = `700 ${labelSize}px ${font}`;
+    ctx.fillStyle = subColor;
+    const timerW = Math.max(56, Math.ceil(timerSize * 3.6));
+    const maxLabelW = Math.max(24, w - x - timerW - padX * 1.5);
+    ctx.fillText(truncateHudText(ctx, data.label.toUpperCase(), maxLabelW), x, cy);
+
+    ctx.font = `700 ${timerSize}px ${font}`;
+    ctx.fillStyle = data.urgent ? accentRgba : mainColor;
+    ctx.textAlign = 'right';
+    ctx.fillText(data.remainingText, w - padX, cy);
+  } else {
+    const topY = Math.max(10, Math.round(h * 0.25));
+    const bottomY = Math.round(h * 0.63);
+    const dotR = Math.max(3, Math.round(labelSize * 0.28));
+    let x = padX;
+    ctx.fillStyle = dotRgba;
+    ctx.beginPath();
+    ctx.arc(x + dotR, topY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+    x += dotR * 2 + 7;
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = `700 ${labelSize}px ${font}`;
+    ctx.fillStyle = subColor;
+    const subReserve = data.sub ? Math.min(w * 0.36, 120) : 0;
+    ctx.fillText(truncateHudText(ctx, data.label.toUpperCase(), Math.max(30, w - x - padX - subReserve)), x, topY);
+
+    if (data.sub) {
+      ctx.font = `600 ${Math.max(9, labelSize - 1)}px ${font}`;
+      ctx.fillStyle = subColor;
+      ctx.textAlign = 'right';
+      ctx.fillText(truncateHudText(ctx, data.sub, subReserve), w - padX, topY);
+    }
+
+    ctx.font = `700 ${timerSize}px ${font}`;
+    ctx.fillStyle = data.urgent ? accentRgba : mainColor;
+    ctx.textAlign = 'left';
+    ctx.fillText(data.remainingText, padX, bottomY);
+  }
+
+  // Bottom progress bar
+  const barH = 4;
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = trackRgba;
+  ctx.fillRect(0, h - barH, w, barH);
+  const fillW = Math.round(w * Math.max(0, Math.min(1, data.ratio)));
+  if (fillW > 0) {
+    ctx.fillStyle = accentRgba;
+    ctx.fillRect(0, h - barH, fillW, barH);
   }
   ctx.restore();
 }

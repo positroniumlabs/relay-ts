@@ -35,6 +35,9 @@ const {
   refreshAutoLive,
   refreshAutomationState,
   syncAutoLiveSnapshot,
+  recheckAutoLive,
+  clearAutoLiveCooldown,
+  syncYouTubeMetadataNow,
   goLiveFromAssistHint,
 } = useAutoLive();
 const route = useRoute();
@@ -79,6 +82,8 @@ const preferredAutoMode = ref<PreferredAutoMode>('off');
 const preemptHigherPriority = ref(true);
 const assistFallbackMode = ref<AssistFallbackMode>('off');
 const assistFallbackOfflineMinutes = ref(0);
+const idleAllowWhileScreen = ref(false);
+const offlineFallbackTarget = ref('');
 const preferredSaving = ref(false);
 const templateSaving = ref(false);
 const broadcastTemplate = ref<BroadcastTemplateSettings>({
@@ -222,6 +227,8 @@ async function load(): Promise<void> {
       preemptHigherPriority.value = settings.online.preempt_higher_priority ?? true;
       assistFallbackMode.value = settings.online.assist_fallback_mode ?? 'off';
       assistFallbackOfflineMinutes.value = settings.online.assist_fallback_offline_minutes ?? 0;
+      idleAllowWhileScreen.value = Boolean(settings.online.idle_allow_while_screen);
+      offlineFallbackTarget.value = settings.online.offline_fallback_target ?? '';
       preferredAutoMode.value =
         settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
           ? settings.online.preferred_auto_mode
@@ -474,6 +481,8 @@ async function saveAutomation(patch: YouTubeAutomationPatch): Promise<void> {
         patch.auto_transition_backoff_seconds ??
         Math.max(1, Math.min(60, Math.round(autoTransitionBackoffSeconds.value || 3))),
       auto_start_time_window: patch.auto_start_time_window ?? autoStartTimeWindow.value,
+      auto_stop_on_window_end:
+        patch.auto_stop_on_window_end ?? Boolean(current.auto_stop_on_window_end),
       auto_create_broadcast: patch.auto_create_broadcast ?? Boolean(current.auto_create_broadcast),
       auto_update_metadata: nextMetaMode !== 'off',
       metadata_update_mode: nextMetaMode,
@@ -505,6 +514,8 @@ async function savePreferredAutoMode(
   preempt?: boolean,
   fallbackMode?: AssistFallbackMode,
   fallbackMinutes?: number,
+  idleAllowScreen?: boolean,
+  fallbackTarget?: string,
 ): Promise<void> {
   if (!onlineSettings.value) return;
   preferredSaving.value = true;
@@ -514,6 +525,8 @@ async function savePreferredAutoMode(
     0,
     Math.min(1440, Math.round(fallbackMinutes ?? assistFallbackOfflineMinutes.value ?? 0)),
   );
+  const nextIdleAllowScreen = idleAllowScreen ?? idleAllowWhileScreen.value;
+  const nextFallbackTarget = fallbackTarget ?? offlineFallbackTarget.value;
   try {
     const nextOnline = {
       enabled: mode !== 'off' ? true : onlineSettings.value.enabled,
@@ -526,6 +539,8 @@ async function savePreferredAutoMode(
       preempt_higher_priority: nextPreempt,
       assist_fallback_mode: nextFallback,
       assist_fallback_offline_minutes: nextFallbackMin,
+      idle_allow_while_screen: nextIdleAllowScreen,
+      offline_fallback_target: nextFallbackTarget,
     };
     const saved = await api.settings.update({ online: nextOnline });
     syncAutoLiveSnapshot(saved);
@@ -534,6 +549,8 @@ async function savePreferredAutoMode(
     preemptHigherPriority.value = saved.online.preempt_higher_priority ?? nextPreempt;
     assistFallbackMode.value = saved.online.assist_fallback_mode ?? nextFallback;
     assistFallbackOfflineMinutes.value = saved.online.assist_fallback_offline_minutes ?? nextFallbackMin;
+    idleAllowWhileScreen.value = Boolean(saved.online.idle_allow_while_screen);
+    offlineFallbackTarget.value = saved.online.offline_fallback_target ?? nextFallbackTarget;
     void refreshAutomationState(true);
     pushToast(
       preempt !== undefined
@@ -770,6 +787,8 @@ onMounted(async () => {
         v-model:preferred-auto-mode="preferredAutoMode"
         v-model:assist-fallback-mode="assistFallbackMode"
         v-model:assist-fallback-offline-minutes="assistFallbackOfflineMinutes"
+        v-model:idle-allow-while-screen="idleAllowWhileScreen"
+        v-model:offline-fallback-target="offlineFallbackTarget"
         v-model:broadcast-template="broadcastTemplate"
         v-model:metadata-cooldown-seconds="metadataCooldownSeconds"
         v-model:metadata-daily-credit-limit="metadataDailyCreditLimit"
@@ -790,11 +809,15 @@ onMounted(async () => {
         :automation-saving="automationSaving"
         :template-saving="templateSaving"
         :streamers="store.streamers"
+        :playlists="store.playlists"
         @save-preferred-auto-mode="savePreferredAutoMode"
         @save-automation="saveAutomation"
         @save-broadcast-template="saveBroadcastTemplate"
         @go-live-hint="goLiveFromAssistHint"
         @refresh-state="refreshAutomationState(true)"
+        @recheck-auto-live="recheckAutoLive"
+        @clear-cooldown="clearAutoLiveCooldown"
+        @sync-metadata-now="syncYouTubeMetadataNow"
         @open-connection="activeTab = 'connection'"
       />
 

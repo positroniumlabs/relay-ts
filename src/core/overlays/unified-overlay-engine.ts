@@ -30,6 +30,7 @@ import {
 } from './media-decoder.js';
 import type { OverlayMediaStore } from './media-store.js';
 import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
+import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import {
   BUILTIN_LOGO_MEDIA_ID,
   MultiLayerRenderer,
@@ -128,6 +129,7 @@ export class UnifiedOverlayEngine {
   private lastGift: LayerLastGiftInfo | null = null;
   private mediaInfo: LayerMediaPlaybackInfo | null = null;
   private mediaCountdownEndMs: number | null = null;
+  private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
   private mediaPlaying = false;
@@ -480,6 +482,7 @@ export class UnifiedOverlayEngine {
       soundboardSfx: this.soundboardSfx,
       mediaInfo: effectiveMediaInfo,
       telemetry: this.getTelemetry?.() ?? null,
+      shutdownCountdown: this.shutdownCountdown,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       videoLayout: this.settings.video.layout,
       chatMessages: this.messages,
@@ -546,6 +549,12 @@ export class UnifiedOverlayEngine {
     }
     this.dirty = true;
     this.postWorker({ type: 'setMediaCountdown', endMs: this.mediaCountdownEndMs });
+  }
+
+  setShutdownCountdown(snapshot: ShutdownCountdownSnapshot | null): void {
+    this.shutdownCountdown = snapshot ? { ...snapshot } : null;
+    this.dirty = true;
+    this.postWorker({ type: 'setShutdownCountdown', snapshot: this.shutdownCountdown });
   }
 
   invalidateMedia(id?: string): void {
@@ -1110,6 +1119,7 @@ export class UnifiedOverlayEngine {
           lastGift: this.lastGift,
           mediaInfo: this.mediaInfo,
           mediaCountdownEndMs: this.mediaCountdownEndMs,
+          shutdownCountdown: this.shutdownCountdown,
           streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,

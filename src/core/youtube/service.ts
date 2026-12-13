@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import { AppError, NotFoundError, ValidationError, toErrorMessage } from '../../utils/errors.js';
 import {
   BroadcastTemplateSchema,
+  StreamerSchema,
   resolveYouTubeAutoStartMode,
   resolveYouTubeAutoStopMode,
   type AutoStartTimeWindow,
@@ -94,6 +95,7 @@ export interface YouTubeAutomationStatus {
   auto_transition_retries: number;
   auto_transition_backoff_seconds: number;
   auto_start_time_window: AutoStartTimeWindow;
+  auto_stop_on_window_end: boolean;
   auto_create_broadcast: boolean;
   auto_update_metadata: boolean;
   metadata_update_mode: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -160,12 +162,24 @@ export interface YouTubePendingStopTimerView {
   mode: 'delay' | 'idle_only';
 }
 
+export interface YouTubeSuppressedStreamerView {
+  streamer_id: string;
+  streamer_name: string;
+  until: string;
+  remaining_seconds: number;
+}
+
 export interface AutoLiveRuntimeContext {
   autoLiveMode: PreferredAutoMode;
   assistActive: boolean;
   assistStreamerId: string | null;
   assistFallbackActive: boolean;
+  assistFallbackMode?: 'off' | 'idle_only' | 'takeover';
   pendingStartDelays: YouTubePendingStartDelayView[];
+  suppressedStreamers?: YouTubeSuppressedStreamerView[];
+  windowActive?: boolean;
+  windowOpensAt?: string | null;
+  windowClosesAt?: string | null;
 }
 
 export interface YouTubeAutomationRuntimeState {
@@ -174,9 +188,14 @@ export interface YouTubeAutomationRuntimeState {
   assist_active: boolean;
   assist_streamer_id: string | null;
   assist_fallback_active: boolean;
+  assist_fallback_mode: 'off' | 'idle_only' | 'takeover';
   within_start_window: boolean;
+  window_opens_at: string | null;
+  window_closes_at: string | null;
   pending_start_delays: YouTubePendingStartDelayView[];
   pending_stop_timers: YouTubePendingStopTimerView[];
+  suppressed_streamers: YouTubeSuppressedStreamerView[];
+  quota: YouTubeQuotaStatus;
   assist_hint: YouTubeAssistHint | null;
   last_transition: YouTubeAutomationHistoryEntry | null;
   history: YouTubeAutomationHistoryEntry[];
@@ -469,6 +488,7 @@ export class YouTubeAuthService {
         end_time: '23:00',
         timezone: 'Europe/Berlin',
       },
+      auto_stop_on_window_end: Boolean(settings.auto_stop_on_window_end),
       auto_create_broadcast: Boolean(settings.auto_create_broadcast),
       auto_update_metadata: metaMode !== 'off',
       metadata_update_mode: metaMode,
@@ -515,15 +535,26 @@ export class YouTubeAuthService {
       ) ?? null;
     const configuredMode: PreferredAutoMode =
       ctx?.autoLiveMode ?? (this.options.isAssistMode?.() ? 'assist' : 'off');
+    const fallbackMode = ctx?.assistFallbackMode ?? 'off';
+    const effectiveMode: PreferredAutoMode = ctx?.assistFallbackActive
+      ? fallbackMode === 'idle_only'
+        ? 'idle_only'
+        : 'takeover'
+      : configuredMode;
     return {
       auto_live_mode: configuredMode,
-      effective_mode: ctx?.assistFallbackActive ? 'takeover' : configuredMode,
+      effective_mode: effectiveMode,
       assist_active: ctx?.assistActive ?? Boolean(this.options.isAssistMode?.()),
       assist_streamer_id: ctx?.assistStreamerId ?? null,
       assist_fallback_active: ctx?.assistFallbackActive ?? false,
-      within_start_window: withinWindow,
+      assist_fallback_mode: fallbackMode,
+      within_start_window: ctx?.windowActive ?? withinWindow,
+      window_opens_at: ctx?.windowOpensAt ?? null,
+      window_closes_at: ctx?.windowClosesAt ?? null,
       pending_start_delays: ctx?.pendingStartDelays ?? [],
       pending_stop_timers: pendingStopTimers,
+      suppressed_streamers: ctx?.suppressedStreamers ?? [],
+      quota: this.quotaStatus(),
       assist_hint: this.assistHint ? { ...this.assistHint } : null,
       last_transition: lastTransition,
       history: [...this.automationHistory],
@@ -1791,6 +1822,73 @@ export class YouTubeAuthService {
     }
   }
 
+  /**
+   * Immediately synchronizes broadcast title, description, and optional
+   * AUTOLIVE slate thumbnail for the currently running stream key (bypassing
+   * cooldown, intended for explicit operator actions in Assist/Cockpit).
+   */
+  async syncCurrentMetadataNow(
+    streamKey: string,
+    context: YouTubeStreamStartContext,
+    opts: { uploadThumbnail?: boolean } = {},
+  ): Promise<{ ok: true; broadcast_id: string | null; title: string | null }> {
+    if (!this.configured || !this.options.store.read()) {
+      throw new AppError('youtube_not_connected', 'YouTube ist nicht verbunden.', 409);
+    }
+    if (!streamKey) {
+      throw new ValidationError('Kein aktiver YouTube-Stream-Key gefunden');
+    }
+    const token = await this.accessToken();
+    let session = this.activeBroadcastByKey.get(streamKey);
+    if (!session) {
+      const stream = await this.findStreamForKey(token, streamKey);
+      if (!stream) {
+        throw new AppError('youtube_stream_not_found', 'Kein passender YouTube-Ingest-Stream gefunden.', 404);
+      }
+      const broadcasts = await listBroadcasts(token);
+      const managedIds = this.options.broadcasts?.ids() ?? new Set<string>();
+      const bound = broadcasts.filter((b) => b.contentDetails?.boundStreamId === stream.id);
+      const picked =
+        bound.find((b) => b.status?.lifeCycleStatus === 'live') ??
+        bound.find((b) => b.status?.lifeCycleStatus === 'testing') ??
+        bound.find((b) => b.status?.lifeCycleStatus === 'ready') ??
+        bound.find((b) => b.status?.lifeCycleStatus === 'created') ??
+        null;
+      if (!picked) {
+        throw new AppError('youtube_broadcast_not_found', 'Kein aktiver YouTube-Broadcast gefunden.', 404);
+      }
+      session = this.rememberActiveSession(
+        streamKey,
+        stream.id,
+        picked,
+        managedIds.has(picked.id),
+      );
+    }
+    const fallbackStreamer =
+      context.streamer ??
+      StreamerSchema.parse({
+        id: 'relay',
+        name: 'RELAY Live',
+        tiktok: '',
+      });
+    await this.syncBroadcastMetadataAndThumbnail(
+      token,
+      streamKey,
+      { streamer: fallbackStreamer, tiktokTitle: context.tiktokTitle },
+      {
+        updateMetadata: true,
+        uploadThumbnail: Boolean(opts.uploadThumbnail),
+        bypassCooldown: true,
+      },
+    );
+    const updated = this.activeBroadcastByKey.get(streamKey);
+    return {
+      ok: true,
+      broadcast_id: updated?.broadcastId ?? session.broadcastId,
+      title: updated?.title ?? session.title,
+    };
+  }
+
   private isRetryableTransitionError(error: unknown): boolean {
     if (error instanceof YouTubeApiError) {
       if (
@@ -1850,11 +1948,19 @@ export class YouTubeAuthService {
   }
 
   /** Best-effort: completes only the broadcasts RELAY is allowed to manage. */
-  async onStreamStopped(streamKey: string): Promise<void> {
+  async onStreamStopped(
+    streamKey: string,
+    options?: { immediateComplete?: boolean; reason?: string },
+  ): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
     if (this.assistHintStreamKey === streamKey) {
       this.assistHint = null;
       this.assistHintStreamKey = null;
+    }
+    if (options?.immediateComplete) {
+      this.cancelPendingStop(streamKey, options.reason ?? 'countdown_ended');
+      await this.executeOnStreamStopped(streamKey, 0, options);
+      return;
     }
     if (this.options.isAssistMode?.()) {
       this.options.logger.info('Assist-Modus aktiv – Broadcast wird beim Stopp nicht beendet');
@@ -1910,15 +2016,33 @@ export class YouTubeAuthService {
     );
   }
 
-  private async executeOnStreamStopped(streamKey: string, delaySeconds: number): Promise<void> {
+  private async executeOnStreamStopped(
+    streamKey: string,
+    delaySeconds: number,
+    options?: { immediateComplete?: boolean; reason?: string },
+  ): Promise<void> {
     if (!streamKey || !this.configured || !this.options.store.read()) return;
-    if (this.options.isAssistMode?.()) return;
-    const policy = this.policy();
-    if (!policy.autoTransition || !policy.autoStop) return;
+    const immediate = Boolean(options?.immediateComplete);
+    if (!immediate && this.options.isAssistMode?.()) return;
+    const rawPolicy = this.policy();
+    if (!immediate && (!rawPolicy.autoTransition || !rawPolicy.autoStop)) return;
+    const policy = immediate
+      ? { ...rawPolicy, autoTransition: true, autoStop: true, autoStopMode: 'always' as const }
+      : rawPolicy;
 
-    const managedIds =
-      policy.mode === 'relay_only' ? (this.options.broadcasts?.ids() ?? new Set<string>()) : undefined;
-    if (policy.mode === 'relay_only' && (!managedIds || managedIds.size === 0)) return;
+    let managedIds =
+      policy.mode === 'relay_only' ? new Set(this.options.broadcasts?.ids() ?? []) : undefined;
+    if (immediate && managedIds) {
+      const attached = this.activeBroadcastByKey.get(streamKey);
+      if (attached?.broadcastId) managedIds.add(attached.broadcastId);
+    }
+    if (policy.mode === 'relay_only' && (!managedIds || managedIds.size === 0)) {
+      if (!immediate) return;
+      // Allow explicit operator shutdown countdowns to still complete an un-tracked bound stream if mode !== 'off',
+      // or stay safe when mode === 'off' — wait: if mode === 'relay_only' and zero managed/attached IDs, skip safely.
+      managedIds = managedIds ?? new Set<string>();
+      if (managedIds.size === 0) return;
+    }
 
     try {
       const token = await this.accessToken();
@@ -1955,8 +2079,12 @@ export class YouTubeAuthService {
             kind: 'transition_complete',
             broadcast_id: item.id,
             broadcast_title: title,
-            reason: policy.autoStopMode === 'idle_only' ? 'idle_timeout' : 'stream_stopped',
-            message: `AutoLive hat Broadcast „${title}“ beendet.`,
+            reason:
+              options?.reason ??
+              (rawPolicy.autoStopMode === 'idle_only' ? 'idle_timeout' : 'stream_stopped'),
+            message: immediate
+              ? `Countdown hat Broadcast „${title}“ beendet.`
+              : `AutoLive hat Broadcast „${title}“ beendet.`,
             delay_seconds: delaySeconds,
             attempts,
             status: 'ok',

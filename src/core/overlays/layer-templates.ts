@@ -6,6 +6,7 @@ import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
 import type { ActiveGiftAlert } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
+import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { VideoRect } from './layer-bounds.js';
 import { formatUptime } from './canvas-utils.js';
 
@@ -92,6 +93,8 @@ export interface LayerStreamTelemetry {
   autoLiveEnabled?: boolean;
   autoLiveMode?: 'off' | 'idle_only' | 'takeover' | 'assist';
   assistActive?: boolean;
+  assistFallbackActive?: boolean;
+  autoLiveTimerSeconds?: number | null;
 }
 
 export interface LayerRenderContext {
@@ -117,6 +120,7 @@ export interface LayerRenderContext {
   soundboardSfx?: string | null;
   mediaInfo?: LayerMediaPlaybackInfo | null;
   telemetry?: LayerStreamTelemetry | null;
+  shutdownCountdown?: ShutdownCountdownSnapshot | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
   /** Fallback video layout configuration when no live compositor rect is present. */
@@ -350,7 +354,76 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return Boolean(ctx.streamer);
     case 'auto_live_enabled':
       return Boolean(ctx.telemetry?.autoLiveEnabled);
+    case 'shutdown_countdown_active':
+      return Boolean(ctx.shutdownCountdown?.active);
   }
+}
+
+export function resolveShutdownCountdownValues(ctx: LayerRenderContext): {
+  active: boolean;
+  remainingSeconds: number | null;
+  totalSeconds: number | null;
+  ratio: number;
+  remainingText: string;
+  targetText: string;
+  labelText: string;
+  urgent: boolean;
+} {
+  const sc = ctx.shutdownCountdown;
+  if (sc?.active && sc.target_at) {
+    const targetMs = Date.parse(sc.target_at);
+    const remainingSec = Number.isFinite(targetMs)
+      ? Math.max(0, Math.ceil((targetMs - ctx.nowMs) / 1000))
+      : Math.max(0, sc.remaining_seconds ?? 0);
+    const totalSec = Math.max(1, sc.total_seconds ?? Math.max(remainingSec, 1));
+    const ratio = Math.max(0, Math.min(1, 1 - remainingSec / totalSec));
+    let targetText = '–';
+    if (Number.isFinite(targetMs)) {
+      try {
+        const fmt = new Intl.DateTimeFormat('de-DE', {
+          timeZone: sc.timezone || 'Europe/Berlin',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        targetText = `${fmt.format(new Date(targetMs))} Uhr`;
+      } catch {
+        const d = new Date(targetMs);
+        targetText = `${pad2(d.getHours())}:${pad2(d.getMinutes())} Uhr`;
+      }
+    }
+    return {
+      active: true,
+      remainingSeconds: remainingSec,
+      totalSeconds: totalSec,
+      ratio,
+      remainingText: formatRemainingShort(remainingSec),
+      targetText,
+      labelText: sc.label || 'Stream endet in',
+      urgent: remainingSec <= 60,
+    };
+  }
+  if (ctx.sample || ctx.forceVisibleInStudio) {
+    return {
+      active: false,
+      remainingSeconds: 1785,
+      totalSeconds: 3600,
+      ratio: 0.5,
+      remainingText: '29:45',
+      targetText: '23:30 Uhr',
+      labelText: 'Stream endet in',
+      urgent: false,
+    };
+  }
+  return {
+    active: false,
+    remainingSeconds: null,
+    totalSeconds: null,
+    ratio: 0,
+    remainingText: '–',
+    targetText: '–',
+    labelText: 'Stream endet in',
+    urgent: false,
+  };
 }
 
 export function resolveCountdownText(layer: OverlayLayer, ctx: LayerRenderContext): string {
@@ -587,6 +660,7 @@ export function resolveLayerTemplates(
       : ctx.telemetry?.autoLiveMode === 'assist' && autoLiveOn;
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
+  const shutdownCd = resolveShutdownCountdownValues(ctx);
 
   const values: Record<string, string> = {
     streamer: ctx.streamer?.name || (ctx.sample ? 'Beispiel-Streamer' : '–'),
@@ -697,7 +771,18 @@ export function resolveLayerTemplates(
     auto_live: autoLiveOn ? 'EIN' : 'AUS',
     auto_live_mode: resolvedAutoLiveMode,
     assist_active: assistActive ? 'EIN' : 'AUS',
+    auto_live_timer:
+      ctx.telemetry?.autoLiveTimerSeconds !== null &&
+      ctx.telemetry?.autoLiveTimerSeconds !== undefined &&
+      ctx.telemetry.autoLiveTimerSeconds > 0
+        ? formatRemainingShort(ctx.telemetry.autoLiveTimerSeconds)
+        : ctx.sample
+          ? '00:15'
+          : '–',
     countdown,
+    shutdown_countdown: shutdownCd.remainingText,
+    shutdown_target: shutdownCd.targetText,
+    shutdown_label: shutdownCd.labelText,
     goal_value: goal.unavailable ? '–' : formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),
     goal_percent: goal.unavailable ? '–' : `${goal.percent}%`,

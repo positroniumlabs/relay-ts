@@ -9,6 +9,7 @@ import {
 } from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
+import type { ShutdownCountdownSnapshot } from './shutdown-countdown.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
 import { ChatReplayService } from '../chat-replay/replay-service.js';
@@ -114,6 +115,7 @@ export class OverlayRuntime {
   private mediaPlaying = false;
   private sessionStartedAtMs: number | null = null;
   private activeTitle = '';
+  private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private readonly analytics = new ChatAnalytics();
   private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
 
@@ -213,6 +215,11 @@ export class OverlayRuntime {
     this.chatEngine?.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
   }
 
+  setShutdownCountdown(snapshot: ShutdownCountdownSnapshot | null): void {
+    this.shutdownCountdown = snapshot ? { ...snapshot } : null;
+    this.chatEngine?.setShutdownCountdown(this.shutdownCountdown);
+  }
+
   invalidateMedia(id?: string): void {
     if (id) this.studioMediaCache.delete(id);
     else this.studioMediaCache.clear();
@@ -291,6 +298,7 @@ export class OverlayRuntime {
     engine.setChatMetrics(this.buildChatMetrics());
     engine.setLastGift(this.lastGift);
     engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
+    engine.setShutdownCountdown(this.shutdownCountdown);
     engine.setStreamContext({
       streamState: this.streamState,
       pauseSituation: this.pauseSituation,
@@ -709,6 +717,7 @@ export class OverlayRuntime {
       lastGift: sample ? null : this.lastGift,
       soundboardSfx: sample ? null : this.currentSoundboardSfx,
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
+      shutdownCountdown: sample ? null : this.shutdownCountdown,
       telemetry: sample
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),

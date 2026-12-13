@@ -20,6 +20,7 @@ const DISCORD_COLORS: Record<WebhookEventType, number> = {
   youtube_auth_required: 0xfaa61a,
   disk_warning: 0xfaa61a,
   audio_silence: 0xfee75c,
+  countdown_ended: 0xed4245,
 };
 
 export function buildWebhookPayload(

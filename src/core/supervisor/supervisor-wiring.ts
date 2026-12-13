@@ -87,6 +87,10 @@ export interface SupervisorWiringHost {
   buildQueueSnapshot(): QueueSnapshot;
   activeSceneName?(): string | null;
   isAssistModeActive?(): boolean;
+  getAutoLiveRuntimeContext?(): {
+    assistFallbackActive?: boolean;
+    pendingStartDelays?: Array<{ remaining_seconds: number }>;
+  };
   triggerGiftAlert(event: GiftAlertEvent): void;
   transitionTo(next: StreamState, reason?: string): void;
   emitStatus(): void;
@@ -485,6 +489,8 @@ export async function createSupervisorSubsystems(
       const srcStats = sourceSession?.stats();
       const delayStats = buffer?.stats();
       const fanoutStatus = outputFanout?.status();
+      const runtimeCtx = host.getAutoLiveRuntimeContext?.();
+      const firstDelay = runtimeCtx?.pendingStartDelays?.[0]?.remaining_seconds ?? null;
       return {
         sceneName: host.activeSceneName?.() ?? null,
         playlistName: pl?.playlist.name ?? null,
@@ -499,6 +505,8 @@ export async function createSupervisorSubsystems(
         autoLiveEnabled: isAutoLiveEnabled(host.settings),
         autoLiveMode: resolveAutoLiveMode(host.settings),
         assistActive: host.isAssistModeActive?.() ?? resolveAutoLiveMode(host.settings) === 'assist',
+        assistFallbackActive: Boolean(runtimeCtx?.assistFallbackActive),
+        autoLiveTimerSeconds: firstDelay,
       };
     },
     onMediaStateChange: () => {

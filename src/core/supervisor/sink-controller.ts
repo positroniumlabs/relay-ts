@@ -15,7 +15,10 @@ export interface YouTubeHooks {
     streamKey: string,
     context?: YouTubeStreamStartContext,
   ) => void | Promise<void>;
-  streamStopped?: (streamKey: string) => void | Promise<void>;
+  streamStopped?: (
+    streamKey: string,
+    options?: { immediateComplete?: boolean; reason?: string },
+  ) => void | Promise<void>;
 }
 
 export interface SinkControllerDeps {
@@ -253,11 +256,14 @@ export class SinkController {
     this.sinkGraceUntil = Date.now() + (delay + 5) * 1000;
   }
 
-  notifyStopped(key: string): void {
+  notifyStopped(
+    key: string,
+    options?: { immediateComplete?: boolean; reason?: string },
+  ): void {
     const hook = this.youtube()?.streamStopped;
     if (!hook || !key) return;
     void Promise.resolve()
-      .then(() => hook(key))
+      .then(() => hook(key, options))
       .catch((error: unknown) => {
         this.logger.warn({ err: toErrorMessage(error) }, 'YouTube-Autostop fehlgeschlagen');
       });

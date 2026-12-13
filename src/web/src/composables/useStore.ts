@@ -11,6 +11,7 @@ import type {
   QueueSnapshot,
   SoundboardState,
   OverlayMediaLiveState,
+  ShutdownCountdownSnapshot,
   StatusPayload,
   Streamer,
   YouTubeAutomationHistoryEntry,
@@ -364,6 +365,17 @@ function connectEvents(): void {
       };
       if (payload && typeof payload === 'object') {
         applyAutomationPush(payload);
+      }
+    } catch {
+      /* ignore malformed events */
+    }
+  });
+
+  source.addEventListener('countdown', (event) => {
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as ShutdownCountdownSnapshot;
+      if (payload && typeof payload === 'object' && store.status) {
+        store.status = { ...store.status, countdown: payload };
       }
     } catch {
       /* ignore malformed events */

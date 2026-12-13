@@ -1,6 +1,7 @@
 import { Subject, type Observable } from 'rxjs';
 import type { LogEntry } from '../utils/logger.js';
 import type { DiscoveryResponse } from './source/discovery/types.js';
+import type { ShutdownCountdownSnapshot } from './supervisor/shutdown-countdown.js';
 import type { StreamerView } from './store/streamer-store.js';
 import type { EarningsSnapshot } from './earnings/monitor.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
@@ -133,6 +134,7 @@ export interface StatusSnapshot {
     events: number;
     started_at: string | null;
   };
+  countdown?: ShutdownCountdownSnapshot | null;
   version: string;
 }
 
@@ -202,7 +204,8 @@ export type SystemEvent =
   | {
       type: 'youtube_automation';
       data: { event: YouTubeAutomationHistoryEntry; state: YouTubeAutomationRuntimeState };
-    };
+    }
+  | { type: 'countdown'; data: ShutdownCountdownSnapshot };
 
 export class EventBus {
   private readonly subject = new Subject<SystemEvent>();

@@ -44,6 +44,28 @@ export class AutoSwitchController {
     this.endedPreferred.delete(streamerId);
   }
 
+  clearAllEnded(): void {
+    this.endedPreferred.clear();
+  }
+
+  suppressedEntries(now = Date.now()): Array<{ id: string; untilMs: number; remainingSeconds: number }> {
+    const result: Array<{ id: string; untilMs: number; remainingSeconds: number }> = [];
+    for (const [id, endedAt] of this.endedPreferred) {
+      const untilMs = endedAt + 300_000;
+      const remainingMs = untilMs - now;
+      if (remainingMs <= 0) {
+        this.endedPreferred.delete(id);
+        continue;
+      }
+      result.push({
+        id,
+        untilMs,
+        remainingSeconds: Math.ceil(remainingMs / 1000),
+      });
+    }
+    return result;
+  }
+
   cleanEnded(
     now: number,
     isStreamerOnline: (id: string) => boolean | null,

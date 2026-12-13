@@ -4103,6 +4103,7 @@
                                 "media",
                                 "status_hud",
                                 "autolive_hud",
+                                "shutdown_countdown",
                                 "earnings_hud",
                                 "music_hud",
                                 "queue_hud",
@@ -4138,7 +4139,8 @@
                                 "gift_received",
                                 "earnings_available",
                                 "streamer_selected",
-                                "auto_live_enabled"
+                                "auto_live_enabled",
+                                "shutdown_countdown_active"
                               ]
                             },
                             "z_index": {
@@ -4384,10 +4386,13 @@
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
                                 "bg_gradient_end": "",
+                                "bg_gradient_direction": "diagonal",
                                 "border_color": "rgba(59,130,246,0.45)",
                                 "border_width": 1,
                                 "border_radius": 8,
                                 "glow_color": "",
+                                "accent_bar": "none",
+                                "accent_bar_width": 5,
                                 "text_color": "#ffffff",
                                 "subtext_color": "rgba(226,232,240,0.78)",
                                 "accent_color": "#3b82f6",
@@ -4396,6 +4401,9 @@
                                 "subtext_size": 16,
                                 "font_weight": "bold",
                                 "align": "left",
+                                "vertical_align": "middle",
+                                "line_gap": 4,
+                                "text_shadow": false,
                                 "padding": 14
                               },
                               "type": "object",
@@ -4409,6 +4417,15 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "bg_gradient_direction": {
+                                  "default": "diagonal",
+                                  "type": "string",
+                                  "enum": [
+                                    "diagonal",
+                                    "horizontal",
+                                    "vertical"
+                                  ]
                                 },
                                 "border_color": {
                                   "default": "rgba(59,130,246,0.45)",
@@ -4431,6 +4448,23 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "accent_bar": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "left",
+                                    "top",
+                                    "right",
+                                    "bottom"
+                                  ]
+                                },
+                                "accent_bar_width": {
+                                  "default": 5,
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 32
                                 },
                                 "text_color": {
                                   "default": "#ffffff",
@@ -4480,6 +4514,25 @@
                                     "center",
                                     "right"
                                   ]
+                                },
+                                "vertical_align": {
+                                  "default": "middle",
+                                  "type": "string",
+                                  "enum": [
+                                    "top",
+                                    "middle",
+                                    "bottom"
+                                  ]
+                                },
+                                "line_gap": {
+                                  "default": 4,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 40
+                                },
+                                "text_shadow": {
+                                  "default": false,
+                                  "type": "boolean"
                                 },
                                 "padding": {
                                   "default": 14,
@@ -6696,6 +6749,7 @@
                                 "media",
                                 "status_hud",
                                 "autolive_hud",
+                                "shutdown_countdown",
                                 "earnings_hud",
                                 "music_hud",
                                 "queue_hud",
@@ -6731,7 +6785,8 @@
                                 "gift_received",
                                 "earnings_available",
                                 "streamer_selected",
-                                "auto_live_enabled"
+                                "auto_live_enabled",
+                                "shutdown_countdown_active"
                               ]
                             },
                             "z_index": {
@@ -6977,10 +7032,13 @@
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
                                 "bg_gradient_end": "",
+                                "bg_gradient_direction": "diagonal",
                                 "border_color": "rgba(59,130,246,0.45)",
                                 "border_width": 1,
                                 "border_radius": 8,
                                 "glow_color": "",
+                                "accent_bar": "none",
+                                "accent_bar_width": 5,
                                 "text_color": "#ffffff",
                                 "subtext_color": "rgba(226,232,240,0.78)",
                                 "accent_color": "#3b82f6",
@@ -6989,6 +7047,9 @@
                                 "subtext_size": 16,
                                 "font_weight": "bold",
                                 "align": "left",
+                                "vertical_align": "middle",
+                                "line_gap": 4,
+                                "text_shadow": false,
                                 "padding": 14
                               },
                               "type": "object",
@@ -7002,6 +7063,15 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "bg_gradient_direction": {
+                                  "default": "diagonal",
+                                  "type": "string",
+                                  "enum": [
+                                    "diagonal",
+                                    "horizontal",
+                                    "vertical"
+                                  ]
                                 },
                                 "border_color": {
                                   "default": "rgba(59,130,246,0.45)",
@@ -7024,6 +7094,23 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "accent_bar": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "left",
+                                    "top",
+                                    "right",
+                                    "bottom"
+                                  ]
+                                },
+                                "accent_bar_width": {
+                                  "default": 5,
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 32
                                 },
                                 "text_color": {
                                   "default": "#ffffff",
@@ -7073,6 +7160,25 @@
                                     "center",
                                     "right"
                                   ]
+                                },
+                                "vertical_align": {
+                                  "default": "middle",
+                                  "type": "string",
+                                  "enum": [
+                                    "top",
+                                    "middle",
+                                    "bottom"
+                                  ]
+                                },
+                                "line_gap": {
+                                  "default": 4,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 40
+                                },
+                                "text_shadow": {
+                                  "default": false,
+                                  "type": "boolean"
                                 },
                                 "padding": {
                                   "default": 14,
@@ -7953,6 +8059,7 @@
                                 "media",
                                 "status_hud",
                                 "autolive_hud",
+                                "shutdown_countdown",
                                 "earnings_hud",
                                 "music_hud",
                                 "queue_hud",
@@ -7988,7 +8095,8 @@
                                 "gift_received",
                                 "earnings_available",
                                 "streamer_selected",
-                                "auto_live_enabled"
+                                "auto_live_enabled",
+                                "shutdown_countdown_active"
                               ]
                             },
                             "z_index": {
@@ -8234,10 +8342,13 @@
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
                                 "bg_gradient_end": "",
+                                "bg_gradient_direction": "diagonal",
                                 "border_color": "rgba(59,130,246,0.45)",
                                 "border_width": 1,
                                 "border_radius": 8,
                                 "glow_color": "",
+                                "accent_bar": "none",
+                                "accent_bar_width": 5,
                                 "text_color": "#ffffff",
                                 "subtext_color": "rgba(226,232,240,0.78)",
                                 "accent_color": "#3b82f6",
@@ -8246,6 +8357,9 @@
                                 "subtext_size": 16,
                                 "font_weight": "bold",
                                 "align": "left",
+                                "vertical_align": "middle",
+                                "line_gap": 4,
+                                "text_shadow": false,
                                 "padding": 14
                               },
                               "type": "object",
@@ -8259,6 +8373,15 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "bg_gradient_direction": {
+                                  "default": "diagonal",
+                                  "type": "string",
+                                  "enum": [
+                                    "diagonal",
+                                    "horizontal",
+                                    "vertical"
+                                  ]
                                 },
                                 "border_color": {
                                   "default": "rgba(59,130,246,0.45)",
@@ -8281,6 +8404,23 @@
                                   "default": "",
                                   "type": "string",
                                   "maxLength": 64
+                                },
+                                "accent_bar": {
+                                  "default": "none",
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "left",
+                                    "top",
+                                    "right",
+                                    "bottom"
+                                  ]
+                                },
+                                "accent_bar_width": {
+                                  "default": 5,
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 32
                                 },
                                 "text_color": {
                                   "default": "#ffffff",
@@ -8330,6 +8470,25 @@
                                     "center",
                                     "right"
                                   ]
+                                },
+                                "vertical_align": {
+                                  "default": "middle",
+                                  "type": "string",
+                                  "enum": [
+                                    "top",
+                                    "middle",
+                                    "bottom"
+                                  ]
+                                },
+                                "line_gap": {
+                                  "default": 4,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 40
+                                },
+                                "text_shadow": {
+                                  "default": false,
+                                  "type": "boolean"
                                 },
                                 "padding": {
                                   "default": 14,
@@ -12391,6 +12550,326 @@
         }
       }
     },
+    "/api/youtube/automation/recheck": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Bevorzugte Streamer für AutoLive sofort neu prüfen & ggf. übernehmen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/automation/clear-cooldown": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "5-Minuten-Nachstart-Sperre (Cooldown) für bevorzugte Streamer aufheben",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "streamer_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/youtube/automation/sync-metadata": {
+      "post": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "Titel, Beschreibung und optionales Slate-Thumbnail sofort an aktiven YouTube-Broadcast senden",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "upload_thumbnail": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countdown": {
+      "get": {
+        "tags": [
+          "stream"
+        ],
+        "summary": "Aktuellen Status des Stream-Ende-Countdowns abrufen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countdown/start": {
+      "post": {
+        "tags": [
+          "stream"
+        ],
+        "summary": "Stream-Ende-Countdown starten (relativ oder Datum/Uhrzeit)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "relative",
+                      "datetime"
+                    ]
+                  },
+                  "duration_seconds": {
+                    "type": "integer"
+                  },
+                  "target_at": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "complete_youtube_broadcast": {
+                    "type": "boolean"
+                  },
+                  "disable_autolive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countdown/adjust": {
+      "post": {
+        "tags": [
+          "stream"
+        ],
+        "summary": "Laufenden Abschalt-Countdown verlängern oder verkürzen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "delta_seconds"
+                ],
+                "properties": {
+                  "delta_seconds": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countdown/cancel": {
+      "post": {
+        "tags": [
+          "stream"
+        ],
+        "summary": "Laufenden Abschalt-Countdown abbrechen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countdown/trigger": {
+      "post": {
+        "tags": [
+          "stream"
+        ],
+        "summary": "Aktiven Abschalt-Countdown sofort auslösen (Stream stoppen)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/youtube/automation": {
       "put": {
         "tags": [
@@ -12532,6 +13011,9 @@
                         "maxLength": 80
                       }
                     }
+                  },
+                  "auto_stop_on_window_end": {
+                    "type": "boolean"
                   },
                   "auto_create_broadcast": {
                     "type": "boolean"
@@ -14032,6 +14514,12 @@
               "null"
             ]
           },
+          "countdown": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "version": {
             "type": "string",
             "example": "0.63.1"
@@ -15481,7 +15969,9 @@
               "preferred_auto_mode": "off",
               "preempt_higher_priority": true,
               "assist_fallback_mode": "off",
-              "assist_fallback_offline_minutes": 0
+              "assist_fallback_offline_minutes": 0,
+              "idle_allow_while_screen": false,
+              "offline_fallback_target": ""
             },
             "type": "object",
             "properties": {
@@ -15548,6 +16038,15 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 1440
+              },
+              "idle_allow_while_screen": {
+                "default": false,
+                "type": "boolean"
+              },
+              "offline_fallback_target": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
               }
             }
           },
@@ -16466,6 +16965,7 @@
                         "media",
                         "status_hud",
                         "autolive_hud",
+                        "shutdown_countdown",
                         "earnings_hud",
                         "music_hud",
                         "queue_hud",
@@ -16501,7 +17001,8 @@
                         "gift_received",
                         "earnings_available",
                         "streamer_selected",
-                        "auto_live_enabled"
+                        "auto_live_enabled",
+                        "shutdown_countdown_active"
                       ]
                     },
                     "z_index": {
@@ -16747,10 +17248,13 @@
                       "default": {
                         "bg_color": "rgba(15,23,42,0.82)",
                         "bg_gradient_end": "",
+                        "bg_gradient_direction": "diagonal",
                         "border_color": "rgba(59,130,246,0.45)",
                         "border_width": 1,
                         "border_radius": 8,
                         "glow_color": "",
+                        "accent_bar": "none",
+                        "accent_bar_width": 5,
                         "text_color": "#ffffff",
                         "subtext_color": "rgba(226,232,240,0.78)",
                         "accent_color": "#3b82f6",
@@ -16759,6 +17263,9 @@
                         "subtext_size": 16,
                         "font_weight": "bold",
                         "align": "left",
+                        "vertical_align": "middle",
+                        "line_gap": 4,
+                        "text_shadow": false,
                         "padding": 14
                       },
                       "type": "object",
@@ -16772,6 +17279,15 @@
                           "default": "",
                           "type": "string",
                           "maxLength": 64
+                        },
+                        "bg_gradient_direction": {
+                          "default": "diagonal",
+                          "type": "string",
+                          "enum": [
+                            "diagonal",
+                            "horizontal",
+                            "vertical"
+                          ]
                         },
                         "border_color": {
                           "default": "rgba(59,130,246,0.45)",
@@ -16794,6 +17310,23 @@
                           "default": "",
                           "type": "string",
                           "maxLength": 64
+                        },
+                        "accent_bar": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "left",
+                            "top",
+                            "right",
+                            "bottom"
+                          ]
+                        },
+                        "accent_bar_width": {
+                          "default": 5,
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
                         },
                         "text_color": {
                           "default": "#ffffff",
@@ -16843,6 +17376,25 @@
                             "center",
                             "right"
                           ]
+                        },
+                        "vertical_align": {
+                          "default": "middle",
+                          "type": "string",
+                          "enum": [
+                            "top",
+                            "middle",
+                            "bottom"
+                          ]
+                        },
+                        "line_gap": {
+                          "default": 4,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 40
+                        },
+                        "text_shadow": {
+                          "default": false,
+                          "type": "boolean"
                         },
                         "padding": {
                           "default": 14,
@@ -16925,6 +17477,7 @@
                 "end_time": "23:00",
                 "timezone": "Europe/Berlin"
               },
+              "auto_stop_on_window_end": false,
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
               "metadata_update_mode": "on_streamer_change",
@@ -17138,6 +17691,10 @@
                     "maxLength": 80
                   }
                 }
+              },
+              "auto_stop_on_window_end": {
+                "default": false,
+                "type": "boolean"
               },
               "auto_create_broadcast": {
                 "default": false,
@@ -17546,7 +18103,8 @@
                     "reconnect_failed",
                     "youtube_auth_required",
                     "disk_warning",
-                    "audio_silence"
+                    "audio_silence",
+                    "countdown_ended"
                   ]
                 }
               }
@@ -18435,7 +18993,9 @@
               "preferred_auto_mode": "off",
               "preempt_higher_priority": true,
               "assist_fallback_mode": "off",
-              "assist_fallback_offline_minutes": 0
+              "assist_fallback_offline_minutes": 0,
+              "idle_allow_while_screen": false,
+              "offline_fallback_target": ""
             },
             "type": "object",
             "properties": {
@@ -18502,6 +19062,15 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 1440
+              },
+              "idle_allow_while_screen": {
+                "default": false,
+                "type": "boolean"
+              },
+              "offline_fallback_target": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
               }
             }
           },
@@ -19420,6 +19989,7 @@
                         "media",
                         "status_hud",
                         "autolive_hud",
+                        "shutdown_countdown",
                         "earnings_hud",
                         "music_hud",
                         "queue_hud",
@@ -19455,7 +20025,8 @@
                         "gift_received",
                         "earnings_available",
                         "streamer_selected",
-                        "auto_live_enabled"
+                        "auto_live_enabled",
+                        "shutdown_countdown_active"
                       ]
                     },
                     "z_index": {
@@ -19701,10 +20272,13 @@
                       "default": {
                         "bg_color": "rgba(15,23,42,0.82)",
                         "bg_gradient_end": "",
+                        "bg_gradient_direction": "diagonal",
                         "border_color": "rgba(59,130,246,0.45)",
                         "border_width": 1,
                         "border_radius": 8,
                         "glow_color": "",
+                        "accent_bar": "none",
+                        "accent_bar_width": 5,
                         "text_color": "#ffffff",
                         "subtext_color": "rgba(226,232,240,0.78)",
                         "accent_color": "#3b82f6",
@@ -19713,6 +20287,9 @@
                         "subtext_size": 16,
                         "font_weight": "bold",
                         "align": "left",
+                        "vertical_align": "middle",
+                        "line_gap": 4,
+                        "text_shadow": false,
                         "padding": 14
                       },
                       "type": "object",
@@ -19726,6 +20303,15 @@
                           "default": "",
                           "type": "string",
                           "maxLength": 64
+                        },
+                        "bg_gradient_direction": {
+                          "default": "diagonal",
+                          "type": "string",
+                          "enum": [
+                            "diagonal",
+                            "horizontal",
+                            "vertical"
+                          ]
                         },
                         "border_color": {
                           "default": "rgba(59,130,246,0.45)",
@@ -19748,6 +20334,23 @@
                           "default": "",
                           "type": "string",
                           "maxLength": 64
+                        },
+                        "accent_bar": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "left",
+                            "top",
+                            "right",
+                            "bottom"
+                          ]
+                        },
+                        "accent_bar_width": {
+                          "default": 5,
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
                         },
                         "text_color": {
                           "default": "#ffffff",
@@ -19797,6 +20400,25 @@
                             "center",
                             "right"
                           ]
+                        },
+                        "vertical_align": {
+                          "default": "middle",
+                          "type": "string",
+                          "enum": [
+                            "top",
+                            "middle",
+                            "bottom"
+                          ]
+                        },
+                        "line_gap": {
+                          "default": 4,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 40
+                        },
+                        "text_shadow": {
+                          "default": false,
+                          "type": "boolean"
                         },
                         "padding": {
                           "default": 14,
@@ -19879,6 +20501,7 @@
                 "end_time": "23:00",
                 "timezone": "Europe/Berlin"
               },
+              "auto_stop_on_window_end": false,
               "auto_create_broadcast": false,
               "auto_update_metadata": true,
               "metadata_update_mode": "on_streamer_change",
@@ -20092,6 +20715,10 @@
                     "maxLength": 80
                   }
                 }
+              },
+              "auto_stop_on_window_end": {
+                "default": false,
+                "type": "boolean"
               },
               "auto_create_broadcast": {
                 "default": false,
@@ -20500,7 +21127,8 @@
                     "reconnect_failed",
                     "youtube_auth_required",
                     "disk_warning",
-                    "audio_silence"
+                    "audio_silence",
+                    "countdown_ended"
                   ]
                 }
               }

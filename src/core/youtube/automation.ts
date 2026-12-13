@@ -37,6 +37,7 @@ export interface AutomationSettings {
   auto_transition_retries?: number;
   auto_transition_backoff_seconds?: number;
   auto_start_time_window?: AutoStartTimeWindow;
+  auto_stop_on_window_end?: boolean;
   auto_create_broadcast?: boolean;
   auto_update_metadata?: boolean;
   metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -69,9 +70,173 @@ const STARTABLE = new Set(['created', 'ready', 'testing']);
 const COMPLETABLE = new Set(['live', 'testing']);
 const DEFAULT_START_WINDOW_MS = 30 * 60 * 1000;
 
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
 function parseHhMmMinutes(hhmm: string): number {
   const [hRaw, mRaw] = hhmm.split(':');
   return Number(hRaw) * 60 + Number(mRaw);
+}
+
+function zonedDateAtMidnightApprox(nowMs: number, dayOffset: number, timezone: string): {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+} | null {
+  try {
+    const sample = new Date(nowMs + dayOffset * DAY_MS);
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      weekday: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    let year = 1970;
+    let month = 1;
+    let day = 1;
+    let wd = 0;
+    for (const part of fmt.formatToParts(sample)) {
+      if (part.type === 'year') year = Number(part.value);
+      else if (part.type === 'month') month = Number(part.value);
+      else if (part.type === 'day') day = Number(part.value);
+      else if (part.type === 'weekday') wd = WEEKDAY_MAP[part.value] ?? 0;
+    }
+    return { year, month, day, weekday: wd };
+  } catch {
+    return null;
+  }
+}
+
+function zonedWallToUtcMs(
+  year: number,
+  month: number,
+  day: number,
+  minuteOfDay: number,
+  timezone: string,
+): number {
+  const hour = Math.floor(minuteOfDay / 60);
+  const minute = minuteOfDay % 60;
+  const desiredWallMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  let guess = desiredWallMs;
+  for (let i = 0; i < 3; i += 1) {
+    const parts = fmt.formatToParts(new Date(guess));
+    let py = 1970;
+    let pm = 1;
+    let pd = 1;
+    let ph = 0;
+    let pmin = 0;
+    let ps = 0;
+    for (const p of parts) {
+      if (p.type === 'year') py = Number(p.value);
+      else if (p.type === 'month') pm = Number(p.value);
+      else if (p.type === 'day') pd = Number(p.value);
+      else if (p.type === 'hour') ph = Number(p.value) % 24;
+      else if (p.type === 'minute') pmin = Number(p.value);
+      else if (p.type === 'second') ps = Number(p.value);
+    }
+    const wallAtGuess = Date.UTC(py, pm - 1, pd, ph, pmin, ps);
+    const diff = desiredWallMs - wallAtGuess;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return guess;
+}
+
+export interface AutoStartWindowBounds {
+  active: boolean;
+  nextOpenAtMs: number | null;
+  nextCloseAtMs: number | null;
+}
+
+/**
+ * Computes whether `nowMs` is inside the configured Auto-Start window and when
+ * the window next opens (when closed) or next closes (when open).
+ */
+export function computeAutoStartWindowBounds(
+  window: AutoStartTimeWindow | undefined,
+  nowMs = Date.now(),
+): AutoStartWindowBounds {
+  if (!window || !Array.isArray(window.days) || window.days.length === 0) {
+    return { active: false, nextOpenAtMs: null, nextCloseAtMs: null };
+  }
+  const tz = window.timezone || 'Europe/Berlin';
+  const startMin = parseHhMmMinutes(window.start_time);
+  const endMin = parseHhMmMinutes(window.end_time);
+  if (!Number.isFinite(startMin) || !Number.isFinite(endMin)) {
+    return { active: false, nextOpenAtMs: null, nextCloseAtMs: null };
+  }
+  const days = new Set(window.days);
+  const sameAllDay = startMin === endMin;
+  const intervals: Array<{ start: number; end: number }> = [];
+
+  for (let offset = -1; offset <= 7; offset += 1) {
+    const info = zonedDateAtMidnightApprox(nowMs, offset, tz);
+    if (!info || !days.has(info.weekday)) continue;
+    const startUtc = zonedWallToUtcMs(info.year, info.month, info.day, startMin, tz);
+    let endUtc: number;
+    if (sameAllDay) {
+      endUtc = startUtc + DAY_MS;
+    } else if (startMin < endMin) {
+      endUtc = zonedWallToUtcMs(info.year, info.month, info.day, endMin, tz);
+    } else {
+      const nextDay = new Date(Date.UTC(info.year, info.month - 1, info.day + 1));
+      endUtc = zonedWallToUtcMs(
+        nextDay.getUTCFullYear(),
+        nextDay.getUTCMonth() + 1,
+        nextDay.getUTCDate(),
+        endMin,
+        tz,
+      );
+    }
+    if (endUtc > startUtc + MINUTE_MS - 1) {
+      intervals.push({ start: startUtc, end: endUtc });
+    }
+  }
+  intervals.sort((a, b) => a.start - b.start);
+
+  // Merge adjacent/overlapping intervals (e.g. consecutive days in 24h mode)
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const iv of intervals) {
+    const prev = merged[merged.length - 1];
+    if (prev && iv.start <= prev.end) {
+      prev.end = Math.max(prev.end, iv.end);
+    } else {
+      merged.push({ ...iv });
+    }
+  }
+
+  for (const iv of merged) {
+    if (nowMs >= iv.start && nowMs < iv.end) {
+      return { active: true, nextOpenAtMs: null, nextCloseAtMs: iv.end };
+    }
+  }
+  const upcoming = merged.find((iv) => iv.start > nowMs);
+  return {
+    active: false,
+    nextOpenAtMs: upcoming ? upcoming.start : null,
+    nextCloseAtMs: null,
+  };
 }
 
 /**

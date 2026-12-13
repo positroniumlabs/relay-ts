@@ -69,6 +69,8 @@ import type {
   ScheduleRuleInput,
   Settings,
   SettingsUpdate,
+  ShutdownCountdownSnapshot,
+  ShutdownCountdownStartInput,
   StatusPayload,
   Streamer,
   StreamerCreateInput,
@@ -832,10 +834,45 @@ export const api = {
       return response.blob();
     },
   },
+  countdown: {
+    get: () => request<ShutdownCountdownSnapshot>('/api/countdown'),
+    start: (input: ShutdownCountdownStartInput) =>
+      request<{ ok: true; countdown: ShutdownCountdownSnapshot; status: StatusPayload }>(
+        '/api/countdown/start',
+        { method: 'POST', body: input },
+      ),
+    adjust: (deltaSeconds: number) =>
+      request<{ ok: true; countdown: ShutdownCountdownSnapshot; status: StatusPayload }>(
+        '/api/countdown/adjust',
+        { method: 'POST', body: { delta_seconds: deltaSeconds } },
+      ),
+    cancel: () =>
+      request<{ ok: true; countdown: ShutdownCountdownSnapshot; status: StatusPayload }>(
+        '/api/countdown/cancel',
+        { method: 'POST' },
+      ),
+    triggerNow: () =>
+      request<{ ok: true; countdown: ShutdownCountdownSnapshot; status: StatusPayload }>(
+        '/api/countdown/trigger',
+        { method: 'POST' },
+      ),
+  },
   youtube: {
     status: () => request<YouTubeStatus>('/api/youtube/status'),
     automationState: () =>
       request<YouTubeAutomationRuntimeState>('/api/youtube/automation/state'),
+    recheckAutomation: () =>
+      request<YouTubeAutomationRuntimeState>('/api/youtube/automation/recheck', { method: 'POST' }),
+    clearCooldown: (streamerId?: string) =>
+      request<YouTubeAutomationRuntimeState>('/api/youtube/automation/clear-cooldown', {
+        method: 'POST',
+        body: streamerId ? { streamer_id: streamerId } : {},
+      }),
+    syncMetadata: (options?: { upload_thumbnail?: boolean }) =>
+      request<{ ok: true; broadcast_id: string | null; title: string | null }>(
+        '/api/youtube/automation/sync-metadata',
+        { method: 'POST', body: options ?? {} },
+      ),
     updateAutomation: (patch: {
       mode: 'off' | 'relay_only' | 'all';
       auto_start?: boolean | YouTubeAutoStartMode;
@@ -849,6 +886,7 @@ export const api = {
       auto_transition_retries?: number;
       auto_transition_backoff_seconds?: number;
       auto_start_time_window?: AutoStartTimeWindow;
+      auto_stop_on_window_end?: boolean;
       auto_create_broadcast?: boolean;
       auto_update_metadata?: boolean;
       metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';

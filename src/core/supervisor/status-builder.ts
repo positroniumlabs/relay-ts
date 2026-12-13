@@ -36,6 +36,7 @@ export interface StatusBuilderContext {
   recording?: StatusSnapshot['recording'];
   rtmpIngest?: StatusSnapshot['rtmp_ingest'];
   disconnectProtection?: StatusSnapshot['disconnect_protection'];
+  countdown?: StatusSnapshot['countdown'];
 }
 
 /** Builds the API/SSE status snapshot from the current supervisor state. */
@@ -146,6 +147,7 @@ export function buildStatusSnapshot(context: StatusBuilderContext): StatusSnapsh
     ...(context.disconnectProtection
       ? { disconnect_protection: context.disconnectProtection }
       : {}),
+    ...(context.countdown !== undefined ? { countdown: context.countdown } : {}),
     version: VERSION,
   };
 }

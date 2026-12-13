@@ -9,10 +9,14 @@ import {
   type Settings,
   type StreamerConfig,
 } from '../config/schema.js';
-import { isWithinAutoStartWindow } from '../youtube/automation.js';
+import {
+  computeAutoStartWindowBounds,
+  isWithinAutoStartWindow,
+} from '../youtube/automation.js';
 import type {
   AutoLiveRuntimeContext,
   YouTubePendingStartDelayView,
+  YouTubeSuppressedStreamerView,
 } from '../youtube/service.js';
 import { toErrorMessage } from '../../utils/errors.js';
 import type { AsyncLock } from '../../utils/process.js';
@@ -52,6 +56,7 @@ export interface PreferredSwitchHost {
   startFileLocked: (file: string, options: PlaylistStartOptions) => Promise<StatusSnapshot>;
   startPauseLocked: () => Promise<void>;
   stopInternalLocked: () => Promise<StatusSnapshot>;
+  playFallbackTarget?: (target: string) => Promise<void>;
 }
 
 /**
@@ -66,8 +71,23 @@ export class PreferredSwitchCoordinator {
   private assistStartedAt: number | null = null;
   private delayRecheckTimer?: NodeJS.Timeout;
   private assistFallbackActiveState = false;
+  private wasInsideStartWindow: boolean | null = null;
+  private lastFallbackAttemptAt = 0;
 
   constructor(private readonly host: PreferredSwitchHost) {}
+
+  clearCooldowns(streamerId?: string): void {
+    if (streamerId) {
+      this.host.autoSwitch.clearEnded(streamerId);
+    } else {
+      this.host.autoSwitch.clearAllEnded();
+    }
+    this.scheduleRecheck(20);
+  }
+
+  triggerRecheck(): void {
+    void this.maybeAutoSwitchPreferred();
+  }
 
   dispose(): void {
     if (this.delayRecheckTimer) {
@@ -148,19 +168,34 @@ export class PreferredSwitchCoordinator {
     }
 
     const ytStartMode = resolveYouTubeAutoStartMode(settings.youtube.auto_start);
-    const enforceWindow =
+    const windowObj = settings.youtube.auto_start_time_window;
+    const windowEnforced =
       isAutoLiveEnabled(settings) &&
-      settings.youtube.auto_create_broadcast &&
+      (settings.youtube.auto_create_broadcast || settings.youtube.auto_stop_on_window_end) &&
       (ytStartMode === 'window_only' ||
-        (ytStartMode === 'always' && Boolean(settings.youtube.auto_start_time_window?.enabled)));
-    if (enforceWindow && !isWithinAutoStartWindow(settings.youtube.auto_start_time_window, now)) {
+        (ytStartMode === 'always' && Boolean(windowObj?.enabled)));
+    const bounds = windowObj?.enabled
+      ? computeAutoStartWindowBounds(windowObj, now)
+      : { active: true, nextOpenAtMs: null, nextCloseAtMs: null };
+    const withinWindow = windowEnforced ? bounds.active : true;
+    const nextWindowBoundaryMs = !windowEnforced
+      ? null
+      : withinWindow
+        ? bounds.nextCloseAtMs !== null && settings.youtube.auto_stop_on_window_end
+          ? Math.max(100, bounds.nextCloseAtMs - now + 150)
+          : null
+        : bounds.nextOpenAtMs !== null
+          ? Math.max(100, bounds.nextOpenAtMs - now + 150)
+          : null;
+
+    if (windowEnforced && !withinWindow) {
       this.assistFallbackActiveState = false;
       return {
         switchMode: 'off',
         assistActive: mode === 'assist',
         assistStreamerId: null,
         assistFallbackActive: false,
-        nextRecheckMs: null,
+        nextRecheckMs: nextWindowBoundaryMs,
       };
     }
 
@@ -171,7 +206,7 @@ export class PreferredSwitchCoordinator {
         assistActive: false,
         assistStreamerId: null,
         assistFallbackActive: false,
-        nextRecheckMs: null,
+        nextRecheckMs: nextWindowBoundaryMs,
       };
     }
 
@@ -249,7 +284,7 @@ export class PreferredSwitchCoordinator {
       assistActive: false,
       assistStreamerId: null,
       assistFallbackActive: true,
-      nextRecheckMs: null,
+      nextRecheckMs: nextWindowBoundaryMs,
     };
   }
 
@@ -288,12 +323,35 @@ export class PreferredSwitchCoordinator {
         }
       }
     }
+    const suppressedStreamers: YouTubeSuppressedStreamerView[] = this.host.autoSwitch
+      .suppressedEntries(now)
+      .map((entry) => ({
+        streamer_id: entry.id,
+        streamer_name: this.host.store.get(entry.id)?.name ?? entry.id,
+        until: new Date(entry.untilMs).toISOString(),
+        remaining_seconds: entry.remainingSeconds,
+      }));
+    const windowObj = settings.youtube.auto_start_time_window;
+    const windowBounds = windowObj?.enabled
+      ? computeAutoStartWindowBounds(windowObj, now)
+      : { active: true, nextOpenAtMs: null, nextCloseAtMs: null };
     return {
       autoLiveMode,
       assistActive: evalResult.assistActive,
       assistStreamerId: evalResult.assistStreamerId,
       assistFallbackActive: evalResult.assistFallbackActive,
+      assistFallbackMode: settings.online.assist_fallback_mode ?? 'off',
       pendingStartDelays,
+      suppressedStreamers,
+      windowActive: windowObj?.enabled ? windowBounds.active : true,
+      windowOpensAt:
+        windowObj?.enabled && !windowBounds.active && windowBounds.nextOpenAtMs !== null
+          ? new Date(windowBounds.nextOpenAtMs).toISOString()
+          : null,
+      windowClosesAt:
+        windowObj?.enabled && windowBounds.active && windowBounds.nextCloseAtMs !== null
+          ? new Date(windowBounds.nextCloseAtMs).toISOString()
+          : null,
     };
   }
 
@@ -311,6 +369,27 @@ export class PreferredSwitchCoordinator {
 
     const now = Date.now();
     this.syncPresence(settings, now);
+    const windowObj = settings.youtube.auto_start_time_window;
+    const windowCurrentlyActive = windowObj?.enabled
+      ? isWithinAutoStartWindow(windowObj, now)
+      : true;
+    if (
+      this.wasInsideStartWindow === true &&
+      !windowCurrentlyActive &&
+      settings.youtube.auto_stop_on_window_end &&
+      isAutoLiveEnabled(settings) &&
+      this.host.getState() !== 'idle'
+    ) {
+      this.wasInsideStartWindow = false;
+      await this.host.lock.run(async () => {
+        if (this.host.isShuttingDown() || this.host.getState() === 'idle') return;
+        this.host.logger.info('Auto-Start-Zeitfenster beendet – AutoLive-Stream wird sauber gestoppt');
+        await this.host.stopInternalLocked();
+      });
+      return;
+    }
+    this.wasInsideStartWindow = windowObj?.enabled ? windowCurrentlyActive : null;
+
     const evaluation = this.evaluateMode(settings, now);
     if (evaluation.nextRecheckMs !== null) {
       this.scheduleRecheck(evaluation.nextRecheckMs);
@@ -318,6 +397,7 @@ export class PreferredSwitchCoordinator {
     const mode = evaluation.switchMode;
     if (mode === 'off') return;
 
+    const allowScreenOverride = Boolean(settings.online.idle_allow_while_screen);
     if (mode === 'idle_only') {
       const active = this.host.getActiveStreamer();
       const canPreemptAutoPreferred =
@@ -326,9 +406,15 @@ export class PreferredSwitchCoordinator {
         active.preferred &&
         active.id === this.host.autoSwitch.autoActivePreferredId &&
         !(this.host.getState() === 'paused' && pauseController.pauseReason === 'user');
-      // Start only from pure idle unless an auto-started preferred streamer can be preempted.
+      const onlyManualScreen =
+        active === null &&
+        !this.host.media.file &&
+        pauseController.manualScreen !== null &&
+        allowScreenOverride;
+      // Start only from pure idle (or screen when idle_allow_while_screen is enabled) unless preempting.
       if (
         !canPreemptAutoPreferred &&
+        !onlyManualScreen &&
         (this.host.getState() !== 'idle' ||
           active !== null ||
           Boolean(this.host.media.file) ||
@@ -368,6 +454,27 @@ export class PreferredSwitchCoordinator {
     if (!candidate) {
       if (soonestDelayMs !== null) {
         this.scheduleRecheck(soonestDelayMs + 50);
+        return;
+      }
+      const fallbackTarget = (settings.online.offline_fallback_target ?? '').trim();
+      if (
+        fallbackTarget &&
+        (mode === 'takeover' || evaluation.assistFallbackActive) &&
+        this.host.getState() === 'idle' &&
+        !this.host.getActiveStreamer() &&
+        !this.host.media.file &&
+        pauseController.manualScreen === null &&
+        now - this.lastFallbackAttemptAt >= 60_000
+      ) {
+        this.lastFallbackAttemptAt = now;
+        try {
+          await this.host.playFallbackTarget?.(fallbackTarget);
+        } catch (error) {
+          this.host.logger.warn(
+            { fallbackTarget, err: toErrorMessage(error) },
+            'AutoLive-Offline-Fallback konnte nicht gestartet werden',
+          );
+        }
       }
       return;
     }
@@ -380,6 +487,7 @@ export class PreferredSwitchCoordinator {
       const currentMode = currentEval.switchMode;
       const currentActive = this.host.getActiveStreamer();
       const preemptEnabled = currentSettings.online.preempt_higher_priority !== false;
+      const currentAllowScreen = Boolean(currentSettings.online.idle_allow_while_screen);
       if (
         this.host.isShuttingDown() ||
         currentMode === 'off' ||
@@ -396,8 +504,14 @@ export class PreferredSwitchCoordinator {
           currentActive.preferred &&
           currentActive.id === this.host.autoSwitch.autoActivePreferredId &&
           !(this.host.getState() === 'paused' && pauseController.pauseReason === 'user');
+        const onlyScreen =
+          currentActive === null &&
+          !this.host.media.file &&
+          pauseController.manualScreen !== null &&
+          currentAllowScreen;
         if (
           !canPreempt &&
+          !onlyScreen &&
           (this.host.getState() !== 'idle' ||
             currentActive !== null ||
             Boolean(this.host.media.file) ||

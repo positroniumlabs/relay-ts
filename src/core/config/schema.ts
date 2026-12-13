@@ -162,6 +162,7 @@ export const OverlayLayerKindSchema = z.enum([
   'media',
   'status_hud',
   'autolive_hud',
+  'shutdown_countdown',
   'earnings_hud',
   'music_hud',
   'queue_hud',
@@ -197,6 +198,7 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'earnings_available',
   'streamer_selected',
   'auto_live_enabled',
+  'shutdown_countdown_active',
 ]);
 
 export const OverlayLayerAlignSchema = z.enum(['left', 'center', 'right']);
@@ -227,10 +229,13 @@ export const OverlayLayerCountdownModeSchema = z.enum(['duration', 'until', 'ses
 export const OverlayLayerStyleSchema = z.object({
   bg_color: z.string().max(64).default('rgba(15,23,42,0.82)'),
   bg_gradient_end: z.string().max(64).default(''),
+  bg_gradient_direction: z.enum(['diagonal', 'horizontal', 'vertical']).default('diagonal'),
   border_color: z.string().max(64).default('rgba(59,130,246,0.45)'),
   border_width: z.number().min(0).max(32).default(1),
   border_radius: z.number().min(0).max(200).default(8),
   glow_color: z.string().max(64).default(''),
+  accent_bar: z.enum(['none', 'left', 'top', 'right', 'bottom']).default('none'),
+  accent_bar_width: z.number().int().min(1).max(32).default(5),
   text_color: z.string().max(64).default('#ffffff'),
   subtext_color: z.string().max(64).default('rgba(226,232,240,0.78)'),
   accent_color: z.string().max(64).default('#3b82f6'),
@@ -239,6 +244,9 @@ export const OverlayLayerStyleSchema = z.object({
   subtext_size: z.number().int().min(8).max(120).default(16),
   font_weight: z.enum(['normal', 'bold']).default('bold'),
   align: OverlayLayerAlignSchema.default('left'),
+  vertical_align: z.enum(['top', 'middle', 'bottom']).default('middle'),
+  line_gap: z.number().int().min(0).max(40).default(4),
+  text_shadow: z.boolean().default(false),
   padding: z.number().int().min(0).max(80).default(14),
 });
 
@@ -580,6 +588,10 @@ export const OnlineSettingsSchema = z.object({
   assist_fallback_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
   /** Minutes the preferred streamer must be offline before assist fallback activates (0 = immediate). */
   assist_fallback_offline_minutes: z.number().int().min(0).max(1440).default(0),
+  /** Allow `idle_only` AutoLive to start a preferred streamer even when only a manual screen/pause is showing. */
+  idle_allow_while_screen: z.boolean().default(false),
+  /** Optional fallback channel (`"queue"` or `"playlist:<id>"`) when preferred streamers are offline in AutoLive. */
+  offline_fallback_target: z.string().max(120).default(''),
 });
 
 export const ChatSettingsSchema = z.object({
@@ -719,6 +731,8 @@ export const YouTubeAutomationSettingsSchema = z.object({
   auto_transition_retries: z.number().int().min(0).max(10).default(2),
   auto_transition_backoff_seconds: z.number().int().min(1).max(60).default(3),
   auto_start_time_window: AutoStartTimeWindowSchema.default(AutoStartTimeWindowSchema.parse({})),
+  /** Stop active AutoLive stream & complete broadcast when the Auto-Start time window ends. */
+  auto_stop_on_window_end: z.boolean().default(false),
   auto_create_broadcast: z.boolean().default(false),
   /** Update broadcast title/description when active streamer changes (quota-guarded). */
   auto_update_metadata: z.boolean().default(true),
@@ -784,6 +798,7 @@ export const WEBHOOK_EVENTS = [
   'youtube_auth_required',
   'disk_warning',
   'audio_silence',
+  'countdown_ended',
 ] as const;
 
 export type WebhookEventType = (typeof WEBHOOK_EVENTS)[number];

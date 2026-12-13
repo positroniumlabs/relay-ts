@@ -7,12 +7,13 @@
  *  - Center Pane (1fr): Dual PVW / PGM Monitor Bus, Quick-Bus & Soundboard-Pads, Regie-Queue Rack
  *  - Right Pane (310px): Telemetry Pipeline (2x2 OLED), compact Earnings bar, Live Chat Monitor & Maint
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type { DiscoveryHit, QueueViewEntry, Streamer } from '@/src/api/types';
 import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import LivePreview from '@/src/components/LivePreview.vue';
 import RegieQueue from '@/src/components/RegieQueue.vue';
+import ShutdownCountdownControl from '@/src/components/cockpit/ShutdownCountdownControl.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
 import { useActions } from '@/src/composables/useActions';
 import { useAutoLive } from '@/src/composables/useAutoLive';
@@ -45,6 +46,21 @@ const streamerFilter = ref<'live' | 'all'>('live');
 const streamerSearch = ref('');
 const selectedPvwId = ref<string | null>(null);
 const queueOpen = ref(false);
+const MONITOR_EXPANDED_KEY = 'relay.monitorExpanded';
+const monitorExpanded = ref(false);
+try {
+  monitorExpanded.value = window.localStorage.getItem(MONITOR_EXPANDED_KEY) === '1';
+} catch {
+  /* ignore storage errors */
+}
+function toggleMonitorExpanded(): void {
+  monitorExpanded.value = !monitorExpanded.value;
+  try {
+    window.localStorage.setItem(MONITOR_EXPANDED_KEY, monitorExpanded.value ? '1' : '0');
+  } catch {
+    /* ignore storage errors */
+  }
+}
 const queueLoopMode = computed<'off' | 'all' | 'one'>(
   () => store.queue?.loop_mode ?? (store.queue?.loop ? 'all' : 'off'),
 );
@@ -69,8 +85,28 @@ const {
   assistTransitioning,
   refreshAutoLive,
   refreshAutomationState,
+  recheckAutoLive,
+  clearAutoLiveCooldown,
+  syncYouTubeMetadataNow,
   goLiveFromAssistHint,
 } = useAutoLive();
+
+const autoLiveNowMs = ref(Date.now());
+let autoLiveTicker: ReturnType<typeof setInterval> | null = null;
+onBeforeUnmount(() => {
+  if (autoLiveTicker) clearInterval(autoLiveTicker);
+  autoLiveTicker = null;
+});
+
+function liveRemainingSeconds(isoTime: string | null | undefined, fallbackSeconds: number): number {
+  if (isoTime) {
+    const targetMs = Date.parse(isoTime);
+    if (Number.isFinite(targetMs)) {
+      return Math.max(0, Math.ceil((targetMs - autoLiveNowMs.value) / 1000));
+    }
+  }
+  return Math.max(0, fallbackSeconds);
+}
 
 const assistStreamerLabel = computed<string | null>(() => {
   const id =
@@ -80,13 +116,43 @@ const assistStreamerLabel = computed<string | null>(() => {
   return store.streamers.find((s) => s.id === id)?.name ?? id;
 });
 
+const suppressedSummary = computed(() => {
+  const list = automationState.value?.suppressed_streamers ?? [];
+  if (list.length === 0) return null;
+  const first = list[0]!;
+  const rem = liveRemainingSeconds(first.until, first.remaining_seconds);
+  return {
+    count: list.length,
+    name: first.streamer_name,
+    remainingSeconds: rem,
+  };
+});
+
+const windowClockText = computed(() => {
+  const st = automationState.value;
+  if (!st) return null;
+  const iso = st.within_start_window ? st.window_closes_at : st.window_opens_at;
+  if (!iso) return null;
+  try {
+    const time = new Intl.DateTimeFormat('de-DE', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+    return st.within_start_window ? `Fenster bis ${time}` : `Öffnet ${time}`;
+  } catch {
+    return null;
+  }
+});
+
 const showStageAssistBar = computed<boolean>(() => {
   const st = automationState.value;
   return Boolean(
     isAssistMode.value ||
+      autoLiveActive.value ||
       st?.assist_active ||
       st?.assist_fallback_active ||
       st?.assist_hint ||
+      (st?.suppressed_streamers?.length ?? 0) > 0 ||
       (st && (st.pending_start_delays.length > 0 || st.pending_stop_timers.length > 0)),
   );
 });
@@ -365,6 +431,9 @@ async function triggerSoundboardPad(id: string): Promise<void> {
 }
 
 onMounted(() => {
+  autoLiveTicker = setInterval(() => {
+    autoLiveNowMs.value = Date.now();
+  }, 1000);
   void Promise.allSettled([
     refreshStatus(),
     refreshStreamers(),
@@ -569,6 +638,15 @@ onMounted(() => {
             <span class="wb-head-sep" aria-hidden="true"></span>
             <button
               type="button"
+              class="hw-btn sm"
+              :class="{ 'is-active': monitorExpanded }"
+              title="Monitorvorschau zwischen Normal und Großansicht umschalten"
+              @click="toggleMonitorExpanded"
+            >
+              {{ monitorExpanded ? 'Normal' : 'Großansicht' }}
+            </button>
+            <button
+              type="button"
               class="hw-btn sm danger-action"
               :disabled="busy !== null || !status?.sink.running"
               title="YouTube-Sink neu starten (erfordert Bestätigung)"
@@ -656,7 +734,10 @@ onMounted(() => {
                     ? 'ASSIST · FALLBACK'
                     : isAssistMode || automationState?.assist_active
                       ? 'ASSIST AKTIV'
-                      : 'AUTOLIVE TIMER'
+                      : automationState?.pending_start_delays.length ||
+                          automationState?.pending_stop_timers.length
+                        ? 'AUTOLIVE TIMER'
+                        : `AUTOLIVE · ${(automationState?.effective_mode ?? 'idle_only').toUpperCase()}`
                 }}
               </span>
               <span class="wb-assist-copy">
@@ -664,18 +745,39 @@ onMounted(() => {
                   <strong>{{ automationState.assist_hint.broadcast_title }}:</strong>
                   {{ automationState.assist_hint.message }}
                 </template>
+                <template v-else-if="automationState?.pending_start_delays.length">
+                  Start-Verzögerung: {{ automationState.pending_start_delays[0]?.streamer_name }} in
+                  <strong class="mono tabular">{{
+                    liveRemainingSeconds(
+                      automationState.pending_start_delays[0]?.ready_at,
+                      automationState.pending_start_delays[0]?.remaining_seconds ?? 0,
+                    )
+                  }} s</strong>
+                </template>
+                <template v-else-if="automationState?.pending_stop_timers.length">
+                  Auto-Stop ({{ automationState.pending_stop_timers[0]?.mode === 'idle_only' ? 'Idle' : 'Cooldown' }}):
+                  <strong class="mono tabular">{{
+                    liveRemainingSeconds(
+                      automationState.pending_stop_timers[0]?.execute_at,
+                      automationState.pending_stop_timers[0]?.remaining_seconds ?? 0,
+                    )
+                  }} s</strong>
+                </template>
                 <template v-else-if="isAssistMode || automationState?.assist_active">
                   <strong>{{ assistStreamerLabel ? `Begleitet ${assistStreamerLabel}` : 'Standby für Eigen-Stream' }}</strong>
                   · Metadaten &amp; Thumbnail synchron, Start/Stop manuell
                   <template v-if="assistFallbackLabel"> · {{ assistFallbackLabel }}</template>
                 </template>
-                <template v-else-if="automationState?.pending_start_delays.length">
-                  Start-Verzögerung: {{ automationState.pending_start_delays[0]?.streamer_name }} in
-                  {{ automationState.pending_start_delays[0]?.remaining_seconds }} s
+                <template v-else-if="suppressedSummary">
+                  Sperre aktiv: <strong>{{ suppressedSummary.name }}</strong>
+                  ({{ formatUptime(suppressedSummary.remainingSeconds) }})
+                  <template v-if="suppressedSummary.count > 1"> +{{ suppressedSummary.count - 1 }}</template>
                 </template>
-                <template v-else-if="automationState?.pending_stop_timers.length">
-                  Auto-Stop geplant ({{ automationState.pending_stop_timers[0]?.mode === 'idle_only' ? 'Idle' : 'Cooldown' }}):
-                  {{ automationState.pending_stop_timers[0]?.remaining_seconds }} s
+                <template v-else-if="automationState?.within_start_window === false">
+                  Außerhalb Zeitfenster<template v-if="windowClockText"> · {{ windowClockText }}</template>
+                </template>
+                <template v-else>
+                  Überwacht bevorzugte Streamer automatisch<template v-if="windowClockText"> · {{ windowClockText }}</template>
                 </template>
               </span>
             </div>
@@ -689,11 +791,40 @@ onMounted(() => {
               >
                 {{ assistTransitioning ? 'Schalte live…' : '▶ Jetzt live gehen' }}
               </button>
+              <button
+                v-if="suppressedSummary"
+                type="button"
+                class="hw-btn sm amber"
+                title="5-Minuten-Nachstart-Sperre sofort aufheben"
+                @click="clearAutoLiveCooldown()"
+              >
+                Sperre aufheben
+              </button>
+              <button
+                v-if="status?.sink.running"
+                type="button"
+                class="hw-btn sm"
+                title="Titel &amp; Beschreibung jetzt an YouTube pushen"
+                @click="syncYouTubeMetadataNow(false)"
+              >
+                YT-Meta sync
+              </button>
+              <button
+                type="button"
+                class="hw-btn sm"
+                title="Preferred-Streamer sofort prüfen &amp; übernehmen"
+                @click="recheckAutoLive()"
+              >
+                Prüfen
+              </button>
               <RouterLink to="/youtube?view=autolive" class="hw-btn sm">
                 AutoLive →
               </RouterLink>
             </div>
           </div>
+
+          <!-- Gesonderter Stream-Ende Shutdown-Countdown -->
+          <ShutdownCountdownControl />
 
           <!-- Replay-Chat Sync-Leiste bei aktivem Video-Replay mit Chatlog -->
           <div
@@ -726,7 +857,11 @@ onMounted(() => {
           </div>
 
           <!-- Dual PVW / PGM Monitor Pair -->
-          <div v-show="!isMobile || mobileTab === 'monitor'" class="dual-monitors">
+          <div
+            v-show="!isMobile || mobileTab === 'monitor'"
+            class="dual-monitors"
+            :class="{ 'is-expanded': monitorExpanded }"
+          >
             <!-- PVW · NEXT UP -->
             <section class="mon-box is-pvw" aria-label="Preview Monitor">
               <div class="mon-head">
@@ -789,14 +924,24 @@ onMounted(() => {
             </section>
 
             <!-- PGM · ON AIR -->
-            <section class="mon-box" :class="`is-${pgmTallyMode}`" aria-label="Program Monitor">
+            <section class="mon-box is-pgm-box" :class="`is-${pgmTallyMode}`" aria-label="Program Monitor">
               <div class="mon-head">
                 <span class="mon-tag" :class="pgmTallyMode">
                   {{ pgmTallyMode === 'pgm' ? 'PGM · ON AIR' : pgmTallyMode === 'hold' ? 'HOLD · SLATE' : 'PGM · OFF AIR' }}
                 </span>
-                <span class="mono">
-                  {{ status?.sink.running ? 'YouTube RTMP' : 'Sink bereit' }}
-                </span>
+                <div style="display: inline-flex; align-items: center; gap: 6px">
+                  <span class="mono">
+                    {{ status?.sink.running ? 'YouTube RTMP' : 'Sink bereit' }}
+                  </span>
+                  <button
+                    type="button"
+                    class="hw-btn sm"
+                    :title="monitorExpanded ? 'Normalansicht' : 'Monitorvorschau vergrößern'"
+                    @click="toggleMonitorExpanded"
+                  >
+                    {{ monitorExpanded ? '⤡' : '⤢' }}
+                  </button>
+                </div>
               </div>
               <div class="mon-pgm-stage">
                 <LivePreview :state="state" :sink-running="Boolean(status?.sink.running)" :embedded="true" />
@@ -947,7 +1092,7 @@ onMounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(220px, 19vw, 320px) minmax(0, 1fr) clamp(250px, 22vw, 360px);
+  grid-template-columns: clamp(205px, 16.5vw, 270px) minmax(0, 1fr) clamp(230px, 18.5vw, 310px);
   grid-auto-rows: minmax(0, 1fr);
   align-items: stretch;
   gap: 1px;
@@ -1380,14 +1525,22 @@ onMounted(() => {
 /* Dual Monitors */
 .dual-monitors {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  grid-template-columns: minmax(210px, 0.72fr) minmax(0, 1.48fr);
   gap: 8px;
+}
+.dual-monitors.is-expanded {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1120px) {
+  .dual-monitors {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .mon-box {
   position: relative;
   aspect-ratio: 16 / 9;
-  min-height: 135px;
+  min-height: 210px;
   background: var(--oled, #050608);
   border: 1px solid var(--border);
   border-radius: 2px;
@@ -1395,6 +1548,23 @@ onMounted(() => {
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
+}
+.mon-box.is-pgm-box {
+  aspect-ratio: auto;
+  min-height: clamp(270px, 34vh, 480px);
+}
+.dual-monitors.is-expanded .mon-box.is-pvw {
+  aspect-ratio: auto;
+  min-height: 0;
+}
+.dual-monitors.is-expanded .mon-box.is-pvw .mon-pvw-body {
+  flex-direction: row;
+  justify-content: space-between;
+  text-align: left;
+  padding: 8px 12px;
+}
+.dual-monitors.is-expanded .mon-box.is-pgm-box {
+  min-height: clamp(360px, 54vh, 680px);
 }
 .mon-box.is-pvw {
   border: 2px solid var(--success);

@@ -4,6 +4,7 @@ import type {
   AutoStartTimeWindow,
   BroadcastTemplateSettings,
   OnlineSettings,
+  Playlist,
   PreferredAutoMode,
   Streamer,
   YouTubeAutomationRuntimeState,
@@ -28,6 +29,7 @@ export interface YouTubeAutomationPatch {
   auto_transition_retries?: number;
   auto_transition_backoff_seconds?: number;
   auto_start_time_window?: AutoStartTimeWindow;
+  auto_stop_on_window_end?: boolean;
   auto_create_broadcast?: boolean;
   metadata_update_mode?: 'on_streamer_change' | 'always_on_start' | 'off';
   metadata_time_mode?: 'broadcast_start' | 'switch_time';
@@ -49,12 +51,15 @@ const props = defineProps<{
   preferredAutoMode: PreferredAutoMode;
   assistFallbackMode: AssistFallbackMode;
   assistFallbackOfflineMinutes: number;
+  idleAllowWhileScreen: boolean;
+  offlineFallbackTarget: string;
   preemptHigherPriority: boolean;
   preferredSaving: boolean;
   automationSaving: boolean;
   templateSaving: boolean;
   broadcastTemplate: BroadcastTemplateSettings;
   streamers: Streamer[];
+  playlists: Playlist[];
   metadataCooldownSeconds: number;
   metadataDailyCreditLimit: number;
   autoStartWindowMinutes: number;
@@ -70,6 +75,8 @@ const emit = defineEmits<{
   (e: 'update:preferredAutoMode', value: PreferredAutoMode): void;
   (e: 'update:assistFallbackMode', value: AssistFallbackMode): void;
   (e: 'update:assistFallbackOfflineMinutes', value: number): void;
+  (e: 'update:idleAllowWhileScreen', value: boolean): void;
+  (e: 'update:offlineFallbackTarget', value: string): void;
   (e: 'update:broadcastTemplate', value: BroadcastTemplateSettings): void;
   (e: 'update:metadataCooldownSeconds', value: number): void;
   (e: 'update:metadataDailyCreditLimit', value: number): void;
@@ -86,11 +93,16 @@ const emit = defineEmits<{
     preempt?: boolean,
     fallbackMode?: AssistFallbackMode,
     fallbackMinutes?: number,
+    idleAllowScreen?: boolean,
+    fallbackTarget?: string,
   ): void;
   (e: 'saveAutomation', patch: YouTubeAutomationPatch): void;
   (e: 'saveBroadcastTemplate'): void;
   (e: 'goLiveHint', broadcastId: string): void;
   (e: 'refreshState'): void;
+  (e: 'recheckAutoLive'): void;
+  (e: 'clearCooldown', streamerId?: string): void;
+  (e: 'syncMetadataNow', uploadThumbnail: boolean): void;
   (e: 'openConnection'): void;
 }>();
 
@@ -281,6 +293,45 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
             </p>
           </div>
         </template>
+
+        <ToggleField
+          v-if="preferredAutoMode === 'idle_only'"
+          :model-value="idleAllowWhileScreen"
+          label="Im IDLE-Modus auch über Pausenscreen übernehmen"
+          description="Erlaubt automatisches Übernehmen bevorzugter Streamer, wenn gerade ein manueller Pause-/Startbildschirm läuft (ohne aktive Quelle)."
+          :disabled="preferredSaving || !onlineSettings"
+          @update:model-value="
+            emit('update:idleAllowWhileScreen', $event);
+            emit('savePreferredAutoMode', preferredAutoMode, undefined, undefined, undefined, $event);
+          "
+        />
+
+        <div v-if="preferredAutoMode !== 'off'" class="field">
+          <label for="yt-offline-fallback-target">Offline-Fallback-Ziel (Lückenfüller)</label>
+          <select
+            id="yt-offline-fallback-target"
+            :value="offlineFallbackTarget"
+            :disabled="preferredSaving || !onlineSettings"
+            @change="
+              const next = ($event.target as HTMLSelectElement).value;
+              emit('update:offlineFallbackTarget', next);
+              emit('savePreferredAutoMode', preferredAutoMode, undefined, undefined, undefined, undefined, next);
+            "
+          >
+            <option value="">Kein Lückenfüller (Idle bleiben)</option>
+            <option value="queue">Regie-Queue starten</option>
+            <option
+              v-for="pl in playlists"
+              :key="pl.id"
+              :value="`playlist:${pl.id}`"
+            >
+              Playlist: {{ pl.name }}
+            </option>
+          </select>
+          <p class="field-hint">
+            Startet im Takeover-/Fallback-Betrieb automatisch, wenn alle bevorzugten Streamer offline sind.
+          </p>
+        </div>
 
         <div class="field">
           <label for="yt-automation-mode">Broadcast-Modus</label>
@@ -560,6 +611,13 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
             />
           </div>
         </div>
+        <ToggleField
+          :model-value="Boolean(automation.auto_stop_on_window_end)"
+          label="Stream am Fenster-Ende automatisch stoppen"
+          description="Beendet einen laufenden AutoLive-Stream und schließt den YouTube-Broadcast, sobald das eingestellte Zeitfenster schließt."
+          :disabled="automationSaving || automation.mode === 'off'"
+          @update:model-value="emit('saveAutomation', { auto_stop_on_window_end: $event })"
+        />
       </div>
 
       <p class="field-hint">
@@ -727,6 +785,33 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         >
           Auto-Stop ({{ stop.mode === 'idle_only' ? 'Idle' : 'Cooldown' }}): {{ stop.remaining_seconds }} s
         </span>
+        <span
+          v-for="sup in automationState.suppressed_streamers ?? []"
+          :key="`sup-${sup.streamer_id}`"
+          class="badge tone-neutral"
+        >
+          Sperre: {{ sup.streamer_name }} ({{ sup.remaining_seconds }} s)
+        </span>
+      </div>
+
+      <div class="autolive-quick-actions">
+        <button type="button" class="btn btn-ghost btn-sm" @click="emit('recheckAutoLive')">
+          Jetzt prüfen &amp; übernehmen
+        </button>
+        <button
+          v-if="(automationState?.suppressed_streamers?.length ?? 0) > 0"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          @click="emit('clearCooldown')"
+        >
+          Cooldown-Sperren aufheben
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="emit('syncMetadataNow', false)">
+          YT-Metadaten jetzt pushen
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="emit('syncMetadataNow', true)">
+          YT-Meta + Slate jetzt pushen
+        </button>
       </div>
 
       <div v-if="!automationState || automationState.history.length === 0" class="empty-history">
@@ -874,5 +959,12 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
   .history-meta {
     grid-column: 1 / -1;
   }
+}
+
+.autolive-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 </style>

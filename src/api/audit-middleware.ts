@@ -109,6 +109,12 @@ export function mapHttpAuditAction(method: string, url: string): MappedAuditActi
   }
   if (path === '/api/queue' && method === 'DELETE') return { action: 'queue.clear', target: null };
 
+  // Shutdown countdown
+  if (path === '/api/countdown/start' && method === 'POST') return { action: 'countdown.start', target: null };
+  if (path === '/api/countdown/adjust' && method === 'POST') return { action: 'countdown.adjust', target: null };
+  if (path === '/api/countdown/cancel' && method === 'POST') return { action: 'countdown.cancel', target: null };
+  if (path === '/api/countdown/trigger' && method === 'POST') return { action: 'countdown.trigger', target: null };
+
   // Discovery
   if (path === '/api/discovery/add' && method === 'POST') {
     return { action: 'discovery.add', target: null };

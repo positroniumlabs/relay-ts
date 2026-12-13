@@ -96,6 +96,11 @@ import { QueueController, QUEUE_PLAYLIST_ID, type QueuePlayback } from './queue-
 import type { QueueSnapshot } from '../events.js';
 import { SceneStore, type OverlayScene } from '../overlays/scene-store.js';
 import type { WebhookDispatcher } from '../notifications/webhooks.js';
+import {
+  ShutdownCountdownService,
+  type ShutdownCountdownSnapshot,
+  type ShutdownCountdownStartInput,
+} from './shutdown-countdown.js';
 
 export interface SupervisorDeps {
   config: LoadedConfig;
@@ -117,7 +122,10 @@ export interface SupervisorDeps {
       streamKey: string,
       context?: { streamer?: StreamerConfig | null; tiktokTitle?: string },
     ) => void | Promise<void>;
-    streamStopped?: (streamKey: string) => void | Promise<void>;
+    streamStopped?: (
+      streamKey: string,
+      options?: { immediateComplete?: boolean; reason?: string },
+    ) => void | Promise<void>;
   };
   scenes?: SceneStore;
   webhooks?: WebhookDispatcher;
@@ -175,6 +183,7 @@ export class Supervisor {
   private readonly soundboardEngine: SoundboardEngine;
   readonly overlayMediaStore: OverlayMediaStore;
   private readonly chatReplayStore: ChatReplayStore;
+  private readonly shutdownCountdown: ShutdownCountdownService;
   private readonly overlayLayers: OverlayLayerController;
   private readonly preferredSwitch: PreferredSwitchCoordinator;
 
@@ -187,6 +196,18 @@ export class Supervisor {
       deps.logger,
     );
     this.chatReplayStore = new ChatReplayStore(deps.config.paths.dataDir, deps.logger);
+    this.shutdownCountdown = new ShutdownCountdownService({
+      path: join(deps.config.paths.dataDir, 'countdown.json'),
+      logger: deps.logger,
+      onChanged: (snap) => {
+        this.deps.bus.emit({ type: 'countdown', data: snap });
+        this.overlayRuntime?.setShutdownCountdown?.(snap);
+        this.emitStatus();
+      },
+      onExecute: async (snap) => {
+        await this.executeCountdownStop(snap);
+      },
+    });
     this.soundboardStore = new SoundboardStore({
       dataDir: deps.config.paths.dataDir,
       ffmpegBin: deps.config.media.ffmpegBin,
@@ -317,6 +338,13 @@ export class Supervisor {
       startFileLocked: (file, options) => this.startFileLocked(file, options),
       startPauseLocked: () => this.startPauseLocked(),
       stopInternalLocked: () => this.stopInternalLocked(),
+      playFallbackTarget: async (target) => {
+        if (target === 'queue') {
+          await this.queuePlay(0);
+        } else if (target.startsWith('playlist:')) {
+          await this.playPlaylist(target.slice('playlist:'.length));
+        }
+      },
     });
   }
 
@@ -370,6 +398,7 @@ export class Supervisor {
     this.online = subsystems.online;
     this.earnings = subsystems.earnings;
     this.overlayRuntime = subsystems.overlayRuntime;
+    this.overlayRuntime.setShutdownCountdown(this.shutdownCountdown.snapshot());
     this.screenController = subsystems.screenController;
     this.sourceRecovery = subsystems.sourceRecovery;
     this.streamerLauncher = subsystems.streamerLauncher;
@@ -527,6 +556,31 @@ export class Supervisor {
 
   getAutoLiveRuntimeContext() {
     return this.preferredSwitch.getRuntimeContext();
+  }
+
+  triggerAutoLiveRecheck(): void {
+    this.preferredSwitch.triggerRecheck();
+    this.emitStatus();
+  }
+
+  clearAutoLiveCooldowns(streamerId?: string): void {
+    this.preferredSwitch.clearCooldowns(streamerId);
+    this.emitStreamers(true);
+    this.emitStatus(true);
+  }
+
+  activeYouTubeSyncContext(): {
+    streamKey: string;
+    streamer: StreamerConfig | null;
+    tiktokTitle: string;
+  } {
+    const fallbackKey = resolveStreamKey(this.activeStreamer ?? {}).key;
+    const streamKey = this.sinkController?.key || fallbackKey;
+    return {
+      streamKey,
+      streamer: this.activeStreamer,
+      tiktokTitle: this.activeTitle,
+    };
   }
 
   async start(id: string): Promise<StatusSnapshot> {
@@ -725,7 +779,10 @@ export class Supervisor {
     });
   }
 
-  private async stopInternalLocked(): Promise<StatusSnapshot> {
+  private async stopInternalLocked(options?: {
+    immediateCompleteYouTube?: boolean;
+    stopReason?: string;
+  }): Promise<StatusSnapshot> {
     this.sinkController.clearTimers();
     const stoppingKey = this.sinkController.key;
     this.transitionTo('stopping');
@@ -738,7 +795,14 @@ export class Supervisor {
     await this.stopSinkLocked();
     // A container restart is not a user stop. Keep the broadcast for the next
     // start instead of completing it on every deploy.
-    if (!this.shuttingDown) this.sinkController.notifyStopped(stoppingKey);
+    if (!this.shuttingDown) {
+      this.sinkController.notifyStopped(
+        stoppingKey,
+        options?.immediateCompleteYouTube
+          ? { immediateComplete: true, reason: options.stopReason ?? 'countdown_ended' }
+          : undefined,
+      );
+    }
     this.overlayRuntime.stopEngine();
     this.buffer.reset();
     this.compositor.reset();
@@ -1117,6 +1181,7 @@ export class Supervisor {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.shutdownCountdown.dispose();
     this.persistMediaProgress();
     this.preferredSwitch.dispose();
     this.online.stop();
@@ -1322,6 +1387,69 @@ export class Supervisor {
       this.emitStatus(true);
     }
     return removed;
+  }
+
+  countdownSnapshot(): ShutdownCountdownSnapshot {
+    return this.shutdownCountdown.snapshot();
+  }
+
+  startCountdown(input: ShutdownCountdownStartInput): ShutdownCountdownSnapshot {
+    return this.shutdownCountdown.start(input);
+  }
+
+  adjustCountdown(deltaSeconds: number): ShutdownCountdownSnapshot {
+    return this.shutdownCountdown.adjust(deltaSeconds);
+  }
+
+  cancelCountdown(): ShutdownCountdownSnapshot {
+    return this.shutdownCountdown.cancel();
+  }
+
+  async triggerCountdownNow(): Promise<ShutdownCountdownSnapshot> {
+    return this.shutdownCountdown.triggerNow();
+  }
+
+  private async executeCountdownStop(snap: ShutdownCountdownSnapshot): Promise<void> {
+    this.deps.logger.info(
+      {
+        label: snap.label,
+        mode: snap.mode,
+        completeYouTube: snap.complete_youtube_broadcast,
+        disableAutoLive: snap.disable_autolive,
+      },
+      'Shutdown-Countdown abgelaufen – Stream wird beendet',
+    );
+    await this.lock.run(async () => {
+      if (snap.disable_autolive) {
+        const { previous, next } = this.deps.settingsService.update({
+          online: {
+            ...this.settings.online,
+            preferred_auto_mode: 'off',
+            auto_switch_preferred: false,
+          },
+        });
+        await this.applySettingsLocked(next, previous);
+      }
+      if (this.activeStreamer?.preferred) {
+        this.autoSwitch.markEnded(this.activeStreamer.id);
+      }
+      this.queue.clearPlayback();
+      await this.stopInternalLocked({
+        immediateCompleteYouTube: snap.complete_youtube_broadcast,
+        stopReason: 'countdown_ended',
+      });
+    });
+    this.deps.webhooks?.notify(
+      'countdown_ended',
+      'Countdown beendet',
+      `Stream wurde durch Countdown „${snap.label}“ beendet.`,
+      {
+        label: snap.label,
+        mode: snap.mode,
+        complete_youtube: snap.complete_youtube_broadcast,
+        disable_autolive: snap.disable_autolive,
+      },
+    );
   }
 
   getOverlayMediaState() {
@@ -1538,6 +1666,7 @@ export class Supervisor {
       secondarySink: fanout.secondarySink,
       recording: fanout.recording,
       disconnectProtection: this.pauseController.disconnectProtection,
+      countdown: this.shutdownCountdown.snapshot(),
       rtmpIngest: this.rtmpIngest?.stats()
         ? {
             enabled: this.settings.rtmp_ingest.enabled,

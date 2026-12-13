@@ -140,6 +140,7 @@ export type OverlayLayerKind =
   | 'media'
   | 'status_hud'
   | 'autolive_hud'
+  | 'shutdown_countdown'
   | 'earnings_hud'
   | 'music_hud'
   | 'queue_hud'
@@ -164,7 +165,8 @@ export type OverlayLayerVisibility =
   | 'gift_received'
   | 'earnings_available'
   | 'streamer_selected'
-  | 'auto_live_enabled';
+  | 'auto_live_enabled'
+  | 'shutdown_countdown_active';
 export type OverlayLayerAlign = 'left' | 'center' | 'right';
 export type OverlayLayerEnter =
   | 'none'
@@ -191,10 +193,13 @@ export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
 export interface OverlayLayerStyle {
   bg_color: string;
   bg_gradient_end: string;
+  bg_gradient_direction?: 'diagonal' | 'horizontal' | 'vertical';
   border_color: string;
   border_width: number;
   border_radius: number;
   glow_color: string;
+  accent_bar?: 'none' | 'left' | 'top' | 'right' | 'bottom';
+  accent_bar_width?: number;
   text_color: string;
   subtext_color: string;
   accent_color: string;
@@ -203,6 +208,9 @@ export interface OverlayLayerStyle {
   subtext_size: number;
   font_weight: 'normal' | 'bold';
   align: OverlayLayerAlign;
+  vertical_align?: 'top' | 'middle' | 'bottom';
+  line_gap?: number;
+  text_shadow?: boolean;
   padding: number;
 }
 
@@ -401,6 +409,7 @@ export interface StatusPayload {
     position_seconds: number;
   } | null;
   replay_chat?: ReplayChatStatus | null;
+  countdown?: ShutdownCountdownSnapshot | null;
   secondary_sink?: {
     enabled: boolean;
     provider: 'twitch' | 'kick' | 'custom';
@@ -711,7 +720,8 @@ export type WebhookEventType =
   | 'reconnect_failed'
   | 'youtube_auth_required'
   | 'disk_warning'
-  | 'audio_silence';
+  | 'audio_silence'
+  | 'countdown_ended';
 
 export interface WebhooksSettings {
   enabled: boolean;
@@ -869,6 +879,32 @@ export interface OnlineSettings {
   preempt_higher_priority?: boolean;
   assist_fallback_mode?: AssistFallbackMode;
   assist_fallback_offline_minutes?: number;
+  idle_allow_while_screen?: boolean;
+  offline_fallback_target?: string;
+}
+
+export type ShutdownCountdownMode = 'relative' | 'datetime';
+
+export interface ShutdownCountdownSnapshot {
+  active: boolean;
+  mode: ShutdownCountdownMode;
+  label: string;
+  target_at: string | null;
+  remaining_seconds: number | null;
+  total_seconds: number | null;
+  timezone: string;
+  complete_youtube_broadcast: boolean;
+  disable_autolive: boolean;
+}
+
+export interface ShutdownCountdownStartInput {
+  mode: ShutdownCountdownMode;
+  duration_seconds?: number;
+  target_at?: string;
+  timezone?: string;
+  label?: string;
+  complete_youtube_broadcast?: boolean;
+  disable_autolive?: boolean;
 }
 
 export interface SourceSettings {
@@ -1145,6 +1181,7 @@ export interface YouTubeAutomationStatus {
   auto_transition_retries: number;
   auto_transition_backoff_seconds: number;
   auto_start_time_window: AutoStartTimeWindow;
+  auto_stop_on_window_end?: boolean;
   auto_create_broadcast: boolean;
   auto_update_metadata: boolean;
   metadata_update_mode: 'on_streamer_change' | 'always_on_start' | 'off';
@@ -1211,15 +1248,27 @@ export interface YouTubePendingStopTimerView {
   mode: 'delay' | 'idle_only';
 }
 
+export interface YouTubeSuppressedStreamerView {
+  streamer_id: string;
+  streamer_name: string;
+  until: string;
+  remaining_seconds: number;
+}
+
 export interface YouTubeAutomationRuntimeState {
   auto_live_mode: PreferredAutoMode;
   effective_mode: PreferredAutoMode;
   assist_active: boolean;
   assist_streamer_id: string | null;
   assist_fallback_active: boolean;
+  assist_fallback_mode?: 'off' | 'idle_only' | 'takeover';
   within_start_window: boolean;
+  window_opens_at?: string | null;
+  window_closes_at?: string | null;
   pending_start_delays: YouTubePendingStartDelayView[];
   pending_stop_timers: YouTubePendingStopTimerView[];
+  suppressed_streamers?: YouTubeSuppressedStreamerView[];
+  quota?: YouTubeQuotaStatus;
   assist_hint: YouTubeAssistHint | null;
   last_transition: YouTubeAutomationHistoryEntry | null;
   history: YouTubeAutomationHistoryEntry[];
@@ -1364,6 +1413,8 @@ export interface SettingsUpdate {
     preempt_higher_priority?: boolean;
     assist_fallback_mode?: AssistFallbackMode;
     assist_fallback_offline_minutes?: number;
+    idle_allow_while_screen?: boolean;
+    offline_fallback_target?: string;
     api_key?: string;
   };
   chat: {

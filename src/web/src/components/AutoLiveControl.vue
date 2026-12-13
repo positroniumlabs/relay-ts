@@ -11,9 +11,19 @@ const {
   autoLiveActive,
   autoLivePartial,
   isAssistMode,
+  preferredMode,
+  automationState,
   autoLiveModeBadge,
   setAutoLiveEnabled,
+  setAutoLiveMode,
 } = useAutoLive();
+
+const MODES = [
+  { id: 'off' as const, label: 'AUS', title: 'AutoLive deaktivieren' },
+  { id: 'idle_only' as const, label: 'IDLE', title: 'Bevorzugte Streamer nur im Leerlauf starten' },
+  { id: 'takeover' as const, label: 'TAKE', title: 'Laufenden Stream/Playlist automatisch übernehmen' },
+  { id: 'assist' as const, label: 'ASSIST', title: 'Eigen-Stream begleiten (Metadaten & Status, kein Auto-Start/Stop)' },
+];
 </script>
 
 <template>
@@ -23,6 +33,7 @@ const {
       'is-compact': compact,
       'is-active': autoLiveActive,
       'is-assist': isAssistMode,
+      'is-fallback': Boolean(automationState?.assist_fallback_active),
       'is-partial': autoLivePartial,
     }"
     role="group"
@@ -40,11 +51,11 @@ const {
     <span class="autolive-indicator" role="status" aria-live="polite">
       <span class="autolive-led" aria-hidden="true"></span>
       <span class="autolive-label">AUTOLIVE</span>
-      <span v-if="!compact" class="autolive-state mono">
-        {{ autoLiveActive ? `EIN · ${autoLiveModeBadge}` : autoLivePartial ? 'TEIL' : 'AUS' }}
+      <span v-if="!compact && automationState?.assist_fallback_active" class="autolive-state mono">
+        FB
       </span>
     </span>
-    <div class="autolive-btns">
+    <div v-if="compact" class="autolive-btns">
       <button
         type="button"
         class="autolive-btn is-on-btn"
@@ -68,6 +79,24 @@ const {
       >
         <span v-if="autoLiveSaving && autoLiveActive" class="spinner spinner-xs" aria-hidden="true"></span>
         AUS
+      </button>
+    </div>
+    <div v-else class="autolive-btns" role="radiogroup" aria-label="AutoLive-Modus">
+      <button
+        v-for="m in MODES"
+        :key="m.id"
+        type="button"
+        class="autolive-btn"
+        :class="[
+          m.id === 'off' ? 'is-off-btn' : m.id === 'assist' ? 'is-assist-btn' : 'is-on-btn',
+          { 'is-selected': preferredMode === m.id },
+        ]"
+        :aria-pressed="preferredMode === m.id"
+        :disabled="autoLiveSaving || !autoLiveReady || preferredMode === m.id"
+        :title="m.title"
+        @click="setAutoLiveMode(m.id)"
+      >
+        {{ m.label }}
       </button>
     </div>
   </div>
@@ -193,6 +222,16 @@ const {
 .autolive-btn.is-on-btn.is-selected {
   background: #16a34a;
   color: #ffffff;
+}
+
+.autolive-btn.is-assist-btn.is-selected {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.autolive-unit.is-fallback .autolive-led {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
 }
 
 .autolive-btn.is-off-btn.is-selected {

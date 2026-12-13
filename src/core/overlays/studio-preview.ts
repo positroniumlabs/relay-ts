@@ -24,6 +24,7 @@ import {
   type PinnedMediaItem,
 } from './layer-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
+import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { StreamState } from '../events.js';
 
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -45,6 +46,7 @@ export interface StudioPreviewOptions {
   soundboardSfx?: string | null;
   mediaInfo?: LayerMediaPlaybackInfo | null;
   telemetry?: LayerStreamTelemetry | null;
+  shutdownCountdown?: ShutdownCountdownSnapshot | null;
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
   streamState?: StreamState;
@@ -339,6 +341,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
       soundboardSfx: options.soundboardSfx,
       mediaInfo: options.mediaInfo,
       telemetry: options.telemetry,
+      shutdownCountdown: options.shutdownCountdown,
       videoRect: computeAspectVideoRect(width, height, settings.video.layout, previewAspect),
       videoLayout: settings.video.layout,
       videoAspect: previewAspect,

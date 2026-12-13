@@ -155,17 +155,13 @@ export function useAutoLive() {
 
   const autoLiveReady = computed(() => settingsSnapshot.value !== null);
 
-  async function setAutoLiveEnabled(enable: boolean): Promise<boolean> {
+  async function setAutoLiveMode(nextPreferredMode: PreferredAutoMode): Promise<boolean> {
     if (autoLiveSaving.value) return false;
     const current = settingsSnapshot.value ?? (await refreshAutoLive());
     if (!current) return false;
     autoLiveSaving.value = true;
+    const enable = nextPreferredMode !== 'off';
     try {
-      const nextPreferredMode: PreferredAutoMode = enable
-        ? preferredMode.value === 'takeover' || preferredMode.value === 'assist'
-          ? preferredMode.value
-          : 'idle_only'
-        : 'off';
       const saved = await api.settings.update({
         online: {
           enabled: enable ? true : current.online.enabled,
@@ -178,16 +174,22 @@ export function useAutoLive() {
           preempt_higher_priority: current.online.preempt_higher_priority ?? true,
           assist_fallback_mode: current.online.assist_fallback_mode ?? 'off',
           assist_fallback_offline_minutes: current.online.assist_fallback_offline_minutes ?? 0,
+          idle_allow_while_screen: current.online.idle_allow_while_screen ?? false,
+          offline_fallback_target: current.online.offline_fallback_target ?? '',
         },
         youtube: {
           ...(current.youtube ?? { rtmp_url: '' }),
           auto_transition: enable ? true : (current.youtube?.auto_transition ?? true),
           auto_mode: current.youtube?.auto_mode === 'all' ? 'all' : 'relay_only',
           auto_start: enable
-            ? (current.youtube?.auto_start ?? true)
+            ? current.youtube?.auto_start === false || current.youtube?.auto_start === 'off'
+              ? true
+              : (current.youtube?.auto_start ?? true)
             : (current.youtube?.auto_start ?? true),
           auto_stop: enable
-            ? (current.youtube?.auto_stop ?? true)
+            ? current.youtube?.auto_stop === false || current.youtube?.auto_stop === 'off'
+              ? true
+              : (current.youtube?.auto_stop ?? true)
             : (current.youtube?.auto_stop ?? true),
           auto_create_broadcast:
             nextPreferredMode === 'assist'
@@ -199,11 +201,13 @@ export function useAutoLive() {
       settingsSnapshot.value = saved;
       void refreshAutomationState(true);
       pushToast(
-        enable
-          ? nextPreferredMode === 'assist'
-            ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Begleitet aktive Eigen-Streams ohne Auto-Start/Stop.'
-            : 'AUTOLIVE eingeschaltet: Bevorzugte Streamer starten im Idle + YT-Live & Slate werden automatisch erstellt.'
-          : 'AUTOLIVE ausgeschaltet.',
+        nextPreferredMode === 'assist'
+          ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Begleitet aktive Eigen-Streams ohne Auto-Start/Stop.'
+          : nextPreferredMode === 'idle_only'
+            ? 'AUTOLIVE (IDLE) eingeschaltet.'
+            : nextPreferredMode === 'takeover'
+              ? 'AUTOLIVE (TAKEOVER) eingeschaltet.'
+              : 'AUTOLIVE ausgeschaltet.',
         'success',
       );
       return true;
@@ -212,6 +216,48 @@ export function useAutoLive() {
       return false;
     } finally {
       autoLiveSaving.value = false;
+    }
+  }
+
+  async function setAutoLiveEnabled(enable: boolean): Promise<boolean> {
+    const nextPreferredMode: PreferredAutoMode = enable
+      ? preferredMode.value === 'takeover' || preferredMode.value === 'assist'
+        ? preferredMode.value
+        : 'idle_only'
+      : 'off';
+    return setAutoLiveMode(nextPreferredMode);
+  }
+
+  async function recheckAutoLive(): Promise<void> {
+    try {
+      automationState.value = await api.youtube.recheckAutomation();
+      pushToast('AutoLive-Prüfung angestoßen.', 'info');
+    } catch (err) {
+      pushToast(errorMessage(err), 'error');
+    }
+  }
+
+  async function clearAutoLiveCooldown(streamerId?: string): Promise<void> {
+    try {
+      automationState.value = await api.youtube.clearCooldown(streamerId);
+      pushToast('AutoLive-Sperre aufgehoben.', 'success');
+    } catch (err) {
+      pushToast(errorMessage(err), 'error');
+    }
+  }
+
+  async function syncYouTubeMetadataNow(uploadThumbnail = false): Promise<void> {
+    try {
+      const res = await api.youtube.syncMetadata({ upload_thumbnail: uploadThumbnail });
+      void refreshAutomationState(true);
+      pushToast(
+        res.title
+          ? `YouTube-Metadaten synchronisiert („${res.title}“).`
+          : 'YouTube-Metadaten synchronisiert.',
+        'success',
+      );
+    } catch (err) {
+      pushToast(errorMessage(err), 'error');
     }
   }
 
@@ -247,6 +293,10 @@ export function useAutoLive() {
     refreshAutoLive,
     refreshAutomationState,
     setAutoLiveEnabled,
+    setAutoLiveMode,
+    recheckAutoLive,
+    clearAutoLiveCooldown,
+    syncYouTubeMetadataNow,
     syncAutoLiveSnapshot,
     goLiveFromAssistHint,
   };

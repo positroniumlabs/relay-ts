@@ -165,7 +165,7 @@ async function main(): Promise<void> {
     youtube: {
       streamStarted: (key, context) => youtubeAuth.onStreamStarted(key, context),
       streamContextChanged: (key, context) => youtubeAuth.onStreamerChanged(key, context),
-      streamStopped: (key) => youtubeAuth.onStreamStopped(key),
+      streamStopped: (key, options) => youtubeAuth.onStreamStopped(key, options),
     },
   });
   supervisorRef.current = supervisor;

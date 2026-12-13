@@ -14,6 +14,8 @@ import type {
 import type { Section } from '@/src/overlay-studio';
 import StudioLayerMediaPanel from './StudioLayerMediaPanel.vue';
 import {
+  CARD_STARTER_TEMPLATES,
+  CARD_THEME_PRESETS,
   KIND_LABELS,
   LAYER_TEMPLATES,
   VARIABLE_CATEGORIES,
@@ -21,6 +23,7 @@ import {
   VISIBILITY_GROUPS,
   type VariableCategory,
 } from './layer-catalog';
+import type { OverlayLayerStyle } from '@/src/api/types';
 const props = defineProps<{
   layers: OverlayLayer[];
   selectedId: string | null;
@@ -84,6 +87,11 @@ const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
 );
 
+function applyCardTheme(stylePatch: Partial<OverlayLayerStyle>): void {
+  if (!selectedLayer.value) return;
+  Object.assign(selectedLayer.value.style, stylePatch);
+}
+
 const varCategory = ref<VariableCategory | 'all'>('all');
 const varQuery = ref('');
 const activeTextTarget = ref<'text' | 'subtext'>('text');
@@ -146,7 +154,21 @@ function onPackFile(event: Event): void {
     </div>
 
     <div class="layers-pro-presets">
-      <span class="muted small">Starter-Vorlagen:</span>
+      <span class="muted small">Karten (ohne Variablen):</span>
+      <button
+        v-for="tpl in CARD_STARTER_TEMPLATES"
+        :key="tpl.id"
+        type="button"
+        class="chip"
+        :title="tpl.description"
+        @click="$emit('addTemplate', tpl.build())"
+      >
+        + {{ tpl.label }}
+      </button>
+    </div>
+
+    <div class="layers-pro-presets">
+      <span class="muted small">Widget-Vorlagen:</span>
       <button
         v-for="tpl in LAYER_TEMPLATES"
         :key="tpl.id"
@@ -250,7 +272,9 @@ function onPackFile(event: Event): void {
                       ? 'Eigenes Label (optional, leer = Live-Status-Pill)'
                       : selectedLayer.kind === 'autolive_hud'
                         ? 'Eigenes Label (optional, leer = AUTOLIVE · Modus)'
-                        : selectedLayer.kind === 'gift_alerts'
+                        : selectedLayer.kind === 'shutdown_countdown'
+                          ? 'Eigenes Label (optional, leer = Countdown-Label)'
+                          : selectedLayer.kind === 'gift_alerts'
                         ? 'Nachrichten-Vorlage (leer = Standard)'
                         : 'Haupttext / Label'
             }}
@@ -268,6 +292,9 @@ function onPackFile(event: Event): void {
           </p>
           <p v-else-if="selectedLayer.kind === 'autolive_hud'" class="field-hint">
             Farben passen sich automatisch an den aktiven Modus an (IDLE grün, TAKEOVER amber, ASSIST blau). Im Untertext kannst du z. B. <code>&#123;&#123;streamer&#125;&#125;</code> anzeigen lassen.
+          </p>
+          <p v-else-if="selectedLayer.kind === 'shutdown_countdown'" class="field-hint">
+            Zeigt die Restzeit des Stream-Ende-Countdowns aus dem Cockpit (in den letzten 60 s automatisch rot). Sichtbarkeit standardmäßig nur bei aktivem Countdown.
           </p>
           <div class="layers-var-picker">
             <div class="layers-var-toolbar">
@@ -683,6 +710,20 @@ function onPackFile(event: Event): void {
         @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
       >
         <div class="studio-grid">
+          <div class="field" style="grid-column: 1 / -1">
+            <span class="small muted" style="display: block; margin-bottom: 6px">Design-Themes (1-Klick):</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <button
+                v-for="theme in CARD_THEME_PRESETS"
+                :key="theme.id"
+                type="button"
+                class="chip"
+                @click="applyCardTheme(theme.style)"
+              >
+                {{ theme.label }}
+              </button>
+            </div>
+          </div>
           <p
             v-if="selectedLayer.kind === 'video_frame' && selectedLayer.frame_follow_video !== false"
             class="field-hint"
@@ -756,12 +797,35 @@ function onPackFile(event: Event): void {
             <input id="layer-sub-size" v-model.number="selectedLayer.style.subtext_size" type="number" min="8" max="120" />
           </div>
           <div class="field">
-            <label for="layer-align">Ausrichtung</label>
+            <label for="layer-align">Horizontal-Ausrichtung</label>
             <select id="layer-align" v-model="selectedLayer.style.align">
               <option value="left">Links</option>
               <option value="center">Zentriert</option>
               <option value="right">Rechts</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="layer-valign">Vertikal-Ausrichtung</label>
+            <select id="layer-valign" v-model="selectedLayer.style.vertical_align">
+              <option value="top">Oben</option>
+              <option value="middle">Mitte</option>
+              <option value="bottom">Unten</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-weight">Schriftstärke</label>
+            <select id="layer-weight" v-model="selectedLayer.style.font_weight">
+              <option value="bold">Fett</option>
+              <option value="normal">Normal</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-padding">Innenabstand (px)</label>
+            <input id="layer-padding" v-model.number="selectedLayer.style.padding" type="number" min="0" max="80" />
+          </div>
+          <div class="field">
+            <label for="layer-line-gap">Zeilenabstand (px)</label>
+            <input id="layer-line-gap" v-model.number="selectedLayer.style.line_gap" type="number" min="0" max="40" />
           </div>
           <div class="field">
             <label for="layer-border-w">Rahmen (px)</label>
@@ -776,8 +840,20 @@ function onPackFile(event: Event): void {
             <ColorInput id="layer-grad-end" v-model="selectedLayer.style.bg_gradient_end" alpha />
           </div>
           <div class="field">
+            <label for="layer-grad-dir">Verlaufs-Richtung</label>
+            <select id="layer-grad-dir" v-model="selectedLayer.style.bg_gradient_direction">
+              <option value="diagonal">Diagonal</option>
+              <option value="horizontal">Horizontal</option>
+              <option value="vertical">Vertikal</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="layer-text-color">Textfarbe</label>
             <ColorInput id="layer-text-color" v-model="selectedLayer.style.text_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-subtext-color">Untertextfarbe</label>
+            <ColorInput id="layer-subtext-color" v-model="selectedLayer.style.subtext_color" alpha />
           </div>
           <div class="field">
             <label for="layer-accent-color">Akzentfarbe</label>
@@ -790,6 +866,27 @@ function onPackFile(event: Event): void {
           <div class="field">
             <label for="layer-glow-color">Glow-Farbe</label>
             <ColorInput id="layer-glow-color" v-model="selectedLayer.style.glow_color" alpha />
+          </div>
+          <div class="field">
+            <label for="layer-accent-bar">Akzent-Leiste</label>
+            <select id="layer-accent-bar" v-model="selectedLayer.style.accent_bar">
+              <option value="none">Keine</option>
+              <option value="left">Links</option>
+              <option value="top">Oben</option>
+              <option value="right">Rechts</option>
+              <option value="bottom">Unten</option>
+            </select>
+          </div>
+          <div v-if="selectedLayer.style.accent_bar && selectedLayer.style.accent_bar !== 'none'" class="field">
+            <label for="layer-accent-bar-w">Leistenbreite (px)</label>
+            <input id="layer-accent-bar-w" v-model.number="selectedLayer.style.accent_bar_width" type="number" min="1" max="32" />
+          </div>
+          <div class="field" style="display: flex; align-items: flex-end">
+            <ToggleField
+              :model-value="Boolean(selectedLayer.style.text_shadow)"
+              label="Text-Schatten"
+              @update:model-value="selectedLayer.style.text_shadow = $event"
+            />
           </div>
         </div>
       </StudioGroup>

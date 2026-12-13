@@ -2675,7 +2675,7 @@ select {
 
 .overlay-studio-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(380px, 0.88fr);
+  grid-template-columns: minmax(0, 1.04fr) minmax(420px, 0.96fr);
   align-items: start;
   gap: 12px;
 }
@@ -2687,14 +2687,14 @@ select {
 }
 
 .overlay-preview-stage {
-  min-height: 320px;
+  min-height: 360px;
   padding: 18px;
 }
 
 .overlay-preview-stage img {
   display: block;
   max-width: 100%;
-  max-height: 620px;
+  max-height: 760px;
   object-fit: contain;
 }
 

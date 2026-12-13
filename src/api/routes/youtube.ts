@@ -58,6 +58,7 @@ const AutomationBody = z.object({
   auto_transition_retries: z.number().int().min(0).max(10).optional(),
   auto_transition_backoff_seconds: z.number().int().min(1).max(60).optional(),
   auto_start_time_window: AutoStartTimeWindowSchema.optional(),
+  auto_stop_on_window_end: z.boolean().optional(),
   auto_create_broadcast: z.boolean().optional(),
   auto_update_metadata: z.boolean().optional(),
   metadata_update_mode: z.enum(['on_streamer_change', 'always_on_start', 'off']).optional(),
@@ -129,6 +130,36 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
 
   app.get('/api/youtube/automation/state', async () => service.automationState());
 
+  app.post('/api/youtube/automation/recheck', writeLimit, async () => {
+    ctx.supervisor.triggerAutoLiveRecheck?.();
+    return service.automationState();
+  });
+
+  app.post('/api/youtube/automation/clear-cooldown', writeLimit, async (request) => {
+    const body = z
+      .object({ streamer_id: z.string().trim().min(1).max(64).optional() })
+      .parse(request.body ?? {});
+    ctx.supervisor.clearAutoLiveCooldowns?.(body.streamer_id);
+    return service.automationState();
+  });
+
+  app.post('/api/youtube/automation/sync-metadata', writeLimit, async (request) => {
+    const body = z
+      .object({ upload_thumbnail: z.boolean().optional() })
+      .parse(request.body ?? {});
+    const active = ctx.supervisor.activeYouTubeSyncContext?.();
+    const fallbackKey = relayIngestKey(ctx);
+    const streamKey = active?.streamKey || fallbackKey;
+    return service.syncCurrentMetadataNow(
+      streamKey,
+      {
+        streamer: active?.streamer ?? null,
+        tiktokTitle: active?.tiktokTitle ?? '',
+      },
+      { uploadThumbnail: Boolean(body.upload_thumbnail) },
+    );
+  });
+
   app.put('/api/youtube/automation', writeLimit, async (request) => {
     const body = AutomationBody.parse(request.body);
     const current = ctx.settingsService.get().youtube;
@@ -178,6 +209,9 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
           ? {}
           : { auto_transition_backoff_seconds: body.auto_transition_backoff_seconds }),
         ...(nextTimeWindow === undefined ? {} : { auto_start_time_window: nextTimeWindow }),
+        ...(body.auto_stop_on_window_end === undefined
+          ? {}
+          : { auto_stop_on_window_end: body.auto_stop_on_window_end }),
         ...(body.auto_create_broadcast === undefined
           ? {}
           : { auto_create_broadcast: body.auto_create_broadcast }),

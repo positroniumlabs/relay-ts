@@ -28,12 +28,14 @@ import {
   drawGiftAlertLayer,
   drawMusicHud,
   drawQueueHud,
+  drawShutdownCountdownHud,
   drawStatusHud,
   resolveAutoLiveHudData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
   resolveMusicHudData,
   resolveQueueHudData,
+  resolveShutdownCountdownHudData,
   resolveStatusHudData,
 } from './layer-hud-renderers.js';
 
@@ -62,7 +64,13 @@ function drawLayerBackground(
 
   roundedRect(ctx, 0, 0, w, h, radius);
   if (gradEnd) {
-    const gradient = ctx.createLinearGradient(0, 0, w, h);
+    const dir = style.bg_gradient_direction ?? 'diagonal';
+    const gradient =
+      dir === 'horizontal'
+        ? ctx.createLinearGradient(0, 0, w, 0)
+        : dir === 'vertical'
+          ? ctx.createLinearGradient(0, 0, 0, h)
+          : ctx.createLinearGradient(0, 0, w, h);
     gradient.addColorStop(0, rgba(bg));
     gradient.addColorStop(1, rgba(gradEnd));
     ctx.fillStyle = gradient;
@@ -70,6 +78,25 @@ function drawLayerBackground(
   } else if (bg.a > 0) {
     ctx.fillStyle = rgba(bg);
     ctx.fill();
+  }
+
+  const accentBar = style.accent_bar ?? 'none';
+  if (accentBar !== 'none') {
+    const barW = Math.min(Math.max(1, style.accent_bar_width ?? 5), Math.floor(Math.min(w, h) / 2));
+    const accent = parseColor(style.accent_color, { r: 59, g: 130, b: 246, a: 1 });
+    if (accent.a > 0) {
+      ctx.save();
+      roundedRect(ctx, 0, 0, w, h, radius);
+      ctx.clip();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = rgba(accent);
+      if (accentBar === 'left') ctx.fillRect(0, 0, barW, h);
+      else if (accentBar === 'right') ctx.fillRect(w - barW, 0, barW, h);
+      else if (accentBar === 'top') ctx.fillRect(0, 0, w, barW);
+      else if (accentBar === 'bottom') ctx.fillRect(0, h - barW, w, barW);
+      ctx.restore();
+    }
   }
   ctx.restore();
 
@@ -96,14 +123,27 @@ function drawTextLines(
 ): void {
   const { style } = layer;
   const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 3));
-  const innerW = Math.max(16, w - pad * 2);
+  const accentBar = style.accent_bar ?? 'none';
+  const barExtra = accentBar !== 'none' ? Math.max(2, (style.accent_bar_width ?? 5) + 4) : 0;
+  const leftPad = pad + (accentBar === 'left' ? barExtra : 0);
+  const rightPad = pad + (accentBar === 'right' ? barExtra : 0);
+  const topPad = pad + (accentBar === 'top' ? barExtra : 0);
+  const bottomPad = pad + (accentBar === 'bottom' ? barExtra : 0);
+  const innerW = Math.max(16, w - leftPad - rightPad);
   const weight = style.font_weight === 'bold' ? '700' : '400';
   const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
   const subColor = rgba(parseColor(style.subtext_color, { r: 226, g: 232, b: 240, a: 0.78 }));
+  const lineGap = Math.max(0, style.line_gap ?? 4);
 
   ctx.save();
   roundedRect(ctx, 0, 0, w, h, style.border_radius);
   ctx.clip();
+
+  if (style.text_shadow) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
+  }
 
   ctx.font = `${weight} ${style.font_size}px ${overlayFontFamily()}`;
   const mainLineHeight = Math.round(style.font_size * 1.24);
@@ -119,12 +159,23 @@ function drawTextLines(
 
   const totalTextHeight =
     mainLines.length * mainLineHeight +
-    (mainLines.length > 0 && subLines.length > 0 ? 4 : 0) +
+    (mainLines.length > 0 && subLines.length > 0 ? lineGap : 0) +
     subLines.length * subLineHeight;
 
-  let cursorY = Math.max(pad, Math.round((h - totalTextHeight) / 2));
+  const vAlign = style.vertical_align ?? 'middle';
+  let cursorY =
+    vAlign === 'top'
+      ? topPad
+      : vAlign === 'bottom'
+        ? Math.max(topPad, h - bottomPad - totalTextHeight)
+        : Math.max(topPad, Math.round(topPad + (h - topPad - bottomPad - totalTextHeight) / 2));
   const align = style.align;
-  const anchorX = align === 'center' ? Math.round(w / 2) : align === 'right' ? w - pad : pad;
+  const anchorX =
+    align === 'center'
+      ? Math.round(leftPad + innerW / 2)
+      : align === 'right'
+        ? w - rightPad
+        : leftPad;
   ctx.textAlign = align;
   ctx.textBaseline = 'top';
 
@@ -132,18 +183,18 @@ function drawTextLines(
     ctx.font = `${weight} ${style.font_size}px ${overlayFontFamily()}`;
     ctx.fillStyle = mainColor;
     for (const line of mainLines) {
-      if (cursorY + mainLineHeight > h - pad / 2) break;
+      if (cursorY + mainLineHeight > h - bottomPad / 2) break;
       ctx.fillText(line, anchorX, cursorY, innerW);
       cursorY += mainLineHeight;
     }
   }
 
   if (subLines.length > 0) {
-    if (mainLines.length > 0) cursorY += 4;
+    if (mainLines.length > 0) cursorY += lineGap;
     ctx.font = `400 ${style.subtext_size}px ${overlayFontFamily()}`;
     ctx.fillStyle = subColor;
     for (const line of subLines) {
-      if (cursorY + subLineHeight > h - pad / 2) break;
+      if (cursorY + subLineHeight > h - bottomPad / 2) break;
       ctx.fillText(line, anchorX, cursorY, innerW);
       cursorY += subLineHeight;
     }
@@ -598,20 +649,23 @@ export class MultiLayerRenderer {
     for (const layer of layers) {
       if (
         layer.enabled &&
-        (layer.visible_when === 'recording' || layer.visible_when === 'auto_live_enabled')
+        (layer.visible_when === 'recording' ||
+          layer.visible_when === 'auto_live_enabled' ||
+          layer.visible_when === 'shutdown_countdown_active')
       ) {
         return true;
       }
       if (!isLayerVisible(layer, ctx)) continue;
       if (
         layer.kind === 'countdown' ||
+        layer.kind === 'shutdown_countdown' ||
         layer.kind === 'status_hud' ||
         layer.kind === 'autolive_hud'
       ) {
         return true;
       }
       if (
-        /\{\{\s*(time|time_short|date|countdown|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
+        /\{\{\s*(time|time_short|date|countdown|shutdown_countdown|shutdown_target|shutdown_label|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|auto_live_timer|scene|playlist|playlist_pos|reconnects)\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {
@@ -735,6 +789,10 @@ export class MultiLayerRenderer {
         layer.kind === 'status_hud' ? resolveStatusHudData(layer, ctx, mainText) : null;
       const autoLiveHudData =
         layer.kind === 'autolive_hud' ? resolveAutoLiveHudData(layer, ctx, mainText, subText) : null;
+      const shutdownCountdownData =
+        layer.kind === 'shutdown_countdown'
+          ? resolveShutdownCountdownHudData(layer, ctx, mainText, subText)
+          : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
@@ -767,6 +825,7 @@ export class MultiLayerRenderer {
       const hudKey =
         statusData?.key ??
         autoLiveHudData?.key ??
+        shutdownCountdownData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
         (queueHudData
@@ -871,7 +930,12 @@ export class MultiLayerRenderer {
                   ...layer,
                   style: { ...layer.style, border_color: autoLiveHudData.outerBorderColor },
                 }
-              : layer;
+              : shutdownCountdownData?.urgent
+                ? {
+                    ...layer,
+                    style: { ...layer.style, border_color: 'rgba(239, 68, 68, 0.72)' },
+                  }
+                : layer;
           drawLayerBackground(lctx, w, h, bgLayer, glowBoost);
           if (layer.kind === 'media') {
             drawMediaLayer(
@@ -889,6 +953,8 @@ export class MultiLayerRenderer {
             drawStatusHud(lctx, w, h, layer, statusData);
           } else if (layer.kind === 'autolive_hud' && autoLiveHudData) {
             drawAutoLiveHud(lctx, w, h, layer, autoLiveHudData);
+          } else if (layer.kind === 'shutdown_countdown' && shutdownCountdownData) {
+            drawShutdownCountdownHud(lctx, w, h, layer, shutdownCountdownData);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {
