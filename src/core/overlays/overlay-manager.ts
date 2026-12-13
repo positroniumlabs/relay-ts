@@ -55,15 +55,15 @@ export class OverlayManager {
 
   prepare(): PreparedOverlays {
     if (!this.fontFile) return { filters: [], fontFile: null };
-    this.directory = join(this.options.overlaysDir, 'active');
-    ensureDir(this.directory);
-    this.textFile = join(this.directory, 'text.txt');
-    this.earningsFile = join(this.directory, 'earnings.txt');
-    writeFileAtomic(this.textFile, this.settings.overlays.text.text || '', 0o600);
-    writeFileAtomic(this.earningsFile, this.lastEarningsText, 0o600);
-
     const filters: string[] = [];
     if (!isBroadcastCanvasMode(this.settings)) {
+      this.directory = join(this.options.overlaysDir, 'active');
+      ensureDir(this.directory);
+      this.textFile = join(this.directory, 'text.txt');
+      this.earningsFile = join(this.directory, 'earnings.txt');
+      writeFileAtomic(this.textFile, this.settings.overlays.text.text || '', 0o600);
+      writeFileAtomic(this.earningsFile, this.lastEarningsText, 0o600);
+
       const clock = clockFilter(this.settings, this.fontFile);
       if (clock) filters.push(clock);
       const text = textFilter(this.settings, this.fontFile, this.textFile);
@@ -76,11 +76,13 @@ export class OverlayManager {
 
   updateEarnings(text: string): void {
     this.lastEarningsText = text;
-    if (this.earningsFile) writeFileAtomic(this.earningsFile, text, 0o600);
+    if (!isBroadcastCanvasMode(this.settings) && this.earningsFile) {
+      writeFileAtomic(this.earningsFile, text, 0o600);
+    }
   }
 
   updateText(text: string): void {
-    if (!this.textFile) return;
+    if (isBroadcastCanvasMode(this.settings) || !this.textFile) return;
     writeFileAtomic(this.textFile, text, 0o600);
   }
 

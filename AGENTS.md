@@ -11,7 +11,7 @@ Cobalt-Akzent `--accent` #3b82f6, Glow nur für Tally-Indikatoren).
 
 Die produktive Instanz läuft unter **https://relay.positronium.dev**.
 
-- Aktuelle Version: **0.64.1**
+- Aktuelle Version: **0.65.0**
 - Node.js **20.19+** (Docker nutzt Node 22 Alpine)
 - Paketmanager: npm
 - Sprache im Code: Englisch; UI-Texte und README: Deutsch
@@ -78,7 +78,7 @@ Wichtige Pfade:
 - `src/web/src/` – Vue-Dashboard
 - `assets/` – keine persönlichen Pause-/Stream-Assets im Repository
 - `data/pause/` – lokale Pause-/Start-Assets (gitignored)
-- `docs/ROADMAP.md` – priorisierter Plan und Issue-Übersicht
+- `docs/archive/ROADMAP.md` – archivierte frühere Roadmap (bis v0.36.2)
 - `docs/issues/` – Issue-Texte + `scripts/create-issues.sh`
 - `.github/workflows/create-roadmap-issues.yml` – legt Issues per Actions-Token an
 

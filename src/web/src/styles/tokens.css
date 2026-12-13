@@ -97,6 +97,18 @@
   --module-youtube-soft: rgba(255, 92, 92, 0.12);
   --module-media: #2dd4bf;
   --module-media-soft: rgba(45, 212, 191, 0.12);
+  --module-telegram: #38bdf8;
+  --module-telegram-soft: rgba(56, 189, 248, 0.14);
+  --module-webhook: #fb923c;
+  --module-webhook-soft: rgba(251, 146, 60, 0.14);
+  --module-schedule: #818cf8;
+  --module-schedule-soft: rgba(129, 140, 248, 0.14);
+  --module-screen: #fb7185;
+  --module-screen-soft: rgba(251, 113, 133, 0.14);
+  --module-scene: #c084fc;
+  --module-scene-soft: rgba(192, 132, 252, 0.14);
+  --module-flow: #a3e635;
+  --module-flow-soft: rgba(163, 230, 53, 0.13);
 
   /* Shape — Industrial Broadcast Workbench: crisp 3px hardware corners */
   --radius-card: 3px;
@@ -220,6 +232,18 @@
   --module-youtube-soft: rgba(185, 28, 28, 0.1);
   --module-media: #0f766e;
   --module-media-soft: rgba(15, 118, 110, 0.1);
+  --module-telegram: #0369a1;
+  --module-telegram-soft: rgba(3, 105, 161, 0.1);
+  --module-webhook: #c2410c;
+  --module-webhook-soft: rgba(194, 65, 12, 0.1);
+  --module-schedule: #4338ca;
+  --module-schedule-soft: rgba(67, 56, 202, 0.1);
+  --module-screen: #be123c;
+  --module-screen-soft: rgba(190, 18, 60, 0.1);
+  --module-scene: #7e22ce;
+  --module-scene-soft: rgba(126, 34, 206, 0.1);
+  --module-flow: #4d7c0f;
+  --module-flow-soft: rgba(77, 124, 15, 0.1);
 
   --radius: var(--radius-card);
   --radius-sm: var(--radius-control);

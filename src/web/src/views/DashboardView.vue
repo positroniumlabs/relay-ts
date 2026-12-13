@@ -11,9 +11,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type { DiscoveryHit, QueueViewEntry, Streamer } from '@/src/api/types';
 import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
-import LivePreview from '@/src/components/LivePreview.vue';
-import RegieQueue from '@/src/components/RegieQueue.vue';
 import ShutdownCountdownControl from '@/src/components/cockpit/ShutdownCountdownControl.vue';
+import DashboardMonitorPair from '@/src/components/dashboard/DashboardMonitorPair.vue';
+import DashboardQuickDeck from '@/src/components/dashboard/DashboardQuickDeck.vue';
+import DashboardSourcesPane from '@/src/components/dashboard/DashboardSourcesPane.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
 import { useActions } from '@/src/composables/useActions';
 import { useAutoLive } from '@/src/composables/useAutoLive';
@@ -24,7 +25,7 @@ import { useMediaQuery } from '@/src/composables/useMediaQuery';
 import { runOptimistic } from '@/src/composables/useOptimistic';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
-import { formatBitrate, formatFps, formatNumber, formatSeconds, formatUptime } from '@/src/utils/format';
+import { formatBitrate, formatFps, formatSeconds, formatUptime } from '@/src/utils/format';
 import { sortStreamersByLive } from '@/src/utils/sort-streamers';
 
 const {
@@ -42,8 +43,6 @@ const { pushToast } = useToast();
 
 const isMobile = useMediaQuery('(max-width: 720px)');
 const mobileTab = ref<'sources' | 'monitor' | 'queue' | 'telem'>('monitor');
-const streamerFilter = ref<'live' | 'all'>('live');
-const streamerSearch = ref('');
 const selectedPvwId = ref<string | null>(null);
 const queueOpen = ref(false);
 const countdownControlRef = ref<InstanceType<typeof ShutdownCountdownControl> | null>(null);
@@ -197,18 +196,6 @@ const activeStreamer = computed<Streamer | null>(() => {
 
 const streamers = computed(() => sortStreamersByLive(store.streamers));
 const liveStreamersCount = computed(() => streamers.value.filter((s) => s.status.online === true).length);
-
-const filteredStreamers = computed(() => {
-  const q = streamerSearch.value.trim().toLowerCase();
-  const base =
-    streamerFilter.value === 'live' && liveStreamersCount.value > 0
-      ? streamers.value.filter((s) => s.status.online === true || s.status.active)
-      : streamers.value;
-  if (!q) return base;
-  return base.filter(
-    (s) => s.name.toLowerCase().includes(q) || s.tiktok.toLowerCase().includes(q),
-  );
-});
 
 const discoveryLiveHits = computed<DiscoveryHit[]>(() => discoveryFeed.liveHits.value.slice(0, 6));
 
@@ -472,156 +459,21 @@ onMounted(() => {
 
     <!-- 3-Pane Industrial Broadcast Rack (.cockpit-grid preserved for E2E layout guard) -->
     <div class="ws-f1 cockpit-grid">
-      <!-- ==================== LEFT PANE: QUELLEN & ZAPPER ==================== -->
-      <aside class="pane mob-pane" :class="{ 'is-mob-active': mobileTab === 'sources' }" aria-label="Quellen und Zapper">
-        <div class="pane-head">
-          <span>Quellen &amp; Zapper</span>
-          <span class="tally-pill mono tabular" :class="{ 'is-live': liveStreamersCount > 0 }">
-            <span class="led" aria-hidden="true"></span>
-            {{ liveStreamersCount }} Live
-          </span>
-        </div>
-
-        <div class="pane-scroll">
-          <!-- Konfigurierte Streamer -->
-          <section class="rack-section" aria-label="Konfigurierte Streamer">
-            <div class="rack-label">
-              <span>Konfigurierte Streamer</span>
-              <span>Take / +Q</span>
-            </div>
-
-            <div class="wb-filter-bar">
-              <label class="sr-only" for="wb-source-filter">Quelle filtern</label>
-              <input
-                id="wb-source-filter"
-                v-model="streamerSearch"
-                type="search"
-                class="hw-input"
-                placeholder="Quelle filtern…"
-              />
-              <button
-                type="button"
-                class="hw-btn sm"
-                :class="{ 'is-active': streamerFilter === 'live' }"
-                @click="streamerFilter = streamerFilter === 'live' ? 'all' : 'live'"
-              >
-                {{ streamerFilter === 'live' ? `Live (${liveStreamersCount})` : `Alle (${streamers.length})` }}
-              </button>
-            </div>
-
-            <div class="wb-row-list">
-              <div
-                v-for="s in filteredStreamers"
-                :key="s.id"
-                class="hw-row"
-                :class="{
-                  'on-air': s.status.active,
-                  'is-pvw': !s.status.active && selectedPvwId === s.id,
-                  'is-offline': s.status.online !== true && !s.status.active,
-                }"
-              >
-                <button
-                  type="button"
-                  class="hw-row-select"
-                  :title="`${s.name} in PVW laden`"
-                  @click="selectedPvwId = s.id"
-                >
-                  <span
-                    class="dot"
-                    :class="s.status.active ? 'live' : s.status.online ? 'pvw' : 'off'"
-                    aria-hidden="true"
-                  ></span>
-                  <span class="row-info">
-                    <span class="name" :title="s.name">{{ s.name }}</span>
-                    <span class="sub mono">
-                      @{{ s.tiktok.replace(/^@/, '') }} · Prio {{ s.priority }}
-                      <template v-if="s.preferred && isAssistMode"> · ★ Assist</template>
-                      <template v-else-if="s.preferred"> · ★ Prio</template>
-                    </span>
-                  </span>
-                </button>
-                <div class="row-actions">
-                  <span v-if="s.status.active" class="hw-pgm-pill mono">PGM</span>
-                  <template v-else>
-                    <button
-                      type="button"
-                      class="hw-btn sm pvw"
-                      :disabled="busy !== null || !s.enabled"
-                      @click="playStreamerNow(s)"
-                    >
-                      TAKE
-                    </button>
-                    <button
-                      type="button"
-                      class="hw-btn sm"
-                      :disabled="busy !== null"
-                      @click="queueStreamer(s, 'end')"
-                    >
-                      + Q
-                    </button>
-                  </template>
-                </div>
-              </div>
-              <div v-if="filteredStreamers.length === 0" class="wb-empty-note mono">
-                Keine passenden Quellen.
-              </div>
-            </div>
-          </section>
-
-          <!-- Discovery Zapper (Live) -->
-          <section class="rack-section" aria-label="Discovery Zapper Live">
-            <div class="rack-label">
-              <span>Discovery Zapper (Live)</span>
-              <button type="button" class="hw-link-btn" @click="openDiscoveryPanel()">
-                Alle ({{ discoveryFeed.totalLive.value }}) →
-              </button>
-            </div>
-
-            <div v-if="discoveryLiveHits.length > 0" class="wb-row-list">
-              <div
-                v-for="hit in discoveryLiveHits"
-                :key="hit.handle"
-                class="hw-row"
-              >
-                <div class="hw-row-select">
-                  <span class="dot pvw" aria-hidden="true"></span>
-                  <div class="row-info">
-                    <span class="name">{{ hit.display_name || `@${hit.handle}` }}</span>
-                    <span class="sub mono">
-                      @{{ hit.handle }}
-                      <template v-if="hit.viewers != null"> · {{ formatNumber(hit.viewers) }} Z.</template>
-                    </span>
-                  </div>
-                </div>
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    class="hw-btn sm"
-                    @click="openDiscoveryPanel({ query: hit.handle })"
-                  >
-                    VORHÖREN
-                  </button>
-                  <button
-                    type="button"
-                    class="hw-btn sm"
-                    @click="discoveryFeed.handleQueue(hit, 'end')"
-                  >
-                    + Q
-                  </button>
-                </div>
-              </div>
-            </div>
-            <button
-              v-else
-              type="button"
-              class="hw-btn sm full-w"
-              @click="openDiscoveryPanel()"
-            >
-              Discovery-Zapper öffnen ({{ discoveryFeed.totalLive.value }} Live) →
-            </button>
-          </section>
-        </div>
-      </aside>
+      <DashboardSourcesPane
+        :active="mobileTab === 'sources'"
+        :streamers="streamers"
+        :live-streamers-count="liveStreamersCount"
+        :selected-pvw-id="selectedPvwId"
+        :is-assist-mode="isAssistMode"
+        :busy="busy"
+        :discovery-live-hits="discoveryLiveHits"
+        :discovery-total-live="discoveryFeed.totalLive.value"
+        @update:selected-pvw-id="selectedPvwId = $event"
+        @play-streamer-now="playStreamerNow"
+        @queue-streamer="queueStreamer($event, 'end')"
+        @open-discovery="openDiscoveryPanel($event)"
+        @queue-discovery="discoveryFeed.handleQueue($event, 'end')"
+      />
 
       <!-- ==================== CENTER PANE: DIRECTOR MONITOR BUS ==================== -->
       <section class="pane dark mob-pane" :class="{ 'is-mob-active': mobileTab === 'monitor' || mobileTab === 'queue' }" aria-label="Director Monitor Bus">
@@ -890,215 +742,50 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Dual PVW / PGM Monitor Pair -->
-          <div
-            v-show="!isMobile || mobileTab === 'monitor'"
-            class="dual-monitors"
-            :class="{ 'is-expanded': monitorExpanded }"
-          >
-            <!-- PVW · NEXT UP -->
-            <section class="mon-box is-pvw" aria-label="Preview Monitor">
-              <div class="mon-head">
-                <span class="mon-tag pvw">PVW · VORSCHAU</span>
-                <span class="mono">{{ pvwTarget.tag }}</span>
-              </div>
-              <div class="mon-pvw-body">
-                <span class="mon-pvw-title">{{ pvwTarget.title }}</span>
-                <span class="mon-pvw-sub">{{ pvwTarget.sub }}</span>
-                <div class="mon-pvw-btns">
-                  <template v-if="pvwTarget.kind !== 'empty'">
-                    <button
-                      type="button"
-                      class="hw-btn sm pvw"
-                      :disabled="busy !== null"
-                      @click="cutToPvw"
-                    >
-                      ▶ Take On Air
-                    </button>
-                    <button
-                      v-if="pvwTarget.streamer"
-                      type="button"
-                      class="hw-btn sm"
-                      :disabled="busy !== null"
-                      @click="queueStreamer(pvwTarget.streamer, 'next')"
-                    >
-                      + Next
-                    </button>
-                  </template>
-                  <template v-else>
-                    <button
-                      v-if="firstLiveStandby"
-                      type="button"
-                      class="hw-btn sm pvw"
-                      @click="loadFirstLiveInPvw"
-                    >
-                      {{ firstLiveStandby.name }} laden
-                    </button>
-                    <button
-                      type="button"
-                      class="hw-btn sm"
-                      @click="queueOpen = true"
-                    >
-                      Queue öffnen
-                    </button>
-                    <button
-                      type="button"
-                      class="hw-btn sm"
-                      @click="openDiscoveryPanel()"
-                    >
-                      Discovery
-                    </button>
-                  </template>
-                </div>
-              </div>
-              <div class="mon-foot mono">
-                <span>{{ pvwTarget.kind === 'empty' ? 'Bereit für Auswahl' : 'Bereit für Take' }}</span>
-                <span>Prio Auto</span>
-              </div>
-            </section>
+          <DashboardMonitorPair
+            :visible="!isMobile || mobileTab === 'monitor'"
+            :expanded="monitorExpanded"
+            :pvw-target="pvwTarget"
+            :first-live-standby="firstLiveStandby"
+            :pgm-tally-mode="pgmTallyMode"
+            :pgm-label="pgmLabel"
+            :state="state"
+            :sink-running="Boolean(status?.sink.running)"
+            :sink-bitrate-kbps="status?.sink.bitrate_kbps"
+            :sink-fps="status?.sink.fps"
+            :busy="busy"
+            @cut-to-pvw="cutToPvw"
+            @queue-streamer="queueStreamer($event, 'next')"
+            @load-first-live-in-pvw="loadFirstLiveInPvw"
+            @open-queue="queueOpen = true"
+            @open-discovery="openDiscoveryPanel()"
+            @toggle-expanded="toggleMonitorExpanded"
+          />
 
-            <!-- PGM · ON AIR -->
-            <section class="mon-box is-pgm-box" :class="`is-${pgmTallyMode}`" aria-label="Program Monitor">
-              <div class="mon-head">
-                <span class="mon-tag" :class="pgmTallyMode">
-                  {{ pgmTallyMode === 'pgm' ? 'PGM · ON AIR' : pgmTallyMode === 'hold' ? 'HOLD · SLATE' : 'PGM · OFF AIR' }}
-                </span>
-                <div style="display: inline-flex; align-items: center; gap: 6px">
-                  <span class="mono">
-                    {{ status?.sink.running ? 'YouTube RTMP' : 'Sink bereit' }}
-                  </span>
-                  <button
-                    type="button"
-                    class="hw-btn sm"
-                    :title="monitorExpanded ? 'Normalansicht' : 'Monitorvorschau vergrößern'"
-                    @click="toggleMonitorExpanded"
-                  >
-                    {{ monitorExpanded ? '⤡' : '⤢' }}
-                  </button>
-                </div>
-              </div>
-              <div class="mon-pgm-stage">
-                <LivePreview :state="state" :sink-running="Boolean(status?.sink.running)" :embedded="true" />
-              </div>
-              <div class="mon-foot mono">
-                <span>{{ pgmLabel }}</span>
-                <span>{{ status?.sink.running ? `${formatBitrate(status?.sink.bitrate_kbps)} · ${formatFps(status?.sink.fps)}` : 'Kein Ausgangssignal' }}</span>
-              </div>
-            </section>
-          </div>
-
-          <!-- Quick-Bus & Soundboard-Pads -->
-          <section v-show="!isMobile || mobileTab === 'monitor'" class="bus-deck" aria-label="Quick-Bus und Soundboard">
-            <div class="rack-label">
-              <span>Quick-Bus &amp; Soundboard</span>
-              <div class="wb-queue-rack-tools">
-                <button
-                  v-if="soundboardPads.length > 0"
-                  type="button"
-                  class="hw-btn sm danger-action"
-                  :class="{ 'is-lit-warn': activeSoundboardCount > 0 }"
-                  :disabled="activeSoundboardCount === 0"
-                  title="Alle laufenden Soundboard-Sounds stoppen"
-                  @click="api.soundboard.stop('all')"
-                >
-                  SFX Stopp{{ activeSoundboardCount > 0 ? ` (${activeSoundboardCount})` : '' }}
-                </button>
-              </div>
-            </div>
-            <div class="bus-grid">
-              <button
-                v-for="(s, idx) in busStreamers"
-                :key="s.id"
-                type="button"
-                class="bus-key"
-                :class="{
-                  'active-pgm': s.status.active,
-                  'active-pvw': !s.status.active && s.status.online,
-                }"
-                :disabled="busy !== null"
-                @click="playStreamerNow(s)"
-              >
-                <span class="bus-k-idx mono">BUS 0{{ idx + 1 }} · {{ s.status.active ? 'PGM' : s.status.online ? 'LIVE' : 'OFF' }}</span>
-                <span class="bus-k-name" :title="s.name">{{ s.name }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="bus-key"
-                :class="{ 'active-amber': manualScreen === 'pause' }"
-                :disabled="busy !== null"
-                @click="toggleManualScreen('pause')"
-              >
-                <span class="bus-k-idx mono">SLATE 01</span>
-                <span class="bus-k-name">Pausenscreen</span>
-              </button>
-
-              <button
-                type="button"
-                class="bus-key"
-                :class="{ 'active-amber': manualScreen === 'startup' }"
-                :disabled="busy !== null"
-                @click="toggleManualScreen('startup')"
-              >
-                <span class="bus-k-idx mono">SLATE 02</span>
-                <span class="bus-k-name">Startbildschirm</span>
-              </button>
-
-              <RouterLink to="/overlays" class="bus-key">
-                <span class="bus-k-idx mono">OVERLAY SZENE</span>
-                <span class="bus-k-name">{{ status?.active_scene_name || 'Studio öffnen →' }}</span>
-              </RouterLink>
-
-              <button
-                v-for="(pad, idx) in soundboardPads"
-                :key="pad.id"
-                type="button"
-                class="bus-key"
-                :class="{ 'active-pvw': activeSoundboardIds.has(pad.id) }"
-                @click="triggerSoundboardPad(pad.id)"
-              >
-                <span class="bus-k-idx mono">SFX 0{{ idx + 1 }} · {{ pad.kind.toUpperCase() }}</span>
-                <span class="bus-k-name" :title="pad.name">{{ pad.name }}</span>
-              </button>
-
-              <RouterLink v-if="soundboardPads.length === 0" to="/media?view=soundboard" class="bus-key">
-                <span class="bus-k-idx mono">SOUNDBOARD</span>
-                <span class="bus-k-name">Pads konfigurieren →</span>
-              </RouterLink>
-
-              <button
-                v-for="(mediaItem, idx) in overlayMediaPads"
-                :key="`om-${mediaItem.id}`"
-                type="button"
-                class="bus-key"
-                :class="{ 'active-pvw': activeOverlayMediaIds.has(mediaItem.id) }"
-                @click="triggerOverlayMediaPad(mediaItem.id)"
-              >
-                <span class="bus-k-idx mono">GFX 0{{ idx + 1 }} · {{ mediaItem.mode === 'pinned' ? 'PIN' : 'ALERT' }}</span>
-                <span class="bus-k-name" :title="mediaItem.name">{{ mediaItem.name }}</span>
-              </button>
-            </div>
-          </section>
-
-          <!-- Flush Regie-Queue Rack -->
-          <section
-            v-show="!isMobile || mobileTab === 'queue' || mobileTab === 'monitor'"
-            class="rack-section wb-queue-rack"
-            aria-label="Regie-Queue Verwaltung"
-          >
-            <div class="rack-label">
-              <span>Regie-Queue ({{ store.queue?.entries.length ?? 0 }} Einträge)</span>
-              <div class="wb-queue-rack-tools">
-                <span v-if="queueLoopBadge" class="tally-pill mono">{{ queueLoopBadge }}</span>
-                <button type="button" class="hw-btn sm" @click="queueOpen = !queueOpen">
-                  {{ queueOpen ? 'Zuklappen ▲' : 'Queue bearbeiten ▼' }}
-                </button>
-              </div>
-            </div>
-            <div v-if="queueOpen || (isMobile && mobileTab === 'queue')" class="wb-queue-embed">
-              <RegieQueue />
-            </div>
-          </section>
+          <DashboardQuickDeck
+            :show-bus="!isMobile || mobileTab === 'monitor'"
+            :show-queue-rack="!isMobile || mobileTab === 'queue' || mobileTab === 'monitor'"
+            :is-mobile="isMobile"
+            :mobile-queue-active="mobileTab === 'queue'"
+            :queue-open="queueOpen"
+            :queue-count="store.queue?.entries.length ?? 0"
+            :queue-loop-badge="queueLoopBadge"
+            :active-scene-name="status?.active_scene_name ?? null"
+            :manual-screen="manualScreen"
+            :busy="busy"
+            :bus-streamers="busStreamers"
+            :soundboard-pads="soundboardPads"
+            :active-soundboard-ids="activeSoundboardIds"
+            :active-soundboard-count="activeSoundboardCount"
+            :overlay-media-pads="overlayMediaPads"
+            :active-overlay-media-ids="activeOverlayMediaIds"
+            @play-streamer-now="playStreamerNow"
+            @toggle-manual-screen="toggleManualScreen"
+            @trigger-soundboard-pad="triggerSoundboardPad"
+            @stop-all-soundboard="api.soundboard.stop('all')"
+            @trigger-overlay-media-pad="triggerOverlayMediaPad"
+            @update:queue-open="queueOpen = $event"
+          />
         </div>
       </section>
 
@@ -1134,7 +821,7 @@ onMounted(() => {
   overflow: hidden;
 }
 
-.pane {
+:deep(.pane) {
   background: var(--surface-1);
   display: flex;
   flex-direction: column;
@@ -1142,7 +829,7 @@ onMounted(() => {
   min-height: 0;
   overflow: hidden;
 }
-.pane.dark {
+:deep(.pane.dark) {
   background: var(--bg);
 }
 
@@ -1180,7 +867,7 @@ onMounted(() => {
   gap: 8px;
 }
 
-.tally-pill {
+:deep(.tally-pill) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1192,26 +879,26 @@ onMounted(() => {
   background: var(--surface-3);
   color: var(--text-muted);
 }
-.tally-pill .led {
+:deep(.tally-pill .led) {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--text-dim);
 }
-.tally-pill.is-live {
+:deep(.tally-pill.is-live) {
   border-color: var(--success-border);
   background: var(--success-soft);
   color: var(--success);
 }
-.tally-pill.is-live .led {
+:deep(.tally-pill.is-live .led) {
   background: var(--success);
 }
-.tally-pill.is-assist {
+:deep(.tally-pill.is-assist) {
   border-color: rgba(59, 130, 246, 0.45);
   background: rgba(30, 58, 138, 0.25);
   color: #93c5fd;
 }
-.tally-pill.is-assist .led {
+:deep(.tally-pill.is-assist .led) {
   background: #3b82f6;
 }
 
@@ -1232,16 +919,7 @@ onMounted(() => {
   color: var(--text-muted);
 }
 
-.wb-filter-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  gap: 5px;
-  padding: 2px 0 6px;
-  margin-bottom: 4px;
-  background: var(--surface-1);
-}
+/* Extracted source & row styles live in DashboardSourcesPane.vue */
 
 :deep(.hw-input ){
   flex: 1;
@@ -1259,102 +937,11 @@ onMounted(() => {
   border-color: var(--accent);
 }
 
-.wb-row-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hw-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 7px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  transition: border-color 0.1s ease, background 0.1s ease;
-}
-.hw-row:hover {
-  border-color: var(--border-strong);
-}
-.hw-row.on-air {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-}
-.hw-row.is-pvw {
-  border-color: var(--success-border);
-  background: var(--success-soft);
-}
-.hw-row.is-offline {
-  opacity: 0.62;
-}
-
-.hw-row-select {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.dot.live { background: var(--danger); }
-.dot.pvw { background: var(--success); }
-.dot.off { background: var(--text-dim); }
-
-.row-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.row-info .name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.row-info .sub {
-  font-size: 10.5px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.row-actions {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.hw-pgm-pill {
-  padding: 2px 6px;
-  font-size: 9.5px;
-  font-weight: 800;
-  border-radius: 2px;
-  background: var(--danger);
-  color: #fff;
-}
+/* Row list styles moved to DashboardSourcesPane.vue */
 
 :deep(.pane-head),
 :deep(.hw-btn),
-.bus-key {
+:deep(.bus-key) {
   scroll-margin-top: 96px;
 }
 
@@ -1557,216 +1144,10 @@ onMounted(() => {
 }
 
 /* Dual Monitors */
-.dual-monitors {
-  display: grid;
-  grid-template-columns: minmax(210px, 0.72fr) minmax(0, 1.48fr);
-  gap: 8px;
-}
-.dual-monitors.is-expanded {
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (max-width: 1120px) {
-  .dual-monitors {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.mon-box {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  min-height: 210px;
-  background: var(--oled, #050608);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  overflow: hidden;
-}
-.mon-box.is-pgm-box {
-  aspect-ratio: auto;
-  min-height: clamp(270px, 34vh, 480px);
-}
-.dual-monitors.is-expanded .mon-box.is-pvw {
-  aspect-ratio: auto;
-  min-height: 0;
-}
-.dual-monitors.is-expanded .mon-box.is-pvw .mon-pvw-body {
-  flex-direction: row;
-  justify-content: space-between;
-  text-align: left;
-  padding: 8px 12px;
-}
-.dual-monitors.is-expanded .mon-box.is-pgm-box {
-  min-height: clamp(360px, 54vh, 680px);
-}
-.mon-box.is-pvw {
-  border: 2px solid var(--success);
-}
-.mon-box.is-pgm {
-  border: 2px solid var(--danger);
-  box-shadow: var(--glow-danger);
-}
-.mon-box.is-hold {
-  border: 2px solid var(--warning);
-  box-shadow: var(--glow-warning);
-}
-
-.mon-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 8px;
-  background: rgba(7, 8, 10, 0.78);
-  border-bottom: 1px solid var(--border);
-  font-size: 10px;
-  color: var(--text-muted);
-  z-index: 2;
-}
-.mon-tag {
-  padding: 1px 6px;
-  border-radius: 2px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-.mon-tag.pvw { background: var(--success); color: #022116; }
-.mon-tag.pgm { background: var(--danger); color: #fff; }
-.mon-tag.hold { background: var(--warning); color: #1a1000; }
-.mon-tag.idle { background: var(--surface-3); color: var(--text-muted); }
-
-.mon-pvw-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 12px;
-  text-align: center;
-  background: radial-gradient(circle at 50% 40%, rgba(16, 185, 129, 0.1), transparent 70%);
-}
-.mon-pvw-title {
-  font-family: var(--sans);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-.mon-pvw-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.mon-pvw-btns {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.mon-pgm-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-
-.mon-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 3px 8px;
-  background: rgba(7, 8, 10, 0.85);
-  border-top: 1px solid var(--border);
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-/* Bus Deck */
-.bus-deck {
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  border-radius: 2px;
-  padding: 8px 10px;
-}
-.bus-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: 5px;
-}
-.bus-key {
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  border-radius: 2px;
-  padding: 7px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-  min-width: 0;
-}
-.bus-key:hover:not(:disabled) {
-  background: var(--surface-hover);
-  text-decoration: none;
-}
-.bus-key.active-pgm {
-  border-color: var(--danger);
-  background: var(--danger-soft);
-}
-.bus-key.active-pvw {
-  border-color: var(--success);
-  background: var(--success-soft);
-}
-.bus-key.active-amber {
-  border-color: var(--warning);
-  background: var(--warning-soft);
-}
-.bus-k-idx {
-  font-size: 10px;
-  color: var(--text-dim);
-}
-.bus-k-name {
-  font-family: var(--sans);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Queue Rack Embed */
-.wb-queue-rack {
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  border-radius: 2px;
-}
-.wb-queue-rack-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 :deep(.hw-btn.is-loop-active ){
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
-}
-.wb-queue-embed {
-  margin-top: 8px;
-}
-.wb-queue-embed :deep(.card) {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.wb-empty-note {
-  font-size: 10.5px;
-  color: var(--text-dim);
-  padding: 8px 4px;
 }
 
 .wb-assist-bar {
@@ -1870,7 +1251,7 @@ onMounted(() => {
     align-items: start;
     overflow: visible;
   }
-  .pane {
+  :deep(.pane) {
     overflow: visible;
   }
   .ws-f1 > aside:last-child {
@@ -1909,10 +1290,10 @@ onMounted(() => {
   .ws-f1 {
     grid-template-columns: 1fr;
   }
-  .mob-pane {
+  :deep(.mob-pane) {
     display: none;
   }
-  .mob-pane.is-mob-active {
+  :deep(.mob-pane.is-mob-active) {
     display: flex;
   }
   :deep(.hw-btn),

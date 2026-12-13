@@ -7,13 +7,13 @@
 Node.js/TypeScript · Vue 3 · Canvas Overlays · Docker
 
 [![Node](https://img.shields.io/badge/Node-20.19%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Version](https://img.shields.io/badge/version-0.64.1-3fb950)](./package.json)
+[![Version](https://img.shields.io/badge/version-0.65.0-3fb950)](./package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)](https://vuejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue)](./LICENSE)
 
-[Quick Start](#quick-start) · [Architecture](#architecture) · [Configuration](#configuration) · [REST API](#rest-api) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting) · [Roadmap](./docs/ROADMAP.md)
+[Quick Start](#quick-start) · [Architecture](#architecture) · [Configuration](#configuration) · [REST API](#rest-api) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting) · [Archivierte Roadmap](./docs/archive/ROADMAP.md)
 
 </div>
 

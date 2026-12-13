@@ -1,6 +1,6 @@
 # Issue-Entwürfe
 
-Hier liegen die offenen Issue-Texte für die [Roadmap](../ROADMAP.md). Die Dateien sind
+Hier liegen die offenen Issue-Texte (archivierte [Roadmap](../archive/ROADMAP.md)). Die Dateien sind
 GitHub-Issue-Bodies und können direkt in ein Issue kopiert werden. Abgeschlossene
 Issue-Entwürfe sind unter [../archive/issues/](../archive/issues) archiviert.
 

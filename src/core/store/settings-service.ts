@@ -70,8 +70,14 @@ export class SettingsService {
         earnings: parsed.data.earnings,
         resolution: parsed.data.video.resolution,
       });
+      let pauseMigrated = false;
+      const legacyDisconnect = parsed.data.pause.disconnect_asset.trim();
+      if (legacyDisconnect && !parsed.data.pause.situations.disconnect.background.trim()) {
+        parsed.data.pause.situations.disconnect.background = legacyDisconnect;
+        pauseMigrated = true;
+      }
       this.current = parsed.data;
-      if (migration.changed) {
+      if (migration.changed || pauseMigrated) {
         this.persist();
       }
       setGlobalStreamKeyOverride({
