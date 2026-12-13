@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, StreamerSchema } from '../src/core/config/schema.js';
-import { ChatService, type ChatMessage } from '../src/core/overlays/chat-service.js';
+import { ChatService, extractMessages, type ChatMessage } from '../src/core/overlays/chat-service.js';
 import { readCookieSession } from '../src/core/source/resolver.js';
 
 const logger = pino({ level: 'silent' });
@@ -121,5 +121,25 @@ describe('ChatService', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('extractMessages parses ISO created_at timestamps cleanly', () => {
+    const parsed = extractMessages([
+      {
+        id: 2852542,
+        created_at: '2026-12-12T19:47:59',
+        username: 'lachs_army',
+        nickname: 'Lachs Leader',
+        comment: 'Guten Abend Oli',
+      },
+    ]);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({
+      id: '2852542',
+      user: 'lachs_army',
+      displayName: 'Lachs Leader',
+      text: 'Guten Abend Oli',
+      timestamp: Date.UTC(2026, 11, 12, 19, 47, 59),
+    });
   });
 });
