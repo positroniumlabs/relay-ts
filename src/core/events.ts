@@ -89,6 +89,15 @@ export interface StatusSnapshot {
     duration_seconds: number;
     position_seconds: number;
   } | null;
+  replay_chat?: {
+    active: boolean;
+    file: string;
+    session_id: string | number | null;
+    streamer_username: string | null;
+    message_count: number;
+    time_offset_seconds: number;
+    anchor_mode: 'first_message' | 'custom';
+  } | null;
   secondary_sink?: {
     enabled: boolean;
     provider: 'twitch' | 'kick' | 'custom';

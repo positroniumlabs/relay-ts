@@ -11,6 +11,8 @@ import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
+import { ChatReplayService } from '../chat-replay/replay-service.js';
+import type { ReplayChatEntry } from '../chat-replay/parser.js';
 import { ChatAnalytics, type ChatAnalyticsSnapshot } from '../overlays/chat-analytics.js';
 import {
   ChatOverlayEngine,
@@ -86,6 +88,13 @@ export class OverlayRuntime {
   private readonly getMediaInfo?: () => LayerMediaPlaybackInfo | null;
 
   private chat?: ChatService;
+  private chatReplay?: ChatReplayService;
+  private chatReplayMeta: {
+    file: string;
+    sessionId: string | number | null;
+    streamerUsername: string | null;
+    messageCount: number;
+  } | null = null;
   private chatEngine?: UnifiedOverlayEngine;
   private logoEngine?: LogoOverlayEngine;
   private logoImage?: Image;
@@ -173,7 +182,7 @@ export class OverlayRuntime {
   }
 
   get chatRunning(): boolean {
-    return Boolean(this.chat);
+    return Boolean(this.chat || this.chatReplay);
   }
 
   setStreamer(streamer: StreamerConfig | null): void {
@@ -450,6 +459,9 @@ export class OverlayRuntime {
 
   startChat(streamer: StreamerConfig, options: { preserveMessages?: boolean } = {}): void {
     const preserve = options.preserveMessages ?? false;
+    this.chatReplay?.stop(false);
+    this.chatReplay = undefined;
+    this.chatReplayMeta = null;
     this.currentStreamer = streamer;
     this.chatEngine?.setStreamer({
       name: streamer.name,
@@ -491,10 +503,69 @@ export class OverlayRuntime {
     this.chat.start();
   }
 
+  /**
+   * Starts synchronized replay of an imported TokTracker chatlog alongside a
+   * local video file. Replay messages update the overlay canvas without
+   * polluting live ChatAnalytics or EarningsMonitor state.
+   */
+  startChatReplay(options: {
+    file: string;
+    sessionId: string | number | null;
+    streamerUsername: string | null;
+    entries: ReplayChatEntry[];
+    getVideoPositionMs: () => number | null;
+    getDelayMs: () => number;
+    getShiftMs: () => number;
+  }): void {
+    this.chat?.stop(false);
+    this.chat = undefined;
+    this.chatReplay?.stop(false);
+    this.chatReplay = undefined;
+    this.currentMessages = [];
+    this.seenChatMessageIds.clear();
+    this.lastMessageAt = null;
+    this.chatEngine?.setMessages([]);
+    this.chatReplayMeta = {
+      file: options.file,
+      sessionId: options.sessionId,
+      streamerUsername: options.streamerUsername,
+      messageCount: options.entries.length,
+    };
+    this.chatReplay = new ChatReplayService({
+      entries: options.entries,
+      getVideoPositionMs: options.getVideoPositionMs,
+      getDelayMs: options.getDelayMs,
+      getShiftMs: options.getShiftMs,
+      logger: this.logger,
+      onMessages: (messages) => {
+        this.currentMessages = messages;
+        if (messages.length > 0) this.lastMessageAt = new Date();
+        this.chatEngine?.setMessages(messages);
+      },
+    });
+    this.chatReplay.start();
+  }
+
+  refreshChatReplay(): void {
+    this.chatReplay?.refresh();
+  }
+
+  get replayChatActive(): {
+    file: string;
+    sessionId: string | number | null;
+    streamerUsername: string | null;
+    messageCount: number;
+  } | null {
+    return this.chatReplay ? this.chatReplayMeta : null;
+  }
+
   stopChat(clear = true): void {
     this.chat?.stop(clear);
     this.chat = undefined;
+    this.chatReplay?.stop(clear);
+    this.chatReplay = undefined;
     if (clear) {
+      this.chatReplayMeta = null;
       this.currentStreamer = null;
       this.chatEngine?.setStreamer(null);
       this.chatEngine?.setViewers(null);

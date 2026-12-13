@@ -31,6 +31,7 @@ export interface StatusBuilderContext {
   autoRefresh?: ReturnType<AutoRefresh['stats']>;
   chat: StatusSnapshot['chat'];
   media: StatusSnapshot['media'];
+  replayChat?: StatusSnapshot['replay_chat'];
   secondarySink?: StatusSnapshot['secondary_sink'];
   recording?: StatusSnapshot['recording'];
   rtmpIngest?: StatusSnapshot['rtmp_ingest'];
@@ -138,6 +139,7 @@ export function buildStatusSnapshot(context: StatusBuilderContext): StatusSnapsh
     },
     chat,
     media,
+    ...(context.replayChat !== undefined ? { replay_chat: context.replayChat } : {}),
     ...(secondarySink ? { secondary_sink: secondarySink } : {}),
     ...(recording ? { recording } : {}),
     ...(context.rtmpIngest ? { rtmp_ingest: context.rtmpIngest } : {}),

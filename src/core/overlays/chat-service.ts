@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { ChatOverlayConfig, Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
+import { parseChatTimestampMs } from '../chat-replay/parser.js';
 import { incMetric } from '../metrics.js';
 import { WebcastLiveRoomClient } from '../source/webcast/live-room-client.js';
 
@@ -331,15 +332,6 @@ function extractArray(payload: unknown): unknown[] {
   return flattened;
 }
 
-function numberOrUndefined(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
 export function extractMessages(payload: unknown): ParsedMessage[] {
   const items = extractArray(payload);
   const result: ParsedMessage[] = [];
@@ -392,11 +384,12 @@ export function extractMessages(payload: unknown): ParsedMessage[] {
       record.createTime ??
       undefined;
     const timestamp =
-      numberOrUndefined(record.createTime) ??
-      numberOrUndefined(record.created_at) ??
-      numberOrUndefined(record.timestamp) ??
-      numberOrUndefined(record.time) ??
-      numberOrUndefined(record.ts);
+      parseChatTimestampMs(record.createTime) ??
+      parseChatTimestampMs(record.created_at) ??
+      parseChatTimestampMs(record.timestamp) ??
+      parseChatTimestampMs(record.time) ??
+      parseChatTimestampMs(record.ts) ??
+      undefined;
     result.push({
       id: id !== undefined ? String(id) : undefined,
       user: typeof user === 'string' ? user : 'Chat',

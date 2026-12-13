@@ -26,6 +26,7 @@ const MAX_MEDIA_GB = Number.isFinite(parsedMaxGb) && parsedMaxGb >= 1 ? parsedMa
 const MAX_MEDIA_BYTES = MAX_MEDIA_GB * 1024 * 1024 * 1024;
 const CHUNK_SIZE_BYTES = 16 * 1024 * 1024;
 const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
+const MAX_CHATLOG_BYTES = 25 * 1024 * 1024;
 const STREAM_HIGH_WATER_MARK = 4 * 1024 * 1024;
 const UPLOAD_SESSION_TTL_MS = 60 * 60 * 1000;
 
@@ -33,6 +34,32 @@ const initUploadSchema = z.object({
   filename: z.string().trim().min(1).max(255),
   size: z.number().int().positive(),
 });
+
+const chatlogOptionsSchema = z.object({
+  enabled: z.boolean().optional(),
+  anchor_mode: z.enum(['first_message', 'custom']).optional(),
+  anchor_time: z.string().trim().max(64).optional(),
+  time_offset_seconds: z.number().finite().min(-86400).max(86400).optional(),
+});
+
+function parseRawChatlogPayloadText(rawText: string): unknown {
+  const trimmed = rawText.trim().replace(/^\uFEFF/, '');
+  if (!trimmed) throw new ValidationError('Chatlog-Datei ist leer');
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) throw new ValidationError('Chatlog-Datei ist leer');
+    try {
+      return lines.map((line) => JSON.parse(line));
+    } catch {
+      throw new ValidationError('Ungültige Chatlog-JSON-Datei');
+    }
+  }
+}
 
 interface UploadSession {
   id: string;
@@ -129,12 +156,17 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
 
   app.get('/api/media', async () => {
     const files = await listMediaFilesWithMeta(ctx.config.paths.dataDir, ctx.config.media.ffmpegBin);
-    const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+    const chatlogs = ctx.supervisor.listMediaChatlogs?.() ?? {};
+    const enriched = files.map((file) => {
+      const chatlog = chatlogs[file.filename];
+      return chatlog ? { ...file, chatlog } : file;
+    });
+    const totalBytes = enriched.reduce((sum, file) => sum + file.size, 0);
     return {
-      files,
+      files: enriched,
       storage: {
         total_bytes: totalBytes,
-        file_count: files.length,
+        file_count: enriched.length,
         max_upload_bytes: MAX_MEDIA_BYTES,
         filesystem: filesystemUsage(dir),
       },
@@ -372,6 +404,113 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
     return reply.send(createReadStream(path));
   });
 
+  app.get('/api/media/:filename/chatlog', async (request) => {
+    const { filename } = request.params as { filename: string };
+    const path = mediaFilePath(ctx.config.paths.dataDir, filename);
+    if (!path) throw new ValidationError('Ungültiger Dateiname');
+    if (!existsSync(path)) throw new NotFoundError('Videodatei nicht gefunden');
+    return ctx.supervisor.getMediaChatlog(filename);
+  });
+
+  app.post('/api/media/:filename/chatlog/import', writeLimit, async (request, reply) => {
+    const { filename } = request.params as { filename: string };
+    const path = mediaFilePath(ctx.config.paths.dataDir, filename);
+    if (!path) throw new ValidationError('Ungültiger Dateiname');
+    if (!existsSync(path)) throw new NotFoundError('Videodatei nicht gefunden');
+
+    let rawPayload: unknown;
+    let rawOptions: Record<string, unknown> = {};
+
+    if (request.isMultipart?.()) {
+      let fileBuffer: Buffer | null = null;
+      const fields: Record<string, string> = {};
+      try {
+        for await (const part of request.parts({ limits: { fileSize: MAX_CHATLOG_BYTES } })) {
+          if (part.type === 'file') {
+            const buf = await part.toBuffer();
+            if (!fileBuffer) fileBuffer = buf;
+          } else if (typeof part.fieldname === 'string') {
+            fields[part.fieldname] =
+              typeof part.value === 'string' ? part.value : String(part.value ?? '');
+          }
+        }
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code === 'FST_REQ_FILE_TOO_LARGE') {
+          return reply.code(413).send({
+            error: {
+              code: 'file_too_large',
+              message: 'Chatlog-Datei ist zu groß (max. 25 MB)',
+            },
+          });
+        }
+        throw error;
+      }
+      if (!fileBuffer) throw new ValidationError('Keine Chatlog-Datei hochgeladen');
+      rawPayload = parseRawChatlogPayloadText(fileBuffer.toString('utf8'));
+      const offsetRaw = fields.time_offset_seconds?.trim();
+      const parsedOffset = offsetRaw ? Number(offsetRaw) : undefined;
+      rawOptions = {
+        ...(fields.enabled !== undefined
+          ? { enabled: fields.enabled === 'true' || fields.enabled === '1' }
+          : {}),
+        ...(fields.anchor_mode ? { anchor_mode: fields.anchor_mode } : {}),
+        ...(fields.anchor_time ? { anchor_time: fields.anchor_time } : {}),
+        ...(parsedOffset !== undefined && Number.isFinite(parsedOffset)
+          ? { time_offset_seconds: parsedOffset }
+          : {}),
+      };
+    } else {
+      const body = request.body as Record<string, unknown> | unknown[] | undefined;
+      if (!body || typeof body !== 'object') {
+        throw new ValidationError('Chatlog-Daten fehlen');
+      }
+      if (Array.isArray(body)) {
+        rawPayload = body;
+      } else {
+        rawPayload =
+          body.payload ?? body.data ?? body.entries ?? body.messages ?? body.items ?? body;
+        rawOptions = {
+          ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+          ...(body.anchor_mode !== undefined ? { anchor_mode: body.anchor_mode } : {}),
+          ...(body.anchor_time !== undefined ? { anchor_time: body.anchor_time } : {}),
+          ...(body.time_offset_seconds !== undefined
+            ? { time_offset_seconds: body.time_offset_seconds }
+            : {}),
+        };
+      }
+    }
+
+    const parsedOptions = chatlogOptionsSchema.safeParse(rawOptions);
+    if (!parsedOptions.success) {
+      throw new ValidationError('Ungültige Chatlog-Optionen', parsedOptions.error.flatten());
+    }
+
+    const result = ctx.supervisor.importMediaChatlog(filename, rawPayload, parsedOptions.data);
+    return reply.code(201).send(result);
+  });
+
+  app.patch('/api/media/:filename/chatlog', writeLimit, async (request) => {
+    const { filename } = request.params as { filename: string };
+    const path = mediaFilePath(ctx.config.paths.dataDir, filename);
+    if (!path) throw new ValidationError('Ungültiger Dateiname');
+    if (!existsSync(path)) throw new NotFoundError('Videodatei nicht gefunden');
+
+    const parsed = chatlogOptionsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Ungültige Chatlog-Konfiguration', parsed.error.flatten());
+    }
+    return ctx.supervisor.updateMediaChatlog(filename, parsed.data);
+  });
+
+  app.delete('/api/media/:filename/chatlog', writeLimit, async (request) => {
+    const { filename } = request.params as { filename: string };
+    const path = mediaFilePath(ctx.config.paths.dataDir, filename);
+    if (!path) throw new ValidationError('Ungültiger Dateiname');
+    const removed = ctx.supervisor.deleteMediaChatlog(filename);
+    return { ok: true, removed };
+  });
+
   app.delete('/api/media/:filename', writeLimit, async (request) => {
     const { filename } = request.params as { filename: string };
     const path = mediaFilePath(ctx.config.paths.dataDir, filename);
@@ -379,6 +518,7 @@ export async function registerMediaRoutes(app: FastifyInstance, ctx: ApiContext)
     if (!existsSync(path)) throw new NotFoundError('Videodatei nicht gefunden');
     unlinkSync(path);
     cleanupMediaThumbnails(ctx.config.paths.dataDir, filename);
+    ctx.supervisor.deleteMediaChatlog?.(filename);
     ctx.logger.info({ filename }, 'Video gelöscht');
     return { ok: true };
   });
