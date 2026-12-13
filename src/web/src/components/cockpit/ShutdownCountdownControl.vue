@@ -56,6 +56,7 @@ const targetFormatted = computed(() => {
 });
 
 const composerOpen = ref(false);
+const rootEl = ref<HTMLElement | null>(null);
 const mode = ref<ShutdownCountdownMode>('relative');
 const relativeMinutes = ref(30);
 const dateTimeInput = ref('');
@@ -64,6 +65,21 @@ const label = ref('Stream endet in');
 const completeYouTube = ref(true);
 const disableAutoLive = ref(true);
 const busy = ref(false);
+
+function toggleComposer(): void {
+  if (isActive.value) {
+    rootEl.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  if (composerOpen.value) {
+    composerOpen.value = false;
+  } else {
+    openComposer();
+    rootEl.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+defineExpose({ toggleComposer, openComposer });
 
 function defaultDateTimeLocal(): string {
   const d = new Date(Date.now() + 60 * 60_000);
@@ -187,7 +203,7 @@ async function triggerNow(): Promise<void> {
 </script>
 
 <template>
-  <div class="wb-countdown-wrap">
+  <div ref="rootEl" class="wb-countdown-wrap">
     <!-- Active countdown bar -->
     <div
       v-if="isActive"
@@ -199,7 +215,7 @@ async function triggerNow(): Promise<void> {
       <div class="wb-cd-left">
         <span class="tally-pill mono" :class="isUrgent ? 'is-pgm' : 'is-warn'">
           <span class="led" aria-hidden="true"></span>
-          COUNTDOWN
+          TIMER-MODUS AKTIV
         </span>
         <span class="wb-cd-time mono tabular">{{ formatUptime(remainingSeconds) }}</span>
         <span class="wb-cd-meta">
@@ -221,12 +237,17 @@ async function triggerNow(): Promise<void> {
       </div>
     </div>
 
-    <!-- Inactive compact bar + expandable timer configurator -->
-    <div v-else class="wb-countdown-idle">
+    <!-- Prominent idle Timer-Modus deck + expandable configurator -->
+    <div v-else class="wb-countdown-idle" :class="{ 'is-open': composerOpen }">
       <div class="wb-cd-idle-row">
         <div class="wb-cd-left">
-          <span class="tally-pill mono">COUNTDOWN AUS</span>
-          <span class="wb-cd-idle-hint">Stream &amp; YouTube nach Zeit/Datum automatisch offline nehmen:</span>
+          <span class="tally-pill mono">
+            <span class="led" aria-hidden="true"></span>
+            TIMER-MODUS
+          </span>
+          <span class="wb-cd-idle-hint">
+            <strong>Standby</strong> · Stream &amp; YouTube automatisch zu Datum oder nach Laufzeit beenden
+          </span>
         </div>
         <div class="wb-cd-actions">
           <button type="button" class="hw-btn sm mono" :disabled="busy" @click="quickStartMinutes(15)">15m</button>
@@ -235,12 +256,15 @@ async function triggerNow(): Promise<void> {
           <button type="button" class="hw-btn sm mono" :disabled="busy" @click="quickStartMinutes(120)">2h</button>
           <button
             type="button"
-            class="hw-btn sm"
+            class="hw-btn sm primary"
             :class="{ 'is-active': composerOpen }"
             @click="composerOpen ? (composerOpen = false) : openComposer()"
           >
-            {{ composerOpen ? 'Schließen' : 'Datum / Eigene Zeit…' }}
+            {{ composerOpen ? 'Schließen' : 'Datum / Zeit stellen…' }}
           </button>
+          <RouterLink to="/overlays?tab=studio" class="hw-btn sm" title="Overlay-Widget im Studio einrichten">
+            Widget →
+          </RouterLink>
         </div>
       </div>
 
@@ -303,23 +327,30 @@ async function triggerNow(): Promise<void> {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 6px 10px;
+  padding: 8px 11px;
   border-radius: 3px;
   border: 1px solid var(--warning-border);
+  border-left: 3px solid var(--warning);
   background: var(--warning-soft);
 }
 .wb-countdown-bar.is-urgent {
   border-color: var(--danger-border);
+  border-left-color: var(--danger);
   background: var(--danger-soft);
 }
 .wb-countdown-idle {
-  border: 1px solid var(--border);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-left: 3px solid var(--warning);
   background: var(--surface-2);
   border-radius: 3px;
-  padding: 5px 10px;
+  padding: 7px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.wb-countdown-idle.is-open {
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
 }
 .wb-cd-idle-row {
   display: flex;

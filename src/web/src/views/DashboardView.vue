@@ -46,6 +46,7 @@ const streamerFilter = ref<'live' | 'all'>('live');
 const streamerSearch = ref('');
 const selectedPvwId = ref<string | null>(null);
 const queueOpen = ref(false);
+const countdownControlRef = ref<InstanceType<typeof ShutdownCountdownControl> | null>(null);
 const MONITOR_EXPANDED_KEY = 'relay.monitorExpanded';
 const monitorExpanded = ref(false);
 try {
@@ -161,6 +162,15 @@ const status = computed(() => store.status);
 const state = computed(() => status.value?.state ?? null);
 const isPaused = computed(() => state.value === 'paused');
 const manualScreen = computed(() => status.value?.manual_screen ?? null);
+const headerTimerRemaining = computed<number | null>(() => {
+  const cd = status.value?.countdown;
+  if (!cd?.active || !cd.target_at) return null;
+  const targetMs = Date.parse(cd.target_at);
+  if (Number.isFinite(targetMs)) {
+    return Math.max(0, Math.ceil((targetMs - autoLiveNowMs.value) / 1000));
+  }
+  return cd.remaining_seconds ?? null;
+});
 const replayChat = computed(() => (status.value?.replay_chat?.active ? status.value.replay_chat : null));
 const replayChatBusy = ref(false);
 
@@ -635,6 +645,21 @@ onMounted(() => {
               Umschalten
             </button>
             <AutoLiveControl />
+            <button
+              type="button"
+              class="hw-btn sm wb-timer-hdr-btn"
+              :class="{
+                'amber is-lit': headerTimerRemaining !== null && headerTimerRemaining > 60,
+                'pgm': headerTimerRemaining !== null && headerTimerRemaining <= 60,
+              }"
+              title="Timer-Modus / Abschalt-Countdown im Cockpit öffnen"
+              @click="countdownControlRef?.toggleComposer()"
+            >
+              <span class="wb-timer-dot" aria-hidden="true"></span>
+              <span class="mono">
+                {{ headerTimerRemaining !== null ? `TIMER · ${formatUptime(headerTimerRemaining)}` : 'TIMER AUS' }}
+              </span>
+            </button>
             <span class="wb-head-sep" aria-hidden="true"></span>
             <button
               type="button"
@@ -676,6 +701,15 @@ onMounted(() => {
                 <span class="led" aria-hidden="true"></span>
                 AUTOLIVE {{ autoLiveModeBadge }}
               </span>
+              <span
+                v-if="headerTimerRemaining !== null"
+                class="tally-pill mono"
+                :class="headerTimerRemaining <= 60 ? 'is-pgm' : 'is-warn'"
+                title="Aktiver Stream-Ende-Timer"
+              >
+                <span class="led" aria-hidden="true"></span>
+                TIMER · {{ formatUptime(headerTimerRemaining) }}
+              </span>
             </div>
             <div class="wb-master-right">
               <button
@@ -711,6 +745,9 @@ onMounted(() => {
               </span>
             </div>
           </div>
+
+          <!-- Gesonderter Stream-Ende Timer-Modus direkt unter dem Master-Banner -->
+          <ShutdownCountdownControl ref="countdownControlRef" />
 
           <!-- Assist- & AutoLive-Statusleiste im Cockpit -->
           <div
@@ -822,9 +859,6 @@ onMounted(() => {
               </RouterLink>
             </div>
           </div>
-
-          <!-- Gesonderter Stream-Ende Shutdown-Countdown -->
-          <ShutdownCountdownControl />
 
           <!-- Replay-Chat Sync-Leiste bei aktivem Video-Replay mit Chatlog -->
           <div
@@ -1787,6 +1821,31 @@ onMounted(() => {
 }
 .tally-pill.is-warn .led {
   background: var(--warning);
+}
+.wb-timer-hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.wb-timer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.wb-timer-hdr-btn.amber.is-lit .wb-timer-dot {
+  background: #1a1000;
+}
+.wb-timer-hdr-btn.pgm .wb-timer-dot {
+  background: #fff;
+}
+.tally-pill.is-pgm {
+  border-color: var(--danger-border);
+  background: var(--danger);
+  color: #fff;
+}
+.tally-pill.is-pgm .led {
+  background: #fff;
 }
 
 .wb-mob-tabs {
