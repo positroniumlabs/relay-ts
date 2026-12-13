@@ -183,7 +183,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         : nextAutoStart === 'always' || nextAutoStart === 'off' || nextAutoStart === false
           ? { ...current.auto_start_time_window, enabled: false }
           : undefined);
-    ctx.settingsService.update({
+    const { previous, next } = ctx.settingsService.update({
       youtube: {
         ...current,
         auto_transition: body.mode !== 'off',
@@ -246,6 +246,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
           : { broadcast_template: body.broadcast_template }),
       },
     });
+    await ctx.supervisor.applySettings?.(next, previous);
     return service.automationStatus();
   });
 

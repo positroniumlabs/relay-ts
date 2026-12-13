@@ -1,8 +1,10 @@
 import type { Logger } from 'pino';
 import type { LoadedConfig } from '../config/loader.js';
 import {
+  isAutoLiveEnabled,
   resolvePreferredAutoMode,
   resolveStreamKey,
+  resolveYouTubeAutoStartMode,
   setGlobalStreamKeyOverride,
   type Settings,
   type StreamerConfig,
@@ -129,6 +131,7 @@ export interface SettingsApplyHost {
   soundboardEngine?: SoundboardEngine;
   state: StreamState;
   activeStreamer: StreamerConfig | null;
+  shuttingDown?: boolean;
   applyingScene: boolean;
   bufferMaxBytes: (settings: Settings) => number;
   applyConfiguredDelay: () => void;
@@ -138,7 +141,8 @@ export interface SettingsApplyHost {
   screenFallbackStreamer: () => StreamerConfig;
   emitAll: () => void;
   buildStatus: () => StatusSnapshot;
-  onPreferredModeActivated?: () => void;
+  onPreferredModeActivated?: (options?: { clearCooldowns?: boolean }) => void;
+  notifyActiveStreamAutoLive?: () => void;
 }
 
 export async function applySupervisorSettings(
@@ -326,8 +330,54 @@ export async function applySupervisorSettings(
   host.emitAll();
   const prevMode = resolvePreferredAutoMode(previous.online);
   const nextMode = resolvePreferredAutoMode(next.online);
-  if (next.online.enabled && nextMode !== 'off' && (!previous.online.enabled || prevMode !== nextMode)) {
-    host.onPreferredModeActivated?.();
+  const prevAutoLive = isAutoLiveEnabled(previous);
+  const nextAutoLive = isAutoLiveEnabled(next);
+  const prevYtStart = resolveYouTubeAutoStartMode(previous.youtube.auto_start);
+  const nextYtStart = resolveYouTubeAutoStartMode(next.youtube.auto_start);
+  const preferredModeActivated =
+    next.online.enabled &&
+    nextMode !== 'off' &&
+    (!previous.online.enabled || prevMode !== nextMode);
+  const youtubeAutoLiveChanged =
+    nextAutoLive &&
+    (!prevAutoLive ||
+      (next.youtube.auto_create_broadcast && !previous.youtube.auto_create_broadcast) ||
+      prevYtStart !== nextYtStart ||
+      JSON.stringify(previous.youtube.auto_start_time_window) !==
+        JSON.stringify(next.youtube.auto_start_time_window));
+  const assistActivated =
+    next.online.enabled &&
+    nextMode === 'assist' &&
+    next.youtube.auto_transition &&
+    (!previous.online.enabled || prevMode !== 'assist' || !previous.youtube.auto_transition);
+
+  if (next.online.enabled && nextMode !== 'off' && (preferredModeActivated || youtubeAutoLiveChanged)) {
+    host.onPreferredModeActivated?.({
+      clearCooldowns: preferredModeActivated || !prevAutoLive,
+    });
+    if (host.online.isPolling) {
+      void host.online.whenIdle().then(() => {
+        if (
+          !host.shuttingDown &&
+          host.settings.online.enabled &&
+          resolvePreferredAutoMode(host.settings.online) !== 'off'
+        ) {
+          host.onPreferredModeActivated?.({ clearCooldowns: false });
+        }
+      });
+    }
+  }
+
+  if (
+    host.sinkController.running &&
+    host.sinkController.key &&
+    host.activeStreamer &&
+    (nextMode !== 'takeover' || host.activeStreamer.preferred) &&
+    (youtubeAutoLiveChanged ||
+      assistActivated ||
+      (preferredModeActivated && (nextAutoLive || nextMode === 'assist')))
+  ) {
+    host.notifyActiveStreamAutoLive?.();
   }
   return host.buildStatus();
 }

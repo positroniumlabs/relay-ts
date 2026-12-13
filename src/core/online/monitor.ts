@@ -112,6 +112,7 @@ const CONTAINER_KEYS = [
 export class OnlineMonitor {
   private options: OnlineMonitorOptions;
   private timer?: NodeJS.Timeout;
+  private inflightPoll: Promise<void> | null = null;
   private statuses = new Map<string, boolean>();
   private lastErrorLog = 0;
   private lastPollAt: Date | null = null;
@@ -168,11 +169,28 @@ export class OnlineMonitor {
     return this.lastPollAt;
   }
 
+  get isPolling(): boolean {
+    return this.inflightPoll !== null;
+  }
+
+  whenIdle(): Promise<void> {
+    return this.inflightPoll ?? Promise.resolve();
+  }
+
   async checkNow(): Promise<void> {
     await this.poll();
   }
 
-  private async poll(): Promise<void> {
+  private poll(): Promise<void> {
+    if (this.inflightPoll) return this.inflightPoll;
+    const task = this.runPoll().finally(() => {
+      if (this.inflightPoll === task) this.inflightPoll = null;
+    });
+    this.inflightPoll = task;
+    return task;
+  }
+
+  private async runPoll(): Promise<void> {
     if (this.options.settings.online.provider === 'tiktok') {
       await this.pollTikTok();
       return;

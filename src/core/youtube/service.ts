@@ -1585,6 +1585,18 @@ export class YouTubeAuthService {
     const settings = this.options.automation?.();
     const policy = this.policy();
     const assistMode = Boolean(this.options.isAssistMode?.());
+    const existingSession = this.activeBroadcastByKey.get(streamKey);
+    const shouldBootstrapBroadcast =
+      !existingSession || !['testing', 'live'].includes(existingSession.status);
+    if (
+      policy.autoTransition &&
+      shouldBootstrapBroadcast &&
+      (assistMode || policy.autoStart || Boolean(settings?.auto_create_broadcast))
+    ) {
+      await this.runOnStreamStarted(streamKey, context);
+      return;
+    }
+
     const metaMode = this.effectiveMetadataMode(settings);
     const wantMeta = metaMode !== 'off';
     const wantThumb = Boolean((settings?.auto_thumbnail ?? true) && settings?.auto_thumbnail_on_switch);

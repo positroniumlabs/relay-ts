@@ -1156,8 +1156,28 @@ export class Supervisor {
     return applySupervisorSettings(this as unknown as SettingsApplyHost, next, previous);
   }
 
-  private onPreferredModeActivated(): void {
+  private onPreferredModeActivated(options?: { clearCooldowns?: boolean }): void {
+    if (options?.clearCooldowns) {
+      this.autoSwitch.clearAllEnded();
+    }
     void this.preferredSwitch.maybeAutoSwitchPreferred();
+  }
+
+  private notifyActiveStreamAutoLive(): void {
+    if (!this.sinkController.running || !this.sinkController.key || !this.activeStreamer) return;
+    const key = this.sinkController.key;
+    const context = {
+      streamer: this.activeStreamer,
+      tiktokTitle: this.activeTitle,
+    };
+    void Promise.resolve()
+      .then(() => this.deps.youtube?.streamStarted?.(key, context))
+      .catch((error: unknown) => {
+        this.deps.logger.warn(
+          { err: toErrorMessage(error) },
+          'YouTube-AutoLive für laufenden Stream fehlgeschlagen',
+        );
+      });
   }
 
   async restartSink(): Promise<StatusSnapshot> {
@@ -1520,6 +1540,7 @@ export class Supervisor {
 
   notifyStreamersChanged(): void {
     this.emitStreamers();
+    void this.preferredSwitch.maybeAutoSwitchPreferred();
   }
 
   titleFor(id: string): { streamer_id: string; template: string; title: string } {
