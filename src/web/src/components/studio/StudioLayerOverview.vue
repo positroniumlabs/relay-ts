@@ -273,7 +273,7 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 185px;
+  max-height: 240px;
   overflow-y: auto;
 }
 
