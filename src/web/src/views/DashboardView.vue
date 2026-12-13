@@ -721,7 +721,7 @@ onMounted(() => {
               <button type="button" class="hw-btn sm mono" :disabled="replayChatBusy || replayChat.time_offset_seconds === 0" @click="adjustReplayChatOffset('reset')">0</button>
               <button type="button" class="hw-btn sm mono" :disabled="replayChatBusy" @click="adjustReplayChatOffset(1)">+1s</button>
               <button type="button" class="hw-btn sm mono" :disabled="replayChatBusy" @click="adjustReplayChatOffset(5)">+5s</button>
-              <RouterLink to="/playlists?tab=media" class="hw-btn sm">Medien →</RouterLink>
+              <RouterLink to="/media" class="hw-btn sm">Mediathek →</RouterLink>
             </div>
           </div>
 
