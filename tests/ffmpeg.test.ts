@@ -850,6 +850,100 @@ describe('resolver', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('extracts live/offline/unknown status from /@handle/live SIGI_STATE even when offline keeps previous roomId', () => {
+    const liveSigi = `<script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      LiveRoom: {
+        liveRoomUserInfo: {
+          user: { status: 2, roomId: '7719494241117834023', nickname: 'DKM' },
+          liveRoom: { status: 2 },
+        },
+      },
+    })}</script>`;
+    const offlineSigiWithPreviousRoom = `<script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      LiveRoom: {
+        liveRoomUserInfo: {
+          user: { status: 4, roomId: '7715237959147342606', nickname: 'TikTok' },
+          liveRoom: { status: 4 },
+        },
+      },
+    })}</script>`;
+    const unknownSigi = `<script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      LiveRoom: {
+        liveRoomUserInfo: {
+          user: null,
+        },
+      },
+    })}</script>`;
+
+    expect(extractProfileRoomStatus(liveSigi)).toEqual({
+      state: 'live',
+      roomId: '7719494241117834023',
+      nickname: 'DKM',
+    });
+    expect(extractProfileRoomStatus(offlineSigiWithPreviousRoom)).toEqual({
+      state: 'offline',
+      nickname: 'TikTok',
+    });
+    expect(extractProfileRoomStatus(unknownSigi)).toEqual({ state: 'unknown' });
+  });
+
+  it('falls back to /@handle/live SIGI_STATE + webcast/room/info when api-live returns 403 and profile serves SlardarWAF', async () => {
+    const liveSigi = `<script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      LiveRoom: {
+        liveRoomUserInfo: {
+          user: { status: 2, roomId: '7719494241117834023', nickname: 'DKM' },
+          liveRoom: { status: 2 },
+        },
+      },
+    })}</script>`;
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const target = String(input);
+      if (target.includes('/api-live/user/room')) {
+        return { ok: false, status: 403, text: async () => '' };
+      }
+      if (target.endsWith('/@dkm_real_moflix/live')) {
+        return { ok: true, status: 200, text: async () => liveSigi };
+      }
+      if (target.endsWith('/@dkm_real_moflix')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '<html><script id="slardar-config">{"slardarClient":"SlardarWAF"}</script></html>',
+        };
+      }
+      if (target.includes('/webcast/room/info/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              data: {
+                id_str: '7719494241117834023',
+                status: 2,
+                title: 'Moin',
+                owner: { display_id: 'dkm_real_moflix', nickname: 'DKM' },
+                stream_url: {
+                  flv_pull_url: { HD1: 'https://pull.tiktokcdn.com/stage/stream_hd.flv' },
+                },
+              },
+            }),
+        };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const fetched = await fetchTikTokRoomPayload({ handle: 'dkm_real_moflix' });
+      expect(fetched.ok).toBe(true);
+      expect(fetched.apiLiveEmpty).toBe(true);
+      const parsed = parseApiLivePayload(fetched.payload, 'best');
+      expect(parsed.url).toBe('https://pull.tiktokcdn.com/stage/stream_hd.flv');
+      expect(parsed.title).toBe('Moin');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('runCommand', () => {

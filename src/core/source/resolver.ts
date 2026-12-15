@@ -240,12 +240,25 @@ export function extractProfileRoomStatus(html: string): ProfileRoomStatus {
         LiveRoom?: {
           liveRoomUserInfo?: {
             user?: { roomId?: unknown; nickname?: unknown; status?: unknown };
+            liveRoom?: { status?: unknown };
           };
         };
       };
-      const user = parsed.LiveRoom?.liveRoomUserInfo?.user;
+      const liveRoomUserInfo = parsed.LiveRoom?.liveRoomUserInfo;
+      const user = liveRoomUserInfo?.user;
       const roomId = user?.roomId;
       const nickname = typeof user?.nickname === 'string' ? user.nickname : undefined;
+      const rawStatus = user?.status ?? liveRoomUserInfo?.liveRoom?.status;
+      const hasStatus = rawStatus !== undefined && rawStatus !== null && rawStatus !== '';
+      const statusNum = hasStatus ? Number(rawStatus) : NaN;
+      if (Number.isFinite(statusNum)) {
+        if (statusNum === 2 && typeof roomId === 'string' && /^\d{10,}$/.test(roomId)) {
+          return { state: 'live', roomId, nickname };
+        }
+        if (statusNum !== 2) {
+          return { state: 'offline', nickname };
+        }
+      }
       if (typeof roomId === 'string' && /^\d{10,}$/.test(roomId)) {
         return { state: 'live', roomId, nickname };
       }
@@ -258,6 +271,39 @@ export function extractProfileRoomStatus(html: string): ProfileRoomStatus {
   }
 
   return { state: 'unknown' };
+}
+
+function hasSsrRoomState(html: string): boolean {
+  return /<script\s+id="(?:__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE)"/i.test(html);
+}
+
+async function fetchHtmlProfileStatus(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+): Promise<{
+  status: number;
+  rateLimited: boolean;
+  hasSsrState: boolean;
+  profile: ProfileRoomStatus;
+}> {
+  const response = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (response.status === 429) {
+    return { status: 429, rateLimited: true, hasSsrState: false, profile: { state: 'unknown' } };
+  }
+  if (!response.ok || typeof response.text !== 'function') {
+    return { status: response.status, rateLimited: false, hasSsrState: false, profile: { state: 'unknown' } };
+  }
+  const html = await response.text();
+  return {
+    status: response.status,
+    rateLimited: false,
+    hasSsrState: hasSsrRoomState(html),
+    profile: extractProfileRoomStatus(html),
+  };
 }
 
 export interface FetchTikTokRoomOptions {
@@ -279,7 +325,7 @@ export interface FetchTikTokRoomResult {
 
 /**
  * Fetches TikTok live room info via `/api-live/user/room` with automatic
- * fallback to `@handle` profile SSR + `webcast.tiktok.com/webcast/room/info`
+ * fallback to `@handle/live` (and `@handle`) SSR + `webcast.tiktok.com/webcast/room/info`
  * whenever `/api-live/user/room` returns an empty body or fails.
  */
 export async function fetchTikTokRoomPayload(
@@ -318,30 +364,49 @@ export async function fetchTikTokRoomPayload(
           return { ok: true, status: response.status, payload: json };
         }
         apiLiveEmpty = true;
+      } else if (response.status === 401 || response.status === 403) {
+        apiLiveEmpty = true;
       }
     } catch {
-      // Fall through to profile + webcast/room/info fallback.
+      // Fall through to profile/live SSR + webcast/room/info fallback.
     }
   }
 
-  // Fallback: resolve roomId from TikTok profile SSR HTML, then query webcast/room/info.
+  // Fallback: resolve roomId from TikTok SSR HTML (`/@handle/live`, then `/@handle`),
+  // then query webcast/room/info. `/@handle` frequently serves a SlardarWAF interstitial
+  // while `/@handle/live` returns the SIGI_STATE SSR payload directly.
   try {
-    const profileRes = await fetch(`https://www.tiktok.com/@${encodeURIComponent(handle)}`, {
-      headers: {
-        accept: 'text/html,application/xhtml+xml',
-        'user-agent': ua,
-        ...(options.cookie ? { cookie: options.cookie } : {}),
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (profileRes.status === 429) {
+    const htmlHeaders: Record<string, string> = {
+      accept: 'text/html,application/xhtml+xml',
+      'user-agent': ua,
+      ...(options.cookie ? { cookie: options.cookie } : {}),
+    };
+    const encoded = encodeURIComponent(handle);
+    let htmlResult = await fetchHtmlProfileStatus(
+      `https://www.tiktok.com/@${encoded}/live`,
+      htmlHeaders,
+      timeoutMs,
+    );
+    if (htmlResult.rateLimited) {
       return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
     }
-    if (!profileRes.ok || typeof profileRes.text !== 'function') {
-      return { ok: false, status: profileRes.status || lastStatus, apiLiveEmpty, payload: null };
+    if (htmlResult.profile.state === 'unknown' && !htmlResult.hasSsrState) {
+      const profileFallback = await fetchHtmlProfileStatus(
+        `https://www.tiktok.com/@${encoded}`,
+        htmlHeaders,
+        timeoutMs,
+      );
+      if (profileFallback.rateLimited) {
+        return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
+      }
+      if (profileFallback.profile.state !== 'unknown' || profileFallback.hasSsrState) {
+        htmlResult = profileFallback;
+      } else if (profileFallback.status && !htmlResult.status) {
+        htmlResult = profileFallback;
+      }
     }
-    const html = await profileRes.text();
-    const profile = extractProfileRoomStatus(html);
+
+    const { profile, hasSsrState } = htmlResult;
     if (profile.state === 'offline') {
       return {
         ok: true,
@@ -356,7 +421,12 @@ export async function fetchTikTokRoomPayload(
       };
     }
     if (profile.state !== 'live' || !profile.roomId) {
-      return { ok: false, status: lastStatus || 200, apiLiveEmpty, payload: null };
+      const failureStatus = hasSsrState
+        ? 200
+        : htmlResult.status && htmlResult.status !== 200
+          ? htmlResult.status
+          : lastStatus || htmlResult.status || 200;
+      return { ok: false, status: failureStatus, apiLiveEmpty, payload: null };
     }
     if (options.statusOnly) {
       return {
