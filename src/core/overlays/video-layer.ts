@@ -95,6 +95,7 @@ export function createPrimaryVideoLayer(overrides: Partial<OverlayLayer> = {}): 
     wow_media_variant: 'render',
     wow_flip_x: false,
     wow_show_portrait: true,
+    wow_show_extra: true,
     style: {
       bg_color: 'rgba(0,0,0,0)',
       bg_gradient_end: '',

@@ -951,6 +951,7 @@ export class MultiLayerRenderer {
             layer.wow_media_variant,
             layer.wow_flip_x,
             layer.wow_show_portrait,
+            layer.wow_show_extra,
             mediaFrame?.key ?? (ctx.forceVisibleInStudio ? 'studio-empty' : ''),
             mainText,
             subText,

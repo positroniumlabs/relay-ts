@@ -20,6 +20,21 @@ export interface BlizzardCharacterStats {
   spell_power: number | null;
 }
 
+export interface BlizzardProfessionEntry {
+  name: string;
+  skill_points: number | null;
+  max_skill_points: number | null;
+  primary: boolean;
+}
+
+export interface BlizzardEquipmentItem {
+  slot: string;
+  slot_name: string | null;
+  name: string;
+  quality: string | null;
+  item_level: number | null;
+}
+
 export interface BlizzardCharacterData {
   name: string;
   surname: string;
@@ -29,12 +44,22 @@ export interface BlizzardCharacterData {
   class_name: string | null;
   class_id: number | null;
   spec: string | null;
+  talents: string | null;
   guild: string | null;
   faction: string | null;
+  ruleset: string | null;
+  title: string | null;
+  title_display: string | null;
   equipped_ilvl: number | null;
   average_ilvl: number | null;
   achievement_points: number | null;
   honorable_kills: number | null;
+  professions: BlizzardProfessionEntry[];
+  professions_summary: string | null;
+  weapon: string | null;
+  offhand: string | null;
+  gear_summary: string | null;
+  equipped_items: BlizzardEquipmentItem[];
   avatar_url: string | null;
   bust_url: string | null;
   render_url: string | null;
@@ -178,11 +203,205 @@ export function parseForeverMedia(raw: unknown): {
   };
 }
 
+export function parseForeverProfessions(raw: unknown): {
+  professions: BlizzardProfessionEntry[];
+  summary: string | null;
+} {
+  const rec = asRecord(raw);
+  if (!rec) return { professions: [], summary: null };
+
+  const entries: BlizzardProfessionEntry[] = [];
+  const collect = (list: unknown, primary: boolean) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      const pRec = asRecord(item);
+      if (!pRec) continue;
+      const name = pickString(pRec.profession) ?? pickString(pRec.name);
+      if (!name) continue;
+      let skill = pickNumber(pRec.skill_points);
+      let maxSkill = pickNumber(pRec.max_skill_points);
+      const tiers = Array.isArray(pRec.tiers) ? pRec.tiers : [];
+      if (tiers.length > 0) {
+        // Pick latest/highest-cap tier
+        let chosen: Record<string, unknown> | null = null;
+        for (const t of tiers) {
+          const tRec = asRecord(t);
+          if (!tRec) continue;
+          const cap = pickNumber(tRec.max_skill_points) ?? 0;
+          const curCap = chosen ? (pickNumber(chosen.max_skill_points) ?? 0) : -1;
+          if (cap >= curCap) chosen = tRec;
+        }
+        if (chosen) {
+          skill = pickNumber(chosen.skill_points) ?? skill;
+          maxSkill = pickNumber(chosen.max_skill_points) ?? maxSkill;
+        }
+      }
+      entries.push({
+        name,
+        skill_points: skill,
+        max_skill_points: maxSkill,
+        primary,
+      });
+    }
+  };
+
+  if (Array.isArray(rec.primaries) || Array.isArray(rec.secondaries)) {
+    collect(rec.primaries, true);
+    collect(rec.secondaries, false);
+  } else {
+    collect(rec.professions, true);
+  }
+
+  const displayList = entries.some((e) => e.primary)
+    ? entries.filter((e) => e.primary).slice(0, 2)
+    : entries.slice(0, 2);
+  const parts = displayList.map((e) => {
+    if (e.skill_points !== null && e.max_skill_points !== null) {
+      return `${e.name} ${e.skill_points}/${e.max_skill_points}`;
+    }
+    if (e.skill_points !== null) {
+      return `${e.name} ${e.skill_points}`;
+    }
+    return e.name;
+  });
+
+  return {
+    professions: entries,
+    summary: parts.length > 0 ? parts.join(' · ') : null,
+  };
+}
+
+export function parseForeverSpecializations(raw: unknown): {
+  spec: string | null;
+  talents: string | null;
+} {
+  const rec = asRecord(raw);
+  if (!rec) return { spec: null, talents: null };
+
+  let detectedSpec = pickString(rec.active_specialization) ?? pickString(rec.active_spec);
+  let talentsLabel: string | null = null;
+
+  const groups = Array.isArray(rec.specialization_groups) ? rec.specialization_groups : [];
+  let activeGroup: Record<string, unknown> | null = null;
+  for (const g of groups) {
+    const gRec = asRecord(g);
+    if (!gRec) continue;
+    if (gRec.is_active === true) {
+      activeGroup = gRec;
+      break;
+    }
+    if (!activeGroup) activeGroup = gRec;
+  }
+
+  const groupSpec = activeGroup ? pickString(activeGroup.specialization) : null;
+  if (!detectedSpec && groupSpec) detectedSpec = groupSpec;
+
+  const treeList =
+    (activeGroup && Array.isArray(activeGroup.specializations) ? activeGroup.specializations : null) ??
+    (activeGroup && Array.isArray(activeGroup.talent_trees) ? activeGroup.talent_trees : null) ??
+    (Array.isArray(rec.specializations) ? rec.specializations : null) ??
+    (Array.isArray(rec.talent_trees) ? rec.talent_trees : null);
+
+  if (treeList && treeList.length > 0) {
+    const pts: number[] = [];
+    let bestTreeName: string | null = null;
+    let bestTreePoints = 0;
+    for (const entry of treeList) {
+      const tRec = asRecord(entry);
+      if (!tRec) continue;
+      const spent = pickNumber(tRec.spent_points);
+      if (spent !== null) {
+        pts.push(spent);
+        if (spent > bestTreePoints) {
+          bestTreePoints = spent;
+          bestTreeName =
+            pickString(tRec.specialization_name) ??
+            pickString(tRec.specialization) ??
+            pickString(tRec.name);
+        }
+      }
+    }
+    if (pts.length > 0 && pts.some((p) => p > 0)) {
+      talentsLabel = pts.join('/');
+      if (!detectedSpec && bestTreeName) {
+        detectedSpec = bestTreeName;
+      }
+    }
+  }
+
+  return {
+    spec: detectedSpec,
+    talents: talentsLabel ?? detectedSpec,
+  };
+}
+
+export function parseForeverEquipment(raw: unknown): {
+  equipped_items: BlizzardEquipmentItem[];
+  computed_ilvl: number | null;
+  weapon: string | null;
+  offhand: string | null;
+  gear_summary: string | null;
+} {
+  const equipRec = asRecord(raw);
+  const rawItems = Array.isArray(equipRec?.equipped_items) ? equipRec.equipped_items : [];
+  const items: BlizzardEquipmentItem[] = [];
+  let sum = 0;
+  let count = 0;
+  let weapon: string | null = null;
+  let offhand: string | null = null;
+
+  for (const item of rawItems) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const itemName = pickString(rec.name) ?? pickString(rec.item);
+    if (!itemName) continue;
+    const slotRec = asRecord(rec.slot);
+    const slotType = typeof slotRec?.type === 'string' ? slotRec.type.trim().toUpperCase() : 'UNKNOWN';
+    const slotName = pickString(rec.slot);
+    const qualityRec = asRecord(rec.quality);
+    const quality =
+      typeof qualityRec?.type === 'string' ? qualityRec.type.trim().toUpperCase() : pickString(rec.quality);
+    const lvl = pickNumber(rec.item_level) ?? pickNumber(rec.level);
+    if (lvl !== null && lvl > 0) {
+      sum += lvl;
+      count += 1;
+    }
+    items.push({
+      slot: slotType,
+      slot_name: slotName,
+      name: itemName,
+      quality,
+      item_level: lvl,
+    });
+    if (slotType === 'MAIN_HAND' && !weapon) {
+      weapon = itemName;
+    } else if ((slotType === 'OFF_HAND' || slotType === 'RANGED') && !offhand) {
+      offhand = itemName;
+    }
+  }
+
+  const computedIlvl = count > 0 ? Math.round(sum / count) : null;
+  const summaryParts: string[] = [];
+  if (items.length > 0) summaryParts.push(`${items.length} Slots`);
+  if (weapon) summaryParts.push(weapon);
+  else if (computedIlvl !== null) summaryParts.push(`Ø iLvl ${computedIlvl}`);
+
+  return {
+    equipped_items: items,
+    computed_ilvl: computedIlvl,
+    weapon,
+    offhand,
+    gear_summary: summaryParts.length > 0 ? summaryParts.join(' · ') : null,
+  };
+}
+
 export function parseForeverCharacterPayload(params: {
   summary: unknown;
   statistics?: unknown;
   media?: unknown;
   equipment?: unknown;
+  professions?: unknown;
+  specializations?: unknown;
   fallbackName?: string;
   fallbackSurname?: string;
 }): BlizzardCharacterData {
@@ -195,23 +414,18 @@ export function parseForeverCharacterPayload(params: {
   const className = pickString(s.character_class);
   const classId = typeof classRec?.id === 'number' && Number.isFinite(classRec.id) ? classRec.id : null;
 
-  const equipRec = asRecord(params.equipment);
-  const equipItems = Array.isArray(equipRec?.equipped_items) ? equipRec.equipped_items : [];
-  let computedIlvl: number | null = null;
-  if (equipItems.length > 0) {
-    let sum = 0;
-    let count = 0;
-    for (const item of equipItems) {
-      const rec = asRecord(item);
-      const lvl = pickNumber(rec?.level);
-      if (lvl !== null && lvl > 0) {
-        sum += lvl;
-        count += 1;
-      }
-    }
-    if (count > 0) computedIlvl = Math.round(sum / count);
-  }
+  const titleRec = asRecord(s.active_title);
+  const titleName = pickString(s.active_title);
+  const titleDisplay =
+    typeof titleRec?.display_string === 'string' && titleRec.display_string.trim()
+      ? titleRec.display_string.trim()
+      : titleName
+        ? `${fullName}, ${titleName}`
+        : null;
 
+  const equip = parseForeverEquipment(params.equipment);
+  const prof = parseForeverProfessions(params.professions);
+  const specs = parseForeverSpecializations(params.specializations);
   const media = parseForeverMedia(params.media);
 
   return {
@@ -222,13 +436,23 @@ export function parseForeverCharacterPayload(params: {
     race: pickString(s.race),
     class_name: className,
     class_id: classId,
-    spec: pickString(s.active_spec),
+    spec: pickString(s.active_spec) ?? specs.spec,
+    talents: specs.talents,
     guild: pickString(s.guild),
     faction: pickString(s.faction),
-    equipped_ilvl: pickNumber(s.equipped_item_level) ?? computedIlvl,
+    ruleset: pickString(s.ruleset),
+    title: titleName,
+    title_display: titleDisplay,
+    equipped_ilvl: pickNumber(s.equipped_item_level) ?? equip.computed_ilvl,
     average_ilvl: pickNumber(s.average_item_level),
     achievement_points: pickNumber(s.achievement_points),
     honorable_kills: pickNumber(s.honorable_kills),
+    professions: prof.professions,
+    professions_summary: prof.summary,
+    weapon: equip.weapon,
+    offhand: equip.offhand,
+    gear_summary: equip.gear_summary,
+    equipped_items: equip.equipped_items,
     avatar_url: media.avatar_url,
     bust_url: media.bust_url,
     render_url: media.render_url,
@@ -486,10 +710,12 @@ export class BlizzardService {
       }
 
       const summaryJson = (await summaryRes.json()) as unknown;
-      const [statsRes, mediaRes, equipRes] = await Promise.allSettled([
+      const [statsRes, mediaRes, equipRes, profRes, specRes] = await Promise.allSettled([
         this.fetchOptionalJson(`${base}/statistics?${qs}`, token),
         this.fetchOptionalJson(`${base}/character-media?${qs}`, token),
         this.fetchOptionalJson(`${base}/equipment?${qs}`, token),
+        this.fetchOptionalJson(`${base}/professions?${qs}`, token),
+        this.fetchOptionalJson(`${base}/specializations?${qs}`, token),
       ]);
 
       const character = parseForeverCharacterPayload({
@@ -497,6 +723,8 @@ export class BlizzardService {
         statistics: statsRes.status === 'fulfilled' ? statsRes.value : null,
         media: mediaRes.status === 'fulfilled' ? mediaRes.value : null,
         equipment: equipRes.status === 'fulfilled' ? equipRes.value : null,
+        professions: profRes.status === 'fulfilled' ? profRes.value : null,
+        specializations: specRes.status === 'fulfilled' ? specRes.value : null,
         fallbackName: cfg.character_name,
         fallbackSurname: cfg.character_surname,
       });

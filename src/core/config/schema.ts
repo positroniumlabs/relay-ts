@@ -326,6 +326,7 @@ export const OverlayLayerSchema = z.object({
   wow_media_variant: OverlayLayerWowMediaVariantSchema.default('render'),
   wow_flip_x: z.boolean().default(false),
   wow_show_portrait: z.boolean().default(true),
+  wow_show_extra: z.boolean().default(true),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });

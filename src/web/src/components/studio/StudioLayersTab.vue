@@ -655,6 +655,13 @@ function onPackFile(event: Event): void {
               @update:model-value="selectedLayer.wow_show_portrait = $event"
             />
           </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="selectedLayer.wow_show_extra !== false"
+              label="Titel, Waffe &amp; Berufe im WoW-HUD anzeigen"
+              @update:model-value="selectedLayer.wow_show_extra = $event"
+            />
+          </div>
         </div>
 
         <div v-else-if="selectedLayer.kind === 'wow_model'" class="studio-grid">

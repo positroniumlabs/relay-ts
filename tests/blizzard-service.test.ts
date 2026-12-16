@@ -109,6 +109,8 @@ describe('BlizzardService', () => {
           race: { name: 'Mensch' },
           character_class: { id: 2, name: 'Paladin' },
           active_spec: { name: 'Vergeltung' },
+          ruleset: { name: 'Forever PvP' },
+          active_title: { name: 'Oberster Kriegsfürst', display_string: 'Theron Sturmsang, Oberster Kriegsfürst' },
           guild: { name: 'Silberhand' },
           faction: { name: 'Allianz' },
           equipped_item_level: 64,
@@ -142,7 +144,40 @@ describe('BlizzardService', () => {
         });
       }
       if (url.includes('/equipment?')) {
-        return jsonResponse({ message: 'Not found' }, 404);
+        return jsonResponse({
+          equipped_items: [
+            { slot: { type: 'MAIN_HAND', name: 'Waffenhand' }, quality: { type: 'EPIC' }, name: 'Aschenbringer', item_level: 71 },
+            { slot: { type: 'HEAD', name: 'Kopf' }, quality: { type: 'RARE' }, name: 'Helm der Ehre', item_level: 61 },
+          ],
+        });
+      }
+      if (url.includes('/professions?')) {
+        return jsonResponse({
+          primaries: [
+            {
+              profession: { name: 'Schmiedekunst' },
+              tiers: [{ skill_points: 295, max_skill_points: 300 }],
+            },
+            {
+              profession: { name: 'Bergbau' },
+              tiers: [{ skill_points: 300, max_skill_points: 300 }],
+            },
+          ],
+        });
+      }
+      if (url.includes('/specializations?')) {
+        return jsonResponse({
+          specialization_groups: [
+            {
+              is_active: true,
+              specializations: [
+                { specialization_name: 'Heilig', spent_points: 11 },
+                { specialization_name: 'Schutz', spent_points: 7 },
+                { specialization_name: 'Vergeltung', spent_points: 33 },
+              ],
+            },
+          ],
+        });
       }
       return jsonResponse({}, 404);
     });
@@ -173,7 +208,14 @@ describe('BlizzardService', () => {
       class_name: 'Paladin',
       class_id: 2,
       spec: 'Vergeltung',
+      talents: '11/7/33',
       guild: 'Silberhand',
+      ruleset: 'Forever PvP',
+      title: 'Oberster Kriegsfürst',
+      title_display: 'Theron Sturmsang, Oberster Kriegsfürst',
+      professions_summary: 'Schmiedekunst 295/300 · Bergbau 300/300',
+      weapon: 'Aschenbringer',
+      gear_summary: '2 Slots · Aschenbringer',
       equipped_ilvl: 64,
       avatar_url: 'https://render.example/avatar.jpg',
       render_url: 'https://render.example/main.png',
@@ -322,12 +364,27 @@ describe('WoW Forever overlay templates & wow_hud rendering', () => {
           class_name: 'Paladin',
           class_id: 2,
           spec: 'Vergeltung',
+          talents: '11/7/33',
           guild: 'Silberhand',
           faction: 'Allianz',
+          ruleset: 'Forever PvP',
+          title: 'Oberster Kriegsfürst',
+          title_display: 'Theron Sturmsang, Oberster Kriegsfürst',
           equipped_ilvl: 64,
           average_ilvl: 64,
           achievement_points: 1420,
           honorable_kills: 318,
+          professions: [
+            { name: 'Schmiedekunst', skill_points: 295, max_skill_points: 300, primary: true },
+            { name: 'Bergbau', skill_points: 300, max_skill_points: 300, primary: true },
+          ],
+          professions_summary: 'Schmiedekunst 295/300 · Bergbau 300/300',
+          weapon: 'Aschenbringer',
+          offhand: null,
+          gear_summary: '2 Slots · Aschenbringer',
+          equipped_items: [
+            { slot: 'MAIN_HAND', slot_name: 'Waffenhand', name: 'Aschenbringer', quality: 'EPIC', item_level: 71 },
+          ],
           avatar_url: 'https://render.example/avatar.jpg',
           bust_url: 'https://render.example/inset.jpg',
           render_url: 'https://render.example/main-raw.png',
@@ -356,6 +413,15 @@ describe('WoW Forever overlay templates & wow_hud rendering', () => {
     const rendered = resolveLayerTemplates(layer.text, layer, liveCtx);
     expect(rendered).toBe('Theron Sturmsang Lv.60 Paladin · iLvl 64 · HP 4.280');
 
+    const extraRendered = resolveLayerTemplates(
+      '{{wow_title}} · {{wow_ruleset}} · {{wow_talents}} · {{wow_weapon}} · {{wow_professions}}',
+      layer,
+      liveCtx,
+    );
+    expect(extraRendered).toBe(
+      'Oberster Kriegsfürst · Forever PvP · 11/7/33 · Aschenbringer · Schmiedekunst 295/300 · Bergbau 300/300',
+    );
+
     const hudLayer = OverlayLayerSchema.parse({
       id: 'wow-hud',
       name: 'WoW HUD',
@@ -363,8 +429,8 @@ describe('WoW Forever overlay templates & wow_hud rendering', () => {
       visible_when: 'wow_available',
       x: 5,
       y: 5,
-      width: 28,
-      height: 12,
+      width: 30,
+      height: 15,
     });
     const modelLayer = OverlayLayerSchema.parse({
       id: 'wow-model',

@@ -3781,6 +3781,7 @@
                             "wow_media_variant": "render",
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
+                            "wow_show_extra": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -4194,6 +4195,10 @@
                               "type": "boolean"
                             },
                             "wow_show_portrait": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
                             },
@@ -6351,6 +6356,7 @@
                             "wow_media_variant": "render",
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
+                            "wow_show_extra": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -6764,6 +6770,10 @@
                               "type": "boolean"
                             },
                             "wow_show_portrait": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
                             },
@@ -7439,6 +7449,7 @@
                             "wow_media_variant": "render",
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
+                            "wow_show_extra": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -7852,6 +7863,10 @@
                               "type": "boolean"
                             },
                             "wow_show_portrait": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
                             },
@@ -16144,6 +16159,7 @@
                     "wow_media_variant": "render",
                     "wow_flip_x": false,
                     "wow_show_portrait": true,
+                    "wow_show_extra": true,
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -16557,6 +16573,10 @@
                       "type": "boolean"
                     },
                     "wow_show_portrait": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "wow_show_extra": {
                       "default": true,
                       "type": "boolean"
                     },
@@ -19000,6 +19020,7 @@
                     "wow_media_variant": "render",
                     "wow_flip_x": false,
                     "wow_show_portrait": true,
+                    "wow_show_extra": true,
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -19413,6 +19434,10 @@
                       "type": "boolean"
                     },
                     "wow_show_portrait": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "wow_show_extra": {
                       "default": true,
                       "type": "boolean"
                     },

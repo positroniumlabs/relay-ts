@@ -286,6 +286,7 @@ export interface OverlayLayer {
   wow_media_variant?: OverlayLayerWowMediaVariant;
   wow_flip_x?: boolean;
   wow_show_portrait?: boolean;
+  wow_show_extra?: boolean;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }
@@ -1099,6 +1100,21 @@ export interface BlizzardCharacterStats {
   spell_power: number | null;
 }
 
+export interface BlizzardProfessionEntry {
+  name: string;
+  skill_points: number | null;
+  max_skill_points: number | null;
+  primary: boolean;
+}
+
+export interface BlizzardEquipmentItem {
+  slot: string;
+  slot_name: string | null;
+  name: string;
+  quality: string | null;
+  item_level: number | null;
+}
+
 export interface BlizzardCharacterData {
   name: string;
   surname: string;
@@ -1108,12 +1124,22 @@ export interface BlizzardCharacterData {
   class_name: string | null;
   class_id: number | null;
   spec: string | null;
+  talents: string | null;
   guild: string | null;
   faction: string | null;
+  ruleset: string | null;
+  title: string | null;
+  title_display: string | null;
   equipped_ilvl: number | null;
   average_ilvl: number | null;
   achievement_points: number | null;
   honorable_kills: number | null;
+  professions: BlizzardProfessionEntry[];
+  professions_summary: string | null;
+  weapon: string | null;
+  offhand: string | null;
+  gear_summary: string | null;
+  equipped_items: BlizzardEquipmentItem[];
   avatar_url: string | null;
   bust_url: string | null;
   render_url: string | null;

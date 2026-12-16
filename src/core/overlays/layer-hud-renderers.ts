@@ -873,6 +873,7 @@ export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext):
   const s = ch.stats;
   const stale = Boolean(ctx.blizzard?.stale);
   const showPortrait = layer.wow_show_portrait !== false;
+  const showExtra = layer.wow_show_extra !== false;
   const portraitUrl = showPortrait ? (ch.avatar_url ?? ch.bust_url ?? ch.render_url) : null;
   const portraitImage = portraitUrl ? (ctx.resolveRemoteImage?.(portraitUrl) ?? null) : null;
   const key = [
@@ -881,8 +882,14 @@ export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext):
     ch.class_name,
     ch.class_id,
     ch.spec,
+    ch.talents,
     ch.race,
     ch.guild,
+    ch.ruleset,
+    ch.title,
+    ch.professions_summary,
+    ch.weapon,
+    ch.gear_summary,
     ch.equipped_ilvl,
     ch.average_ilvl,
     s.health,
@@ -897,6 +904,7 @@ export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext):
     s.haste_pct,
     stale ? 1 : 0,
     showPortrait ? 1 : 0,
+    showExtra ? 1 : 0,
     portraitUrl ?? '',
     portraitImage ? 1 : 0,
     layer.style.font_size,
@@ -1045,7 +1053,11 @@ export function drawWowHud(
   const headerName = ch.level !== null ? `${ch.full_name} · Lv.${formatNumberDe(ch.level)}` : ch.full_name;
   ctx.fillText(truncateHudText(ctx, headerName, Math.max(30, rightEdge - textLeft)), textLeft, topY);
 
-  const subParts = [ch.race, ch.class_name, ch.spec, ch.guild ? `<${ch.guild}>` : null].filter(
+  const specLabel =
+    ch.spec && ch.talents && ch.talents !== ch.spec
+      ? `${ch.spec} (${ch.talents})`
+      : (ch.spec ?? ch.talents);
+  const subParts = [ch.race, ch.class_name, specLabel, ch.guild ? `<${ch.guild}>` : null, ch.ruleset].filter(
     (part): part is string => Boolean(part),
   );
   const subY = topY + titleFont + 4;
@@ -1056,6 +1068,27 @@ export function drawWowHud(
       truncateHudText(ctx, subParts.join(' · '), Math.max(30, w - textLeft - padX)),
       textLeft,
       subY,
+    );
+  }
+
+  const showExtra = layer.wow_show_extra !== false;
+  const extraParts: string[] = [];
+  if (showExtra) {
+    if (ch.title) extraParts.push(ch.title);
+    if (ch.weapon) extraParts.push(`Waffe: ${ch.weapon}`);
+    if (ch.professions_summary) extraParts.push(ch.professions_summary);
+  }
+  const extraFont = Math.max(9, Math.round(metaFont * 0.92));
+  const extraY = subY + metaFont + 4;
+  const canShowExtra = extraParts.length > 0 && h >= 112 && extraY + extraFont + statFont + 10 < h;
+  if (canShowExtra) {
+    ctx.font = `500 ${extraFont}px ${font}`;
+    ctx.fillStyle = 'rgba(203,213,225,0.78)';
+    const extraLeft = extraY < portraitBottomY + 2 ? textLeft : padX;
+    ctx.fillText(
+      truncateHudText(ctx, extraParts.join(' · '), Math.max(30, w - extraLeft - padX)),
+      extraLeft,
+      extraY,
     );
   }
 
@@ -1098,7 +1131,8 @@ export function drawWowHud(
     });
   }
 
-  const statY = Math.max(subY + metaFont + 8, h - statFont - Math.max(10, Math.round(h * 0.14)));
+  const statAnchorY = canShowExtra ? extraY + extraFont + 6 : subY + metaFont + 8;
+  const statY = Math.max(statAnchorY, h - statFont - Math.max(10, Math.round(h * 0.14)));
   if (statItems.length > 0 && statY + statFont <= h - 4) {
     let sx = statY < portraitBottomY + 4 ? textLeft : padX;
     const maxStatX = w - padX;

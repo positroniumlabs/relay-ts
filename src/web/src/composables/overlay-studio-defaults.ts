@@ -151,7 +151,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       : kind === 'earnings_hud'
                         ? 6
                         : kind === 'wow_hud'
-                          ? 11
+                          ? 13
                           : kind === 'wow_model'
                             ? 48
                             : kind === 'queue_hud'
@@ -210,6 +210,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     wow_media_variant: 'render',
     wow_flip_x: false,
     wow_show_portrait: true,
+    wow_show_extra: true,
     style: {
       bg_color:
         isVideo || isVideoFrame || isMedia || isWowModel

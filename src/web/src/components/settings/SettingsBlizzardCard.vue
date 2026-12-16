@@ -157,12 +157,16 @@ onMounted(() => {
             class="blizzard-avatar"
           />
           <span class="badge tone-ok">{{ snapshot.stale ? 'Cache (veraltet)' : 'Verbunden' }}</span>
-          <strong>{{ snapshot.character.full_name }}</strong>
+          <strong>{{ snapshot.character.title_display || snapshot.character.full_name }}</strong>
           <span class="muted small">
             Lv. {{ snapshot.character.level ?? '–' }}
             <template v-if="snapshot.character.class_name"> · {{ snapshot.character.class_name }}</template>
+            <template v-if="snapshot.character.talents"> ({{ snapshot.character.talents }})</template>
+            <template v-if="snapshot.character.ruleset"> · {{ snapshot.character.ruleset }}</template>
             <template v-if="snapshot.character.equipped_ilvl"> · iLvl {{ snapshot.character.equipped_ilvl }}</template>
             <template v-if="snapshot.character.stats.health"> · HP {{ snapshot.character.stats.health }}</template>
+            <template v-if="snapshot.character.weapon"> · {{ snapshot.character.weapon }}</template>
+            <template v-if="snapshot.character.professions_summary"> · {{ snapshot.character.professions_summary }}</template>
           </span>
         </template>
         <template v-else-if="snapshot?.status === 'disabled'">
@@ -193,9 +197,10 @@ onMounted(() => {
 
     <p class="muted small" style="margin-top: 8px">
       Hinweis: Im Overlay-Studio stehen die Variablen <code v-pre>{{wow_full_name}}</code>,
-      <code v-pre>{{wow_level}}</code>, <code v-pre>{{wow_class}}</code>, <code v-pre>{{wow_ilvl}}</code>,
-      <code v-pre>{{wow_hp}}</code>, <code v-pre>{{wow_crit}}</code> sowie die eigene Ebene
-      <strong>WoW Forever-HUD</strong> zur Verfügung. Charaktere erscheinen laut Blizzard ab Level 10 nach einem Logout.
+      <code v-pre>{{wow_level}}</code>, <code v-pre>{{wow_class}}</code>, <code v-pre>{{wow_talents}}</code>,
+      <code v-pre>{{wow_ruleset}}</code>, <code v-pre>{{wow_title}}</code>, <code v-pre>{{wow_weapon}}</code>,
+      <code v-pre>{{wow_professions}}</code>, <code v-pre>{{wow_ilvl}}</code>, <code v-pre>{{wow_hp}}</code> sowie
+      <strong>WoW Forever-HUD</strong> und <strong>WoW Charakter-Modell</strong> zur Verfügung. Charaktere erscheinen laut Blizzard ab Level 10 nach einem Logout.
     </p>
   </section>
 </template>
