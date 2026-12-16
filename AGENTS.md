@@ -62,7 +62,9 @@ Wichtige Pfade:
   (`data/queue.json`), synthetische Playlist `__regie__`
 - `src/core/supervisor/reconnect-policy.ts` – Backoff-Berechnung
 - `src/core/supervisor/pause-limit.ts` – Begrenzung automatischer Offline-Pausen
-- `src/core/source/` – TikTok-Auflösung und Quell-ffmpeg
+- `src/core/source/` – TikTok-Auflösung (`resolver.ts`), Webcast-Clients
+  (`webcast/live-room-client.ts`, Direkt-Fallback `webcast/direct-client.ts`),
+  Discovery & Quell-ffmpeg
 - `src/core/sink/` – YouTube-Sink
 - `src/core/relay/` – OBS-Compositor (`compositor.ts`), MPEG-TS-Relay und DelayBuffer
 - `src/core/media/` – lokale Playlist-Videos (`data/media/`) und ffprobe-Metadaten
@@ -226,14 +228,29 @@ Wichtige Pfade:
   Sink unverändert ohne zusätzliche Pipe; laufende Wiedergaben, Stopp und
   Lautstärkeänderungen lösen keinen Sink-Neustart aus. Assets und Cache liegen
   unter `data/sounds/` (`index.json` mit Modus `0600`).
-- Zuschauerzahl: Das Chat-Overlay startet den `WebcastLiveRoomClient`.
+- TikTok-Raumauflösung (`fetchTikTokRoomPayload` in `src/core/source/resolver.ts`):
+  Fällt bei leerem/abgelehntem `/api-live/user/room` zuerst auf das Profil-SSR
+  (`https://www.tiktok.com/@<handle>`, `webapp.user-detail`) und erst bei
+  `state === 'unknown'` auf `/@<handle>/live` zurück (`hasSsrRoomState` prüft auf
+  reale Nutzer-/Raumdaten, nicht bloß leere `CurrentRoom`/`SIGI_STATE`-Tags),
+  anschließend `webcast.tiktok.com/webcast/room/info`.
+- Zuschauerzahl & Live-Chat (`WebcastLiveRoomClient`, `src/core/source/webcast/`):
   `roomUser.total` ist der aktuelle Stand (`totalUser` ist kumuliert, `viewerCount`
   fehlt in tiktok-live-connector 2.5). Der Wert liegt als `status.chat.viewers`
   (Zahl oder `null`) im Status-Snapshot und speist die Cockpit-Kennzahl.
-  Der 15-s-Poll von
-  `api-live/user/room` muss die Cookies aus `data/cookies.txt` mitsenden, sonst
-  antwortet TikTok mit einem Stub (`userCount: 0`, leerer Titel) und überschreibt
-  die echten Werte; bei frischen WebSocket-Events hat der Socket Vorrang.
+  Der 15-s-Poll von `fetchTikTokRoomPayload` sendet die Cookies der Streamer-Session
+  mit; bei frischen WebSocket-Events hat der Socket Vorrang.
+  - **Primär (`tiktok-live-connector`):** Nutzt EulerStream (optional über
+    `SIGN_API_URL` / `SIGN_API_KEY` auf einen eigenen Sign-Server umleitbar) mit
+    exponentiellem Backoff (`30 s` → `5 Min.`), Anonym-Fallback bei Auth-Fehlern
+    (inkl. `illegal secret key`) und klassenweitem 30-Min.-Cooldown über
+    Streamer-Wechsel bei `rate_limit_daily_rooms_day`.
+  - **Direkt-WebSocket-Fallback (`DirectWebcastClient`, `tiklive/core`):** Greift
+    automatisch, sobald EulerStream im Cooldown ist oder fehlschlägt – verbindet
+    ohne Sign-Server/API-Key direkt über die aufgelöste `roomId` (`chat`,
+    `viewers`, `gift`, `streamEnd`) mit eigenem Fehler-Backoff (`30 s` → `5 Min.`).
+  - **Externe Chat-API (`ChatService.poll`):** Schützt mit `pollInFlight`-Flag
+    gegen überlappende 8-s-Timeouts und nutzt Backoff bis `60 s`.
 - Das globale Video-Layout (`video.layout`) skaliert und positioniert das
   Relay-Bild im Sink per `scale`/`crop`/`pad`. 100 % ist das eingepasste Bild,
   über 100 % wird gezoomt und beschnitten. Es gilt global für Live-Quelle,

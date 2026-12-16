@@ -261,6 +261,7 @@ startup.
 | Variable                                       | Description                                  |
 | ---------------------------------------------- | -------------------------------------------- |
 | `TIKTOK_SESSION_ID`                            | TikTok `sessionid` cookie                    |
+| `SIGN_API_URL` / `SIGN_API_KEY`                | Optional custom/EulerStream sign server for `tiktok-live-connector` |
 | `TELEGRAM_BOT_TOKEN`                           | Bot token for login approvals & control      |
 | `TELEGRAM_ALLOWED_USER_IDS`                    | Allowed numeric Telegram user IDs            |
 | `DASHBOARD_URL`                                | Public URL for Telegram links                |
@@ -491,6 +492,11 @@ scaling/cropping (9:16 / 16:9 / 1:1).
 
 **Queue in Chat Overlay:** Displays `Streamer 1 → Streamer 2 → active → Streamer 3 …`
 in the panel or status bar and updates live without restarting the sink.
+
+**Live Chat & Webcast Fallback Chain:**
+- **Primary (`tiktok-live-connector`):** Connects via EulerStream (or a self-hosted sign server configured through `SIGN_API_URL` / `SIGN_API_KEY`), with automatic anonymous handshake fallback and exponential retry backoff.
+- **Direct WebSocket Fallback (`tiklive/core`):** Whenever EulerStream hits rate limits (such as `rate_limit_daily_rooms_day`) or fails WebSocket handshakes, `WebcastLiveRoomClient` automatically falls back to `DirectWebcastClient` using the `roomId` resolved from TikTok SSR profile HTML (`/@handle` → `/@handle/live`) + `webcast/room/info`—requiring no signing server or API key.
+- **External Chat API (`CHAT_API_URL`):** Polls optional REST chat endpoints alongside WebSocket events with deduplication, in-flight guards, and failure backoff.
 
 ---
 
@@ -749,7 +755,8 @@ Accessibility checklist: [`docs/ACCESSIBILITY.md`](./docs/ACCESSIBILITY.md).
 ## Troubleshooting
 
 - **EADDRINUSE:** Another process is using `RELAY_PORT`/`RELAY_PORT+1` or `SERVER_PORT`.
-- **yt-dlp 403 / "not live":** Refresh the TikTok session cookie, verify the handle, and keep `yt-dlp` updated.
+- **yt-dlp 403 / "not live":** Refresh the TikTok session cookie, verify the handle, and keep `yt-dlp` updated. RELAY automatically falls back to TikTok profile SSR (`/@handle` → `/@handle/live`) and `webcast/room/info` when `api-live/user/room` returns an empty response.
+- **Chat stops on EulerStream `rate_limit_daily_rooms_day` or `illegal secret key`:** `WebcastLiveRoomClient` backs off failed handshakes, shares the daily quota cooldown across streamer switches, and automatically fails over to the sign-server-free direct `tiklive/core` WebSocket client (`DirectWebcastClient`). To avoid shared EulerStream limits altogether, configure a dedicated `SIGN_API_KEY` or point `SIGN_API_URL` to a self-hosted sign server.
 - **Multiple TikTok Accounts:** Add sessions under **Settings → TikTok Accounts** and optionally assign a dedicated account per streamer in the **Streamer Editor**.
 - **Missing Dashboard:** Run `npm run build:web` (handled automatically in Docker builds).
 - **High CPU:** Use `video_mode: copy`, lower resolution/FPS, or use hardware encoding (`VIDEO_ENCODER=auto`).
