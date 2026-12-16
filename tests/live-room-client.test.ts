@@ -2,9 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
 import { describe, expect, it, vi } from 'vitest';
 
 const listeners = new Map<string, (...args: unknown[]) => void>();
+const directConnectMock = vi.fn((..._args: unknown[]) => Stream.empty as Stream.Stream<unknown, unknown>);
 // The suite runs with isolate:false, so another test file in the same fork
 // (chat-service, overlays) may already have loaded the real
 // tiktok-live-connector into the shared module cache. A hoisted vi.mock
@@ -20,6 +23,12 @@ vi.doMock('tiktok-live-connector', () => ({
     removeAllListeners() {}
     connect = vi.fn().mockResolvedValue({ roomId: '123' });
     disconnect = vi.fn().mockResolvedValue(undefined);
+  },
+}));
+vi.doMock('tiklive/core', () => ({
+  LiveConnection: {
+    layer: () => Layer.empty,
+    connect: (...args: unknown[]) => directConnectMock(...args),
   },
 }));
 
@@ -230,6 +239,12 @@ describe('WebcastLiveRoomClient', () => {
         disconnect = vi.fn().mockResolvedValue(undefined);
       },
     }));
+    vi.doMock('tiklive/core', () => ({
+      LiveConnection: {
+        layer: () => Layer.empty,
+        connect: () => Stream.fail(new Error('direct disabled in rate limit test')),
+      },
+    }));
 
     const { WebcastLiveRoomClient: FreshClient } = await import(
       '../src/core/source/webcast/live-room-client.js'
@@ -280,6 +295,12 @@ describe('WebcastLiveRoomClient', () => {
         disconnect = vi.fn().mockResolvedValue(undefined);
       },
     }));
+    vi.doMock('tiklive/core', () => ({
+      LiveConnection: {
+        layer: () => Layer.empty,
+        connect: () => Stream.fail(new Error('direct disabled in cooldown test')),
+      },
+    }));
 
     const { WebcastLiveRoomClient: FreshClient } = await import(
       '../src/core/source/webcast/live-room-client.js'
@@ -316,6 +337,134 @@ describe('WebcastLiveRoomClient', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(2);
     third.stop();
+    FreshClient.resetRateLimitCooldown();
+  });
+
+  it('falls back to signless tiklive direct WebSocket when EulerStream hits daily limit', async () => {
+    listeners.clear();
+    let eulerCalls = 0;
+    const directCalls: Array<{ handle: string; roomId?: string }> = [];
+    vi.resetModules();
+    vi.doMock('tiktok-live-connector', () => ({
+      TikTokLiveConnection: class {
+        on(event: string, cb: (...args: unknown[]) => void) {
+          listeners.set(event, cb);
+        }
+        removeAllListeners() {}
+        connect = vi.fn().mockImplementation(() => {
+          eulerCalls += 1;
+          return Promise.reject(
+            new Error('[Rate Limited] (rate_limit_daily_rooms_day) Daily limit of 100 LIVE rooms reached'),
+          );
+        });
+        disconnect = vi.fn().mockResolvedValue(undefined);
+      },
+    }));
+    vi.doMock('tiklive/core', () => ({
+      LiveConnection: {
+        layer: () => Layer.empty,
+        connect: (handle: string, opts?: { roomId?: string }) => {
+          directCalls.push({ handle, roomId: opts?.roomId });
+          return Stream.fromIterable([
+            { _tag: 'Connected', roomId: opts?.roomId ?? '777', room: undefined, wsHost: 'webcast-ws.tiktok.com' },
+            {
+              _tag: 'Event',
+              event: {
+                type: 'chat',
+                msgId: 'direct-1',
+                timestamp: 1797445000000,
+                user: { userId: '1', uniqueId: 'gast_eins', nickname: 'Gast Eins', profilePictureUrl: '' },
+                comment: 'Hallo über Direct Fallback!',
+                emotes: [],
+              },
+            },
+            {
+              _tag: 'Event',
+              event: {
+                type: 'viewers',
+                timestamp: 1797445001000,
+                viewerCount: 312,
+                topViewers: [],
+              },
+            },
+            {
+              _tag: 'Event',
+              event: {
+                type: 'gift',
+                timestamp: 1797445002000,
+                user: { userId: '2', uniqueId: 'gast_zwei', nickname: 'Gast Zwei', profilePictureUrl: '' },
+                giftId: 5655,
+                giftName: 'Rose',
+                giftImageUrl: '',
+                diamondCount: 5,
+                repeatCount: 2,
+                streaking: false,
+                totalDiamonds: 10,
+                groupId: 'g1',
+              },
+            },
+            { _tag: 'Disconnected', reason: 'streamEnd', willReconnect: false },
+          ]);
+        },
+      },
+    }));
+
+    const { WebcastLiveRoomClient: FreshClient } = await import(
+      '../src/core/source/webcast/live-room-client.js'
+    );
+    FreshClient.resetRateLimitCooldown();
+
+    const chats: unknown[] = [];
+    const gifts: unknown[] = [];
+    const viewers: number[] = [];
+    const stats: unknown[] = [];
+
+    const client = new FreshClient({
+      handle: 'dkm_real_moflix',
+      logger,
+      onChatMessage: (msg) => chats.push(msg),
+      onGift: (gift) => gifts.push(gift),
+      onViewerUpdate: (count) => viewers.push(count),
+      onRoomStats: (s) => stats.push(s),
+    });
+    (client as unknown as { running: boolean }).running = true;
+    (client as unknown as { isLive: boolean }).isLive = true;
+    (client as unknown as { roomId: string | null }).roomId = '7719964103057443623';
+    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket(
+      '7719964103057443623',
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(eulerCalls).toBe(1);
+    expect(directCalls).toEqual([{ handle: 'dkm_real_moflix', roomId: '7719964103057443623' }]);
+    expect(chats).toHaveLength(1);
+    expect(chats[0]).toMatchObject({
+      id: 'direct-1',
+      username: 'gast_eins',
+      displayName: 'Gast Eins',
+      text: 'Hallo über Direct Fallback!',
+    });
+    expect(viewers).toEqual([312]);
+    expect(gifts).toEqual([{ username: 'Gast Zwei', giftName: 'Rose', coins: 5, count: 2 }]);
+    expect(stats).toContainEqual(expect.objectContaining({ isLive: false, viewers: 0 }));
+
+    // Next streamer during shared daily cooldown skips EulerStream and goes straight to Option C
+    const nextClient = new FreshClient({ handle: 'anderer_streamer', logger });
+    (nextClient as unknown as { running: boolean }).running = true;
+    (nextClient as unknown as { isLive: boolean }).isLive = true;
+    (nextClient as unknown as { roomId: string | null }).roomId = '8889990001';
+    (nextClient as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('8889990001');
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(eulerCalls).toBe(1);
+    expect(directCalls).toEqual([
+      { handle: 'dkm_real_moflix', roomId: '7719964103057443623' },
+      { handle: 'anderer_streamer', roomId: '8889990001' },
+    ]);
+
+    client.stop();
+    nextClient.stop();
     FreshClient.resetRateLimitCooldown();
   });
 });

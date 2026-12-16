@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import { TikTokLiveConnection } from 'tiktok-live-connector';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 import { fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
+import { DirectWebcastClient } from './direct-client.js';
 
 export interface WebcastLiveRoomStats {
   roomId: string | null;
@@ -51,6 +52,7 @@ export class WebcastLiveRoomClient {
   private reconnectTimer?: NodeJS.Timeout;
   private roomId: string | null = null;
   private liveConnection?: LiveConnectionInstance;
+  private directConnection?: DirectWebcastClient;
   private isLive = false;
   private currentViewers: number | null = null;
   private currentTitle: string | null = null;
@@ -58,10 +60,13 @@ export class WebcastLiveRoomClient {
   private lastWebcastEventAt: number | null = null;
   private authWsDisabled = false;
   private lastWsErrorLogAt = 0;
+  private lastDirectErrorLogAt = 0;
   private ageWarningLogged = false;
   private sharedCooldownLogged = false;
   private wsCooldownUntil = 0;
   private consecutiveWsFailures = 0;
+  private directCooldownUntil = 0;
+  private consecutiveDirectFailures = 0;
 
   private onChatMessage?: (msg: ChatMessage) => void;
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -88,6 +93,8 @@ export class WebcastLiveRoomClient {
     this.sharedCooldownLogged = false;
     this.wsCooldownUntil = 0;
     this.consecutiveWsFailures = 0;
+    this.directCooldownUntil = 0;
+    this.consecutiveDirectFailures = 0;
     void this.pollRoomInfo();
     // Poll room info every 15 seconds to update viewer counts / title / live status reliably
     this.pollTimer = setInterval(() => void this.pollRoomInfo(), 15_000);
@@ -99,7 +106,11 @@ export class WebcastLiveRoomClient {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.pollTimer = undefined;
     this.reconnectTimer = undefined;
-    this.disconnectLiveConnection();
+    this.disconnectAllConnections();
+  }
+
+  private hasActiveSocket(): boolean {
+    return Boolean(this.liveConnection || this.directConnection);
   }
 
   private disconnectLiveConnection(): void {
@@ -112,6 +123,22 @@ export class WebcastLiveRoomClient {
       }
       this.liveConnection = undefined;
     }
+  }
+
+  private disconnectDirectConnection(): void {
+    if (this.directConnection) {
+      try {
+        this.directConnection.stop();
+      } catch {
+        // Best-effort cleanup
+      }
+      this.directConnection = undefined;
+    }
+  }
+
+  private disconnectAllConnections(): void {
+    this.disconnectLiveConnection();
+    this.disconnectDirectConnection();
   }
 
   /**
@@ -171,7 +198,7 @@ export class WebcastLiveRoomClient {
       // The unauthenticated poll may return 0 while the webcast socket is
       // already delivering accurate counts; keep the socket authoritative.
       const socketFresh =
-        this.liveConnection !== undefined &&
+        this.hasActiveSocket() &&
         this.lastWebcastEventAt !== null &&
         Date.now() - this.lastWebcastEventAt < WebcastLiveRoomClient.WEBCAST_EVENT_GRACE_MS;
       if (!socketFresh && viewers !== null && viewers >= 0) {
@@ -208,10 +235,10 @@ export class WebcastLiveRoomClient {
       });
 
       // If live and WebSocket not yet connected, initiate connection
-      if (roomIsLive && !this.liveConnection && this.running) {
+      if (roomIsLive && !this.hasActiveSocket() && this.running) {
         this.connectWebSocket(this.roomId);
-      } else if (!roomIsLive && this.liveConnection) {
-        this.disconnectLiveConnection();
+      } else if (!roomIsLive && this.hasActiveSocket()) {
+        this.disconnectAllConnections();
       }
     } catch (err) {
       this.logger.debug({ handle: this.handle, err }, 'Live-Room Info Poll fehlgeschlagen');
@@ -225,7 +252,7 @@ export class WebcastLiveRoomClient {
    */
   private confirmOfflinePoll(): boolean {
     if (
-      this.liveConnection &&
+      this.hasActiveSocket() &&
       this.lastWebcastEventAt !== null &&
       Date.now() - this.lastWebcastEventAt < WebcastLiveRoomClient.WEBCAST_EVENT_GRACE_MS
     ) {
@@ -242,8 +269,120 @@ export class WebcastLiveRoomClient {
     return Math.max(this.wsCooldownUntil, WebcastLiveRoomClient.sharedDailyRateLimitUntil);
   }
 
+  private emitViewerUpdate(viewerCount: number): void {
+    this.lastWebcastEventAt = Date.now();
+    this.currentViewers = viewerCount;
+    this.onViewerUpdate?.(viewerCount);
+    this.onRoomStats?.({
+      roomId: this.roomId,
+      isLive: this.isLive,
+      viewers: viewerCount,
+      title: this.currentTitle,
+    });
+  }
+
+  private handleStreamEnded(): void {
+    this.logger.info({ handle: this.handle }, 'TikTok Live Stream beendet (streamEnd)');
+    this.isLive = false;
+    this.notLivePolls = 0;
+    this.lastWebcastEventAt = null;
+    this.onRoomStats?.({
+      roomId: this.roomId,
+      isLive: false,
+      viewers: 0,
+      title: this.currentTitle,
+    });
+    this.disconnectAllConnections();
+  }
+
+  private scheduleReconnect(delayMs = 5000): void {
+    if (!this.running || !this.isLive || this.reconnectTimer || this.hasActiveSocket()) return;
+    const now = Date.now();
+    const canEuler = now >= this.effectiveCooldownUntil();
+    const canDirect = Boolean(this.roomId) && now >= this.directCooldownUntil;
+    if (!canEuler && !canDirect) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      if (this.running && this.isLive && !this.hasActiveSocket()) {
+        this.connectWebSocket(this.roomId);
+      }
+    }, delayMs);
+  }
+
+  private tryConnectDirect(roomId: string | null): void {
+    if (!this.running || this.hasActiveSocket()) return;
+    const targetRoomId = roomId ?? this.roomId;
+    if (!targetRoomId) return;
+    const now = Date.now();
+    if (now < this.directCooldownUntil) return;
+
+    const client = new DirectWebcastClient({
+      handle: this.handle,
+      roomId: targetRoomId,
+      logger: this.logger,
+      onConnected: (connectedRoomId) => {
+        if (this.directConnection !== client || !this.running) return;
+        this.roomId = connectedRoomId;
+        this.consecutiveDirectFailures = 0;
+        this.directCooldownUntil = 0;
+        this.logger.info(
+          { handle: this.handle, roomId: connectedRoomId },
+          'TikTok Live Room verbunden (Direkt-WebSocket-Fallback)',
+        );
+      },
+      onChatMessage: (msg) => {
+        if (!this.running || this.directConnection !== client) return;
+        this.lastWebcastEventAt = Date.now();
+        this.onChatMessage?.(msg);
+      },
+      onViewerUpdate: (viewerCount) => {
+        if (!this.running || this.directConnection !== client) return;
+        this.emitViewerUpdate(viewerCount);
+      },
+      onGift: (gift) => {
+        if (!this.running || this.directConnection !== client || !this.onGift) return;
+        this.lastWebcastEventAt = Date.now();
+        this.onGift(gift);
+      },
+      onStreamEnd: () => {
+        if (this.directConnection !== client) return;
+        this.handleStreamEnded();
+      },
+      onError: (err) => {
+        if (this.directConnection !== client) return;
+        const errNow = Date.now();
+        this.consecutiveDirectFailures += 1;
+        const backoffMs = Math.min(
+          WebcastLiveRoomClient.MAX_WS_BACKOFF_MS,
+          WebcastLiveRoomClient.BASE_WS_BACKOFF_MS * 2 ** (this.consecutiveDirectFailures - 1),
+        );
+        this.directCooldownUntil = errNow + backoffMs;
+        if (errNow - this.lastDirectErrorLogAt > 120_000) {
+          this.lastDirectErrorLogAt = errNow;
+          this.logger.warn(
+            {
+              handle: this.handle,
+              err: err.message,
+              retryAfterSeconds: Math.round(backoffMs / 1000),
+            },
+            'Direkt-WebSocket-Fallback fehlgeschlagen',
+          );
+        }
+      },
+      onDisconnected: (reason) => {
+        if (this.directConnection !== client) return;
+        this.directConnection = undefined;
+        this.logger.debug({ handle: this.handle, reason }, 'Direkt-WebSocket-Fallback getrennt');
+        this.scheduleReconnect(5000);
+      },
+    });
+
+    this.directConnection = client;
+    client.start();
+  }
+
   private connectWebSocket(roomId: string | null): void {
-    if (!this.running || this.liveConnection) return;
+    if (!this.running || this.hasActiveSocket()) return;
     const now = Date.now();
     const cooldownUntil = this.effectiveCooldownUntil();
     if (now < cooldownUntil) {
@@ -254,9 +393,10 @@ export class WebcastLiveRoomClient {
             handle: this.handle,
             cooldownMinutes: Math.max(1, Math.round((cooldownUntil - now) / 60_000)),
           },
-          'TikTok Live WebSocket pausiert – Eulerstream-Tageslimit noch im Cooldown',
+          'TikTok Live WebSocket pausiert – Eulerstream-Tageslimit im Cooldown, nutze Direkt-Fallback',
         );
       }
+      this.tryConnectDirect(roomId);
       return;
     }
 
@@ -317,7 +457,6 @@ export class WebcastLiveRoomClient {
 
       conn.on('roomUser', (raw: unknown) => {
         if (!this.running) return;
-        this.lastWebcastEventAt = Date.now();
         const data = raw as Record<string, unknown>;
         // `total` is the active viewer count; `totalUser` is cumulative.
         // Newer connector versions expose it as viewerCount (often absent).
@@ -325,14 +464,7 @@ export class WebcastLiveRoomClient {
         if (rawCount === undefined || rawCount === null) return;
         const viewerCount = Number(rawCount);
         if (Number.isFinite(viewerCount) && viewerCount >= 0) {
-          this.currentViewers = viewerCount;
-          this.onViewerUpdate?.(viewerCount);
-          this.onRoomStats?.({
-            roomId: this.roomId,
-            isLive: this.isLive,
-            viewers: viewerCount,
-            title: this.currentTitle,
-          });
+          this.emitViewerUpdate(viewerCount);
         }
       });
 
@@ -349,31 +481,13 @@ export class WebcastLiveRoomClient {
       });
 
       conn.on('streamEnd', () => {
-        this.logger.info({ handle: this.handle }, 'TikTok Live Stream beendet (streamEnd)');
-        this.isLive = false;
-        this.notLivePolls = 0;
-        this.lastWebcastEventAt = null;
-        this.onRoomStats?.({
-          roomId: this.roomId,
-          isLive: false,
-          viewers: 0,
-          title: this.currentTitle,
-        });
-        this.disconnectLiveConnection();
+        this.handleStreamEnded();
       });
 
       conn.on('disconnected', () => {
         this.logger.debug({ handle: this.handle }, 'TikTok Live WebSocket getrennt');
         this.disconnectLiveConnection();
-        // Reconnect after delay if still marked live and running
-        if (this.running && this.isLive && !this.reconnectTimer && Date.now() >= this.effectiveCooldownUntil()) {
-          this.reconnectTimer = setTimeout(() => {
-            this.reconnectTimer = undefined;
-            if (this.running && this.isLive) {
-              this.connectWebSocket(this.roomId);
-            }
-          }, 5000);
-        }
+        this.scheduleReconnect(5000);
       });
 
       conn.on('error', (err: unknown) => {
@@ -457,10 +571,12 @@ export class WebcastLiveRoomClient {
             return;
           }
           this.disconnectLiveConnection();
+          this.tryConnectDirect(roomId ?? this.roomId);
         });
     } catch (err) {
       this.logger.debug({ handle: this.handle, err }, 'Fehler beim Initialisieren der TikTok Live Verbindung');
       this.disconnectLiveConnection();
+      this.tryConnectDirect(roomId ?? this.roomId);
     }
   }
 }
