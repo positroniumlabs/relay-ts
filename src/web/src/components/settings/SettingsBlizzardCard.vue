@@ -150,6 +150,12 @@ onMounted(() => {
     <div class="blizzard-status-bar">
       <div class="blizzard-status-info">
         <template v-if="snapshot?.character">
+          <img
+            v-if="snapshot.character.avatar_url || snapshot.character.bust_url || snapshot.character.render_url"
+            :src="snapshot.character.avatar_url || snapshot.character.bust_url || snapshot.character.render_url || undefined"
+            :alt="snapshot.character.full_name"
+            class="blizzard-avatar"
+          />
           <span class="badge tone-ok">{{ snapshot.stale ? 'Cache (veraltet)' : 'Verbunden' }}</span>
           <strong>{{ snapshot.character.full_name }}</strong>
           <span class="muted small">
@@ -212,5 +218,14 @@ onMounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.blizzard-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 3px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.35);
 }
 </style>

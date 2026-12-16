@@ -23,6 +23,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   shutdown_countdown: 'Abschalt-Timer',
   earnings_hud: 'Einnahmen',
   wow_hud: 'WoW Forever',
+  wow_model: 'WoW Modell',
   music_hud: 'Musik',
   queue_hud: 'Queue',
   chat: 'Chat',
@@ -127,6 +128,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'wow_hud'); $emit('selectSection', 'layers')">
           + WoW Forever-HUD
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'wow_model'); $emit('selectSection', 'layers')">
+          + WoW Modell
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'music_hud'); $emit('selectSection', 'layers')">
           + Musik

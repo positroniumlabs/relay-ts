@@ -125,6 +125,8 @@ export class OverlayRuntime {
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private readonly analytics = new ChatAnalytics();
   private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
+  private readonly studioRemoteCache = new Map<string, Image>();
+  private readonly studioRemoteInFlight = new Set<string>();
 
   constructor(deps: OverlayRuntimeDeps) {
     this.settings = deps.settings;
@@ -187,6 +189,30 @@ export class OverlayRuntime {
 
   updateBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
     this.chatEngine?.setBlizzard(snapshot);
+    this.prefetchBlizzardMedia(snapshot);
+  }
+
+  private prefetchBlizzardMedia(snapshot: BlizzardCharacterSnapshot | null): void {
+    const ch = snapshot?.character;
+    if (!ch) return;
+    for (const url of [ch.render_url, ch.bust_url, ch.avatar_url]) {
+      if (!url || this.studioRemoteCache.has(url) || this.studioRemoteInFlight.has(url)) continue;
+      this.studioRemoteInFlight.add(url);
+      void loadImage(url)
+        .then((img) => {
+          if (this.studioRemoteCache.size >= 32) {
+            const oldest = this.studioRemoteCache.keys().next().value;
+            if (oldest) this.studioRemoteCache.delete(oldest);
+          }
+          this.studioRemoteCache.set(url, img);
+        })
+        .catch(() => {
+          // Ignore transient Blizzard CDN failures in preview cache
+        })
+        .finally(() => {
+          this.studioRemoteInFlight.delete(url);
+        });
+    }
   }
 
   get engine(): UnifiedOverlayEngine | undefined {
@@ -693,6 +719,10 @@ export class OverlayRuntime {
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),
+      remoteImages: (() => {
+        this.prefetchBlizzardMedia(this.blizzard?.get() ?? null);
+        return this.studioRemoteCache;
+      })(),
     });
   }
 

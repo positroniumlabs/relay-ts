@@ -92,6 +92,9 @@ export function createPrimaryVideoLayer(overrides: Partial<OverlayLayer> = {}): 
     video_crop: { top: 0, right: 0, bottom: 0, left: 0 },
     video_aspect_lock: true,
     avoid_video: false,
+    wow_media_variant: 'render',
+    wow_flip_x: false,
+    wow_show_portrait: true,
     style: {
       bg_color: 'rgba(0,0,0,0)',
       bg_gradient_end: '',

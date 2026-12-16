@@ -316,7 +316,7 @@ function onPackFile(event: Event): void {
                 ? 'Ticker-Texte (eine Zeile = ein Eintrag)'
                 : selectedLayer.kind === 'video_frame'
                   ? 'Rahmen-Badge oben (optional, leer = nur Rahmen)'
-                  : selectedLayer.kind === 'media'
+                  : selectedLayer.kind === 'media' || selectedLayer.kind === 'wow_model'
                     ? 'Bildunterschrift (optional, leer = nur Bild)'
                     : selectedLayer.kind === 'status_hud'
                       ? 'Eigenes Label (optional, leer = Live-Status-Pill)'
@@ -395,6 +395,7 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'status_hud' &&
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'wow_hud' &&
+            selectedLayer.kind !== 'wow_model' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat' &&
@@ -428,6 +429,8 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'countdown' ||
           selectedLayer.kind === 'video_frame' ||
           selectedLayer.kind === 'earnings_hud' ||
+          selectedLayer.kind === 'wow_hud' ||
+          selectedLayer.kind === 'wow_model' ||
           selectedLayer.kind === 'queue_hud' ||
           selectedLayer.kind === 'chat' ||
           selectedLayer.kind === 'gift_alerts'
@@ -642,6 +645,42 @@ function onPackFile(event: Event): void {
               <input id="layer-ehud-goal-target" v-model.number="selectedLayer.goal_target" type="number" min="1" />
             </div>
           </template>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'wow_hud'" class="studio-grid">
+          <div class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="selectedLayer.wow_show_portrait !== false"
+              label="Charakter-Portrait im WoW-HUD anzeigen"
+              @update:model-value="selectedLayer.wow_show_portrait = $event"
+            />
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'wow_model'" class="studio-grid">
+          <div class="field">
+            <label for="layer-wow-variant">Bildtyp (Blizzard Media)</label>
+            <select id="layer-wow-variant" v-model="selectedLayer.wow_media_variant">
+              <option value="render">Ganzkörper-Modell (transparent)</option>
+              <option value="bust">Büste / Brustbild (Inset)</option>
+              <option value="avatar">Avatar-Portrait</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-wow-fit">Einpassung</label>
+            <select id="layer-wow-fit" v-model="selectedLayer.media_fit">
+              <option value="contain">Einpassen (Contain)</option>
+              <option value="cover">Ausfüllen (Cover)</option>
+              <option value="fill">Strecken (Fill)</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="Boolean(selectedLayer.wow_flip_x)"
+              label="Charakter-Modell horizontal spiegeln"
+              @update:model-value="selectedLayer.wow_flip_x = $event"
+            />
+          </div>
         </div>
 
         <div v-else-if="selectedLayer.kind === 'queue_hud'" class="studio-grid">

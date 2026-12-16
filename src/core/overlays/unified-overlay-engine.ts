@@ -444,6 +444,13 @@ export class UnifiedOverlayEngine {
       chatMessages: this.messages,
       activeGiftAlert: this.giftAlerts.getActive(),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
+      resolveRemoteImage: (url) => {
+        if (!url) return null;
+        const cached = this.giftIconCache.get(url);
+        if (cached !== undefined) return cached;
+        void this.ensureGiftIcon(url);
+        return null;
+      },
       resolveMediaFrame: (mediaId, width, _height, ts) => this.resolveProMediaFrame(mediaId, width, ts),
     };
   }
@@ -501,6 +508,12 @@ export class UnifiedOverlayEngine {
 
   setBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
     this.blizzard = snapshot ? { ...snapshot } : null;
+    const ch = snapshot?.character;
+    if (ch) {
+      for (const url of [ch.render_url, ch.bust_url, ch.avatar_url]) {
+        if (url) void this.ensureGiftIcon(url);
+      }
+    }
     this.dirty = true;
     this.postWorker({ type: 'setBlizzard', snapshot: this.blizzard });
   }

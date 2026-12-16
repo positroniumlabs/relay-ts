@@ -144,6 +144,7 @@ export type OverlayLayerKind =
   | 'shutdown_countdown'
   | 'earnings_hud'
   | 'wow_hud'
+  | 'wow_model'
   | 'music_hud'
   | 'queue_hud'
   | 'chat'
@@ -156,6 +157,7 @@ export interface OverlayLayerVideoCrop {
   left: number;
 }
 export type OverlayLayerMediaFit = 'contain' | 'cover' | 'fill';
+export type OverlayLayerWowMediaVariant = 'render' | 'bust' | 'avatar';
 export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
   | 'always'
@@ -281,6 +283,9 @@ export interface OverlayLayer {
   video_crop?: OverlayLayerVideoCrop;
   video_aspect_lock?: boolean;
   avoid_video?: boolean;
+  wow_media_variant?: OverlayLayerWowMediaVariant;
+  wow_flip_x?: boolean;
+  wow_show_portrait?: boolean;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

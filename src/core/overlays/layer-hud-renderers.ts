@@ -1,4 +1,4 @@
-import type { SKRSContext2D } from '@napi-rs/canvas';
+import type { Canvas, Image, SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
 import type { BlizzardCharacterData } from '../integrations/blizzard/service.js';
 import {
@@ -851,6 +851,7 @@ export interface WowHudData {
   character: BlizzardCharacterData | null;
   statusMessage: string | null;
   stale: boolean;
+  portraitImage: Canvas | Image | null;
 }
 
 export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext): WowHudData {
@@ -866,10 +867,14 @@ export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext):
       character: null,
       statusMessage,
       stale: false,
+      portraitImage: null,
     };
   }
   const s = ch.stats;
   const stale = Boolean(ctx.blizzard?.stale);
+  const showPortrait = layer.wow_show_portrait !== false;
+  const portraitUrl = showPortrait ? (ch.avatar_url ?? ch.bust_url ?? ch.render_url) : null;
+  const portraitImage = portraitUrl ? (ctx.resolveRemoteImage?.(portraitUrl) ?? null) : null;
   const key = [
     ch.full_name,
     ch.level,
@@ -891,10 +896,13 @@ export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext):
     s.crit_pct,
     s.haste_pct,
     stale ? 1 : 0,
+    showPortrait ? 1 : 0,
+    portraitUrl ?? '',
+    portraitImage ? 1 : 0,
     layer.style.font_size,
     layer.style.accent_color,
   ].join('|');
-  return { key, character: ch, statusMessage: null, stale };
+  return { key, character: ch, statusMessage: null, stale, portraitImage };
 }
 
 export function drawWowHud(
@@ -936,12 +944,29 @@ export function drawWowHud(
     const cy = h / 2;
     const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.52)));
     let x = Math.max(8, padX);
-    const dotR = Math.max(3, Math.round(fontSize * 0.22));
-    ctx.fillStyle = classColor;
-    ctx.beginPath();
-    ctx.arc(x + dotR, cy, dotR, 0, Math.PI * 2);
-    ctx.fill();
-    x += dotR * 2 + 8;
+    if (data.portraitImage && data.portraitImage.width > 0 && data.portraitImage.height > 0) {
+      const avatarR = Math.max(10, Math.round(h * 0.34));
+      const cx = x + avatarR;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, avatarR, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(data.portraitImage, cx - avatarR, cy - avatarR, avatarR * 2, avatarR * 2);
+      ctx.restore();
+      ctx.strokeStyle = classColor;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, avatarR, 0, Math.PI * 2);
+      ctx.stroke();
+      x += avatarR * 2 + 8;
+    } else {
+      const dotR = Math.max(3, Math.round(fontSize * 0.22));
+      ctx.fillStyle = classColor;
+      ctx.beginPath();
+      ctx.arc(x + dotR, cy, dotR, 0, Math.PI * 2);
+      ctx.fill();
+      x += dotR * 2 + 8;
+    }
 
     const parts: string[] = [ch.full_name];
     if (ch.level !== null) parts.push(`Lv.${formatNumberDe(ch.level)}`);
@@ -964,12 +989,37 @@ export function drawWowHud(
   const statFont = Math.max(10, Math.round(titleFont * 0.8));
   const topY = Math.max(8, Math.round(h * 0.14));
 
-  // Class accent bar on the left inside the card
-  ctx.fillStyle = classColor;
-  roundedRect(ctx, padX, topY + 2, 3, Math.max(14, titleFont + 2), 1.5);
-  ctx.fill();
+  let textLeft = padX + 10;
+  let portraitBottomY = topY;
+  if (data.portraitImage && data.portraitImage.width > 0 && data.portraitImage.height > 0) {
+    const pSize = Math.max(32, Math.min(68, Math.round(h * 0.68), Math.round(w * 0.24)));
+    ctx.save();
+    roundedRect(ctx, padX, topY, pSize, pSize, Math.min(8, Math.round(pSize / 6)));
+    ctx.clip();
+    const scale = Math.max(pSize / data.portraitImage.width, pSize / data.portraitImage.height);
+    const dw = Math.max(1, Math.round(data.portraitImage.width * scale));
+    const dh = Math.max(1, Math.round(data.portraitImage.height * scale));
+    ctx.drawImage(
+      data.portraitImage,
+      padX + Math.round((pSize - dw) / 2),
+      topY + Math.round((pSize - dh) / 2),
+      dw,
+      dh,
+    );
+    ctx.restore();
+    ctx.strokeStyle = classColor;
+    ctx.lineWidth = 1.5;
+    roundedRect(ctx, padX, topY, pSize, pSize, Math.min(8, Math.round(pSize / 6)));
+    ctx.stroke();
+    textLeft = padX + pSize + 10;
+    portraitBottomY = topY + pSize;
+  } else {
+    // Class accent bar on the left inside the card
+    ctx.fillStyle = classColor;
+    roundedRect(ctx, padX, topY + 2, 3, Math.max(14, titleFont + 2), 1.5);
+    ctx.fill();
+  }
 
-  const textLeft = padX + 10;
   let rightEdge = w - padX;
 
   if (ilvl !== null) {
@@ -1050,7 +1100,7 @@ export function drawWowHud(
 
   const statY = Math.max(subY + metaFont + 8, h - statFont - Math.max(10, Math.round(h * 0.14)));
   if (statItems.length > 0 && statY + statFont <= h - 4) {
-    let sx = padX;
+    let sx = statY < portraitBottomY + 4 ? textLeft : padX;
     const maxStatX = w - padX;
     for (const item of statItems) {
       const labelText = `${item.label} `;
@@ -1071,6 +1121,147 @@ export function drawWowHud(
       ctx.fillText(valText, sx, statY);
       sx += vw + 12;
     }
+  }
+  ctx.restore();
+}
+
+export interface WowModelData {
+  key: string;
+  character: BlizzardCharacterData | null;
+  image: Canvas | Image | null;
+  imageUrl: string | null;
+  statusMessage: string | null;
+}
+
+export function resolveWowModelUrl(
+  ch: BlizzardCharacterData | null,
+  variant: OverlayLayer['wow_media_variant'],
+): string | null {
+  if (!ch) return null;
+  if (variant === 'avatar') return ch.avatar_url ?? ch.bust_url ?? ch.render_url;
+  if (variant === 'bust') return ch.bust_url ?? ch.render_url ?? ch.avatar_url;
+  return ch.render_url ?? ch.bust_url ?? ch.avatar_url;
+}
+
+export function resolveWowModelData(layer: OverlayLayer, ctx: LayerRenderContext): WowModelData {
+  const ch = resolveWowCharacter(ctx);
+  const variant = layer.wow_media_variant ?? 'render';
+  const imageUrl = resolveWowModelUrl(ch, variant);
+  const image = imageUrl ? (ctx.resolveRemoteImage?.(imageUrl) ?? null) : null;
+  const status = ctx.blizzard?.status ?? 'disabled';
+  const statusMessage = ch
+    ? imageUrl
+      ? `${ch.full_name} · Modell`
+      : `${ch.full_name} · kein Bild`
+    : status === 'disabled'
+      ? 'WoW Charakter-Modell (API Aus)'
+      : ctx.blizzard?.error || 'WoW Charakter-Modell';
+  const key = [
+    ch?.full_name ?? '',
+    variant,
+    imageUrl ?? '',
+    image ? 1 : 0,
+    layer.wow_flip_x ? 1 : 0,
+    layer.media_fit ?? 'contain',
+    status,
+    statusMessage,
+  ].join('|');
+  return { key, character: ch, image, imageUrl, statusMessage };
+}
+
+export function drawWowModelLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: WowModelData,
+  mainText: string,
+  studioPlaceholder: boolean,
+): void {
+  const { style } = layer;
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const pad = Math.min(style.padding, Math.floor(Math.min(w, h) / 4));
+  const innerW = Math.max(8, w - pad * 2);
+  const innerH = Math.max(8, h - pad * 2);
+  const accentColor = rgba(parseColor(style.accent_color, { r: 245, g: 158, b: 11, a: 1 }));
+  const classColor = data.character ? resolveWowClassColor(data.character, accentColor) : accentColor;
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+
+  const img = data.image;
+  if (img && img.width > 0 && img.height > 0) {
+    const fit = layer.media_fit ?? 'contain';
+    let drawX = pad;
+    let drawY = pad;
+    let drawW = innerW;
+    let drawH = innerH;
+
+    if (fit === 'contain') {
+      const scale = Math.min(innerW / img.width, innerH / img.height);
+      drawW = Math.max(1, Math.round(img.width * scale));
+      drawH = Math.max(1, Math.round(img.height * scale));
+      drawX = pad + Math.round((innerW - drawW) / 2);
+      drawY = pad + Math.round((innerH - drawH) / 2);
+    } else if (fit === 'cover') {
+      const scale = Math.max(innerW / img.width, innerH / img.height);
+      drawW = Math.max(1, Math.round(img.width * scale));
+      drawH = Math.max(1, Math.round(img.height * scale));
+      drawX = pad + Math.round((innerW - drawW) / 2);
+      drawY = pad + Math.round((innerH - drawH) / 2);
+    }
+
+    if (layer.wow_flip_x) {
+      ctx.save();
+      ctx.translate(drawX + drawW / 2, drawY + drawH / 2);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    }
+  } else if (studioPlaceholder) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = classColor;
+    ctx.lineWidth = 2;
+    roundedRect(ctx, 4, 4, Math.max(8, w - 8), Math.max(8, h - 8), Math.max(0, radius - 3));
+    ctx.stroke();
+    ctx.restore();
+
+    const font = overlayFontFamily();
+    const labelFont = Math.max(11, Math.min(16, Math.round(Math.min(w, h) * 0.11)));
+    ctx.font = `700 ${labelFont}px ${font}`;
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      truncateHudText(ctx, data.character ? `${data.character.full_name} · Modell` : 'WoW Charakter-Modell', Math.max(24, w - 16)),
+      Math.round(w / 2),
+      Math.round(h / 2),
+    );
+  }
+
+  const caption = mainText.trim();
+  if (caption && (img || studioPlaceholder)) {
+    const font = overlayFontFamily();
+    const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.16)));
+    ctx.font = `700 ${fontSize}px ${font}`;
+    const padPillX = Math.max(8, Math.round(fontSize * 0.55));
+    const pillH = Math.round(fontSize * 1.45);
+    const pillW = Math.min(w - 12, Math.ceil(ctx.measureText(caption).width + padPillX * 2));
+    const pillX = Math.round((w - pillW) / 2);
+    const pillY = Math.max(4, h - pillH - 6);
+    roundedRect(ctx, pillX, pillY, pillW, pillH, Math.min(8, Math.round(pillH / 2)));
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.82)';
+    ctx.fill();
+    ctx.fillStyle = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(caption, pillX + pillW / 2, pillY + pillH / 2, pillW - padPillX);
   }
   ctx.restore();
 }

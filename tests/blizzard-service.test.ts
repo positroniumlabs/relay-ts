@@ -9,6 +9,7 @@ import { SettingsService } from '../src/core/store/settings-service.js';
 import {
   BlizzardService,
   buildForeverCharacterSlug,
+  parseForeverMedia,
   resolveBlizzardNamespace,
 } from '../src/core/integrations/blizzard/service.js';
 import {
@@ -62,6 +63,20 @@ describe('Blizzard WoW Forever helpers', () => {
     expect(resolveBlizzardNamespace('eu', '')).toBe('profile-forever-eu');
     expect(resolveBlizzardNamespace('us', '   ')).toBe('profile-forever-us');
     expect(resolveBlizzardNamespace('eu', 'profile-classic-eu')).toBe('profile-classic-eu');
+  });
+
+  it('prefers transparent main-raw over main regardless of asset array ordering', () => {
+    const parsed = parseForeverMedia({
+      assets: [
+        { key: 'main', value: 'https://render.example/with-bg.jpg' },
+        { key: 'main-raw', value: 'https://render.example/transparent.png' },
+        { key: 'inset', value: 'https://render.example/inset.jpg' },
+        { key: 'avatar', value: 'https://render.example/avatar.jpg' },
+      ],
+    });
+    expect(parsed.render_url).toBe('https://render.example/transparent.png');
+    expect(parsed.bust_url).toBe('https://render.example/inset.jpg');
+    expect(parsed.avatar_url).toBe('https://render.example/avatar.jpg');
   });
 });
 
@@ -313,9 +328,9 @@ describe('WoW Forever overlay templates & wow_hud rendering', () => {
           average_ilvl: 64,
           achievement_points: 1420,
           honorable_kills: 318,
-          avatar_url: null,
-          bust_url: null,
-          render_url: null,
+          avatar_url: 'https://render.example/avatar.jpg',
+          bust_url: 'https://render.example/inset.jpg',
+          render_url: 'https://render.example/main-raw.png',
           last_login_at: null,
           stats: {
             health: 4280,
@@ -351,11 +366,34 @@ describe('WoW Forever overlay templates & wow_hud rendering', () => {
       width: 28,
       height: 12,
     });
+    const modelLayer = OverlayLayerSchema.parse({
+      id: 'wow-model',
+      name: 'WoW Modell',
+      kind: 'wow_model',
+      visible_when: 'wow_available',
+      x: 70,
+      y: 20,
+      width: 24,
+      height: 50,
+      wow_media_variant: 'render',
+      wow_flip_x: true,
+      text: '{{wow_full_name}}',
+    });
+    const fakeImg = createCanvas(128, 256);
+    const imgCtx = fakeImg.getContext('2d');
+    imgCtx.fillStyle = '#f59e0b';
+    imgCtx.fillRect(0, 0, 128, 256);
+
     const canvas = createCanvas(1280, 720);
     const ctx = canvas.getContext('2d');
     const renderer = new MultiLayerRenderer();
-    const stats = renderer.render(ctx, [hudLayer], { ...liveCtx, width: 1280, height: 720 });
-    expect(stats.activeLayers).toBe(1);
-    expect(stats.renderedLayers).toBe(1);
+    const stats = renderer.render(ctx, [hudLayer, modelLayer], {
+      ...liveCtx,
+      width: 1280,
+      height: 720,
+      resolveRemoteImage: () => fakeImg,
+    });
+    expect(stats.activeLayers).toBe(2);
+    expect(stats.renderedLayers).toBe(2);
   });
 });

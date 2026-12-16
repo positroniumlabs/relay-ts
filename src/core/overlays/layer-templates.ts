@@ -140,6 +140,8 @@ export interface LayerRenderContext {
   activeGiftAlert?: ActiveGiftAlert | null;
   /** Icon resolver for active gift alert cards. */
   resolveGiftIcon?: (url: string) => Image | null;
+  /** Remote image lookup (e.g. Blizzard character render/portrait PNGs). */
+  resolveRemoteImage?: (url: string) => Canvas | Image | null;
   /** Static image lookup for `media` layers (used in Studio preview). */
   mediaImages?: Map<string, Canvas | Image>;
   /** Frame resolver for static & animated `media` layers (used in live render loop). */
@@ -869,6 +871,8 @@ export function resolveLayerTemplates(
     wow_sp: fmtInt(wow?.stats.spell_power),
     wow_kills: fmtInt(wow?.honorable_kills),
     wow_achievements: fmtInt(wow?.achievement_points),
+    wow_avatar_url: wow?.avatar_url || '',
+    wow_render_url: wow?.render_url || '',
   };
 
   return template.replace(TOKEN_RE, (_full, key: string) => values[key.toLowerCase()] ?? '');

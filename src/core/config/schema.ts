@@ -166,6 +166,7 @@ export const OverlayLayerKindSchema = z.enum([
   'shutdown_countdown',
   'earnings_hud',
   'wow_hud',
+  'wow_model',
   'music_hud',
   'queue_hud',
   'chat',
@@ -173,6 +174,7 @@ export const OverlayLayerKindSchema = z.enum([
 ]);
 
 export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
+export const OverlayLayerWowMediaVariantSchema = z.enum(['render', 'bust', 'avatar']);
 export const OverlayLayerVideoSourceSchema = z.enum(['primary', 'pip']);
 export const OverlayLayerVideoCropSchema = z.object({
   top: z.number().min(0).max(45).default(0),
@@ -321,6 +323,9 @@ export const OverlayLayerSchema = z.object({
   video_crop: OverlayLayerVideoCropSchema.default({ top: 0, right: 0, bottom: 0, left: 0 }),
   video_aspect_lock: z.boolean().default(true),
   avoid_video: z.boolean().default(false),
+  wow_media_variant: OverlayLayerWowMediaVariantSchema.default('render'),
+  wow_flip_x: z.boolean().default(false),
+  wow_show_portrait: z.boolean().default(true),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });

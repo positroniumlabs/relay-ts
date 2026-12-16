@@ -159,16 +159,23 @@ export function parseForeverMedia(raw: unknown): {
   const rec = asRecord(raw) ?? {};
   let avatarUrl = typeof rec.avatar_url === 'string' ? rec.avatar_url : null;
   let bustUrl = typeof rec.bust_url === 'string' ? rec.bust_url : null;
-  let renderUrl = typeof rec.render_url === 'string' ? rec.render_url : null;
+  const fallbackRender = typeof rec.render_url === 'string' ? rec.render_url : null;
+  let mainRawUrl: string | null = null;
+  let mainUrl: string | null = null;
   const assets = Array.isArray(rec.assets) ? rec.assets : [];
   for (const item of assets) {
     const entry = asRecord(item);
     if (!entry || typeof entry.value !== 'string') continue;
     if (entry.key === 'avatar' && !avatarUrl) avatarUrl = entry.value;
     else if ((entry.key === 'inset' || entry.key === 'bust') && !bustUrl) bustUrl = entry.value;
-    else if ((entry.key === 'main-raw' || entry.key === 'main') && !renderUrl) renderUrl = entry.value;
+    else if (entry.key === 'main-raw' && !mainRawUrl) mainRawUrl = entry.value;
+    else if (entry.key === 'main' && !mainUrl) mainUrl = entry.value;
   }
-  return { avatar_url: avatarUrl, bust_url: bustUrl, render_url: renderUrl };
+  return {
+    avatar_url: avatarUrl,
+    bust_url: bustUrl,
+    render_url: mainRawUrl ?? mainUrl ?? fallbackRender,
+  };
 }
 
 export function parseForeverCharacterPayload(params: {

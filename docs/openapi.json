@@ -3778,6 +3778,9 @@
                             },
                             "video_aspect_lock": true,
                             "avoid_video": false,
+                            "wow_media_variant": "render",
+                            "wow_flip_x": false,
+                            "wow_show_portrait": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -3842,6 +3845,7 @@
                                 "shutdown_countdown",
                                 "earnings_hud",
                                 "wow_hud",
+                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -4174,6 +4178,23 @@
                             },
                             "avoid_video": {
                               "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_media_variant": {
+                              "default": "render",
+                              "type": "string",
+                              "enum": [
+                                "render",
+                                "bust",
+                                "avatar"
+                              ]
+                            },
+                            "wow_flip_x": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_show_portrait": {
+                              "default": true,
                               "type": "boolean"
                             },
                             "style": {
@@ -6327,6 +6348,9 @@
                             },
                             "video_aspect_lock": true,
                             "avoid_video": false,
+                            "wow_media_variant": "render",
+                            "wow_flip_x": false,
+                            "wow_show_portrait": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -6391,6 +6415,7 @@
                                 "shutdown_countdown",
                                 "earnings_hud",
                                 "wow_hud",
+                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -6723,6 +6748,23 @@
                             },
                             "avoid_video": {
                               "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_media_variant": {
+                              "default": "render",
+                              "type": "string",
+                              "enum": [
+                                "render",
+                                "bust",
+                                "avatar"
+                              ]
+                            },
+                            "wow_flip_x": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_show_portrait": {
+                              "default": true,
                               "type": "boolean"
                             },
                             "style": {
@@ -7394,6 +7436,9 @@
                             },
                             "video_aspect_lock": true,
                             "avoid_video": false,
+                            "wow_media_variant": "render",
+                            "wow_flip_x": false,
+                            "wow_show_portrait": true,
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -7458,6 +7503,7 @@
                                 "shutdown_countdown",
                                 "earnings_hud",
                                 "wow_hud",
+                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -7790,6 +7836,23 @@
                             },
                             "avoid_video": {
                               "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_media_variant": {
+                              "default": "render",
+                              "type": "string",
+                              "enum": [
+                                "render",
+                                "bust",
+                                "avatar"
+                              ]
+                            },
+                            "wow_flip_x": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "wow_show_portrait": {
+                              "default": true,
                               "type": "boolean"
                             },
                             "style": {
@@ -16078,6 +16141,9 @@
                     },
                     "video_aspect_lock": true,
                     "avoid_video": false,
+                    "wow_media_variant": "render",
+                    "wow_flip_x": false,
+                    "wow_show_portrait": true,
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -16142,6 +16208,7 @@
                         "shutdown_countdown",
                         "earnings_hud",
                         "wow_hud",
+                        "wow_model",
                         "music_hud",
                         "queue_hud",
                         "chat",
@@ -16474,6 +16541,23 @@
                     },
                     "avoid_video": {
                       "default": false,
+                      "type": "boolean"
+                    },
+                    "wow_media_variant": {
+                      "default": "render",
+                      "type": "string",
+                      "enum": [
+                        "render",
+                        "bust",
+                        "avatar"
+                      ]
+                    },
+                    "wow_flip_x": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "wow_show_portrait": {
+                      "default": true,
                       "type": "boolean"
                     },
                     "style": {
@@ -18913,6 +18997,9 @@
                     },
                     "video_aspect_lock": true,
                     "avoid_video": false,
+                    "wow_media_variant": "render",
+                    "wow_flip_x": false,
+                    "wow_show_portrait": true,
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -18977,6 +19064,7 @@
                         "shutdown_countdown",
                         "earnings_hud",
                         "wow_hud",
+                        "wow_model",
                         "music_hud",
                         "queue_hud",
                         "chat",
@@ -19309,6 +19397,23 @@
                     },
                     "avoid_video": {
                       "default": false,
+                      "type": "boolean"
+                    },
+                    "wow_media_variant": {
+                      "default": "render",
+                      "type": "string",
+                      "enum": [
+                        "render",
+                        "bust",
+                        "avatar"
+                      ]
+                    },
+                    "wow_flip_x": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "wow_show_portrait": {
+                      "default": true,
                       "type": "boolean"
                     },
                     "style": {

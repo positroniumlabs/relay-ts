@@ -32,6 +32,7 @@ import {
   drawShutdownCountdownHud,
   drawStatusHud,
   drawWowHud,
+  drawWowModelLayer,
   resolveAutoLiveHudData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
@@ -40,6 +41,7 @@ import {
   resolveShutdownCountdownHudData,
   resolveStatusHudData,
   resolveWowHudData,
+  resolveWowModelData,
 } from './layer-hud-renderers.js';
 
 export * from './layer-templates.js';
@@ -854,6 +856,8 @@ export class MultiLayerRenderer {
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
       const wowHudData =
         layer.kind === 'wow_hud' ? resolveWowHudData(layer, ctx) : null;
+      const wowModelData =
+        layer.kind === 'wow_model' ? resolveWowModelData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
@@ -887,6 +891,7 @@ export class MultiLayerRenderer {
         shutdownCountdownData?.key ??
         earningsHudData?.key ??
         wowHudData?.key ??
+        wowModelData?.key ??
         musicHudLabel ??
         (queueHudData
           ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
@@ -943,6 +948,9 @@ export class MultiLayerRenderer {
             layer.video_crop,
             layer.video_aspect_lock,
             layer.avoid_video,
+            layer.wow_media_variant,
+            layer.wow_flip_x,
+            layer.wow_show_portrait,
             mediaFrame?.key ?? (ctx.forceVisibleInStudio ? 'studio-empty' : ''),
             mainText,
             subText,
@@ -1026,6 +1034,16 @@ export class MultiLayerRenderer {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
           } else if (layer.kind === 'wow_hud' && wowHudData) {
             drawWowHud(lctx, w, h, layer, wowHudData);
+          } else if (layer.kind === 'wow_model' && wowModelData) {
+            drawWowModelLayer(
+              lctx,
+              w,
+              h,
+              layer,
+              wowModelData,
+              mainText,
+              Boolean(ctx.forceVisibleInStudio),
+            );
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {
             drawMusicHud(lctx, w, h, layer, musicHudLabel);
           } else if (layer.kind === 'queue_hud' && queueHudData) {

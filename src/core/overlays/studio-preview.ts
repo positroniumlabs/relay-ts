@@ -56,6 +56,7 @@ export interface StudioPreviewOptions {
   maxDimension?: number;
   videoAspect?: PreviewAspect;
   mediaImages?: Map<string, Canvas | Image>;
+  remoteImages?: Map<string, Canvas | Image>;
 }
 
 /** Splits overlay text into rendered lines, ignoring trailing blank lines. */
@@ -200,6 +201,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
               : [],
         activeGiftAlert: sample ? createSampleGiftAlert({ streamer: options.streamer }) : null,
         mediaImages: options.mediaImages,
+        resolveRemoteImage: (url) => options.remoteImages?.get(url) ?? null,
       },
       { renderVideoPlaceholder: true },
     );
