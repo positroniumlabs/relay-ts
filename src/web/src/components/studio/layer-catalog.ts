@@ -113,6 +113,22 @@ export const CARD_THEME_PRESETS: {
       text_shadow: true,
     },
   },
+  {
+    id: 'winter',
+    label: 'Winterlich',
+    style: {
+      bg_color: '#071b14@0.92',
+      bg_gradient_end: '#122c20@0.92',
+      bg_gradient_direction: 'diagonal',
+      border_color: '#eab308@0.72',
+      border_width: 1,
+      accent_color: '#f59e0b',
+      text_color: '#fffbeb',
+      subtext_color: '#fde68a@0.88',
+      glow_color: '#f59e0b@0.24',
+      text_shadow: true,
+    },
+  },
 ];
 
 function cardTemplateBase(

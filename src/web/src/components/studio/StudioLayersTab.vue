@@ -87,9 +87,29 @@ const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
 );
 
-function applyCardTheme(stylePatch: Partial<OverlayLayerStyle>): void {
+const activeThemeId = ref<string | null>(null);
+
+function applyCardTheme(themeId: string, stylePatch: Partial<OverlayLayerStyle>): void {
   if (!selectedLayer.value) return;
+  activeThemeId.value = themeId;
   Object.assign(selectedLayer.value.style, stylePatch);
+}
+
+function applyThemeToAllLayers(): void {
+  if (!activeThemeId.value) return;
+  const theme = CARD_THEME_PRESETS.find((item) => item.id === activeThemeId.value);
+  if (!theme) return;
+  let updated = 0;
+  for (const layer of props.layers) {
+    if (layer.kind === 'media') continue;
+    Object.assign(layer.style, theme.style);
+    updated += 1;
+  }
+  if (updated > 0) {
+    pushToast(`Theme „${theme.label}“ auf ${updated} Ebene(n) angewendet.`, 'success');
+  } else {
+    pushToast('Keine passenden Ebenen zum Umfärben vorhanden.', 'info');
+  }
 }
 
 const varCategory = ref<VariableCategory | 'all'>('all');
@@ -712,15 +732,25 @@ function onPackFile(event: Event): void {
         <div class="studio-grid">
           <div class="field" style="grid-column: 1 / -1">
             <span class="small muted" style="display: block; margin-bottom: 6px">Design-Themes (1-Klick):</span>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
               <button
                 v-for="theme in CARD_THEME_PRESETS"
                 :key="theme.id"
                 type="button"
                 class="chip"
-                @click="applyCardTheme(theme.style)"
+                :class="{ 'is-active': activeThemeId === theme.id }"
+                @click="applyCardTheme(theme.id, theme.style)"
               >
                 {{ theme.label }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                :disabled="!activeThemeId"
+                title="Ausgewähltes Theme auf alle Nicht-Medien-Ebenen übertragen"
+                @click="applyThemeToAllLayers"
+              >
+                Auf alle Ebenen anwenden
               </button>
             </div>
           </div>
