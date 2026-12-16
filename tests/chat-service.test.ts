@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, StreamerSchema } from '../src/core/config/schema.js';
 import { ChatService, extractMessages, type ChatMessage } from '../src/core/overlays/chat-service.js';
 import { readCookieSession } from '../src/core/source/resolver.js';
@@ -141,5 +141,43 @@ describe('ChatService', () => {
       text: 'Guten Abend Oli',
       timestamp: Date.UTC(2026, 11, 12, 19, 47, 59),
     });
+  });
+
+  it('prevents overlapping Chat-API polls and backs off after failures', async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.overlays.chat.enabled = true;
+    settings.overlays.chat.api_url = 'https://chat.invalid/api/{handle}';
+    settings.chat.api_url = 'https://chat.invalid/api/{handle}';
+
+    let rejectFetch!: (err: Error) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectFetch = reject;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const service = new ChatService({
+        streamer,
+        chat: settings.overlays.chat,
+        settings,
+        logger,
+        onMessages: () => {},
+      });
+      const first = (service as unknown as { poll: () => Promise<void> }).poll();
+      const second = (service as unknown as { poll: () => Promise<void> }).poll();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      rejectFetch(new Error('timeout'));
+      await Promise.all([first, second]);
+
+      // Subsequent poll during backoff window is skipped
+      await (service as unknown as { poll: () => Promise<void> }).poll();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      service.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

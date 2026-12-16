@@ -253,5 +253,69 @@ describe('WebcastLiveRoomClient', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(1);
     client.stop();
+    FreshClient.resetRateLimitCooldown();
+  });
+
+  it('backs off illegal secret key errors and shares daily rate-limit cooldown across instances', async () => {
+    listeners.clear();
+    let connectCalls = 0;
+    let mode: 'secret' | 'daily' = 'secret';
+    vi.resetModules();
+    vi.doMock('tiktok-live-connector', () => ({
+      TikTokLiveConnection: class {
+        on(event: string, cb: (...args: unknown[]) => void) {
+          listeners.set(event, cb);
+        }
+        removeAllListeners() {}
+        connect = vi.fn().mockImplementation(() => {
+          connectCalls += 1;
+          return Promise.reject(
+            new Error(
+              mode === 'secret'
+                ? 'Error connecting to WebSocket with message: illegal secret key'
+                : '[Rate Limited] (rate_limit_daily_rooms_day) Daily limit of 100 LIVE rooms reached',
+            ),
+          );
+        });
+        disconnect = vi.fn().mockResolvedValue(undefined);
+      },
+    }));
+
+    const { WebcastLiveRoomClient: FreshClient } = await import(
+      '../src/core/source/webcast/live-room-client.js'
+    );
+    FreshClient.resetRateLimitCooldown();
+
+    const first = new FreshClient({ handle: 'creator_one', logger });
+    (first as unknown as { running: boolean }).running = true;
+    (first as unknown as { isLive: boolean }).isLive = true;
+    (first as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('101');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(1);
+
+    // Next 15s poll tick during backoff must not reconnect immediately
+    (first as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('101');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(1);
+    first.stop();
+
+    // Daily limit cooldown applies across streamer switches too
+    mode = 'daily';
+    const second = new FreshClient({ handle: 'creator_two', logger });
+    (second as unknown as { running: boolean }).running = true;
+    (second as unknown as { isLive: boolean }).isLive = true;
+    (second as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('202');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(2);
+    second.stop();
+
+    const third = new FreshClient({ handle: 'creator_three', logger });
+    (third as unknown as { running: boolean }).running = true;
+    (third as unknown as { isLive: boolean }).isLive = true;
+    (third as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('303');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(connectCalls).toBe(2);
+    third.stop();
+    FreshClient.resetRateLimitCooldown();
   });
 });

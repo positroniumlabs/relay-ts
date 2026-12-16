@@ -34,6 +34,14 @@ export class WebcastLiveRoomClient {
   private static readonly WEBCAST_EVENT_GRACE_MS = 120_000;
   private static readonly RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
   private static readonly DAILY_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
+  private static readonly BASE_WS_BACKOFF_MS = 30_000;
+  private static readonly MAX_WS_BACKOFF_MS = 5 * 60 * 1000;
+  /** Shared across streamer switches so EulerStream daily quota cooldown isn't bypassed. */
+  private static sharedDailyRateLimitUntil = 0;
+
+  static resetRateLimitCooldown(): void {
+    WebcastLiveRoomClient.sharedDailyRateLimitUntil = 0;
+  }
 
   private readonly handle: string;
   private readonly logger: Logger;
@@ -51,7 +59,9 @@ export class WebcastLiveRoomClient {
   private authWsDisabled = false;
   private lastWsErrorLogAt = 0;
   private ageWarningLogged = false;
+  private sharedCooldownLogged = false;
   private wsCooldownUntil = 0;
+  private consecutiveWsFailures = 0;
 
   private onChatMessage?: (msg: ChatMessage) => void;
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -75,7 +85,9 @@ export class WebcastLiveRoomClient {
     this.lastWebcastEventAt = null;
     this.authWsDisabled = false;
     this.ageWarningLogged = false;
+    this.sharedCooldownLogged = false;
     this.wsCooldownUntil = 0;
+    this.consecutiveWsFailures = 0;
     void this.pollRoomInfo();
     // Poll room info every 15 seconds to update viewer counts / title / live status reliably
     this.pollTimer = setInterval(() => void this.pollRoomInfo(), 15_000);
@@ -226,9 +238,27 @@ export class WebcastLiveRoomClient {
     return confirmed;
   }
 
+  private effectiveCooldownUntil(): number {
+    return Math.max(this.wsCooldownUntil, WebcastLiveRoomClient.sharedDailyRateLimitUntil);
+  }
+
   private connectWebSocket(roomId: string | null): void {
     if (!this.running || this.liveConnection) return;
-    if (Date.now() < this.wsCooldownUntil) return;
+    const now = Date.now();
+    const cooldownUntil = this.effectiveCooldownUntil();
+    if (now < cooldownUntil) {
+      if (cooldownUntil === WebcastLiveRoomClient.sharedDailyRateLimitUntil && !this.sharedCooldownLogged) {
+        this.sharedCooldownLogged = true;
+        this.logger.warn(
+          {
+            handle: this.handle,
+            cooldownMinutes: Math.max(1, Math.round((cooldownUntil - now) / 60_000)),
+          },
+          'TikTok Live WebSocket pausiert – Eulerstream-Tageslimit noch im Cooldown',
+        );
+      }
+      return;
+    }
 
     try {
       const cookieSession = this.cookiesFile ? readCookieSession(this.cookiesFile) : null;
@@ -336,7 +366,7 @@ export class WebcastLiveRoomClient {
         this.logger.debug({ handle: this.handle }, 'TikTok Live WebSocket getrennt');
         this.disconnectLiveConnection();
         // Reconnect after delay if still marked live and running
-        if (this.running && this.isLive && !this.reconnectTimer && Date.now() >= this.wsCooldownUntil) {
+        if (this.running && this.isLive && !this.reconnectTimer && Date.now() >= this.effectiveCooldownUntil()) {
           this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = undefined;
             if (this.running && this.isLive) {
@@ -360,25 +390,52 @@ export class WebcastLiveRoomClient {
           }
           if (state?.roomId) this.roomId = String(state.roomId);
           this.wsCooldownUntil = 0;
+          this.consecutiveWsFailures = 0;
           this.logger.info({ handle: this.handle, roomId: this.roomId }, 'TikTok Live Room verbunden (WebSocket)');
         })
         .catch((err) => {
           const message = err instanceof Error ? err.message : String(err);
+          const now = Date.now();
           const isRateLimit = /rate.?limit|429|Too many connections/i.test(message);
+          const isAuthHandshakeFailure =
+            useAuth &&
+            !this.authWsDisabled &&
+            /authenticate_websocket|AuthenticatedWS|InvalidRequestError|illegal secret key/i.test(message);
+
           if (isRateLimit) {
-            const cooldownMs = /rate_limit_account_day|daily/i.test(message)
+            const isDaily = /rate_limit_account_day|rate_limit_daily|daily/i.test(message);
+            const cooldownMs = isDaily
               ? WebcastLiveRoomClient.DAILY_RATE_LIMIT_COOLDOWN_MS
               : WebcastLiveRoomClient.RATE_LIMIT_COOLDOWN_MS;
-            this.wsCooldownUntil = Date.now() + cooldownMs;
+            this.wsCooldownUntil = now + cooldownMs;
+            if (isDaily) {
+              WebcastLiveRoomClient.sharedDailyRateLimitUntil = Math.max(
+                WebcastLiveRoomClient.sharedDailyRateLimitUntil,
+                this.wsCooldownUntil,
+              );
+            }
+          } else if (!isAuthHandshakeFailure) {
+            this.consecutiveWsFailures += 1;
+            const backoffMs = Math.min(
+              WebcastLiveRoomClient.MAX_WS_BACKOFF_MS,
+              WebcastLiveRoomClient.BASE_WS_BACKOFF_MS * 2 ** (this.consecutiveWsFailures - 1),
+            );
+            this.wsCooldownUntil = now + backoffMs;
           }
-          const now = Date.now();
+
           if (now - this.lastWsErrorLogAt > 120_000) {
             this.lastWsErrorLogAt = now;
             this.logger.warn(
               {
                 handle: this.handle,
                 err: message,
-                ...(isRateLimit ? { cooldownMinutes: Math.round((this.wsCooldownUntil - now) / 60_000) } : {}),
+                ...(this.wsCooldownUntil > now
+                  ? {
+                      ...(isRateLimit
+                        ? { cooldownMinutes: Math.round((this.wsCooldownUntil - now) / 60_000) }
+                        : { retryAfterSeconds: Math.round((this.wsCooldownUntil - now) / 1000) }),
+                    }
+                  : {}),
               },
               'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen',
             );
@@ -388,7 +445,7 @@ export class WebcastLiveRoomClient {
               'TikTok Live WebSocket Verbindungsaufbau fehlgeschlagen (nutze Polling-Fallback)',
             );
           }
-          if (!this.authWsDisabled && /authenticate_websocket|AuthenticatedWS|InvalidRequestError/i.test(message)) {
+          if (isAuthHandshakeFailure) {
             this.authWsDisabled = true;
             this.disconnectLiveConnection();
             if (this.running && this.isLive && !this.reconnectTimer) {

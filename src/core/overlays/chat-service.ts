@@ -50,6 +50,9 @@ export class ChatService {
   private seenOrder: string[] = [];
   private stopped = false;
   private lastErrorLog = 0;
+  private pollInFlight = false;
+  private consecutivePollFailures = 0;
+  private nextPollAllowedAt = 0;
   private lastFingerprint = '';
   private config: ChatOverlayConfig;
   private webcastClient?: WebcastLiveRoomClient;
@@ -80,6 +83,9 @@ export class ChatService {
     if (!this.config.enabled && !hasProChat) return;
 
     this.stopped = false;
+    this.pollInFlight = false;
+    this.consecutivePollFailures = 0;
+    this.nextPollAllowedAt = 0;
 
     // Start direct Webcast client for real-time messages and viewer stats
     this.webcastClient = new WebcastLiveRoomClient({
@@ -211,9 +217,11 @@ export class ChatService {
   }
 
   private async poll(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.pollInFlight) return;
+    if (Date.now() < this.nextPollAllowedAt) return;
     const url = this.buildUrl();
     if (!url) return;
+    this.pollInFlight = true;
     try {
       const headers: Record<string, string> = { accept: 'application/json' };
       if (this.apiKey) {
@@ -225,10 +233,12 @@ export class ChatService {
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) {
-        this.logError(`Chat-API antwortete mit HTTP ${response.status}`);
+        this.recordPollFailure(`Chat-API antwortete mit HTTP ${response.status}`);
         return;
       }
       const payload = (await response.json()) as unknown;
+      this.consecutivePollFailures = 0;
+      this.nextPollAllowedAt = 0;
       const parsed = extractMessages(payload);
       let descending = false;
       try {
@@ -260,8 +270,17 @@ export class ChatService {
       }
       if (added > 0) this.publish();
     } catch (error) {
-      this.logError(error instanceof Error ? error.message : String(error));
+      this.recordPollFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.pollInFlight = false;
     }
+  }
+
+  private recordPollFailure(message: string): void {
+    this.consecutivePollFailures += 1;
+    const backoffMs = Math.min(60_000, 10_000 * 2 ** (this.consecutivePollFailures - 1));
+    this.nextPollAllowedAt = Date.now() + backoffMs;
+    this.logError(message);
   }
 
   private logError(message: string): void {
