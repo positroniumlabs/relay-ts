@@ -93,8 +93,10 @@ export function upgradeRawSceneToV2(rawScene: unknown): {
     delete copy.pinned_media_ids;
     changed = true;
   }
-  const res = upgradeRawOverlaysToV2(copy.overlays, legacyLayout);
-  copy.overlays = res.overlays;
-  if (res.changed) changed = true;
+  if ('overlays' in copy || legacyLayout) {
+    const res = upgradeRawOverlaysToV2(copy.overlays, legacyLayout);
+    copy.overlays = res.overlays;
+    if (res.changed) changed = true;
+  }
   return { scene: copy, changed };
 }

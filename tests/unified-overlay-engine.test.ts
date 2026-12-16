@@ -63,7 +63,7 @@ describe('OverlayMediaStore & MediaAlertStore', () => {
   it('manages standalone One-Shot Media-Alerts separately from layer assets', async () => {
     const dir = makeTempDir();
     const mediaStore = new OverlayMediaStore(dir, logger);
-    const alertStore = new MediaAlertStore(dir, logger);
+    const alertStore = new MediaAlertStore(join(dir, 'alerts.json'), logger);
     const asset = await mediaStore.addFromBuffer({
       buffer: makeTestPng(64, 64),
       originalFilename: 'horn.png',
@@ -92,7 +92,7 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
   it('renders full-resolution RGBA frames, caches dirty state, splits underlay/overlay by video z_index, and updates live without closing the pipe', async () => {
     const dir = makeTempDir();
     const store = new OverlayMediaStore(dir, logger);
-    const alertStore = new MediaAlertStore(dir, logger);
+    const alertStore = new MediaAlertStore(join(dir, 'alerts.json'), logger);
     const underlayFrames: Buffer[] = [];
 
     const textLayer = OverlayLayerSchema.parse({
@@ -106,6 +106,7 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
       height: 15,
       z_index: 20,
       style: { bg_color: '#112233', text_color: '#ffffff' },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     });
     const underlayCard = OverlayLayerSchema.parse({
       id: 'bg-slate',
@@ -117,6 +118,7 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
       height: 25,
       z_index: 5,
       style: { bg_color: '#ff0000' },
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     });
     const videoLayer = OverlayLayerSchema.parse({
       id: 'video-main',

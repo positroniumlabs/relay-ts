@@ -72,7 +72,7 @@ describe('Resolution switching (720p <-> 1080p)', () => {
     expect(next.earnings.overlay_font_size).toBe(33);
     expect(next.earnings.overlay_offset_x).toBe(60);
 
-    const layer = next.overlays.layers[0]!;
+    const layer = next.overlays.layers.find((l) => l.id === 'card-pro')!;
     expect(layer.x).toBe(5);
     expect(layer.y).toBe(10);
     expect(layer.width).toBe(40);
@@ -89,7 +89,7 @@ describe('Resolution switching (720p <-> 1080p)', () => {
     const { next: reverted } = service.update({ video: { resolution: '1280x720' } });
     expect(reverted.overlays.chat.panel_width).toBe(360);
     expect(reverted.overlays.chat.offset_x).toBe(120);
-    expect(reverted.overlays.layers[0]?.style.font_size).toBe(24);
+    expect(reverted.overlays.layers.find((l) => l.id === 'card-pro')?.style.font_size).toBe(24);
 
     // Explicitly supplying overlays in the same patch must not double-scale them
     const { next: explicit } = service.update({

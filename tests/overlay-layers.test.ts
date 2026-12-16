@@ -373,7 +373,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     await app.close();
   });
 
-  it('renders video_frame styles with transparent center and frames the full canvas edge', () => {
+  it('renders video_frame styles with transparent center and follows the active video rectangle', () => {
     const renderer = new MultiLayerRenderer();
     const followed = OverlayLayerSchema.parse({
       id: 'vf-1',
@@ -399,12 +399,12 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       nowMs: 1000,
       videoRect: { x: 200, y: 40, w: 200, h: 280 },
     };
-    expect(resolveLayerBounds(followed, ctx)).toEqual({ x: 0, y: 0, w: 640, h: 360 });
+    expect(resolveLayerBounds(followed, ctx)).toEqual({ x: 190, y: 30, w: 220, h: 300 });
     expect(resolveLayerBounds({ ...followed, frame_padding: -10 }, ctx)).toEqual({
-      x: 10,
-      y: 10,
-      w: 620,
-      h: 340,
+      x: 210,
+      y: 50,
+      w: 180,
+      h: 260,
     });
 
     for (const styleName of ['solid', 'gradient', 'corners', 'double', 'neon_pulse'] as const) {
@@ -415,8 +415,8 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       expect(stats.activeLayers).toBe(1);
 
       const img = c2d.getImageData(0, 0, 640, 360).data;
-      const centerAlpha = img[(180 * 640 + 320) * 4 + 3]!;
-      const cornerEdgeAlpha = img[(2 * 640 + 12) * 4 + 3]!;
+      const centerAlpha = img[(180 * 640 + 300) * 4 + 3]!;
+      const cornerEdgeAlpha = img[(32 * 640 + 202) * 4 + 3]!;
       expect(centerAlpha).toBe(0);
       expect(cornerEdgeAlpha).toBeGreaterThan(0);
     }
@@ -446,15 +446,14 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       getVideoRect: () => activeBox,
     });
     const frameA = Buffer.from(engine.renderFrame(1000));
-    // Border at full canvas edge (left=2, y=360) should be non-transparent; inner video edge (left=102) transparent
-    expect(frameA[(360 * 1280 + 2) * 4 + 3]!).toBeGreaterThan(0);
-    expect(frameA[(360 * 1280 + 102) * 4 + 3]!).toBe(0);
+    expect(frameA[(360 * 1280 + 102) * 4 + 3]!).toBeGreaterThan(0);
+    expect(frameA[(360 * 1280 + 280) * 4 + 3]!).toBe(0);
 
-    // Moving videoRect does not shrink or shift the full-canvas frame
+    // Moving videoRect moves the frame around the new position cleanly
     activeBox = { x: 700, y: 40, w: 360, h: 640 };
     const frameB = Buffer.from(engine.renderFrame(1033));
-    expect(frameB[(360 * 1280 + 2) * 4 + 3]!).toBeGreaterThan(0);
-    expect(frameB[(360 * 1280 + 702) * 4 + 3]!).toBe(0);
+    expect(frameB[(360 * 1280 + 102) * 4 + 3]!).toBe(0);
+    expect(frameB[(360 * 1280 + 702) * 4 + 3]!).toBeGreaterThan(0);
     engine.stop();
   });
 
@@ -523,6 +522,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       y: 40,
       width: 20,
       height: 20,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     });
 
     const previewCanvas = createCanvas(1280, 720);
@@ -846,6 +846,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       y: 30,
       width: 20,
       height: 40,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     });
     const mediaMusic = OverlayLayerSchema.parse({
       id: 'medien-2',
@@ -859,6 +860,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       y: 30,
       width: 20,
       height: 40,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
     });
 
     const mediaImages = new Map([

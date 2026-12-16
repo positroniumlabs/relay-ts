@@ -300,7 +300,7 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
     throw new ConfigError(`Ungültige Einstellungen: ${formatZodError(settingsResult.error)}`);
   }
   const settingsFileExisted = existsSync(paths.settingsFile);
-  if ((migratedOverlays || upgraded.changed) && settingsFileExisted) {
+  if (migratedOverlays || (upgraded.changed && settingsFileExisted)) {
     writeYamlFile(paths.settingsFile, settingsResult.data);
   }
 

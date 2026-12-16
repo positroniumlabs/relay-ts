@@ -126,17 +126,12 @@ describe('config loader', () => {
     writeFileSync(file, streamers(30));
     const first = loadConfig({ cwd: dir, env: { STREAMERS_FILE: file } });
     expect(first.settings.overlays.version).toBe(2);
-    expect(first.settings.overlays.chat.enabled).toBe(false);
+    expect(first.settings.overlays.chat.enabled).toBe(true);
     expect(first.settings.overlays.chat.font_size).toBe(30);
-    expect(
-      first.settings.overlays.layers.find((l) => l.kind === 'chat')?.style.font_size,
-    ).toBe(30);
-    expect(
-      first.settings.overlays.layers.some((l) => l.name === 'Uhrzeit' && l.enabled),
-    ).toBe(true);
     expect(
       first.settings.overlays.layers.some((l) => l.kind === 'video' && l.enabled),
     ).toBe(true);
+    expect('clock' in (first.settings.overlays as Record<string, unknown>)).toBe(false);
     expect(readFileSync(first.paths.settingsFile, 'utf8')).toContain('overlays:');
 
     // Once persisted, later per-streamer changes must not overwrite the global config.

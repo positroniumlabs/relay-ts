@@ -180,12 +180,14 @@ export function extractCompositorVideoSpecs(
 /** Minimum z_index among active video layers (layers below this render in Underlay). */
 export function resolveMinVideoZIndex(layers: readonly OverlayLayer[]): number {
   let minZ = Number.POSITIVE_INFINITY;
+  let found = false;
   for (const layer of layers) {
-    if (layer.kind === 'video' && layer.enabled && layer.z_index < minZ) {
-      minZ = layer.z_index;
+    if (layer.kind === 'video' && layer.enabled) {
+      found = true;
+      if (layer.z_index < minZ) minZ = layer.z_index;
     }
   }
-  return minZ;
+  return found ? minZ : Number.NEGATIVE_INFINITY;
 }
 
 /**
