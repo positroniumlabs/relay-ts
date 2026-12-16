@@ -214,53 +214,6 @@ describe('ffmpeg command builders', () => {
     expect(line).not.toContain('tcp://127.0.0.1:12346');
   });
 
-  it('blends chat and logo rawvideo overlays in order', () => {
-    const args = buildSinkCommand({
-      media,
-      settings: DEFAULT_SETTINGS,
-      key: 'stream-key',
-      relay,
-      overlayInput: { width: 320, height: 180, x: 10, y: 20, fps: 10, fd: 3 },
-      logoInput: { width: 100, height: 50, x: 30, y: 40, fps: 10, fd: 4 },
-    });
-    const line = args.join(' ');
-    expect(line).toContain('-i pipe:3');
-    expect(line).toContain('-i pipe:4');
-    expect(line).toContain('[base][1:v]overlay=10:20');
-    expect(line).toContain('[stage0][2:v]overlay=30:40');
-    expect(line).toContain('format=yuv420p[vout]');
-  });
-
-  it('overlays only the logo when the chat canvas is disabled', () => {
-    const args = buildSinkCommand({
-      media,
-      settings: DEFAULT_SETTINGS,
-      key: 'stream-key',
-      relay,
-      logoInput: { width: 100, height: 50, x: 30, y: 40, fps: 10, fd: 4 },
-    });
-    const line = args.join(' ');
-    expect(line).toContain('-i pipe:4');
-    expect(line).not.toContain('-i pipe:3');
-    expect(line).toContain('[base][1:v]overlay=30:40');
-  });
-
-  it('defaults the logo to fd 4 when the chat canvas is disabled', () => {
-    const args = buildSinkCommand({
-      media,
-      settings: DEFAULT_SETTINGS,
-      key: 'stream-key',
-      relay,
-      // The real logo engine panel carries fd 4, but the sink must not depend
-      // on the caller: a logo-only pipeline has to read pipe 4, not pipe 3.
-      logoInput: { width: 100, height: 50, x: 30, y: 40, fps: 10 },
-    });
-    const line = args.join(' ');
-    expect(line).toContain('-i pipe:4');
-    expect(line).not.toContain('-i pipe:3');
-    expect(line).toContain('[base][1:v]overlay=30:40');
-  });
-
   it('builds a CBR sink for YouTube with the configured canvas', () => {
     const args = buildSinkCommand({
       media,
@@ -398,50 +351,16 @@ describe('ffmpeg command builders', () => {
     expect(line).not.toContain('libx264');
   });
 
-  it('applies the video layout scale and position to the sink', () => {
-    const base = {
+  it('scales and pads the fallback video to output resolution in non-compositor mode', () => {
+    const legacy = buildSinkCommand({
       media,
       key: 'abc-def',
       relay,
-    };
-    const legacy = buildSinkCommand({
-      ...base,
       settings: { ...DEFAULT_SETTINGS, video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' } },
     }).join(' ');
     expect(legacy).toContain('scale=1280:720:force_original_aspect_ratio=decrease');
     expect(legacy).toContain('pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black');
     expect(legacy).not.toContain('crop=');
-
-    const shrink = buildSinkCommand({
-      ...base,
-      settings: {
-        ...DEFAULT_SETTINGS,
-        video: {
-          ...DEFAULT_SETTINGS.video,
-          resolution: '1280x720',
-          layout: { enabled: true, scale: 60, position_x: 25, position_y: 75 },
-        },
-      },
-    }).join(' ');
-    expect(shrink).toContain('scale=768:432:force_original_aspect_ratio=decrease');
-    expect(shrink).toContain('pad=1280:720:(ow-iw)*25/100:(oh-ih)*75/100:color=black');
-    expect(shrink).not.toContain('crop=');
-
-    const zoom = buildSinkCommand({
-      ...base,
-      settings: {
-        ...DEFAULT_SETTINGS,
-        video: {
-          ...DEFAULT_SETTINGS.video,
-          resolution: '1280x720',
-          layout: { enabled: true, scale: 200, position_x: 50, position_y: 50 },
-        },
-      },
-    }).join(' ');
-    expect(zoom).toContain('scale=2560:1440:force_original_aspect_ratio=decrease');
-    expect(zoom).toContain("crop=w='min(iw\\,1280)':h='min(ih\\,720)'");
-    expect(zoom).toContain("x='max(0\\,min(iw-1280\\,(iw-1280)/2))'");
-    expect(zoom).toContain('pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black');
   });
 
   it('adds a canvas overlay input without using -vf', () => {
@@ -1030,13 +949,12 @@ describe('buildAudioFilter', () => {
     expect(sinkArgs).toContain('2');
   });
 
-  it('delegates video.layout scaling to CompositorEngine in compositor mode', () => {
+  it('delegates video layer positioning to CompositorEngine in compositor mode', () => {
     const layoutSettings = {
       ...DEFAULT_SETTINGS,
       video: {
         ...DEFAULT_SETTINGS.video,
         resolution: '1920x1080' as const,
-        layout: { enabled: true, scale: 70, position_x: 25, position_y: 80 },
       },
     };
     const srcArgs = buildSourceCommand({
@@ -1049,7 +967,6 @@ describe('buildAudioFilter', () => {
     });
     const srcVf = srcArgs[srcArgs.indexOf('-vf') + 1];
     expect(srcVf).toContain('scale=1920:1080');
-    expect(srcVf).not.toContain('scale=1344:756');
 
     const sinkArgs = buildSinkCommand({
       media,

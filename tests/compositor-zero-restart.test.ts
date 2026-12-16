@@ -120,4 +120,66 @@ describe('CompositorEngine zero-restart transforms', () => {
     const nonZeroFrames = audioChunks.filter((b) => b[0] !== 0).length;
     expect(nonZeroFrames).toBeLessThanOrEqual(2);
   });
+
+  it('composites an RGBA underlay behind scaled video layers in-memory via setVideoLayers and setUnderlayFrame', () => {
+    const width = 16;
+    const height = 16;
+    const comp = new CompositorEngine({
+      host: '127.0.0.1',
+      videoPort: 0,
+      audioPort: 0,
+      width,
+      height,
+      fps: 30,
+      logger,
+      autoTick: false,
+    });
+
+    const outChunks: Buffer[] = [];
+    const videoSink = new PassThrough();
+    videoSink.on('data', (chunk: Buffer) => outChunks.push(chunk));
+    comp.attachSink(videoSink, new PassThrough());
+
+    const frameSize = (width * height * 3) >> 1;
+    const whiteFrame = Buffer.alloc(frameSize, 128);
+    whiteFrame.fill(235, 0, width * height);
+    comp.pushVideoBytes(whiteFrame);
+
+    // Bright green RGBA underlay covering the whole 16x16 canvas
+    const underlay = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      underlay[i * 4 + 0] = 30;
+      underlay[i * 4 + 1] = 220;
+      underlay[i * 4 + 2] = 60;
+      underlay[i * 4 + 3] = 255;
+    }
+    comp.setUnderlayFrame(underlay);
+    comp.setVideoLayers([
+      {
+        id: 'video-main',
+        source: 'primary',
+        enabled: true,
+        z_index: 10,
+        x: 25,
+        y: 25,
+        width: 50,
+        height: 50,
+        fit: 'fill',
+        crop: { top: 0, right: 0, bottom: 0, left: 0 },
+        opacity: 1,
+        border_radius: 0,
+        border_width: 0,
+        border_color: '#ffffff',
+        glow_color: '',
+      },
+    ]);
+    comp.tickVideo();
+
+    expect(outChunks.length).toBe(1);
+    const out = outChunks[0]!;
+    // Corner (0,0) shows underlay luma (bright green Y > 100), not black Y=16
+    expect(out[0]).toBeGreaterThan(100);
+    // Center (8,8) shows white video luma (Y=235)
+    expect(out[8 * width + 8]).toBe(235);
+  });
 });

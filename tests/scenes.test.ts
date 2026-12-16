@@ -37,13 +37,12 @@ describe('SceneStore', () => {
     };
     const scene = store.create(
       { name: 'Gaming 16:9' },
-      { overlays: overlaysWithSecret, video_layout: { enabled: true, scale: 80, position_x: 50, position_y: 50 } },
+      { overlays: overlaysWithSecret },
     );
 
     expect(scene.id).toBe('gaming-16-9');
     expect(scene.overlays.chat.api_key).toBe('');
     expect(scene.overlays.chat.enabled).toBe(true);
-    expect(scene.video_layout.scale).toBe(80);
     expect(statSync(file).mode & 0o777).toBe(0o600);
 
     const raw = readFileSync(file, 'utf8');
@@ -61,12 +60,10 @@ describe('SceneStore', () => {
       { name: 'IRL Hochkant', capture_current: true },
       {
         overlays: structuredClone(DEFAULT_SETTINGS.overlays),
-        video_layout: { enabled: false, scale: 100, position_x: 50, position_y: 50 },
       },
     );
     expect(updated.name).toBe('IRL Hochkant');
     expect(updated.overlays.chat.enabled).toBe(false);
-    expect(updated.video_layout.scale).toBe(100);
 
     reloaded.remove(scene.id);
     expect(reloaded.list()).toEqual([]);
@@ -80,7 +77,6 @@ describe('SceneStore', () => {
 
     const fallback = {
       overlays: structuredClone(DEFAULT_SETTINGS.overlays),
-      video_layout: structuredClone(DEFAULT_SETTINGS.video.layout),
     };
     store.create({ id: 'talk', name: 'Talk' }, fallback);
     expect(() => store.create({ id: 'talk', name: 'Talk 2' }, fallback)).toThrow(/existiert bereits/);

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, readStreamersFile, applyEnvSettings } from '../src/core/config/loader.js';
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
-import { LEGACY_LAYER_IDS } from '../src/core/overlays/legacy-migration.js';
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'relay-config-'));
@@ -21,12 +20,8 @@ describe('config loader', () => {
     expect(config.server.logLevel).toBe('debug');
     expect(config.settings.delay_buffer.size).toBe(DEFAULT_SETTINGS.delay_buffer.size);
     expect(config.settings.source.reencode).toBe('on_reconnect');
-    expect(config.settings.video.layout).toEqual({
-      enabled: false,
-      scale: 100,
-      position_x: 50,
-      position_y: 50,
-    });
+    expect(config.settings.overlays.version).toBe(2);
+    expect(config.settings.overlays.layers.some((layer) => layer.kind === 'video')).toBe(true);
     expect(config.streamers).toEqual([]);
     expect(config.paths.streamersFile).toBe(join(dir, 'config/streamers.yml'));
   });
@@ -111,7 +106,7 @@ describe('config loader', () => {
     expect(config.settings.video.video_bitrate).toBe(DEFAULT_SETTINGS.video.video_bitrate);
   });
 
-  it('migrates per-streamer overlays to global settings once', () => {
+  it('upgrades per-streamer v1 overlays to global overlay v2 settings once', () => {
     const dir = tempDir();
     const file = join(dir, 'streamers.yml');
     const streamers = (fontSize: number) =>
@@ -130,15 +125,17 @@ describe('config loader', () => {
       ].join('\n');
     writeFileSync(file, streamers(30));
     const first = loadConfig({ cwd: dir, env: { STREAMERS_FILE: file } });
-    // Phase 3 auto-migrates legacy canvas overlays into Ebenen Pro on load.
+    expect(first.settings.overlays.version).toBe(2);
     expect(first.settings.overlays.chat.enabled).toBe(false);
     expect(first.settings.overlays.chat.font_size).toBe(30);
-    expect(first.settings.overlays.clock.margin).toBe(44);
     expect(
-      first.settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.chat)?.style.font_size,
+      first.settings.overlays.layers.find((l) => l.kind === 'chat')?.style.font_size,
     ).toBe(30);
     expect(
-      first.settings.overlays.layers.find((l) => l.id === LEGACY_LAYER_IDS.clock)?.enabled,
+      first.settings.overlays.layers.some((l) => l.name === 'Uhrzeit' && l.enabled),
+    ).toBe(true);
+    expect(
+      first.settings.overlays.layers.some((l) => l.kind === 'video' && l.enabled),
     ).toBe(true);
     expect(readFileSync(first.paths.settingsFile, 'utf8')).toContain('overlays:');
 

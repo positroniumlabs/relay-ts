@@ -485,28 +485,50 @@ describe('API', () => {
       headers: { cookie: cookieHeader, origin: 'http://localhost' },
       payload: {
         overlays: {
-          chat: { enabled: true, show_stats: true, panel_height: 240 },
-          clock: { enabled: true, margin: 50, show_box: false },
-          text: { enabled: true, show_box: false, text: 'Hallo' },
+          version: 2,
+          chat: { enabled: true, show_stats: true, panel_height: 240, style: 'bubbles' },
+          layers: [
+            {
+              id: 'video-main',
+              name: 'Hauptvideo',
+              kind: 'video',
+              x: 0,
+              y: 0,
+              width: 100,
+              height: 100,
+              z_index: 10,
+            },
+            {
+              id: 'text-banner',
+              name: 'Banner',
+              kind: 'text',
+              text: 'Hallo',
+              x: 4,
+              y: 4,
+              width: 30,
+              height: 10,
+              z_index: 20,
+            },
+          ],
         },
       },
     });
     expect(response.statusCode).toBe(200);
     const overlays = (response.json() as {
       overlays: {
+        version: number;
         chat: { enabled: boolean; show_stats: boolean; panel_height: number; style: string };
-        clock: { enabled: boolean; margin: number; show_box: boolean };
-        text: { enabled: boolean; show_box: boolean };
+        layers: Array<{ id: string; kind: string; text?: string }>;
       };
     }).overlays;
+    expect(overlays.version).toBe(2);
     expect(overlays.chat).toMatchObject({
       enabled: true,
       show_stats: true,
       panel_height: 240,
       style: 'bubbles',
     });
-    expect(overlays.clock).toMatchObject({ enabled: true, margin: 50, show_box: false });
-    expect(overlays.text).toMatchObject({ enabled: true, show_box: false });
+    expect(overlays.layers.find((l) => l.id === 'text-banner')?.text).toBe('Hallo');
   });
 
   it('uploads and deletes pause assets', async () => {

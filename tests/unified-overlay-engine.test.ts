@@ -5,7 +5,8 @@ import { PassThrough } from 'node:stream';
 import { createCanvas } from '@napi-rs/canvas';
 import pino from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
+import { DEFAULT_SETTINGS, OverlayLayerSchema } from '../src/core/config/schema.js';
+import { MediaAlertStore } from '../src/core/overlays/alert-store.js';
 import { OverlayMediaStore } from '../src/core/overlays/media-store.js';
 import { UnifiedOverlayEngine } from '../src/core/overlays/unified-overlay-engine.js';
 
@@ -33,8 +34,8 @@ afterEach(() => {
   }
 });
 
-describe('OverlayMediaStore', () => {
-  it('stores, updates and deletes valid PNG media and rejects invalid bytes', async () => {
+describe('OverlayMediaStore & MediaAlertStore', () => {
+  it('stores, renames and deletes valid PNG media assets and rejects invalid bytes', async () => {
     const store = new OverlayMediaStore(makeTempDir(), logger);
     await expect(
       store.addFromBuffer({
@@ -47,34 +48,94 @@ describe('OverlayMediaStore', () => {
     const added = await store.addFromBuffer({
       buffer: png,
       originalFilename: 'Banner Test.png',
-      mode: 'pinned',
     });
     expect(added.width).toBe(80);
     expect(added.height).toBe(40);
-    expect(added.mode).toBe('pinned');
     expect(store.list()).toHaveLength(1);
 
-    const updated = store.update(added.id, { visible: true, position_x: 20, opacity: 0.75 });
-    expect(updated?.visible).toBe(true);
-    expect(updated?.position_x).toBe(20);
-    expect(updated?.opacity).toBe(0.75);
+    const updated = store.update(added.id, { name: 'Neuer Banner' });
+    expect(updated?.name).toBe('Neuer Banner');
 
     expect(store.delete(added.id)).toBe(true);
     expect(store.list()).toHaveLength(0);
   });
+
+  it('manages standalone One-Shot Media-Alerts separately from layer assets', async () => {
+    const dir = makeTempDir();
+    const mediaStore = new OverlayMediaStore(dir, logger);
+    const alertStore = new MediaAlertStore(dir, logger);
+    const asset = await mediaStore.addFromBuffer({
+      buffer: makeTestPng(64, 64),
+      originalFilename: 'horn.png',
+    });
+
+    const alert = alertStore.create({
+      name: 'Alarm',
+      asset_id: asset.id,
+      duration_ms: 4000,
+      position_x: 75,
+      position_y: 25,
+    });
+    expect(alert.asset_id).toBe(asset.id);
+    expect(alertStore.list()).toHaveLength(1);
+
+    const updated = alertStore.update(alert.id, { duration_ms: 2500, width_pct: 20 });
+    expect(updated?.duration_ms).toBe(2500);
+    expect(updated?.width_pct).toBe(20);
+
+    expect(alertStore.delete(alert.id)).toBe(true);
+    expect(alertStore.list()).toHaveLength(0);
+  });
 });
 
-describe('UnifiedOverlayEngine (#55)', () => {
-  it('renders full-resolution RGBA frames, caches dirty state, and updates live without closing the pipe', async () => {
-    const store = new OverlayMediaStore(makeTempDir(), logger);
+describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
+  it('renders full-resolution RGBA frames, caches dirty state, splits underlay/overlay by video z_index, and updates live without closing the pipe', async () => {
+    const dir = makeTempDir();
+    const store = new OverlayMediaStore(dir, logger);
+    const alertStore = new MediaAlertStore(dir, logger);
+    const underlayFrames: Buffer[] = [];
+
+    const textLayer = OverlayLayerSchema.parse({
+      id: 'txt-front',
+      name: 'Live Text',
+      kind: 'text',
+      text: 'LIVE',
+      x: 50,
+      y: 50,
+      width: 40,
+      height: 15,
+      z_index: 20,
+      style: { bg_color: '#112233', text_color: '#ffffff' },
+    });
+    const underlayCard = OverlayLayerSchema.parse({
+      id: 'bg-slate',
+      name: 'Underlay Slate',
+      kind: 'card',
+      x: 0,
+      y: 0,
+      width: 25,
+      height: 25,
+      z_index: 5,
+      style: { bg_color: '#ff0000' },
+    });
+    const videoLayer = OverlayLayerSchema.parse({
+      id: 'video-main',
+      name: 'Hauptvideo',
+      kind: 'video',
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 80,
+      z_index: 10,
+    });
+
     const settings = {
       ...DEFAULT_SETTINGS,
       video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
       overlays: {
         ...DEFAULT_SETTINGS.overlays,
         chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false },
-        clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: false },
-        text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'LIVE' },
+        layers: [underlayCard, videoLayer, textLayer],
       },
     };
     const engine = new UnifiedOverlayEngine({
@@ -82,6 +143,9 @@ describe('UnifiedOverlayEngine (#55)', () => {
       overlays: settings.overlays,
       logger,
       mediaStore: store,
+      onUnderlayFrame: (rgba) => {
+        if (rgba) underlayFrames.push(Buffer.from(rgba));
+      },
     });
 
     const pipe = new PassThrough();
@@ -93,17 +157,27 @@ describe('UnifiedOverlayEngine (#55)', () => {
 
     const frame1 = engine.renderFrame(1000);
     expect(frame1.length).toBe(1280 * 720 * 4);
+    // Underlay received z_index < 10 card (pixel (20,20) red); front overlay frame is transparent at (20,20)
+    expect(underlayFrames.length).toBeGreaterThanOrEqual(1);
+    const ul = underlayFrames[underlayFrames.length - 1]!;
+    expect(ul[(20 * 1280 + 20) * 4 + 0]).toBeGreaterThan(200);
+    expect(frame1[(20 * 1280 + 20) * 4 + 3]).toBe(0);
+
     const snapshot1 = Buffer.from(frame1);
     const frame2 = engine.renderFrame(1050);
     // Dirty-frame cache returns the exact same Buffer when nothing changed.
     expect(frame2).toBe(frame1);
 
-    // Updating text/logo config keeps the pipe open and re-renders updated pixels.
+    // Updating layer text keeps the pipe open and re-renders updated pixels.
     const nextSettings = {
       ...settings,
       overlays: {
         ...settings.overlays,
-        text: { ...settings.overlays.text, text: 'NEUER TEXT' },
+        layers: [
+          underlayCard,
+          videoLayer,
+          { ...textLayer, text: 'NEUER TEXT' },
+        ],
       },
     };
     engine.updateConfig(nextSettings, nextSettings.overlays);
@@ -111,14 +185,18 @@ describe('UnifiedOverlayEngine (#55)', () => {
     expect(frame3.equals(snapshot1)).toBe(false);
     expect(ended).toBe(false);
 
-    // Triggering a media alert activates and expires cleanly.
+    // Triggering a MediaAlert activates and stops cleanly without modifying layers.
     const entry = await store.addFromBuffer({
       buffer: makeTestPng(64, 64),
       originalFilename: 'alert.png',
-      mode: 'alert',
     });
-    await engine.triggerMedia(entry);
-    expect(engine.getActiveTriggerState().active?.id).toBe(entry.id);
+    const alert = alertStore.create({
+      name: 'Alert Pop',
+      asset_id: entry.id,
+      duration_ms: 3000,
+    });
+    await engine.triggerAlert(alert, entry);
+    expect(engine.getActiveTriggerState().active?.id).toBe(alert.id);
     engine.stopTriggers();
     expect(engine.getActiveTriggerState().active).toBeNull();
 
@@ -127,14 +205,24 @@ describe('UnifiedOverlayEngine (#55)', () => {
 
   it('resumes frame pumping on drain without losing scheduled overlay frames', async () => {
     const store = new OverlayMediaStore(makeTempDir(), logger);
+    const textLayer = OverlayLayerSchema.parse({
+      id: 'txt-sync',
+      name: 'Sync Text',
+      kind: 'text',
+      text: 'SYNC',
+      x: 5,
+      y: 5,
+      width: 30,
+      height: 15,
+      z_index: 20,
+    });
     const settings = {
       ...DEFAULT_SETTINGS,
       video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
       overlays: {
         ...DEFAULT_SETTINGS.overlays,
         chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false, render_fps: 10 },
-        clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: false },
-        text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'SYNC' },
+        layers: [textLayer],
       },
     };
     const engine = new UnifiedOverlayEngine({
@@ -159,14 +247,24 @@ describe('UnifiedOverlayEngine (#55)', () => {
 
   it('offloads Skia rendering to a worker thread via SharedArrayBuffer and applies live updates', async () => {
     const store = new OverlayMediaStore(makeTempDir(), logger);
+    const textLayer = OverlayLayerSchema.parse({
+      id: 'txt-worker',
+      name: 'Worker Text',
+      kind: 'text',
+      text: 'WORKER-1',
+      x: 10,
+      y: 10,
+      width: 40,
+      height: 15,
+      z_index: 20,
+    });
     const settings = {
       ...DEFAULT_SETTINGS,
       video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
       overlays: {
         ...DEFAULT_SETTINGS.overlays,
         chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false, render_fps: 10 },
-        clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: false },
-        text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'WORKER-1' },
+        layers: [textLayer],
       },
     };
     const engine = new UnifiedOverlayEngine({
@@ -201,7 +299,7 @@ describe('UnifiedOverlayEngine (#55)', () => {
       ...settings,
       overlays: {
         ...settings.overlays,
-        text: { ...settings.overlays.text, text: 'WORKER-2-UPDATED' },
+        layers: [{ ...textLayer, text: 'WORKER-2-UPDATED' }],
       },
     };
     engine.updateConfig(nextSettings, nextSettings.overlays);

@@ -1,6 +1,6 @@
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
+import { DEFAULT_SETTINGS, OverlayLayerSchema } from '../src/core/config/schema.js';
 import { renderStudioPreview, splitTextLines } from '../src/core/overlays/studio-preview.js';
 
 const logger = pino({ level: 'silent' });
@@ -13,7 +13,7 @@ function settingsWith(overlays: Partial<(typeof DEFAULT_SETTINGS)['overlays']>) 
 }
 
 describe('studio preview', () => {
-  it('renders a PNG with chat, clock and text overlays', () => {
+  it('renders a PNG with chat and text layers', () => {
     const settings = settingsWith({
       chat: {
         ...DEFAULT_SETTINGS.overlays.chat,
@@ -25,14 +25,10 @@ describe('studio preview', () => {
         max_messages: 40,
         panel_height: 320,
       },
-      clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: true, show_box: true, margin: 20 },
-      text: {
-        ...DEFAULT_SETTINGS.overlays.text,
-        enabled: true,
-        text: 'Studio Test',
-        show_box: true,
-        margin: 24,
-      },
+      layers: [
+        OverlayLayerSchema.parse({ id: 'v1', name: 'Hauptvideo', kind: 'video', x: 0, y: 0, width: 100, height: 100, z_index: 10 }),
+        OverlayLayerSchema.parse({ id: 't1', name: 'Text', kind: 'text', text: 'Studio Test', x: 4, y: 4, width: 30, height: 10, z_index: 20 }),
+      ],
     });
     const png = renderStudioPreview({
       settings,
@@ -47,7 +43,7 @@ describe('studio preview', () => {
     expect(png.length).toBeGreaterThan(1000);
   });
 
-  it('renders live messages and studio offsets', () => {
+  it('renders live messages and layer cards', () => {
     const settings = settingsWith({
       chat: {
         ...DEFAULT_SETTINGS.overlays.chat,
@@ -56,13 +52,10 @@ describe('studio preview', () => {
         offset_x: 40,
         offset_y: -30,
       },
-      clock: {
-        ...DEFAULT_SETTINGS.overlays.clock,
-        enabled: true,
-        position: 'bottom-right',
-        offset_x: -20,
-        offset_y: 10,
-      },
+      layers: [
+        OverlayLayerSchema.parse({ id: 'v1', name: 'Hauptvideo', kind: 'video', x: 0, y: 0, width: 100, height: 100, z_index: 10 }),
+        OverlayLayerSchema.parse({ id: 'clk', name: 'Uhr', kind: 'text', text: '{{time}}', x: 75, y: 86, width: 20, height: 10, z_index: 20 }),
+      ],
     });
     const png = renderStudioPreview({
       settings,
@@ -132,14 +125,33 @@ describe('studio preview', () => {
     expect(png.length).toBeGreaterThan(500);
   });
 
-  it('renders a schematic video area for scaled and positioned layouts', () => {
-    const settings = {
-      ...DEFAULT_SETTINGS,
-      video: {
-        ...DEFAULT_SETTINGS.video,
-        layout: { enabled: true, scale: 200, position_x: 25, position_y: 75 },
-      },
-    };
+  it('renders a schematic video layer for scaled and positioned layouts (including PiP)', () => {
+    const settings = settingsWith({
+      layers: [
+        OverlayLayerSchema.parse({
+          id: 'main-v',
+          name: 'Hauptvideo',
+          kind: 'video',
+          video_source: 'primary',
+          x: 10,
+          y: 10,
+          width: 75,
+          height: 80,
+          z_index: 10,
+        }),
+        OverlayLayerSchema.parse({
+          id: 'pip-v',
+          name: 'PiP',
+          kind: 'video',
+          video_source: 'pip',
+          x: 68,
+          y: 66,
+          width: 26,
+          height: 28,
+          z_index: 20,
+        }),
+      ],
+    });
     const png = renderStudioPreview({
       settings,
       overlays: settings.overlays,

@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   escapeDrawtext,
-  clockFilter,
   earningsFilter,
   positionExpressions,
   remainingTimeFilter,
-  textFilter,
 } from '../src/core/overlays/drawtext.js';
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
 import { extractMessages } from '../src/core/overlays/chat-service.js';
@@ -16,15 +14,6 @@ import {
 } from '../src/core/online/monitor.js';
 import { FfmpegProgress } from '../src/utils/ffmpeg-progress.js';
 
-const settings = {
-  ...DEFAULT_SETTINGS,
-  overlays: {
-    ...DEFAULT_SETTINGS.overlays,
-    chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: true, max_lines: 5 },
-    clock: { ...DEFAULT_SETTINGS.overlays.clock, enabled: true, format: '%H:%M:%S' },
-    text: { ...DEFAULT_SETTINGS.overlays.text, enabled: true, text: 'Hallo', marquee: true },
-  },
-};
 const font = '/usr/share/fonts/dejavu/DejaVuSans.ttf';
 
 describe('drawtext overlays', () => {
@@ -33,40 +22,13 @@ describe('drawtext overlays', () => {
     expect(escapeDrawtext('back\\slash')).toBe('back\\\\slash');
   });
 
-  it('maps positions to ffmpeg expressions', () => {
+  it('maps positions and offsets to ffmpeg expressions', () => {
     expect(positionExpressions('top-left')).toEqual({ x: '32', y: '32' });
     expect(positionExpressions('bottom-right')).toEqual({ x: 'w-tw-32', y: 'h-th-32' });
-  });
-
-  it('applies studio offsets to ffmpeg expressions', () => {
     expect(positionExpressions('top-left', 32, 100, -40)).toEqual({
       x: '32+100',
       y: '32-40',
     });
-    const movedSettings = {
-      ...DEFAULT_SETTINGS,
-      overlays: {
-        ...DEFAULT_SETTINGS.overlays,
-        clock: {
-          ...DEFAULT_SETTINGS.overlays.clock,
-          enabled: true,
-          position: 'top-right' as const,
-          offset_x: 50,
-          offset_y: 20,
-        },
-      },
-    };
-    expect(clockFilter(movedSettings, font)).toContain('x=w-tw-32+50:y=32+20');
-  });
-
-  it('builds clock and text filters', () => {
-    const clock = clockFilter(settings, font);
-    expect(clock).toContain('localtime');
-    expect(clock).toMatch(/%H\\{3}:%M\\{3}:%S/);
-    const text = textFilter(settings, font, '/tmp/text.txt');
-    expect(text).toContain("textfile='/tmp/text.txt'");
-    expect(text).toContain('reload=1');
-    expect(text).toContain('w-mod(t*120\\,w+tw)');
   });
 
   it('applies earnings overlay position, offsets, colors and box toggle', () => {

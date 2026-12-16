@@ -1,16 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type {
-  OverlayLayer,
-  OverlayMediaEntry,
-  OverlayMediaPatch,
-  VideoLayout,
-} from '@/src/api/types';
-import { api } from '@/src/api/client';
+import type { OverlayLayer } from '@/src/api/types';
 import { POSITIONS } from '@/src/overlay-studio';
 import type {
   OverlayPosition,
-  PreviewAspect,
   Section,
 } from '@/src/overlay-studio';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
@@ -20,10 +13,6 @@ const props = defineProps<{
   error: string;
   resolution: string;
   section: Section;
-  videoLayout: VideoLayout | null;
-  previewAspect: PreviewAspect;
-  mediaEntries?: OverlayMediaEntry[];
-  selectedMediaId?: string | null;
   customLayers?: OverlayLayer[];
   selectedLayerId?: string | null;
   selectedLayerIds?: string[];
@@ -42,9 +31,6 @@ const emit = defineEmits<{
   'update:positioning': [value: boolean];
   'update:collapsed': [value: boolean];
   'select-section': [section: Section];
-  'video-patch': [patch: Partial<VideoLayout>];
-  'media-patch': [id: string, patch: OverlayMediaPatch, commit: boolean];
-  'select-media': [id: string];
   'layer-patch': [id: string, patch: Partial<OverlayLayer>, commit: boolean];
   'select-layer': [id: string, multi: boolean];
   position: [position: OverlayPosition];
@@ -52,7 +38,6 @@ const emit = defineEmits<{
   redo: [];
   export: [];
   import: [file: File];
-  commit: [];
 }>();
 
 const stageRef = ref<HTMLDivElement | null>(null);
@@ -66,20 +51,17 @@ const coarsePointer = useMediaQuery('(pointer: coarse)');
 let observer: ResizeObserver | null = null;
 
 interface DragState {
-  target: 'video' | 'media' | 'layer';
   mode: 'move' | 'resize';
   pointerId: number;
   startX: number;
   startY: number;
   baseX: number;
   baseY: number;
-  baseSize: number;
   baseWidth: number;
   baseHeight: number;
   canvasWidth: number;
   canvasHeight: number;
-  mediaId?: string;
-  layerId?: string;
+  layerId: string;
 }
 
 const activeAnchorLayer = computed(() => {
@@ -89,74 +71,25 @@ const activeAnchorLayer = computed(() => {
   return layer;
 });
 
-const hasAnchorTarget = computed(() => Boolean(activeAnchorLayer.value || props.videoLayout));
+const hasAnchorTarget = computed(() => Boolean(activeAnchorLayer.value));
 
 const activeAnchorPosition = computed<OverlayPosition | null>(() => {
   const layer = activeAnchorLayer.value;
-  if (layer) {
-    const cx = layer.x + layer.width / 2;
-    const cy = layer.y + layer.height / 2;
-    return `${cy >= 50 ? 'bottom' : 'top'}-${cx >= 50 ? 'right' : 'left'}` as OverlayPosition;
-  }
-  if (props.videoLayout) {
-    return `${props.videoLayout.position_y >= 50 ? 'bottom' : 'top'}-${props.videoLayout.position_x >= 50 ? 'right' : 'left'}` as OverlayPosition;
-  }
-  return null;
+  if (!layer) return null;
+  const cx = layer.x + layer.width / 2;
+  const cy = layer.y + layer.height / 2;
+  return `${cy >= 50 ? 'bottom' : 'top'}-${cx >= 50 ? 'right' : 'left'}` as OverlayPosition;
 });
 
-const mediaLivePos = ref<Record<string, { x: number; y: number; width: number }>>({});
 const layerLivePos = ref<Record<string, { x: number; y: number; width: number; height: number }>>({});
 const snapLineX = ref<number | null>(null);
 const snapLineY = ref<number | null>(null);
 
 const visibleCustomLayers = computed(() =>
   [...(props.customLayers ?? [])]
-    .filter(
-      (layer) =>
-        !(layer.kind === 'media' && !layer.media_id) &&
-        (layer.enabled || props.selectedLayerId === layer.id),
-    )
+    .filter((layer) => layer.enabled || props.selectedLayerId === layer.id)
     .sort((a, b) => a.z_index - b.z_index),
 );
-
-const unifiedMediaLayers = computed(() =>
-  [...(props.customLayers ?? [])]
-    .filter((l) => l.kind === 'media' && !l.media_id)
-    .sort((a, b) => a.z_index - b.z_index),
-);
-
-const isMediaLayerSelected = computed(() => {
-  if (props.section !== 'layers' || !props.selectedLayerId) return false;
-  return unifiedMediaLayers.value.some((l) => l.id === props.selectedLayerId);
-});
-
-function ownerMediaLayer(entry: OverlayMediaEntry): OverlayLayer | null {
-  const list = unifiedMediaLayers.value;
-  if (list.length === 0) return null;
-  if (entry.layer_id) {
-    const matched = list.find((l) => l.id === entry.layer_id);
-    if (matched) return matched;
-  }
-  return list[0] ?? null;
-}
-
-const visibleMediaEntries = computed(() => {
-  const list = props.mediaEntries ?? [];
-  return list.filter((entry) => {
-    const owner = ownerMediaLayer(entry);
-    const ownerActive = owner ? owner.enabled || props.selectedLayerId === owner.id : true;
-    if (isMediaLayerSelected.value && entry.id === props.selectedMediaId) return true;
-    return entry.visible && ownerActive;
-  });
-});
-
-function isMediaEntryHighlighted(entry: OverlayMediaEntry): boolean {
-  if (!isMediaLayerSelected.value) return false;
-  const owner = ownerMediaLayer(entry);
-  if (owner && props.selectedLayerId && owner.id !== props.selectedLayerId) return false;
-  if (props.selectedMediaId && props.selectedMediaId !== entry.id) return false;
-  return true;
-}
 
 function isAutoVideoFrame(layer: OverlayLayer): boolean {
   return layer.kind === 'video_frame' && layer.frame_follow_video !== false;
@@ -175,7 +108,6 @@ function layerBoxStyle(layer: OverlayLayer): Record<string, string> {
       top: `${(top / resH) * 100}%`,
       width: `${(Math.max(24, right - left) / resW) * 100}%`,
       height: `${(Math.max(24, bottom - top) / resH) * 100}%`,
-      pointerEvents: props.section === 'video' ? 'none' : 'auto',
     };
   }
   const live = layerLivePos.value[layer.id];
@@ -185,66 +117,6 @@ function layerBoxStyle(layer: OverlayLayer): Record<string, string> {
     width: `${live ? live.width : layer.width}%`,
     height: `${live ? live.height : layer.height}%`,
   };
-}
-
-function mediaBoxStyle(entry: OverlayMediaEntry): Record<string, string> {
-  const [resW, resH] = resolutionSize();
-  const override = mediaLivePos.value[entry.id];
-  const x = override ? override.x : entry.position_x;
-  const y = override ? override.y : entry.position_y;
-  const rw = override ? override.width : entry.render_width;
-  const aspect = entry.width > 0 ? entry.height / entry.width : 1;
-  const rh = Math.max(24, Math.round(rw * aspect));
-  return {
-    left: `${x}%`,
-    top: `${y}%`,
-    width: `${(rw / (resW || 1920)) * 100}%`,
-    height: `${(rh / (resH || 1080)) * 100}%`,
-    transform: 'translate(-50%, -50%)',
-  };
-}
-
-function startMediaDrag(
-  event: PointerEvent,
-  mode: 'move' | 'resize',
-  entry: OverlayMediaEntry,
-): void {
-  const canvas = canvasRef.value;
-  if (!canvas || canvasWidth.value === 0) return;
-  emit('select-media', entry.id);
-  event.preventDefault();
-  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-
-  drag = {
-    target: 'media',
-    mode,
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    baseX: entry.position_x,
-    baseY: entry.position_y,
-    baseSize: entry.render_width,
-    baseWidth: entry.render_width,
-    baseHeight: 0,
-    canvasWidth: canvasWidth.value,
-    canvasHeight: canvasHeight.value,
-    mediaId: entry.id,
-  };
-  window.addEventListener('pointermove', onDragMove);
-  window.addEventListener('pointerup', endDrag);
-  window.addEventListener('pointercancel', endDrag);
-}
-
-function nudgeMedia(entry: OverlayMediaEntry, dxPct: number, dyPct: number): void {
-  emit(
-    'media-patch',
-    entry.id,
-    {
-      position_x: Math.round(clamp(entry.position_x + dxPct, 0, 100)),
-      position_y: Math.round(clamp(entry.position_y + dyPct, 0, 100)),
-    },
-    true,
-  );
 }
 
 function snapCoordinate(
@@ -288,14 +160,12 @@ function startLayerDrag(
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
 
   drag = {
-    target: 'layer',
     mode,
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
     baseX: layer.x,
     baseY: layer.y,
-    baseSize: layer.style.font_size,
     baseWidth: layer.width,
     baseHeight: layer.height,
     canvasWidth: canvasWidth.value,
@@ -355,165 +225,58 @@ function measureStage(): void {
   fitCanvas(width, height);
 }
 
-const videoRect = computed(() => {
-  const layout = props.videoLayout;
-  if (!layout) return null;
-  const [width, height] = resolutionSize();
-  const [aspectWidth, aspectHeight] = props.previewAspect.split(':').map(Number) as [
-    number,
-    number,
-  ];
-  const ratio = aspectWidth / aspectHeight;
-  const baseWidth = width / height > ratio ? height * ratio : width;
-  const baseHeight = width / height > ratio ? height : width / ratio;
-  const scale = (layout.enabled ? layout.scale : 100) / 100;
-  const positionX = layout.enabled ? layout.position_x : 50;
-  const positionY = layout.enabled ? layout.position_y : 50;
-  const videoWidth = baseWidth * scale;
-  const videoHeight = baseHeight * scale;
-  return {
-    x: ((width - videoWidth) * positionX) / 100,
-    y: ((height - videoHeight) * positionY) / 100,
-    width: videoWidth,
-    height: videoHeight,
-  };
-});
-
-const videoBoxStyle = computed<Record<string, string>>((): Record<string, string> => {
-  const rect = videoRect.value;
-  if (!rect) return {};
-  const [width, height] = resolutionSize();
-  return {
-    left: `${(Math.max(0, rect.x) / width) * 100}%`,
-    top: `${(Math.max(0, rect.y) / height) * 100}%`,
-    right: `${(Math.max(0, width - (rect.x + rect.width)) / width) * 100}%`,
-    bottom: `${(Math.max(0, height - (rect.y + rect.height)) / height) * 100}%`,
-  };
-});
-
-const videoCanMove = computed(() => {
-  const rect = videoRect.value;
-  if (!rect) return false;
-  const [width, height] = resolutionSize();
-  return Math.abs(width - rect.width) >= 1 || Math.abs(height - rect.height) >= 1;
-});
-
 function onDragMove(event: PointerEvent): void {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const dx = ((event.clientX - drag.startX) / drag.canvasWidth) * resolutionSize()[0];
-  const dy = ((event.clientY - drag.startY) / drag.canvasHeight) * resolutionSize()[1];
-
-  if (drag.target === 'layer' && drag.layerId) {
-    const dxPct = ((event.clientX - drag.startX) / drag.canvasWidth) * 100;
-    const dyPct = ((event.clientY - drag.startY) / drag.canvasHeight) * 100;
-    if (drag.mode === 'move') {
-      let nextX = Math.round(clamp(drag.baseX + dxPct, 0, Math.max(0, 100 - drag.baseWidth)) * 10) / 10;
-      let nextY = Math.round(clamp(drag.baseY + dyPct, 0, Math.max(0, 100 - drag.baseHeight)) * 10) / 10;
-      if (showGuides.value) {
-        const siblings = (props.customLayers ?? []).filter(
-          (l) => l.enabled && l.id !== drag!.layerId && !(l.kind === 'media' && !l.media_id),
-        );
-        const xCands = [4, 33.3, 50, 66.7, 96, ...siblings.flatMap((s) => [s.x, s.x + s.width / 2, s.x + s.width])];
-        const yCands = [4, 33.3, 50, 66.7, 96, ...siblings.flatMap((s) => [s.y, s.y + s.height / 2, s.y + s.height])];
-        const sx = snapCoordinate(nextX, drag.baseWidth, xCands);
-        const sy = snapCoordinate(nextY, drag.baseHeight, yCands);
-        nextX = sx.snapped;
-        nextY = sy.snapped;
-        snapLineX.value = sx.guide;
-        snapLineY.value = sy.guide;
-      } else {
-        snapLineX.value = null;
-        snapLineY.value = null;
-      }
-      layerLivePos.value = {
-        ...layerLivePos.value,
-        [drag.layerId]: { x: nextX, y: nextY, width: drag.baseWidth, height: drag.baseHeight },
-      };
-      emit('layer-patch', drag.layerId, { x: nextX, y: nextY }, false);
+  const dxPct = ((event.clientX - drag.startX) / drag.canvasWidth) * 100;
+  const dyPct = ((event.clientY - drag.startY) / drag.canvasHeight) * 100;
+  if (drag.mode === 'move') {
+    let nextX = Math.round(clamp(drag.baseX + dxPct, 0, Math.max(0, 100 - drag.baseWidth)) * 10) / 10;
+    let nextY = Math.round(clamp(drag.baseY + dyPct, 0, Math.max(0, 100 - drag.baseHeight)) * 10) / 10;
+    if (showGuides.value) {
+      const siblings = (props.customLayers ?? []).filter(
+        (l) => l.enabled && l.id !== drag!.layerId,
+      );
+      const xCands = [4, 33.3, 50, 66.7, 96, ...siblings.flatMap((s) => [s.x, s.x + s.width / 2, s.x + s.width])];
+      const yCands = [4, 33.3, 50, 66.7, 96, ...siblings.flatMap((s) => [s.y, s.y + s.height / 2, s.y + s.height])];
+      const sx = snapCoordinate(nextX, drag.baseWidth, xCands);
+      const sy = snapCoordinate(nextY, drag.baseHeight, yCands);
+      nextX = sx.snapped;
+      nextY = sy.snapped;
+      snapLineX.value = sx.guide;
+      snapLineY.value = sy.guide;
     } else {
       snapLineX.value = null;
       snapLineY.value = null;
-      const nextW = Math.round(clamp(drag.baseWidth + dxPct, 4, 100 - drag.baseX) * 10) / 10;
-      const nextH = Math.round(clamp(drag.baseHeight + dyPct, 3, 100 - drag.baseY) * 10) / 10;
-      layerLivePos.value = {
-        ...layerLivePos.value,
-        [drag.layerId]: { x: drag.baseX, y: drag.baseY, width: nextW, height: nextH },
-      };
-      emit('layer-patch', drag.layerId, { width: nextW, height: nextH }, false);
     }
-    return;
-  }
-
-  if (drag.target === 'media' && drag.mediaId) {
-    if (drag.mode === 'move') {
-      let nextX = Math.round(clamp(drag.baseX + ((event.clientX - drag.startX) / drag.canvasWidth) * 100, 0, 100));
-      let nextY = Math.round(clamp(drag.baseY + ((event.clientY - drag.startY) / drag.canvasHeight) * 100, 0, 100));
-      if (showGuides.value) {
-        if (Math.abs(nextX - 50) <= 2) nextX = 50;
-        if (Math.abs(nextY - 50) <= 2) nextY = 50;
-      }
-      mediaLivePos.value = {
-        ...mediaLivePos.value,
-        [drag.mediaId]: { x: nextX, y: nextY, width: drag.baseWidth },
-      };
-    } else {
-      const nextWidth = Math.round(clamp(drag.baseWidth + dx, 48, 1280));
-      mediaLivePos.value = {
-        ...mediaLivePos.value,
-        [drag.mediaId]: { x: drag.baseX, y: drag.baseY, width: nextWidth },
-      };
-    }
-    return;
-  }
-
-  if (drag.target === 'video') {
-    if (drag.mode === 'resize') {
-      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-      emit('video-patch', {
-        scale: Math.round(clamp(drag.baseSize + delta * 0.25, 50, 400)),
-      });
-      return;
-    }
-    const video = videoRect.value;
-    if (!video) return;
-    const [width, height] = resolutionSize();
-    const rangeX = width - video.width;
-    const rangeY = height - video.height;
-    let nextX =
-      Math.abs(rangeX) < 1
-        ? drag.baseX
-        : Math.round(clamp(drag.baseX + (dx * 100) / rangeX, 0, 100));
-    let nextY =
-      Math.abs(rangeY) < 1
-        ? drag.baseY
-        : Math.round(clamp(drag.baseY + (dy * 100) / rangeY, 0, 100));
-    if (showGuides.value) {
-      if (Math.abs(nextX - 50) <= 3) nextX = 50;
-      if (Math.abs(nextY - 50) <= 3) nextY = 50;
-    }
-    emit('video-patch', {
-      position_x: nextX,
-      position_y: nextY,
-    });
-    return;
+    layerLivePos.value = {
+      ...layerLivePos.value,
+      [drag.layerId]: { x: nextX, y: nextY, width: drag.baseWidth, height: drag.baseHeight },
+    };
+    emit('layer-patch', drag.layerId, { x: nextX, y: nextY }, false);
+  } else {
+    snapLineX.value = null;
+    snapLineY.value = null;
+    const nextW = Math.round(clamp(drag.baseWidth + dxPct, 4, 100 - drag.baseX) * 10) / 10;
+    const nextH = Math.round(clamp(drag.baseHeight + dyPct, 3, 100 - drag.baseY) * 10) / 10;
+    layerLivePos.value = {
+      ...layerLivePos.value,
+      [drag.layerId]: { x: drag.baseX, y: drag.baseY, width: nextW, height: nextH },
+    };
+    emit('layer-patch', drag.layerId, { width: nextW, height: nextH }, false);
   }
 }
 
 function endDrag(event: PointerEvent): void {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const wasVideo = drag.target === 'video';
-  const wasMediaId = drag.target === 'media' ? drag.mediaId : undefined;
-  const wasLayerId = drag.target === 'layer' ? drag.layerId : undefined;
-  const mediaSnap = wasMediaId ? mediaLivePos.value[wasMediaId] : undefined;
-  const layerSnap = wasLayerId ? layerLivePos.value[wasLayerId] : undefined;
+  const wasLayerId = drag.layerId;
+  const layerSnap = layerLivePos.value[wasLayerId];
   drag = null;
   snapLineX.value = null;
   snapLineY.value = null;
   window.removeEventListener('pointermove', onDragMove);
   window.removeEventListener('pointerup', endDrag);
   window.removeEventListener('pointercancel', endDrag);
-  if (wasVideo) emit('commit');
-  if (wasLayerId && layerSnap) {
+  if (layerSnap) {
     const copy = { ...layerLivePos.value };
     delete copy[wasLayerId];
     layerLivePos.value = copy;
@@ -529,67 +292,6 @@ function endDrag(event: PointerEvent): void {
       true,
     );
   }
-  if (wasMediaId && mediaSnap) {
-    const copy = { ...mediaLivePos.value };
-    delete copy[wasMediaId];
-    mediaLivePos.value = copy;
-    emit(
-      'media-patch',
-      wasMediaId,
-      {
-        position_x: mediaSnap.x,
-        position_y: mediaSnap.y,
-        render_width: mediaSnap.width,
-      },
-      true,
-    );
-  }
-}
-
-function startVideoDrag(
-  event: PointerEvent,
-  mode: 'move' | 'resize',
-): void {
-  const canvas = canvasRef.value;
-  if (!canvas || canvasWidth.value === 0) return;
-  if (props.section !== 'video') {
-    emit('select-section', 'video');
-  }
-  if (!props.videoLayout?.enabled) {
-    emit('video-patch', { enabled: true });
-  }
-
-  event.preventDefault();
-  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-
-  drag = {
-    target: 'video',
-    mode,
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    baseX: props.videoLayout?.position_x ?? 50,
-    baseY: props.videoLayout?.position_y ?? 50,
-    baseSize: props.videoLayout?.scale ?? 100,
-    baseWidth: 0,
-    baseHeight: 0,
-    canvasWidth: canvasWidth.value,
-    canvasHeight: canvasHeight.value,
-  };
-
-  window.addEventListener('pointermove', onDragMove);
-  window.addEventListener('pointerup', endDrag);
-  window.addEventListener('pointercancel', endDrag);
-}
-
-function nudgeVideo(dx: number, dy: number): void {
-  const layout = props.videoLayout;
-  if (!layout) return;
-  emit('video-patch', {
-    enabled: true,
-    position_x: Math.round(clamp(layout.position_x + dx, 0, 100)),
-    position_y: Math.round(clamp(layout.position_y + dy, 0, 100)),
-  });
 }
 
 function pickFile(): void {
@@ -811,67 +513,6 @@ onBeforeUnmount(() => {
             @pointerdown.stop="startLayerDrag($event, 'resize', layer)"
           ></button>
         </div>
-
-        <div
-          v-if="(section === 'video' || videoLayout?.enabled) && videoLayout"
-          class="studio-drag-box studio-video-box"
-          :class="{
-            'is-disabled': !videoLayout.enabled,
-            'is-inactive-layer': section !== 'video',
-          }"
-          :style="videoBoxStyle"
-          role="group"
-          tabindex="0"
-          aria-label="Video positionieren"
-          @pointerdown="startVideoDrag($event, 'move')"
-          @keydown.left.prevent="nudgeVideo(-2, 0)"
-          @keydown.right.prevent="nudgeVideo(2, 0)"
-          @keydown.up.prevent="nudgeVideo(0, -2)"
-          @keydown.down.prevent="nudgeVideo(0, 2)"
-        >
-          <span class="studio-drag-label">
-            Video · {{ videoLayout.enabled ? `${videoLayout.scale} %` : 'Vollbild (ziehen zum Aktivieren)' }}
-            <template v-if="section === 'video' && !videoCanMove"> · erst skalieren zum Verschieben</template>
-          </span>
-          <button
-            v-if="section === 'video'"
-            type="button"
-            class="studio-resize-handle"
-            aria-label="Video skalieren"
-            @pointerdown.stop="startVideoDrag($event, 'resize')"
-          ></button>
-        </div>
-
-        <div
-          v-for="entry in visibleMediaEntries"
-          :key="`media-${entry.id}`"
-          class="studio-drag-box studio-media-box"
-          :class="{ 'is-inactive-layer': !isMediaEntryHighlighted(entry) }"
-          :style="mediaBoxStyle(entry)"
-          role="group"
-          tabindex="0"
-          :aria-label="`${entry.name} positionieren`"
-          @pointerdown="startMediaDrag($event, 'move', entry)"
-          @keydown.left.prevent="nudgeMedia(entry, -1, 0)"
-          @keydown.right.prevent="nudgeMedia(entry, 1, 0)"
-          @keydown.up.prevent="nudgeMedia(entry, 0, -1)"
-          @keydown.down.prevent="nudgeMedia(entry, 0, 1)"
-        >
-          <img
-            :src="api.overlayMedia.fileUrl(entry.id)"
-            :alt="entry.name"
-            class="studio-media-img"
-            :style="{ opacity: entry.opacity }"
-            draggable="false"
-          />
-          <span class="studio-drag-label">{{ entry.name }}</span>
-          <button
-            type="button"
-            class="studio-resize-handle"
-            aria-label="Medium skalieren"
-            @pointerdown.stop="startMediaDrag($event, 'resize', entry)"
-          ></button>
-        </div>
       </div>
 
       <div v-if="canvasWidth === 0 || !imageUrl" class="studio-preview-empty">
@@ -921,16 +562,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.studio-media-box {
-  border-style: dashed;
-}
-.studio-media-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  display: block;
-}
 .studio-layer-box.is-locked {
   border-style: dotted;
   cursor: default;

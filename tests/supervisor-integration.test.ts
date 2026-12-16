@@ -709,7 +709,7 @@ describe('Supervisor integration', () => {
   );
 
   it(
-    'restarts the sink when the video layout changes',
+    'updates the video overlay layer without restarting the sink',
     async () => {
       temp = mkdtempSync(join(tmpdir(), 'relay-supervisor-'));
       const bin = fakeScripts(temp);
@@ -762,19 +762,20 @@ describe('Supervisor integration', () => {
       await waitFor(() => supervisor!.buildStatus().sink.running, 5000);
       const before = supervisor.buildStatus().sink.restarts;
 
+      const updatedLayers = settingsService.get().overlays.layers.map((layer) =>
+        layer.kind === 'video'
+          ? { ...layer, x: 10, y: 15, width: 60, height: 60 }
+          : layer,
+      );
       const { previous, next } = settingsService.update({
-        video: {
-          layout: { enabled: true, scale: 60, position_x: 10, position_y: 90 },
+        overlays: {
+          layers: updatedLayers,
         },
       });
       await supervisor.applySettings(next, previous);
 
-      expect(settingsService.get().video.layout).toEqual({
-        enabled: true,
-        scale: 60,
-        position_x: 10,
-        position_y: 90,
-      });
+      const videoLayer = settingsService.get().overlays.layers.find((l) => l.kind === 'video');
+      expect(videoLayer).toMatchObject({ x: 10, y: 15, width: 60, height: 60 });
       expect(supervisor.buildStatus().sink.restarts).toBe(before);
       expect(supervisor.buildStatus().sink.running).toBe(true);
     },

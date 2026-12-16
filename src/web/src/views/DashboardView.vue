@@ -298,24 +298,17 @@ const busStreamers = computed(() => streamers.value.slice(0, 2));
 const soundboardPads = computed(() => (store.soundboard?.sounds ?? []).slice(0, 3));
 const activeSoundboardIds = computed(() => new Set((store.soundboard?.playing ?? []).map((p) => p.id)));
 const activeSoundboardCount = computed(() => store.soundboard?.playing?.length ?? 0);
-const overlayMediaPads = computed(() => (store.overlayMedia?.entries ?? []).slice(0, 4));
+const overlayMediaPads = computed(() => (store.overlayAlerts?.alerts ?? []).slice(0, 4));
 const activeOverlayMediaIds = computed(() => {
-  const ids = new Set(store.overlayMedia?.active_pinned_ids ?? []);
-  if (store.overlayMedia?.active_trigger?.id) ids.add(store.overlayMedia.active_trigger.id);
+  const ids = new Set<string>();
+  if (store.overlayAlerts?.active_trigger?.id) ids.add(store.overlayAlerts.active_trigger.id);
   return ids;
 });
 
 async function triggerOverlayMediaPad(id: string): Promise<void> {
-  const entry = overlayMediaPads.value.find((e) => e.id === id);
-  if (!entry) return;
   try {
-    const res =
-      entry.mode === 'pinned'
-        ? entry.visible
-          ? await api.overlayMedia.hide(entry.id)
-          : await api.overlayMedia.show(entry.id)
-        : await api.overlayMedia.trigger(entry.id);
-    store.overlayMedia = res.state;
+    const res = await api.overlayAlerts.trigger(id);
+    store.overlayAlerts = res.state;
   } catch (error) {
     pushToast(errorMessage(error), 'error');
   }

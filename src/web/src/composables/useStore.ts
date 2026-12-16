@@ -510,6 +510,8 @@ export function useStore() {
     applyQueue,
     refreshOverlayMedia,
     applyOverlayMedia,
+    refreshOverlayAlerts,
+    applyOverlayAlerts,
     refreshLogs,
     connectEvents,
     stopEvents,

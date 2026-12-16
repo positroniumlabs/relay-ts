@@ -12,7 +12,7 @@ import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from '../src
 import { EarningsMonitor } from '../src/core/earnings/monitor.js';
 import { EventBus } from '../src/core/events.js';
 import { resolveGoalMetrics, resolveLayerTemplates, type LayerRenderContext } from '../src/core/overlays/layer-renderer.js';
-import { GiftAlertQueue } from '../src/core/overlays/gift-alert-renderer.js';
+import { resolveEffectiveGiftAlertConfig, GiftAlertQueue } from '../src/core/overlays/gift-alert-renderer.js';
 import { UnifiedOverlayEngine } from '../src/core/overlays/unified-overlay-engine.js';
 import { renderStudioPreview } from '../src/core/overlays/studio-preview.js';
 import { AutomationEngine } from '../src/core/automations/automation-engine.js';
@@ -305,20 +305,24 @@ describe('Pro Layer Gift Counter variables, GiftAlertQueue & Studio Preview', ()
   });
 
   it('queues, filters by min_coins, aggregates combos, and renders Gift Alerts in UnifiedOverlayEngine and Studio Preview', () => {
+    const giftLayer = OverlayLayerSchema.parse({
+      id: 'gift-alerts',
+      name: 'Gift Alerts',
+      kind: 'gift_alerts',
+      enabled: true,
+      gift_min_coins: 100,
+      gift_duration_ms: 4000,
+      gift_combo_window_ms: 3000,
+    });
     const settings = makeSettings({
       video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' },
       overlays: {
         ...DEFAULT_SETTINGS.overlays,
-        gift_alerts: {
-          ...DEFAULT_SETTINGS.overlays.gift_alerts,
-          enabled: true,
-          min_coins: 100,
-          duration_ms: 4000,
-          combo_window_ms: 3000,
-        },
+        layers: [giftLayer],
       },
     });
-    const cfg = settings.overlays.gift_alerts;
+    const cfg = resolveEffectiveGiftAlertConfig(settings.overlays)!;
+    expect(cfg).toBeDefined();
     const queue = new GiftAlertQueue();
     const baseEvent: GiftAlertEvent = {
       id: 'g1',

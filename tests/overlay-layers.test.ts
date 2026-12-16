@@ -437,9 +437,6 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.video.resolution = '1280x720';
     settings.overlays.chat.enabled = false;
-    settings.overlays.clock.enabled = false;
-    settings.overlays.text.enabled = false;
-    settings.overlays.logo.enabled = false;
     settings.overlays.layers = [{ ...followed, text: '', frame_style: 'solid', frame_padding: 0 }];
 
     const engine = new UnifiedOverlayEngine({
@@ -493,7 +490,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(totalCached).toBe(48);
   });
 
-  it('renders unified media Pro layer cleanly across video area without per-image Pro layer bloat', async () => {
+  it('renders isolated media Pro layer cleanly using asset metadata and layer geometry', async () => {
     const dir = makeTempDir();
     const mediaStore = new OverlayMediaStore(dir, logger);
     const pngCanvas = createCanvas(80, 80);
@@ -503,13 +500,6 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     const added = await mediaStore.addFromBuffer({
       buffer: pngCanvas.toBuffer('image/png'),
       originalFilename: 'badge.png',
-      mode: 'pinned',
-    });
-    mediaStore.update(added.id, {
-      visible: true,
-      position_x: 50,
-      position_y: 50,
-      render_width: 120,
     });
 
     const frame = OverlayLayerSchema.parse({
@@ -522,51 +512,34 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       style: { border_width: 6 },
     });
 
-    const unifiedMedia = OverlayLayerSchema.parse({
+    const isolatedMedia = OverlayLayerSchema.parse({
       id: 'medien',
       name: 'Medien',
       kind: 'media',
-      media_id: '',
+      media_id: added.id,
+      media_fit: 'contain',
       z_index: 20,
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
+      x: 40,
+      y: 40,
+      width: 20,
+      height: 20,
     });
 
-    const pinnedItem = {
-      id: added.id,
-      xPct: 50,
-      yPct: 50,
-      renderWidth: 120,
-      opacity: 1,
-      width: 80,
-      height: 80,
-      animated: false,
-      zIndex: 10,
-    };
-
     const previewCanvas = createCanvas(1280, 720);
-    new MultiLayerRenderer().render(previewCanvas.getContext('2d'), [frame, unifiedMedia], {
+    new MultiLayerRenderer().render(previewCanvas.getContext('2d'), [frame, isolatedMedia], {
       width: 1280,
       height: 720,
       nowMs: 1000,
       videoRect: { x: 437, y: 0, w: 405, h: 720 },
-      pinnedMedia: [pinnedItem],
       mediaImages: new Map([[added.id, pngCanvas]]),
     });
     const outImg = previewCanvas.getContext('2d').getImageData(0, 0, 1280, 720).data;
-    // Overlapping center (640, 360) is allowed and rendered
     expect(outImg[(360 * 1280 + 640) * 4 + 3]!).toBeGreaterThan(0);
 
-    // UnifiedOverlayEngine renders via unified Medien-Layer and skips Z1 legacy fallback
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.video.resolution = '1280x720';
     settings.overlays.chat.enabled = false;
-    settings.overlays.clock.enabled = false;
-    settings.overlays.text.enabled = false;
-    settings.overlays.logo.enabled = false;
-    settings.overlays.layers = [frame, unifiedMedia];
+    settings.overlays.layers = [frame, isolatedMedia];
 
     const engine = new UnifiedOverlayEngine({
       settings,
@@ -585,20 +558,19 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(rendered.length).toBe(1280 * 720 * 4);
     expect(rendered[(360 * 1280 + 640) * 4 + 3]!).toBeGreaterThan(0);
 
-    // Disabling the unified Medien-Layer hides pinned media cleanly
+    // Disabling the media layer hides it cleanly
     const disabledSettings = structuredClone(settings);
-    disabledSettings.overlays.layers = [frame, { ...unifiedMedia, enabled: false }];
+    disabledSettings.overlays.layers = [frame, { ...isolatedMedia, enabled: false }];
     engine.updateConfig(disabledSettings, disabledSettings.overlays);
     const hiddenFrame = Buffer.from(engine.renderFrame(1100));
     expect(hiddenFrame[(360 * 1280 + 640) * 4 + 3]!).toBe(0);
 
-    // renderStudioPreview displays unified Medien-Layer items cleanly
+    // renderStudioPreview displays isolated media layer cleanly
     const studioPng = renderStudioPreview({
       settings,
       overlays: settings.overlays,
       logger,
       sample: true,
-      pinnedMedia: [pinnedItem],
       mediaImages: new Map([[added.id, pngCanvas]]),
     });
     expect(studioPng.subarray(0, 4).toString('hex')).toBe('89504e47');
@@ -818,9 +790,6 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.video.resolution = '1280x720';
     settings.overlays.chat.enabled = false;
-    settings.overlays.clock.enabled = false;
-    settings.overlays.text.enabled = false;
-    settings.overlays.logo.enabled = false;
     settings.overlays.layers = [
       OverlayLayerSchema.parse({
         id: 'live-music',
@@ -854,7 +823,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     engine.stop();
   });
 
-  it('supports multiple independent unified Medien layers bound via layer_id and conditions', () => {
+  it('supports multiple independent isolated Medien layers bound to assets and conditions', () => {
     const redBox = createCanvas(40, 40);
     const rctx = redBox.getContext('2d');
     rctx.fillStyle = '#ff0000';
@@ -869,53 +838,29 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       id: 'medien-1',
       name: 'Medien',
       kind: 'media',
-      media_id: '',
+      media_id: 'm-default',
+      media_fit: 'fill',
       visible_when: 'always',
       z_index: 10,
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
+      x: 15,
+      y: 30,
+      width: 20,
+      height: 40,
     });
     const mediaMusic = OverlayLayerSchema.parse({
       id: 'medien-2',
       name: 'Medien 2',
       kind: 'media',
-      media_id: '',
+      media_id: 'm-music',
+      media_fit: 'fill',
       visible_when: 'music_playing',
       z_index: 20,
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
+      x: 65,
+      y: 30,
+      width: 20,
+      height: 40,
     });
 
-    const pinned = [
-      {
-        id: 'm-default',
-        layerId: null,
-        xPct: 25,
-        yPct: 50,
-        renderWidth: 60,
-        opacity: 1,
-        width: 40,
-        height: 40,
-        animated: false,
-        zIndex: 1,
-      },
-      {
-        id: 'm-music',
-        layerId: 'medien-2',
-        xPct: 75,
-        yPct: 50,
-        renderWidth: 60,
-        opacity: 1,
-        width: 40,
-        height: 40,
-        animated: false,
-        zIndex: 2,
-      },
-    ];
     const mediaImages = new Map([
       ['m-default', redBox],
       ['m-music', greenBox],
@@ -928,21 +873,19 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       height: 200,
       nowMs: 1000,
       music: null,
-      pinnedMedia: pinned,
       mediaImages,
     });
     const d1 = c1.getContext('2d').getImageData(0, 0, 400, 200).data;
     expect(d1[(100 * 400 + 100) * 4 + 0]).toBeGreaterThan(200); // red pixel at x=25% (100)
     expect(d1[(100 * 400 + 300) * 4 + 3]).toBe(0); // transparent at x=75% (300)
 
-    // Music playing -> both medien-1 and medien-2 render their respective items independently
+    // Music playing -> both medien-1 and medien-2 render independently
     const c2 = createCanvas(400, 200);
     new MultiLayerRenderer().render(c2.getContext('2d'), [mediaAlways, mediaMusic], {
       width: 400,
       height: 200,
       nowMs: 1100,
       music: { name: 'Mix', paused: false },
-      pinnedMedia: pinned,
       mediaImages,
     });
     const d2 = c2.getContext('2d').getImageData(0, 0, 400, 200).data;

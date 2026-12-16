@@ -123,11 +123,11 @@ describe('Canvas chat overlay', () => {
     const initial = runtime.createEngine()!;
     const pipe = new PassThrough();
     const endSpy = vi.spyOn(pipe, 'end');
-    runtime.adoptEngine(initial, undefined, pipe, null);
+    runtime.adoptEngine(initial, pipe);
 
-    // Calling adoptEngine again on sink reuse when logo is disabled must NOT end fd 3.
+    // Calling adoptEngine again on sink reuse must NOT end fd 3.
     const candidate = runtime.createEngine()!;
-    runtime.adoptEngine(candidate, undefined, pipe, null);
+    runtime.adoptEngine(candidate, pipe);
     expect(endSpy).not.toHaveBeenCalled();
     expect(runtime.engine).toBe(initial);
     runtime.stopEngine();
@@ -273,7 +273,7 @@ describe('Canvas chat overlay', () => {
     );
   });
 
-  it('unifies clock, text and earnings into broadcast canvas and skips drawtext filters', async () => {
+  it('unifies layers into broadcast canvas and skips drawtext filters', async () => {
     const { OverlayManager } = await import('../src/core/overlays/overlay-manager.js');
     const unifiedSettings = {
       ...settings,
@@ -287,8 +287,6 @@ describe('Canvas chat overlay', () => {
           engine: 'canvas' as const,
           layout_mode: 'glass_minimal' as const,
         },
-        clock: { ...settings.overlays.clock, enabled: true },
-        text: { ...settings.overlays.text, enabled: true, text: 'Live aus dem Studio' },
       },
     };
 

@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { api } from '@/src/api/client';
 import ColorInput from '@/src/components/ColorInput.vue';
 import StudioGroup from '@/src/components/StudioGroup.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
-import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
 import type {
   OverlayLayer,
@@ -28,7 +26,6 @@ const props = defineProps<{
   layers: OverlayLayer[];
   selectedId: string | null;
   selectedIds: string[];
-  selectedMediaId?: string | null;
   layerStats: OverlayLayerStats | null;
   chatTest?: { username: string; text: string };
   sounds?: { id: string; name: string }[];
@@ -43,8 +40,6 @@ const emit = defineEmits<{
   (e: 'setGroupOpen', section: Section, name: string, open: boolean): void;
   (e: 'addKind', kind: OverlayLayerKind): void;
   (e: 'addTemplate', template: Omit<OverlayLayer, 'id' | 'z_index'>): void;
-  (e: 'consolidateMedia'): void;
-  (e: 'update:selectedMediaId', id: string | null): void;
   (e: 'alignSelected', edge: 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom'): void;
   (e: 'exportPack'): void;
   (e: 'importPack', file: File): void;
@@ -52,40 +47,56 @@ const emit = defineEmits<{
   (e: 'sendTestGiftAlert'): void;
 }>();
 
-const { store, applyOverlayMedia } = useStore();
 const { pushToast } = useToast();
 
 const packInput = ref<HTMLInputElement | null>(null);
-const mediaEntries = computed(() => store.overlayMedia?.entries ?? []);
-
-const oldSingleMediaLayers = computed(() =>
-  props.layers.filter((l) => l.kind === 'media' && Boolean(l.media_id) && l.media_id !== 'logo.png'),
-);
-
-const isUnifiedMediaSelected = computed(
-  () => Boolean(selectedLayer.value && selectedLayer.value.kind === 'media' && !selectedLayer.value.media_id),
-);
-
-async function consolidateOldMediaLayers(): Promise<void> {
-  for (const layer of oldSingleMediaLayers.value) {
-    if (!layer.media_id) continue;
-    const entry = mediaEntries.value.find((e) => e.id === layer.media_id);
-    if (entry && (!entry.visible || entry.mode !== 'pinned')) {
-      try {
-        const res = await api.overlayMedia.update(entry.id, { mode: 'pinned', visible: true });
-        applyOverlayMedia(res.state);
-      } catch {
-        /* ignore missing file */
-      }
-    }
-  }
-  emit('consolidateMedia');
-  pushToast('Bilder wurden in den zentralen Medien-Layer gebündelt.', 'success');
-}
 
 const selectedLayer = computed(
   () => props.layers.find((layer) => layer.id === props.selectedId) ?? null,
 );
+
+function setVideoCrop(side: 'top' | 'right' | 'bottom' | 'left', raw: number): void {
+  const layer = selectedLayer.value;
+  if (!layer) return;
+  const val = Math.min(45, Math.max(0, Number.isFinite(raw) ? raw : 0));
+  layer.video_crop = {
+    top: layer.video_crop?.top ?? 0,
+    right: layer.video_crop?.right ?? 0,
+    bottom: layer.video_crop?.bottom ?? 0,
+    left: layer.video_crop?.left ?? 0,
+    [side]: val,
+  };
+}
+
+function applyVideoBoxPreset(preset: 'full' | 'center80' | 'pip_br' | 'pip_bl'): void {
+  const layer = selectedLayer.value;
+  if (!layer) return;
+  if (preset === 'full') {
+    layer.x = 0;
+    layer.y = 0;
+    layer.width = 100;
+    layer.height = 100;
+    layer.video_fit = 'contain';
+  } else if (preset === 'center80') {
+    layer.x = 10;
+    layer.y = 10;
+    layer.width = 80;
+    layer.height = 80;
+    layer.video_fit = 'contain';
+  } else if (preset === 'pip_br') {
+    layer.x = 70;
+    layer.y = 66;
+    layer.width = 26;
+    layer.height = 28;
+    layer.video_fit = 'cover';
+  } else {
+    layer.x = 4;
+    layer.y = 66;
+    layer.width = 26;
+    layer.height = 28;
+    layer.video_fit = 'cover';
+  }
+}
 
 const activeThemeId = ref<string | null>(null);
 
@@ -93,7 +104,7 @@ function applyThemeStyleToLayer(
   layer: OverlayLayer,
   stylePatch: Partial<OverlayLayerStyle>,
 ): void {
-  if (layer.kind === 'video_frame') {
+  if (layer.kind === 'video_frame' || layer.kind === 'video') {
     const {
       bg_color: _bg,
       bg_gradient_end: _bgEnd,
@@ -192,15 +203,6 @@ function onPackFile(event: Event): void {
       @change="onPackFile"
     />
 
-    <div v-if="oldSingleMediaLayers.length > 0" class="layers-migrate-bar">
-      <span class="small">
-        {{ oldSingleMediaLayers.length }} einzelne Bild-Ebene(n) können zu einem gemeinsamen Medien-Layer gebündelt werden.
-      </span>
-      <button type="button" class="btn btn-primary btn-xs" @click="consolidateOldMediaLayers">
-        In Medien-Layer bündeln
-      </button>
-    </div>
-
     <div class="layers-pro-presets">
       <span class="muted small">Karten (ohne Variablen):</span>
       <button
@@ -244,7 +246,7 @@ function onPackFile(event: Event): void {
       </p>
     </div>
 
-    <div v-if="(selectedIds.length > 0 || selectedLayer) && !isUnifiedMediaSelected" class="layers-align-bar">
+    <div v-if="selectedIds.length > 0 || selectedLayer" class="layers-align-bar">
       <span class="muted small">
         Ausrichten{{ selectedIds.length > 1 ? ` (${selectedIds.length} Ebenen)` : '' }}:
       </span>
@@ -293,14 +295,13 @@ function onPackFile(event: Event): void {
 
         <ToggleField v-model="selectedLayer.enabled" label="Ebene aktiviert" />
         <ToggleField
-          v-if="!isUnifiedMediaSelected"
           v-model="selectedLayer.locked"
           label="Position auf Vorschau sperren"
         />
 
         <div
           v-if="
-            !isUnifiedMediaSelected &&
+            selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
@@ -389,7 +390,7 @@ function onPackFile(event: Event): void {
 
         <div
           v-if="
-            !isUnifiedMediaSelected &&
+            selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'status_hud' &&
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'music_hud' &&
@@ -418,6 +419,7 @@ function onPackFile(event: Event): void {
 
       <StudioGroup
         v-if="
+          selectedLayer.kind === 'video' ||
           selectedLayer.kind === 'media' ||
           selectedLayer.kind === 'progress_bar' ||
           selectedLayer.kind === 'ticker' ||
@@ -432,43 +434,95 @@ function onPackFile(event: Event): void {
         :open="groupOpen('layers', 'widget', 1)"
         @update:open="$emit('setGroupOpen', 'layers', 'widget', $event)"
       >
-        <StudioLayerMediaPanel
-          v-if="selectedLayer.kind === 'media' && !selectedLayer.media_id"
-          :layer-id="selectedLayer.id"
-          :layer-name="selectedLayer.name"
-          :layers="layers"
-          :selected-media-id="selectedMediaId"
-          @update:selected-media-id="emit('update:selectedMediaId', $event)"
-        />
-
-        <div v-else-if="selectedLayer.kind === 'media'" class="layers-media-panel">
-          <div class="studio-grid">
-            <div class="field">
-              <label for="layer-media-source">Bild-Quelle</label>
-              <select id="layer-media-source" v-model="selectedLayer.media_id">
-                <option value="">Alle gepinnten Medien (Sammel-Ebene)</option>
-                <option value="logo.png">System-Logo (logo.png)</option>
-                <option v-for="entry in mediaEntries" :key="entry.id" :value="entry.id">
-                  {{ entry.name }} ({{ entry.animated ? 'GIF' : 'Bild' }})
-                </option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="layer-media-fit">Einpassung</label>
-              <select id="layer-media-fit" v-model="selectedLayer.media_fit">
-                <option value="contain">Einpassen (Seitenverhältnis)</option>
-                <option value="cover">Ausfüllen (Cover)</option>
-                <option value="fill">Strecken (Fill)</option>
-              </select>
+        <div v-if="selectedLayer.kind === 'video'" class="studio-grid">
+          <div class="field">
+            <label for="layer-video-source">Video-Quelle</label>
+            <select id="layer-video-source" v-model="selectedLayer.video_source">
+              <option value="primary">Hauptquelle (TikTok / Datei / Screen)</option>
+              <option value="pip">PiP-Quelle (Vorbereitung für Multi-Source)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-video-fit">Skalierung / Einpassung</label>
+            <select id="layer-video-fit" v-model="selectedLayer.video_fit">
+              <option value="contain">Contain (vollständig einpassen)</option>
+              <option value="cover">Cover (Rahmen ausfüllen)</option>
+              <option value="fill">Strecken (Fill)</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <ToggleField
+              :model-value="selectedLayer.video_aspect_lock !== false"
+              label="Seitenverhältnis bei Einpassung beibehalten"
+              @update:model-value="selectedLayer.video_aspect_lock = $event"
+            />
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <span class="small muted" style="display: block; margin-bottom: 6px">Schnell-Presets:</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <button type="button" class="chip" @click="applyVideoBoxPreset('full')">Vollbild (100%)</button>
+              <button type="button" class="chip" @click="applyVideoBoxPreset('center80')">Zentriert (80%)</button>
+              <button type="button" class="chip" @click="applyVideoBoxPreset('pip_br')">PiP unten rechts</button>
+              <button type="button" class="chip" @click="applyVideoBoxPreset('pip_bl')">PiP unten links</button>
             </div>
           </div>
-          <p v-if="selectedLayer.media_id === 'logo.png'" class="field-hint">
-            Lädt <code class="mono">web/dist/logo.png</code> direkt über die Pro-Engine ohne Sink-Neustart.
-          </p>
-          <p v-else class="field-hint">
-            Einzelbild-Ebene. Oben über „In Medien-Layer bündeln“ kannst du hochgeladene Medien gemeinsam verwalten.
+          <div class="field">
+            <label for="layer-crop-top">Zuschnitt Oben (%)</label>
+            <input
+              id="layer-crop-top"
+              type="number"
+              min="0"
+              max="45"
+              step="1"
+              :value="selectedLayer.video_crop?.top ?? 0"
+              @input="setVideoCrop('top', Number(($event.target as HTMLInputElement).value))"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-crop-right">Zuschnitt Rechts (%)</label>
+            <input
+              id="layer-crop-right"
+              type="number"
+              min="0"
+              max="45"
+              step="1"
+              :value="selectedLayer.video_crop?.right ?? 0"
+              @input="setVideoCrop('right', Number(($event.target as HTMLInputElement).value))"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-crop-bottom">Zuschnitt Unten (%)</label>
+            <input
+              id="layer-crop-bottom"
+              type="number"
+              min="0"
+              max="45"
+              step="1"
+              :value="selectedLayer.video_crop?.bottom ?? 0"
+              @input="setVideoCrop('bottom', Number(($event.target as HTMLInputElement).value))"
+            />
+          </div>
+          <div class="field">
+            <label for="layer-crop-left">Zuschnitt Links (%)</label>
+            <input
+              id="layer-crop-left"
+              type="number"
+              min="0"
+              max="45"
+              step="1"
+              :value="selectedLayer.video_crop?.left ?? 0"
+              @input="setVideoCrop('left', Number(($event.target as HTMLInputElement).value))"
+            />
+          </div>
+          <p class="field-hint" style="grid-column: 1 / -1">
+            Ebenen mit kleinerem Z-Index als diese Video-Ebene liegen automatisch <strong>hinter</strong> dem Video (Underlay); Ebenen mit größerem oder gleichem Z-Index liegen davor (Overlay). Änderungen erfolgen ohne RTMP-Neustart.
           </p>
         </div>
+
+        <StudioLayerMediaPanel
+          v-else-if="selectedLayer.kind === 'media'"
+          :layer="selectedLayer"
+        />
 
         <div v-else-if="selectedLayer.kind === 'progress_bar'" class="studio-grid">
           <div class="field">
@@ -752,7 +806,6 @@ function onPackFile(event: Event): void {
       </StudioGroup>
 
       <StudioGroup
-        v-if="!isUnifiedMediaSelected"
         title="Geometrie & Design"
         :open="groupOpen('layers', 'design', 2)"
         @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
@@ -945,20 +998,6 @@ function onPackFile(event: Event): void {
               label="Text-Schatten"
               @update:model-value="selectedLayer.style.text_shadow = $event"
             />
-          </div>
-        </div>
-      </StudioGroup>
-
-      <StudioGroup
-        v-else
-        title="Gesamt-Deckkraft (Medien-Layer)"
-        :open="groupOpen('layers', 'design', 2)"
-        @update:open="$emit('setGroupOpen', 'layers', 'design', $event)"
-      >
-        <div class="studio-grid">
-          <div class="field">
-            <label for="layer-opacity">Gesamt-Deckkraft</label>
-            <input id="layer-opacity" v-model.number="selectedLayer.opacity" type="number" min="0" max="1" step="0.05" />
           </div>
         </div>
       </StudioGroup>

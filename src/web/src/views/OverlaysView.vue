@@ -6,19 +6,16 @@ import type {
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
-  OverlayMediaPatch,
   OverlayPosition,
   Settings,
   SettingsUpdate,
   StreamerOverlays,
   StreamerOverlaysInput,
-  VideoLayout,
 } from '@/src/api/types';
 import OverlayStudioPreview from '@/src/components/OverlayStudioPreview.vue';
 import StudioLayerOverview from '@/src/components/studio/StudioLayerOverview.vue';
 import StudioLayersTab from '@/src/components/studio/StudioLayersTab.vue';
 import StudioSceneToolbar from '@/src/components/studio/StudioSceneToolbar.vue';
-import StudioVideoTab from '@/src/components/studio/StudioVideoTab.vue';
 import { useMediaQuery } from '@/src/composables/useMediaQuery';
 import { useStore } from '@/src/composables/useStore';
 import { useStudioScenes } from '@/src/composables/useStudioScenes';
@@ -26,17 +23,16 @@ import { useToast } from '@/src/composables/useToast';
 import {
   buildQuickPresetTemplate,
   clone,
-  defaultGiftAlerts,
   makeLayerDefaults,
   normalizeOverlays,
   type QuickPresetKind,
 } from '@/src/composables/overlay-studio-defaults';
 import { useUnsavedChanges } from '@/src/composables/useUnsavedChanges';
-import { PREVIEW_ASPECTS, SECTIONS } from '@/src/overlay-studio';
+import { PREVIEW_ASPECTS } from '@/src/overlay-studio';
 import type { PreviewAspect, Section } from '@/src/overlay-studio';
 
 
-const { store, refreshStatus, applyOverlayMedia } = useStore();
+const { store, refreshStatus } = useStore();
 const { pushToast } = useToast();
 
 const loading = ref(true);
@@ -55,7 +51,6 @@ const sendingGiftTest = ref(false);
 const positioning = ref(false);
 const compact = useMediaQuery('(max-width: 1100px)');
 const previewCollapsed = ref(false);
-const selectedMediaId = ref<string | null>(null);
 const selectedLayerId = ref<string | null>(null);
 const selectedLayerIds = ref<string[]>([]);
 const layerStats = ref<OverlayLayerStats | null>(null);
@@ -121,68 +116,6 @@ function addLayerKind(kind: OverlayLayerKind): void {
 
 function addQuickPreset(preset: QuickPresetKind): void {
   addLayerFromTemplate(buildQuickPresetTemplate(preset));
-}
-
-async function onMediaPatch(
-  id: string,
-  patch: OverlayMediaPatch,
-  commit: boolean,
-): Promise<void> {
-  const state = store.overlayMedia;
-  if (state) {
-    const idx = state.entries.findIndex((e) => e.id === id);
-    if (idx >= 0) {
-      const updatedEntries = [...state.entries];
-      updatedEntries[idx] = { ...updatedEntries[idx]!, ...patch };
-      applyOverlayMedia({ ...state, entries: updatedEntries });
-    }
-  }
-  if (!commit) return;
-  try {
-    const res = await api.overlayMedia.update(id, patch);
-    applyOverlayMedia(res.state);
-  } catch (error) {
-    pushToast(errorMessage(error), 'error');
-  }
-}
-
-function selectMediaItem(id: string | null): void {
-  selectedMediaId.value = id;
-  if (!id) return;
-  const entry = store.overlayMedia?.entries.find((e) => e.id === id);
-  const unifiedLayers = [...(draft.value?.layers ?? [])]
-    .filter((l) => l.kind === 'media' && !l.media_id)
-    .sort((a, b) => a.z_index - b.z_index);
-  const mediaLayer =
-    (entry?.layer_id ? unifiedLayers.find((l) => l.id === entry.layer_id) : undefined) ??
-    unifiedLayers[0];
-  if (mediaLayer) {
-    selectLayer(mediaLayer.id, false);
-    selectSection('layers', { focus: false, announce: false });
-  }
-}
-
-function consolidateMediaLayers(): void {
-  if (!draft.value) return;
-  const layers = draft.value.layers ?? [];
-  const legacy = layers.filter((l) => l.kind === 'media' && Boolean(l.media_id));
-  if (legacy.length === 0) return;
-
-  let unified = layers.find((l) => l.kind === 'media' && !l.media_id);
-  const kept = layers.filter((l) => !(l.kind === 'media' && Boolean(l.media_id)));
-  if (!unified) {
-    const base = makeLayerDefaults('media');
-    unified = {
-      ...base,
-      id: nextLayerId('medien'),
-      z_index: Math.max(10, ...kept.map((l) => l.z_index), 0) + 10,
-    };
-    kept.push(unified);
-  }
-  draft.value.layers = kept;
-  selectLayer(unified.id, false);
-  pushHistory();
-  schedulePreview(true);
 }
 
 function duplicateLayer(id: string): void {
@@ -307,15 +240,6 @@ async function refreshLayerStats(): Promise<void> {
   }
 }
 
-function toggleCoreModule(module: 'video'): void {
-  if (!draft.value) return;
-  if (module === 'video' && settings.value?.video.layout) {
-    settings.value.video.layout.enabled = !settings.value.video.layout.enabled;
-  }
-  pushHistory();
-  schedulePreview(true);
-}
-
 const history = ref<string[]>([]);
 const historyIndex = ref(-1);
 const canUndo = computed(() => historyIndex.value > 0);
@@ -325,34 +249,23 @@ let historyTimer: number | null = null;
 const chatTest = reactive({ username: 'Testuser', text: 'Das Overlay sieht gut aus! 🔥' });
 let initialSnapshot = '';
 let initialEarningsSnapshot = '';
-let initialLayoutSnapshot = '';
 let previewTimer: number | null = null;
 let previewController: AbortController | null = null;
 let previewObjectUrl = '';
 
 const chatStatus = computed(() => store.status?.chat ?? null);
-const earnings = computed(() => settings.value?.earnings ?? null);
-const videoLayout = computed<VideoLayout | null>(() => settings.value?.video.layout ?? null);
 const resolution = computed(() => settings.value?.video.resolution ?? '720x1280');
 const dirty = computed(
   () =>
     Boolean(draft.value) &&
     (JSON.stringify(draft.value) !== initialSnapshot ||
-      JSON.stringify(settings.value?.earnings) !== initialEarningsSnapshot ||
-      JSON.stringify(settings.value?.video.layout) !== initialLayoutSnapshot),
+      JSON.stringify(settings.value?.earnings) !== initialEarningsSnapshot),
 );
 
 useUnsavedChanges(dirty, {
   message:
     'Du hast ungespeicherte Änderungen im Overlay-Studio. Möchtest du sie verwerfen und die Seite verlassen?',
 });
-
-const tabRefs = ref<Partial<Record<Section, HTMLButtonElement | null>>>({});
-const activeTabAnnouncement = ref('');
-
-function setTabRef(id: Section, el: unknown): void {
-  tabRefs.value[id] = el instanceof HTMLButtonElement ? el : null;
-}
 
 function studioTabId(id: Section): string {
   return `studio-tab-${id}`;
@@ -362,36 +275,8 @@ function studioPanelId(id: Section): string {
   return `studio-panel-${id}`;
 }
 
-function selectSection(id: Section, options: { focus?: boolean; announce?: boolean } = {}): void {
+function selectSection(id: Section): void {
   activeSection.value = id;
-  if (options.announce !== false) {
-    const label = SECTIONS.find((entry) => entry.id === id)?.label ?? id;
-    activeTabAnnouncement.value = `Bereich ${label} ausgewählt`;
-  }
-  if (options.focus) {
-    const target = tabRefs.value[id];
-    target?.focus();
-    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-}
-
-function onTabKeydown(event: KeyboardEvent): void {
-  const currentIndex = SECTIONS.findIndex((entry) => entry.id === activeSection.value);
-  if (currentIndex === -1) return;
-  let nextIndex: number | null = null;
-  if (event.key === 'ArrowRight') {
-    nextIndex = (currentIndex + 1) % SECTIONS.length;
-  } else if (event.key === 'ArrowLeft') {
-    nextIndex = (currentIndex - 1 + SECTIONS.length) % SECTIONS.length;
-  } else if (event.key === 'Home') {
-    nextIndex = 0;
-  } else if (event.key === 'End') {
-    nextIndex = SECTIONS.length - 1;
-  }
-  if (nextIndex === null) return;
-  event.preventDefault();
-  const target = SECTIONS[nextIndex];
-  if (target) selectSection(target.id, { focus: true, announce: true });
 }
 
 function groupOpen(section: Section, id: string, index: number): boolean {
@@ -403,32 +288,13 @@ function setGroupOpen(section: Section, id: string, open: boolean): void {
   groupState[`${section}:${id}`] = open;
 }
 
-function commitDrag(): void {
-  pushHistory();
-  schedulePreview(true);
-}
-
 function togglePreviewCollapsed(value: boolean): void {
   previewCollapsed.value = value;
 }
 
-function setVideoLayout(patch: Partial<VideoLayout>): void {
-  const layout = videoLayout.value;
-  if (!layout) return;
-  Object.assign(layout, patch);
-}
-
-function resetVideoLayout(): void {
-  setVideoLayout({ enabled: true, scale: 100, position_x: 50, position_y: 50 });
-}
-
 const isLiveCanvasSave = computed(() => {
-  if (!settingsBaseline.value || !draft.value || !settings.value) return false;
-  return (
-    settingsBaseline.value.overlays.chat.render_fps === draft.value.chat.render_fps &&
-    JSON.stringify(settingsBaseline.value.video.layout) ===
-      JSON.stringify(settings.value.video.layout)
-  );
+  if (!settingsBaseline.value || !draft.value) return false;
+  return settingsBaseline.value.overlays.chat.render_fps === draft.value.chat.render_fps;
 });
 
 function applyQuickMode(mode: 'glass_minimal' | 'ultra_clean' | 'standard'): void {
@@ -516,10 +382,10 @@ function exportPreset(): void {
 async function importFile(file: File): Promise<void> {
   try {
     const parsed = JSON.parse(await file.text()) as Partial<StreamerOverlays>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.chat || !parsed.clock || !parsed.text) {
+    if (!parsed || typeof parsed !== 'object' || (!parsed.chat && !Array.isArray(parsed.layers))) {
       throw new Error('Das JSON enthält keine vollständige Overlay-Konfiguration.');
     }
-    draft.value = normalizeDraftOverlays(parsed as StreamerOverlays, true);
+    draft.value = normalizeDraftOverlays(parsed as StreamerOverlays);
     pushHistory();
     schedulePreview(true);
     pushToast('Preset geladen – noch nicht gespeichert.', 'success');
@@ -528,8 +394,8 @@ async function importFile(file: File): Promise<void> {
   }
 }
 
-function normalizeDraftOverlays(value: StreamerOverlays, migrateLegacy = false): StreamerOverlays {
-  return normalizeOverlays(value, settings.value, resolution.value, migrateLegacy);
+function normalizeDraftOverlays(value: StreamerOverlays): StreamerOverlays {
+  return normalizeOverlays(value, settings.value);
 }
 
 function overlaysInput(): StreamerOverlaysInput {
@@ -537,11 +403,8 @@ function overlaysInput(): StreamerOverlaysInput {
   const chatClone = clone(current.chat);
   delete (chatClone as Partial<ChatOverlay>).api_key_set;
   return {
+    version: 2,
     chat: chatClone,
-    clock: clone(current.clock),
-    text: clone(current.text),
-    logo: clone(current.logo),
-    gift_alerts: clone(current.gift_alerts ?? defaultGiftAlerts(settings.value)),
     layers: clone(current.layers ?? []),
   };
 }
@@ -550,10 +413,6 @@ function earningsInput(): SettingsUpdate['earnings'] {
   const current = clone(settings.value!.earnings);
   delete (current as Partial<typeof current>).api_key_set;
   return current as SettingsUpdate['earnings'];
-}
-
-function videoInput(): SettingsUpdate['video'] {
-  return clone(settings.value!.video);
 }
 
 async function renderPreview(): Promise<void> {
@@ -566,7 +425,6 @@ async function renderPreview(): Promise<void> {
       {
         overlays: overlaysInput(),
         earnings: earningsInput(),
-        video_layout: videoLayout.value ?? undefined,
         video_aspect: previewAspect.value,
         sample: sample.value,
         max_dimension: 720,
@@ -599,7 +457,6 @@ function resetDraft(): void {
   draft.value = normalizeDraftOverlays(baseline.overlays);
   initialSnapshot = JSON.stringify(draft.value);
   initialEarningsSnapshot = JSON.stringify(baseline.earnings);
-  initialLayoutSnapshot = JSON.stringify(baseline.video.layout);
   resetHistory();
   pushToast('Änderungen verworfen.', 'info');
   schedulePreview(true);
@@ -622,15 +479,6 @@ function setPosition(position: OverlayPosition): void {
     layer.y = nextY;
     pushHistory();
     schedulePreview(true);
-    return;
-  }
-  if (videoLayout.value) {
-    setVideoLayout({
-      position_x: position.endsWith('right') ? 100 : 0,
-      position_y: position.startsWith('bottom') ? 100 : 0,
-    });
-    pushHistory();
-    schedulePreview(true);
   }
 }
 
@@ -641,18 +489,16 @@ async function save(): Promise<void> {
     const saved = await api.settings.update({
       overlays: overlaysInput(),
       earnings: earningsInput(),
-      video: videoInput(),
     });
     settings.value = saved;
     settingsBaseline.value = clone(saved);
     draft.value = normalizeDraftOverlays(saved.overlays);
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(saved.earnings);
-    initialLayoutSnapshot = JSON.stringify(saved.video.layout);
     resetHistory();
     await refreshStatus();
     void refreshLayerStats();
-    pushToast('Globale Overlay- und Video-Einstellungen gespeichert.', 'success');
+    pushToast('Globale Overlay-Einstellungen gespeichert.', 'success');
     schedulePreview(true);
   } catch (error) {
     pushToast(errorMessage(error), 'error');
@@ -702,11 +548,6 @@ watch(
   { deep: true },
 );
 watch(
-  () => settings.value?.video.layout,
-  () => schedulePreview(),
-  { deep: true },
-);
-watch(
   () => store.overlayMedia?.entries,
   () => schedulePreview(),
   { deep: true },
@@ -745,7 +586,6 @@ const {
     draft.value = normalizeDraftOverlays(settings.value.overlays);
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(settings.value.earnings);
-    initialLayoutSnapshot = JSON.stringify(settings.value.video.layout);
     resetHistory();
     await refreshStatus();
     schedulePreview(true);
@@ -785,7 +625,6 @@ onMounted(async () => {
     }
     initialSnapshot = JSON.stringify(draft.value);
     initialEarningsSnapshot = JSON.stringify(settings.value.earnings);
-    initialLayoutSnapshot = JSON.stringify(settings.value.video.layout);
     resetHistory();
     schedulePreview(true);
   } catch (error) {
@@ -864,10 +703,6 @@ onBeforeUnmount(() => {
           :error="previewError"
           :resolution="resolution"
           :section="activeSection"
-          :video-layout="videoLayout"
-          :preview-aspect="previewAspect"
-          :media-entries="store.overlayMedia?.entries ?? []"
-          :selected-media-id="selectedMediaId"
           :custom-layers="draft.layers ?? []"
           :selected-layer-id="selectedLayerId"
           :selected-layer-ids="selectedLayerIds"
@@ -880,10 +715,7 @@ onBeforeUnmount(() => {
           @update:collapsed="togglePreviewCollapsed"
           v-model:sample="sample"
           v-model:positioning="positioning"
-          @select-section="selectSection($event, { focus: false, announce: true })"
-          @video-patch="setVideoLayout"
-          @media-patch="onMediaPatch"
-          @select-media="selectMediaItem"
+          @select-section="selectSection"
           @layer-patch="onLayerPatch"
           @select-layer="selectLayer"
           @position="setPosition"
@@ -891,100 +723,58 @@ onBeforeUnmount(() => {
           @redo="redo"
           @export="exportPreset"
           @import="importFile"
-          @commit="commitDrag"
         />
 
         <div class="overlay-studio-inspector">
           <StudioLayerOverview
             :draft="draft"
-            :earnings="earnings"
-            :video-layout="videoLayout"
-            :media-entries="store.overlayMedia?.entries ?? []"
             :active-section="activeSection"
             :selected-layer-id="selectedLayerId"
             :selected-layer-ids="selectedLayerIds"
             :layer-stats="layerStats"
-            @select-section="selectSection($event, { focus: false, announce: true })"
+            @select-section="selectSection"
             @select-layer="selectLayer"
             @add-kind="addLayerKind"
             @add-quick-preset="addQuickPreset"
             @duplicate="duplicateLayer"
             @remove="removeLayer"
             @move-z="moveLayerZ"
-            @toggle-core-module="toggleCoreModule"
           />
 
           <section class="card overlay-settings-card" aria-label="Ebenen-Einstellungen">
-        <div
-          class="studio-tabs"
-          role="tablist"
-          aria-label="Overlay-Bereich"
-          @keydown="onTabKeydown"
-        >
-          <button
-            v-for="section in SECTIONS"
-            :id="studioTabId(section.id)"
-            :key="section.id"
-            :ref="(el) => setTabRef(section.id, el)"
-            type="button"
-            role="tab"
-            class="studio-tab"
-            :class="{ 'is-active': activeSection === section.id }"
-            :aria-selected="activeSection === section.id"
-            :aria-controls="studioPanelId(section.id)"
-            :tabindex="activeSection === section.id ? 0 : -1"
-            @click="selectSection(section.id, { focus: false, announce: true })"
-          >
-            {{ section.label }}
-            <span
-              v-if="
-                (section.id === 'video' && videoLayout?.enabled) ||
-                (section.id === 'layers' && (draft.layers ?? []).some((l) => l.enabled))
-              "
-              class="studio-tab-dot"
-              aria-hidden="true"
-            ></span>
-          </button>
-        </div>
-        <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {{ activeTabAnnouncement }}
-        </span>
+            <div class="card-head" style="padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px">
+              <h2 id="studio-tab-layers" class="card-title" style="margin: 0">Ebenen-Inspector</h2>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem">
+                <span class="muted">Quellformat:</span>
+                <select v-model="previewAspect" aria-label="Vorschau-Seitenverhältnis" style="padding: 2px 6px">
+                  <option v-for="aspect in PREVIEW_ASPECTS" :key="aspect.value" :value="aspect.value">
+                    {{ aspect.label }}
+                  </option>
+                </select>
+              </label>
+            </div>
 
-        <StudioLayersTab
-          v-if="activeSection === 'layers'"
-          v-model:selected-media-id="selectedMediaId"
-          :layers="draft.layers ?? []"
-          :selected-id="selectedLayerId"
-          :selected-ids="selectedLayerIds"
-          :layer-stats="layerStats"
-          :chat-test="chatTest"
-          :sounds="store.soundboard?.sounds ?? []"
-          :sending-test="sendingTest"
-          :sending-gift-test="sendingGiftTest"
-          :panel-id="studioPanelId('layers')"
-          :tab-id="studioTabId('layers')"
-          :group-open="groupOpen"
-          @set-group-open="setGroupOpen"
-          @add-kind="addLayerKind"
-          @add-template="addLayerFromTemplate"
-          @consolidate-media="consolidateMediaLayers"
-          @align-selected="alignSelectedLayers"
-          @export-pack="exportLayerPack"
-          @import-pack="importLayerPack"
-          @send-test-chat="sendTest"
-          @send-test-gift-alert="sendTestGiftAlert"
-        />
-
-        <StudioVideoTab
-          v-else-if="activeSection === 'video' && videoLayout"
-          :video-layout="videoLayout"
-          :preview-aspect="previewAspect"
-          :preview-aspects="PREVIEW_ASPECTS"
-          :panel-id="studioPanelId('video')"
-          :tab-id="studioTabId('video')"
-          @update:preview-aspect="previewAspect = $event"
-          @reset="resetVideoLayout"
-        />
+            <StudioLayersTab
+              :layers="draft.layers ?? []"
+              :selected-id="selectedLayerId"
+              :selected-ids="selectedLayerIds"
+              :layer-stats="layerStats"
+              :chat-test="chatTest"
+              :sounds="store.soundboard?.sounds ?? []"
+              :sending-test="sendingTest"
+              :sending-gift-test="sendingGiftTest"
+              :panel-id="studioPanelId('layers')"
+              :tab-id="studioTabId('layers')"
+              :group-open="groupOpen"
+              @set-group-open="setGroupOpen"
+              @add-kind="addLayerKind"
+              @add-template="addLayerFromTemplate"
+              @align-selected="alignSelectedLayers"
+              @export-pack="exportLayerPack"
+              @import-pack="importLayerPack"
+              @send-test-chat="sendTest"
+              @send-test-gift-alert="sendTestGiftAlert"
+            />
           </section>
         </div>
       </div>

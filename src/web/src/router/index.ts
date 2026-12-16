@@ -54,6 +54,10 @@ const routes: RouteRecordRaw[] = [
     redirect: { path: '/media', query: { view: 'soundboard' } },
   },
   {
+    path: '/media-alerts',
+    redirect: { path: '/media', query: { view: 'alerts' } },
+  },
+  {
     path: '/schedules',
     name: 'schedules',
     component: () => import('@/src/views/ProgramView.vue'),

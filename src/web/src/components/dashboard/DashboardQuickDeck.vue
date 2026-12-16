@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OverlayMediaEntry, SoundEntry, Streamer } from '@/src/api/types';
+import type { MediaAlertEntry, SoundEntry, Streamer } from '@/src/api/types';
 import RegieQueue from '@/src/components/RegieQueue.vue';
 
 defineProps<{
@@ -17,7 +17,7 @@ defineProps<{
   soundboardPads: SoundEntry[];
   activeSoundboardIds: Set<string>;
   activeSoundboardCount: number;
-  overlayMediaPads: OverlayMediaEntry[];
+  overlayMediaPads: MediaAlertEntry[];
   activeOverlayMediaIds: Set<string>;
 }>();
 
@@ -118,7 +118,7 @@ const emit = defineEmits<{
         :class="{ 'active-pvw': activeOverlayMediaIds.has(mediaItem.id) }"
         @click="emit('triggerOverlayMediaPad', mediaItem.id)"
       >
-        <span class="bus-k-idx mono">GFX 0{{ idx + 1 }} · {{ mediaItem.mode === 'pinned' ? 'PIN' : 'ALERT' }}</span>
+        <span class="bus-k-idx mono">GFX 0{{ idx + 1 }} · ALERT</span>
         <span class="bus-k-name" :title="mediaItem.name">{{ mediaItem.name }}</span>
       </button>
     </div>

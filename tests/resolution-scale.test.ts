@@ -36,9 +36,6 @@ describe('Resolution switching (720p <-> 1080p)', () => {
     initial.overlays.chat.offset_y = -40;
     initial.overlays.chat.status_font_size = 0; // auto must remain 0
     initial.overlays.chat.music_offset_y = 54;
-    initial.overlays.logo.width = 120;
-    initial.overlays.logo.offset_x = 30;
-    initial.overlays.clock.font_size = 24;
     initial.earnings.overlay_font_size = 22;
     initial.earnings.overlay_offset_x = 40;
     initial.overlays.layers = [
@@ -72,9 +69,6 @@ describe('Resolution switching (720p <-> 1080p)', () => {
     expect(next.overlays.chat.offset_y).toBe(-60);
     expect(next.overlays.chat.status_font_size).toBe(0);
     expect(next.overlays.chat.music_offset_y).toBe(81);
-    expect(next.overlays.logo.width).toBe(180);
-    expect(next.overlays.logo.offset_x).toBe(45);
-    expect(next.overlays.clock.font_size).toBe(36);
     expect(next.earnings.overlay_font_size).toBe(33);
     expect(next.earnings.overlay_offset_x).toBe(60);
 
@@ -102,10 +96,10 @@ describe('Resolution switching (720p <-> 1080p)', () => {
       video: { resolution: '1920x1080' },
       overlays: {
         ...reverted.overlays,
-        logo: { ...reverted.overlays.logo, width: 111 },
+        chat: { ...reverted.overlays.chat, panel_width: 444 },
       },
     });
-    expect(explicit.overlays.logo.width).toBe(111);
+    expect(explicit.overlays.chat.panel_width).toBe(444);
   });
 
   it('resizes CompositorEngine and UnifiedOverlayEngine cleanly from 720p to 1080p', () => {
