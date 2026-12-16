@@ -289,7 +289,7 @@ async function stopAllMedia(): Promise<void> {
           :value="selectedMediaEntry.render_width"
           type="range"
           min="48"
-          max="1280"
+          max="1920"
           step="8"
           @change="patchMediaEntry(selectedMediaEntry.id, { render_width: Number(($event.target as HTMLInputElement).value) })"
         />

@@ -89,10 +89,38 @@ const selectedLayer = computed(
 
 const activeThemeId = ref<string | null>(null);
 
+function applyThemeStyleToLayer(
+  layer: OverlayLayer,
+  stylePatch: Partial<OverlayLayerStyle>,
+): void {
+  if (layer.kind === 'video_frame') {
+    const {
+      bg_color: _bg,
+      bg_gradient_end: _bgEnd,
+      border_width: _bw,
+      ...frameSafePatch
+    } = stylePatch;
+    Object.assign(layer.style, frameSafePatch, {
+      bg_color: 'rgba(0,0,0,0)',
+      bg_gradient_end: '',
+    });
+    return;
+  }
+  if (layer.kind === 'media') {
+    const { bg_color: _bg, bg_gradient_end: _bgEnd, ...mediaSafePatch } = stylePatch;
+    Object.assign(layer.style, mediaSafePatch, {
+      bg_color: 'rgba(0,0,0,0)',
+      bg_gradient_end: '',
+    });
+    return;
+  }
+  Object.assign(layer.style, stylePatch);
+}
+
 function applyCardTheme(themeId: string, stylePatch: Partial<OverlayLayerStyle>): void {
   if (!selectedLayer.value) return;
   activeThemeId.value = themeId;
-  Object.assign(selectedLayer.value.style, stylePatch);
+  applyThemeStyleToLayer(selectedLayer.value, stylePatch);
 }
 
 function applyThemeToAllLayers(): void {
@@ -102,7 +130,7 @@ function applyThemeToAllLayers(): void {
   let updated = 0;
   for (const layer of props.layers) {
     if (layer.kind === 'media') continue;
-    Object.assign(layer.style, theme.style);
+    applyThemeStyleToLayer(layer, theme.style);
     updated += 1;
   }
   if (updated > 0) {
