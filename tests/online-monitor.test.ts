@@ -197,4 +197,51 @@ describe('OnlineMonitor', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('does not skip api-live for the whole batch when isolated handles return empty responses', async () => {
+    const emptyHandles = new Set(['dead1', 'dead2', 'dead3', 'dead4']);
+    const apiLiveCalls: string[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname.startsWith('/api-live/user/room')) {
+        const handle = url.searchParams.get('uniqueId') ?? '';
+        apiLiveCalls.push(handle);
+        if (emptyHandles.has(handle)) {
+          return { ok: true, status: 200, text: async () => '' };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify(livePayload(handle)) };
+      }
+      return { ok: true, status: 200, text: async () => '' };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const list = [
+      streamer('ok1'),
+      streamer('dead1'),
+      streamer('dead2'),
+      streamer('dead3'),
+      streamer('ok2'),
+      streamer('dead4'),
+      streamer('ok3'),
+      streamer('ok4'),
+    ];
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok' }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => list,
+      cookiesFile: '/nonexistent/cookies.txt',
+    });
+
+    try {
+      await monitor.checkNow();
+      expect(apiLiveCalls).toContain('ok3');
+      expect(apiLiveCalls).toContain('ok4');
+      expect(monitor.isOnline(streamer('ok3'))).toBe(true);
+      expect(monitor.isOnline(streamer('ok4'))).toBe(true);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
 });

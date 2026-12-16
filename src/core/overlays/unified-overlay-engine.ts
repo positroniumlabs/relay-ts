@@ -112,6 +112,7 @@ export class UnifiedOverlayEngine {
   private underlayCanvas?: Canvas;
   private underlayCtx?: SKRSContext2D;
   private hadUnderlay = false;
+  private lastUnderlayActiveCount = -1;
   private logoImage?: Image;
 
   private streamer: { name: string; tiktok: string; status: string } | null = null;
@@ -679,9 +680,20 @@ export class UnifiedOverlayEngine {
         targetWidth: width,
         sourceWidth: asset.width,
         sourceHeight: asset.height,
+        frameCount: asset.frame_count,
         ffmpegBin: this.ffmpegBin,
         ffprobeBin: this.ffprobeBin,
       });
+      // Replace older widths for the same asset and bound total decoded cache entries.
+      for (const existingKey of this.decodedCache.keys()) {
+        if (existingKey.startsWith(`${asset.id}:`) && existingKey !== cacheId) {
+          this.decodedCache.delete(existingKey);
+        }
+      }
+      if (!this.decodedCache.has(cacheId) && this.decodedCache.size >= 8) {
+        const oldestKey = this.decodedCache.keys().next().value;
+        if (oldestKey) this.decodedCache.delete(oldestKey);
+      }
       this.decodedCache.set(cacheId, { key: cacheKey, data: decoded });
       this.dirty = true;
       return decoded;
@@ -826,15 +838,24 @@ export class UnifiedOverlayEngine {
         { zFilter: (layer) => layer.z_index < minVideoZ },
       );
       if (underlayStats.activeLayers > 0) {
-        this.onUnderlayFrame?.(this.underlayCanvas.data());
+        if (
+          !this.hadUnderlay ||
+          underlayStats.renderedLayers > 0 ||
+          underlayStats.activeLayers !== this.lastUnderlayActiveCount
+        ) {
+          this.onUnderlayFrame?.(this.underlayCanvas.data());
+        }
         this.hadUnderlay = true;
+        this.lastUnderlayActiveCount = underlayStats.activeLayers;
       } else if (this.hadUnderlay) {
         this.onUnderlayFrame?.(null);
         this.hadUnderlay = false;
+        this.lastUnderlayActiveCount = 0;
       }
     } else if (this.hadUnderlay) {
       this.onUnderlayFrame?.(null);
       this.hadUnderlay = false;
+      this.lastUnderlayActiveCount = 0;
     }
 
     const ctx = this.ctx;
@@ -1233,5 +1254,7 @@ export class UnifiedOverlayEngine {
     this.stopped = true;
     this.detach();
     this.stopWorker();
+    this.decodedCache.clear();
+    this.layerRenderer.clear();
   }
 }

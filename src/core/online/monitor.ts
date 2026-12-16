@@ -242,7 +242,7 @@ export class OnlineMonitor {
     const checked = new Map<string, boolean>();
     let nextIndex = 0;
     let failures = 0;
-    let emptyApiLiveCount = 0;
+    let consecutiveApiLiveEmpty = 0;
 
     const worker = async (): Promise<void> => {
       while (true) {
@@ -261,9 +261,13 @@ export class OnlineMonitor {
           userAgent: this.options.userAgent || TIKTOK_USER_AGENT,
           timeoutMs: 8_000,
           statusOnly: true,
-          skipApiLive: emptyApiLiveCount >= 3,
+          skipApiLive: consecutiveApiLiveEmpty >= 10,
         });
-        if (result.apiLiveEmpty) emptyApiLiveCount += 1;
+        if (result.apiLiveEmpty) {
+          consecutiveApiLiveEmpty += 1;
+        } else if (result.ok) {
+          consecutiveApiLiveEmpty = 0;
+        }
         if (!result.ok || !result.payload) {
           failures += 1;
           continue;

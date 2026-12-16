@@ -200,6 +200,8 @@ export async function inspectOverlayMediaBuffer(
   };
 }
 
+const MAX_ANIMATION_CACHE_BYTES = 96 * 1024 * 1024;
+
 /**
  * Decodes static or animated overlay media into pre-scaled Skia canvases so
  * the live render loop can composite frames with zero per-tick decoding cost.
@@ -211,6 +213,7 @@ export async function decodeOverlayMediaFrames(options: {
   targetWidth: number;
   sourceWidth: number;
   sourceHeight: number;
+  frameCount?: number;
   ffmpegBin: string;
   ffprobeBin?: string;
 }): Promise<DecodedOverlayAnimation> {
@@ -268,7 +271,37 @@ export async function decodeOverlayMediaFrames(options: {
     }
   }
 
-  const rawBuffer = await new Promise<Buffer>((resolve, reject) => {
+  // Keep decoded animated frames bounded within MAX_ANIMATION_CACHE_BYTES so
+  // large full-HD GIFs (e.g. 1920x1080x100) do not exhaust cgroup RAM.
+  const estFrames = Math.max(
+    2,
+    Math.min(MAX_OVERLAY_ANIMATION_FRAMES, options.frameCount && options.frameCount > 1 ? options.frameCount : 60),
+  );
+  const maxWidthByBudget = Math.floor(
+    Math.sqrt(MAX_ANIMATION_CACHE_BYTES / (4 * Math.max(0.1, aspect) * estFrames)),
+  );
+  const evenBudgetWidth = Math.max(160, Math.floor(maxWidthByBudget / 2) * 2);
+  const decodeWidth = Math.max(24, Math.min(targetWidth, evenBudgetWidth));
+  const decodeHeight = Math.max(24, Math.round((decodeWidth * aspect) / 2) * 2);
+
+  const frameBytes = decodeWidth * decodeHeight * 4;
+  const scratchCanvas = createCanvas(decodeWidth, decodeHeight);
+  const scratchCtx = scratchCanvas.getContext('2d');
+  const reusableImgData = scratchCtx.createImageData(decodeWidth, decodeHeight);
+  const singleFrame = Buffer.allocUnsafe(frameBytes);
+  const frames: DecodedOverlayFrame[] = [];
+  let fill = 0;
+
+  const pushCompletedFrame = (): void => {
+    if (frames.length >= MAX_OVERLAY_ANIMATION_FRAMES) return;
+    const canvas = createCanvas(decodeWidth, decodeHeight);
+    const ctx = canvas.getContext('2d');
+    reusableImgData.data.set(singleFrame);
+    ctx.putImageData(reusableImgData, 0, 0);
+    frames.push({ canvas, delayMs: frameDelayMs });
+  };
+
+  await new Promise<void>((resolve, reject) => {
     const child = spawn(
       options.ffmpegBin,
       [
@@ -278,7 +311,7 @@ export async function decodeOverlayMediaFrames(options: {
         '-i',
         options.filePath,
         '-vf',
-        `scale=${targetWidth}:${targetHeight}:flags=lanczos,format=rgba`,
+        `scale=${decodeWidth}:${decodeHeight}:flags=lanczos,format=rgba`,
         '-frames:v',
         String(MAX_OVERLAY_ANIMATION_FRAMES),
         '-f',
@@ -289,43 +322,38 @@ export async function decodeOverlayMediaFrames(options: {
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
-    const chunks: Buffer[] = [];
     let errText = '';
-    child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stdout?.on('data', (chunk: Buffer) => {
+      let offset = 0;
+      while (offset < chunk.length && frames.length < MAX_OVERLAY_ANIMATION_FRAMES) {
+        const needed = frameBytes - fill;
+        const take = Math.min(needed, chunk.length - offset);
+        chunk.copy(singleFrame, fill, offset, offset + take);
+        fill += take;
+        offset += take;
+        if (fill === frameBytes) {
+          pushCompletedFrame();
+          fill = 0;
+        }
+      }
+    });
     child.stderr?.on('data', (chunk: Buffer) => {
       errText += chunk.toString();
     });
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code === 0 && chunks.length > 0) {
-        resolve(Buffer.concat(chunks));
+      if (code === 0 && frames.length > 0) {
+        resolve();
       } else {
         reject(new Error(errText || `ffmpeg exited with code ${code ?? 'null'}`));
       }
     });
   });
 
-  const frameBytes = targetWidth * targetHeight * 4;
-  const frameCount = Math.floor(rawBuffer.length / frameBytes);
-  if (frameCount <= 0) {
-    throw new Error('Keine Frames aus Animation dekodiert');
-  }
-
-  const frames: DecodedOverlayFrame[] = [];
-  for (let i = 0; i < frameCount; i += 1) {
-    const slice = rawBuffer.subarray(i * frameBytes, (i + 1) * frameBytes);
-    const canvas = createCanvas(targetWidth, targetHeight);
-    const ctx = canvas.getContext('2d');
-    const imgData = ctx.createImageData(targetWidth, targetHeight);
-    imgData.data.set(slice);
-    ctx.putImageData(imgData, 0, 0);
-    frames.push({ canvas, delayMs: frameDelayMs });
-  }
-
   return {
     width: targetWidth,
     height: targetHeight,
     frames,
-    totalDurationMs: frameCount * frameDelayMs,
+    totalDurationMs: frames.length * frameDelayMs,
   };
 }

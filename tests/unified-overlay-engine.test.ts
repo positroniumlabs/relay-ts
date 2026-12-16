@@ -160,8 +160,8 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
     const frame1 = engine.renderFrame(1000);
     expect(frame1.length).toBe(1280 * 720 * 4);
     // Underlay received z_index < 10 card (pixel (20,20) red); front overlay frame is transparent at (20,20)
-    expect(underlayFrames.length).toBeGreaterThanOrEqual(1);
-    const ul = underlayFrames[underlayFrames.length - 1]!;
+    expect(underlayFrames.length).toBe(1);
+    const ul = underlayFrames[0]!;
     expect(ul[(20 * 1280 + 20) * 4 + 0]).toBeGreaterThan(200);
     expect(frame1[(20 * 1280 + 20) * 4 + 3]).toBe(0);
 
@@ -169,6 +169,7 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
     const frame2 = engine.renderFrame(1050);
     // Dirty-frame cache returns the exact same Buffer when nothing changed.
     expect(frame2).toBe(frame1);
+    expect(underlayFrames.length).toBe(1);
 
     // Updating layer text keeps the pipe open and re-renders updated pixels.
     const nextSettings = {
