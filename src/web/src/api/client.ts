@@ -1238,16 +1238,11 @@ export const api = {
   },
   overlayMedia: {
     list: () => request<OverlayMediaLiveState>('/api/overlays/media'),
-    upload: (
-      file: File,
-      options: { name?: string; mode?: OverlayMediaMode; layer_id?: string | null } = {},
-    ) => {
+    upload: (file: File, options: { name?: string } = {}) => {
       const form = new FormData();
       form.append('file', file);
       const params = new URLSearchParams();
       if (options.name) params.set('name', options.name);
-      if (options.mode) params.set('mode', options.mode);
-      if (options.layer_id) params.set('layer_id', options.layer_id);
       const query = params.toString();
       return request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
         `/api/overlays/media${query ? `?${query}` : ''}`,
@@ -1259,31 +1254,39 @@ export const api = {
         `/api/overlays/media/${encodeURIComponent(id)}`,
         { method: 'PATCH', body: patch },
       ),
-    remove: (id: string) =>
+    remove: (id: string, force = false) =>
       request<{ ok: true; state: OverlayMediaLiveState }>(
-        `/api/overlays/media/${encodeURIComponent(id)}`,
+        `/api/overlays/media/${encodeURIComponent(id)}${force ? '?force=true' : ''}`,
         { method: 'DELETE' },
       ),
-    show: (id: string) =>
-      request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
-        `/api/overlays/media/${encodeURIComponent(id)}/show`,
-        { method: 'POST' },
+    fileUrl: (id: string) => `/api/overlays/media/${encodeURIComponent(id)}/file`,
+  },
+  overlayAlerts: {
+    list: () => request<MediaAlertLiveState>('/api/overlays/alerts'),
+    create: (input: MediaAlertCreateInput) =>
+      request<{ alert: MediaAlertEntry; state: MediaAlertLiveState }>('/api/overlays/alerts', {
+        method: 'POST',
+        body: input,
+      }),
+    update: (id: string, patch: MediaAlertPatch) =>
+      request<{ alert: MediaAlertEntry; state: MediaAlertLiveState }>(
+        `/api/overlays/alerts/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: patch },
       ),
-    hide: (id: string) =>
-      request<{ entry: OverlayMediaEntry; state: OverlayMediaLiveState }>(
-        `/api/overlays/media/${encodeURIComponent(id)}/hide`,
-        { method: 'POST' },
+    remove: (id: string) =>
+      request<{ ok: true; state: MediaAlertLiveState }>(
+        `/api/overlays/alerts/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
       ),
     trigger: (id: string) =>
-      request<{ ok: true; state: OverlayMediaLiveState }>(
-        `/api/overlays/media/${encodeURIComponent(id)}/trigger`,
+      request<{ ok: true; state: MediaAlertLiveState }>(
+        `/api/overlays/alerts/${encodeURIComponent(id)}/trigger`,
         { method: 'POST' },
       ),
     stop: () =>
-      request<{ ok: true; state: OverlayMediaLiveState }>('/api/overlays/media/stop', {
+      request<{ ok: true; state: MediaAlertLiveState }>('/api/overlays/alerts/stop', {
         method: 'POST',
       }),
-    fileUrl: (id: string) => `/api/overlays/media/${encodeURIComponent(id)}/file`,
   },
 };
 

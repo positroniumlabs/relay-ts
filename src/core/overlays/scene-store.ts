@@ -1,13 +1,12 @@
 import { z } from 'zod';
 import {
   OverlaysSettingsSchema,
-  VideoLayoutSchema,
   type Settings,
   formatZodError,
 } from '../config/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
-import { migrateLegacyOverlaysToLayers } from './legacy-migration.js';
+import { upgradeRawSceneToV2 } from './overlay-v2-upgrade.js';
 
 const MAX_SCENES = 50;
 
@@ -19,8 +18,6 @@ export const OverlaySceneSchema = z.object({
     .regex(/^[a-z0-9][a-z0-9_-]*$/, 'Szenen-ID darf nur a-z, 0-9, _ und - enthalten'),
   name: z.string().trim().min(1).max(80),
   overlays: OverlaysSettingsSchema,
-  video_layout: VideoLayoutSchema,
-  pinned_media_ids: z.array(z.string()).optional(),
   updated_at: z.string(),
 });
 
@@ -33,16 +30,12 @@ export const OverlaySceneCreateSchema = z.object({
     .optional(),
   name: z.string().trim().min(1).max(80),
   overlays: OverlaysSettingsSchema.optional(),
-  video_layout: VideoLayoutSchema.optional(),
-  pinned_media_ids: z.array(z.string()).optional(),
 });
 
 export const OverlaySceneUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   capture_current: z.boolean().optional(),
   overlays: OverlaysSettingsSchema.optional(),
-  video_layout: VideoLayoutSchema.optional(),
-  pinned_media_ids: z.array(z.string()).optional(),
 });
 
 export type OverlayScene = z.infer<typeof OverlaySceneSchema>;
@@ -94,11 +87,11 @@ export class SceneStore {
     let migrated = false;
     if (Array.isArray(raw.scenes)) {
       for (const entry of raw.scenes) {
-        const parsed = OverlaySceneSchema.safeParse(entry);
+        const upgraded = upgradeRawSceneToV2(entry);
+        if (upgraded.changed) migrated = true;
+        const parsed = OverlaySceneSchema.safeParse(upgraded.scene);
         if (parsed.success) {
           const overlays = sanitizeOverlays(parsed.data.overlays);
-          const result = migrateLegacyOverlaysToLayers({ overlays });
-          if (result.changed) migrated = true;
           scenes.push({
             ...parsed.data,
             overlays,
@@ -155,14 +148,13 @@ export class SceneStore {
     rawInput: unknown,
     fallback: {
       overlays: Settings['overlays'];
-      video_layout: Settings['video']['layout'];
-      pinned_media_ids?: string[];
     },
   ): OverlayScene {
     if (this.data.scenes.length >= MAX_SCENES) {
       throw new ValidationError(`Maximal ${MAX_SCENES} Szenen erlaubt`);
     }
-    const parsed = OverlaySceneCreateSchema.safeParse(rawInput);
+    const upgradedInput = upgradeRawSceneToV2(rawInput);
+    const parsed = OverlaySceneCreateSchema.safeParse(upgradedInput.scene);
     if (!parsed.success) {
       throw new ValidationError(`Ungültige Szene: ${formatZodError(parsed.error)}`, parsed.error.issues);
     }
@@ -175,10 +167,6 @@ export class SceneStore {
       id,
       name: parsed.data.name,
       overlays: sanitizeOverlays(parsed.data.overlays ?? fallback.overlays),
-      video_layout: structuredClone(parsed.data.video_layout ?? fallback.video_layout),
-      ...(parsed.data.pinned_media_ids ?? fallback.pinned_media_ids
-        ? { pinned_media_ids: [...(parsed.data.pinned_media_ids ?? fallback.pinned_media_ids ?? [])] }
-        : {}),
       updated_at: new Date().toISOString(),
     };
     this.data.scenes.push(scene);
@@ -191,13 +179,12 @@ export class SceneStore {
     rawPatch: unknown,
     currentFallback?: {
       overlays: Settings['overlays'];
-      video_layout: Settings['video']['layout'];
-      pinned_media_ids?: string[];
     },
   ): OverlayScene {
     const index = this.data.scenes.findIndex((scene) => scene.id === id);
     if (index < 0) throw new NotFoundError(`Szene „${id}“ nicht gefunden`);
-    const parsed = OverlaySceneUpdateSchema.safeParse(rawPatch);
+    const upgradedPatch = upgradeRawSceneToV2(rawPatch);
+    const parsed = OverlaySceneUpdateSchema.safeParse(upgradedPatch.scene);
     if (!parsed.success) {
       throw new ValidationError(`Ungültige Szene: ${formatZodError(parsed.error)}`, parsed.error.issues);
     }
@@ -207,25 +194,11 @@ export class SceneStore {
       : parsed.data.overlays
         ? sanitizeOverlays(parsed.data.overlays)
         : existing.overlays;
-    const nextLayout = parsed.data.capture_current && currentFallback
-      ? structuredClone(currentFallback.video_layout)
-      : parsed.data.video_layout
-        ? structuredClone(parsed.data.video_layout)
-        : existing.video_layout;
-
-    const nextPinnedMedia =
-      parsed.data.capture_current && currentFallback?.pinned_media_ids
-        ? [...currentFallback.pinned_media_ids]
-        : parsed.data.pinned_media_ids
-          ? [...parsed.data.pinned_media_ids]
-          : existing.pinned_media_ids;
 
     const updated: OverlayScene = {
       ...existing,
       name: parsed.data.name ?? existing.name,
       overlays: nextOverlays,
-      video_layout: nextLayout,
-      ...(nextPinnedMedia ? { pinned_media_ids: nextPinnedMedia } : {}),
       updated_at: new Date().toISOString(),
     };
     this.data.scenes[index] = updated;

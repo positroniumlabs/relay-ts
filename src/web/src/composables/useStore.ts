@@ -10,6 +10,7 @@ import type {
   PlaybackState,
   QueueSnapshot,
   SoundboardState,
+  MediaAlertLiveState,
   OverlayMediaLiveState,
   ShutdownCountdownSnapshot,
   StatusPayload,
@@ -36,6 +37,7 @@ export interface StoreState {
   discovery: DiscoveryResponse | null;
   soundboard: SoundboardState | null;
   overlayMedia: OverlayMediaLiveState | null;
+  overlayAlerts: MediaAlertLiveState | null;
   logs: LogEntry[];
   sseConnected: boolean;
   connectionMode: ConnectionMode;
@@ -62,6 +64,7 @@ export const store = reactive<StoreState>({
   discovery: null,
   soundboard: null,
   overlayMedia: null,
+  overlayAlerts: null,
   logs: [],
   sseConnected: false,
   connectionMode: 'connecting',
@@ -203,6 +206,7 @@ export async function refreshPlayback(): Promise<void> {
 export async function refreshSoundboard(): Promise<void> {
   store.soundboard = markRaw(await api.soundboard.get());
   store.overlayMedia = markRaw(await api.overlayMedia.list());
+  store.overlayAlerts = markRaw(await api.overlayAlerts.list());
 }
 
 /** Applies a queue snapshot returned by a mutation without an extra round-trip. */
@@ -357,6 +361,17 @@ function connectEvents(): void {
     }
   });
 
+  source.addEventListener('overlay_alerts', (event) => {
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as MediaAlertLiveState;
+      if (payload && Array.isArray(payload.alerts)) {
+        store.overlayAlerts = markRaw(payload);
+      }
+    } catch {
+      /* ignore malformed events */
+    }
+  });
+
   source.addEventListener('youtube_automation', (event) => {
     try {
       const payload = JSON.parse((event as MessageEvent<string>).data) as {
@@ -420,6 +435,7 @@ export function resetSession(): void {
   store.queue = null;
   store.soundboard = null;
   store.overlayMedia = null;
+  store.overlayAlerts = null;
   store.logs = [];
   store.loading.status = false;
   store.loading.streamers = false;
@@ -471,6 +487,14 @@ export async function refreshOverlayMedia(): Promise<void> {
 
 export function applyOverlayMedia(state: OverlayMediaLiveState): void {
   store.overlayMedia = markRaw(state);
+}
+
+export async function refreshOverlayAlerts(): Promise<void> {
+  store.overlayAlerts = markRaw(await api.overlayAlerts.list());
+}
+
+export function applyOverlayAlerts(state: MediaAlertLiveState): void {
+  store.overlayAlerts = markRaw(state);
 }
 
 export function useStore() {

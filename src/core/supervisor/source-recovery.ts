@@ -44,7 +44,6 @@ export interface SourceRecoveryDeps {
     filters: string[],
     signature: string,
     input?: SinkOverlayInput,
-    logoInput?: SinkOverlayInput,
   ) => void;
   returnToPreferredOrigin: (reason: string) => Promise<boolean>;
   setLastError: (err: string | null) => void;
@@ -107,7 +106,6 @@ export class SourceRecoveryController {
             this.deps.sinkController.filters,
             this.deps.sinkController.signature,
             this.deps.sinkController.overlayInput,
-            this.deps.sinkController.logoInput,
           );
         }
         this.deps.sourceSession.markProducerStarted(timestampOffset);
@@ -240,7 +238,6 @@ export class SourceRecoveryController {
         this.deps.sinkController.filters,
         this.deps.sinkController.signature,
         this.deps.sinkController.overlayInput,
-        this.deps.sinkController.logoInput,
       );
     }
     this.deps.sourceSession.markProducerStarted(timestampOffset);

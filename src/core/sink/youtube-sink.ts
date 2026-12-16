@@ -221,7 +221,6 @@ export class YouTubeSink {
     key: string,
     overlayFilters: string[] = [],
     overlayInput?: SinkOverlayInput,
-    logoInput?: SinkOverlayInput,
     soundboardInput?: SinkSoundboardInput,
   ): void {
     if (!key.trim()) throw new Error('YouTube-Stream-Key ist leer');
@@ -247,7 +246,6 @@ export class YouTubeSink {
       relay: this.options.relay,
       overlayFilters,
       overlayInput,
-      logoInput,
       soundboardInput,
       compositor: Boolean(this.options.compositor),
       previewEndpoint: this.previewPort !== null ? { host: '127.0.0.1', port: this.previewPort } : undefined,
@@ -262,16 +260,13 @@ export class YouTubeSink {
       logger: this.options.logger,
       redact: this.options.redact,
       stdinMode: useCompositor ? 'pipe' : 'ignore',
-      // Always reserve fd 3 (chat) and fd 4 (logo) so the overlay engines keep
-      // stable pipe descriptors even when only one overlay is active.
-      // fd 5 is reserved for the soundboard PCM stream when enabled.
-      // fd 6 is reserved for the compositor PCM stream when enabled.
+      // fd 3 = overlay RGBA, fd 4 = reserved, fd 5 = soundboard PCM, fd 6 = compositor PCM
       extraPipes: useCompositor
         ? 4
         : soundboardInput
           ? 3
-          : overlayInput || logoInput
-            ? 2
+          : overlayInput
+            ? 1
             : 0,
       onLine: (line, stream) => {
         if (stream === 'stdout') {
@@ -363,10 +358,6 @@ export class YouTubeSink {
 
   overlayStream(): NodeJS.WritableStream | null {
     return this.process?.extraStream(3) ?? null;
-  }
-
-  logoStream(): NodeJS.WritableStream | null {
-    return this.process?.extraStream(4) ?? null;
   }
 
   soundboardStream(): NodeJS.WritableStream | null {

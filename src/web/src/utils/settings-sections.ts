@@ -174,7 +174,6 @@ export function buildSectionPayload(
           preset: current.video.preset,
           tune: current.video.tune,
           encoder: current.video.encoder,
-          layout: clone(current.video.layout),
         },
         source: {
           reencode: current.source.reencode,

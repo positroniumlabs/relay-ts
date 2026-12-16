@@ -11,7 +11,6 @@ import { AuthSessionStore } from './api/session-store.js';
 import { TotpStore } from './api/totp-store.js';
 import { AuditLogStore } from './core/audit-log.js';
 import { SceneStore } from './core/overlays/scene-store.js';
-import { LEGACY_LAYER_IDS, migrateLegacyOverlaysToLayers } from './core/overlays/legacy-migration.js';
 import { StreamScheduler } from './core/scheduler/scheduler.js';
 import { AutomationEngine } from './core/automations/automation-engine.js';
 import { WebhookDispatcher } from './core/notifications/webhooks.js';
@@ -340,17 +339,18 @@ async function main(): Promise<void> {
               earnings_view: current.earnings.view,
               youtube_auto_transition: current.youtube.auto_transition,
               overlay_chat: Boolean(
-                current.overlays.layers?.find(
-                  (l) => l.id === LEGACY_LAYER_IDS.chat || (l.kind === 'chat' && l.enabled),
-                )?.enabled ?? current.overlays.chat.enabled,
+                current.overlays.layers?.some((l) => l.kind === 'chat' && l.enabled) ||
+                  current.overlays.chat.enabled,
               ),
               overlay_clock: Boolean(
-                current.overlays.layers?.find((l) => l.id === LEGACY_LAYER_IDS.clock)?.enabled ??
-                  current.overlays.clock.enabled,
+                current.overlays.layers?.some(
+                  (l) => l.enabled && l.kind === 'text' && l.text.includes('{{time'),
+                ),
               ),
               overlay_text: Boolean(
-                current.overlays.layers?.find((l) => l.id === LEGACY_LAYER_IDS.text)?.enabled ??
-                  current.overlays.text.enabled,
+                current.overlays.layers?.some(
+                  (l) => l.enabled && (l.kind === 'text' || l.kind === 'card' || l.kind === 'ticker') && !l.text.includes('{{time'),
+                ),
               ),
             };
           },
@@ -407,28 +407,17 @@ async function main(): Promise<void> {
           toggleOverlay: async (key) => {
             const current = settingsService.get();
             const overlays = structuredClone(current.overlays);
-            const targetId =
-              key === 'chat'
-                ? LEGACY_LAYER_IDS.chat
-                : key === 'clock'
-                  ? LEGACY_LAYER_IDS.clock
-                  : LEGACY_LAYER_IDS.text;
             overlays.layers ??= [];
             const existing =
-              overlays.layers.find((l) => l.id === targetId) ??
-              (key === 'chat' ? overlays.layers.find((l) => l.kind === 'chat') : undefined);
+              key === 'chat'
+                ? overlays.layers.find((l) => l.kind === 'chat')
+                : key === 'clock'
+                  ? overlays.layers.find((l) => l.kind === 'text' && l.text.includes('{{time'))
+                  : overlays.layers.find((l) => (l.kind === 'text' || l.kind === 'card') && !l.text.includes('{{time'));
             if (existing) {
               existing.enabled = !existing.enabled;
-              overlays[key].enabled = false;
-            } else {
-              const wasEnabled = overlays[key].enabled;
-              overlays[key].enabled = !wasEnabled;
-              if (overlays[key].enabled) {
-                migrateLegacyOverlaysToLayers({
-                  overlays,
-                  resolution: current.video.resolution,
-                });
-              }
+            } else if (key === 'chat') {
+              overlays.chat.enabled = !overlays.chat.enabled;
             }
             const { previous, next } = settingsService.update({ overlays });
             await supervisor.applySettings(next, previous);

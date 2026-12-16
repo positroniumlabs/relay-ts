@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import type { Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
@@ -9,27 +9,23 @@ import type { StreamState } from '../events.js';
 import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
 import {
-  ChatOverlayEngine,
   SAMPLE_MESSAGES,
   type ChatEarningsCard,
   type ChatPanelSpec,
   type ChatQueueInput,
 } from './chat-engine.js';
-import {
-  formatClockText,
-  isBroadcastCanvasMode,
-  overlayFontFamily,
-  parseColor,
-  registerFonts,
-  rgba,
-} from './canvas-utils.js';
+import { registerFonts } from './canvas-utils.js';
 import { drawBoxedText } from './studio-preview.js';
 import {
   decodeOverlayMediaFrames,
   type DecodedOverlayAnimation,
 } from './media-decoder.js';
 import type { OverlayMediaStore } from './media-store.js';
-import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
+import type {
+  MediaAlertEntry,
+  OverlayMediaAsset,
+  OverlayMediaTriggerState,
+} from './media-types.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import {
   BUILTIN_LOGO_MEDIA_ID,
@@ -44,11 +40,8 @@ import {
   type LayerStreamTelemetry,
   type VideoRect,
 } from './layer-renderer.js';
-import {
-  drawGiftAlertCard,
-  GiftAlertQueue,
-  resolveEffectiveGiftAlertConfig,
-} from './gift-alert-renderer.js';
+import { GiftAlertQueue, resolveEffectiveGiftAlertConfig } from './gift-alert-renderer.js';
+import { resolveMinVideoZIndex } from './video-layer.js';
 import type {
   OverlayWorkerInboundMessage,
   OverlayWorkerInitData,
@@ -67,12 +60,14 @@ export interface UnifiedOverlayEngineOptions {
   /** Runs Skia RGBA rendering in a dedicated worker_thread with SharedArrayBuffer. */
   worker?: boolean;
   onMediaStateChange?: () => void;
+  onUnderlayFrame?: (rgba: Buffer | null) => void;
   getVideoRect?: () => VideoRect | null;
   getTelemetry?: () => LayerStreamTelemetry;
 }
 
-interface ActiveTrigger {
-  entry: OverlayMediaEntry;
+interface ActiveAlertTrigger {
+  alert: MediaAlertEntry;
+  asset: OverlayMediaAsset;
   startedAtMs: number;
   endsAtMs: number;
 }
@@ -87,12 +82,12 @@ function formatCountdown(remainingSeconds: number): string {
 }
 
 /**
- * Single persistent Skia RGBA overlay engine (#55).
+ * Single persistent Skia RGBA overlay engine (#55 / v2).
  *
- * Renders all overlay layers (pinned media, chat/broadcast panel, clock,
- * free text, earnings, version, media countdown, logo and timed GIF/image
- * alerts) at full output resolution on `fd 3` (0:0) so any overlay edit,
- * scene switch or media trigger applies live without restarting YouTubeSink.
+ * Splits the active layer stack at the lowest enabled `video` layer's `z_index`:
+ * - Underlay layers (`z < minVideoZ`) are pushed to `CompositorEngine` via `onUnderlayFrame`.
+ * - Overlay layers (`z >= minVideoZ`) + media countdown + timed Media-Alerts stream at
+ *   full output resolution on `fd 3` (`pipe:3`), without restarting `YouTubeSink`.
  */
 export class UnifiedOverlayEngine {
   private settings: Settings;
@@ -104,6 +99,7 @@ export class UnifiedOverlayEngine {
   private readonly logoPath?: string;
   private readonly workerEnabled: boolean;
   private readonly onMediaStateChange?: () => void;
+  private readonly onUnderlayFrame?: (rgba: Buffer | null) => void;
   private readonly getVideoRect?: () => VideoRect | null;
   private readonly getTelemetry?: () => LayerStreamTelemetry;
   private lastTrackedVideoRectKey = '';
@@ -113,7 +109,9 @@ export class UnifiedOverlayEngine {
   private fps: number;
   private canvas: Canvas;
   private ctx: SKRSContext2D;
-  private chatEngine?: ChatOverlayEngine;
+  private underlayCanvas?: Canvas;
+  private underlayCtx?: SKRSContext2D;
+  private hadUnderlay = false;
   private logoImage?: Image;
 
   private streamer: { name: string; tiktok: string; status: string } | null = null;
@@ -141,8 +139,8 @@ export class UnifiedOverlayEngine {
 
   private readonly decodedCache = new Map<string, { key: string; data: DecodedOverlayAnimation }>();
   private readonly decodingInFlight = new Set<string>();
-  private activeTrigger: ActiveTrigger | null = null;
-  private triggerQueue: OverlayMediaEntry[] = [];
+  private activeTrigger: ActiveAlertTrigger | null = null;
+  private triggerQueue: Array<{ alert: MediaAlertEntry; asset: OverlayMediaAsset }> = [];
   private readonly giftAlerts = new GiftAlertQueue();
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
@@ -182,6 +180,7 @@ export class UnifiedOverlayEngine {
     this.logoPath = options.logoPath;
     this.workerEnabled = options.worker ?? !process.env.VITEST;
     this.onMediaStateChange = options.onMediaStateChange;
+    this.onUnderlayFrame = options.onUnderlayFrame;
     this.getVideoRect = options.getVideoRect;
     this.getTelemetry = options.getTelemetry;
 
@@ -192,7 +191,6 @@ export class UnifiedOverlayEngine {
     this.fps = Math.max(5, Math.min(30, this.overlays.chat.render_fps || 15));
     this.canvas = createCanvas(this.width, this.height);
     this.ctx = this.canvas.getContext('2d');
-    this.rebuildChatSubEngine();
   }
 
   get panel(): ChatPanelSpec {
@@ -206,29 +204,7 @@ export class UnifiedOverlayEngine {
     };
   }
 
-  private rebuildChatSubEngine(): void {
-    this.chatEngine?.stop();
-    if (!this.overlays.chat.enabled || this.overlays.chat.engine !== 'canvas') {
-      this.chatEngine = undefined;
-      return;
-    }
-    const sub = new ChatOverlayEngine({
-      settings: this.settings,
-      overlays: this.overlays,
-      logger: this.logger,
-    });
-    if (this.streamer) sub.setStreamer(this.streamer);
-    if (this.messages.length > 0) sub.setMessages(this.messages);
-    if (this.earningsCard !== undefined) sub.setEarningsCard(this.earningsCard);
-    if (this.earningsText) sub.setEarningsText(this.earningsText);
-    if (this.queue !== null) sub.setQueue(this.queue);
-    if (this.viewers !== null) sub.setViewers(this.viewers);
-    if (this.music !== null) sub.setMusic(this.music);
-    this.chatEngine = sub;
-  }
-
   updateConfig(settings: Settings, overlays: Settings['overlays']): void {
-    const prevChat = this.overlays.chat;
     const resolutionChanged = this.settings.video.resolution !== settings.video.resolution;
     this.settings = settings;
     this.overlays = overlays;
@@ -239,24 +215,12 @@ export class UnifiedOverlayEngine {
       this.height = h || 1080;
       this.canvas = createCanvas(this.width, this.height);
       this.ctx = this.canvas.getContext('2d');
+      this.underlayCanvas = undefined;
+      this.underlayCtx = undefined;
+      this.hadUnderlay = false;
       this.cachedFrame = undefined;
       this.lastTrackedVideoRectKey = '';
       this.layerRenderer.clear();
-    }
-    const chatLayoutChanged =
-      prevChat.enabled !== overlays.chat.enabled ||
-      prevChat.engine !== overlays.chat.engine ||
-      prevChat.layout_mode !== overlays.chat.layout_mode ||
-      prevChat.position !== overlays.chat.position ||
-      prevChat.style !== overlays.chat.style ||
-      prevChat.queue_enabled !== overlays.chat.queue_enabled ||
-      prevChat.queue_position !== overlays.chat.queue_position ||
-      resolutionChanged;
-
-    if (chatLayoutChanged || !this.chatEngine) {
-      this.rebuildChatSubEngine();
-    } else {
-      this.chatEngine.updateConfig(settings, overlays);
     }
     if (!resolveEffectiveGiftAlertConfig(overlays)) {
       this.giftAlerts.clear();
@@ -284,14 +248,12 @@ export class UnifiedOverlayEngine {
 
   setStreamer(streamer: { name: string; tiktok: string; status: string } | null): void {
     this.streamer = streamer;
-    this.chatEngine?.setStreamer(streamer);
     this.dirty = true;
     this.postWorker({ type: 'setStreamer', streamer });
   }
 
   setMessages(messages: ChatMessage[]): void {
     this.messages = [...messages];
-    this.chatEngine?.setMessages(messages);
     this.dirty = true;
     this.postWorker({ type: 'setMessages', messages: this.messages });
   }
@@ -299,7 +261,6 @@ export class UnifiedOverlayEngine {
   addMessage(message: ChatMessage): void {
     this.messages.push(message);
     if (this.messages.length > 100) this.messages.shift();
-    this.chatEngine?.setMessages(this.messages);
     this.dirty = true;
     this.postWorker({ type: 'addMessage', message });
   }
@@ -319,7 +280,6 @@ export class UnifiedOverlayEngine {
   }
 
   previewPng(sample = false): Buffer {
-    if (this.chatEngine) return this.chatEngine.previewPng(sample);
     if (sample && this.messages.length === 0) {
       const prevMessages = this.messages;
       this.messages = [...SAMPLE_MESSAGES];
@@ -336,7 +296,6 @@ export class UnifiedOverlayEngine {
 
   setEarningsCard(card: ChatEarningsCard | null): void {
     this.earningsCard = card;
-    this.chatEngine?.setEarningsCard(card);
     this.dirty = true;
     this.postWorker({ type: 'setEarningsCard', card });
   }
@@ -349,28 +308,24 @@ export class UnifiedOverlayEngine {
 
   setEarningsText(text: string): void {
     this.earningsText = text;
-    this.chatEngine?.setEarningsText(text);
     this.dirty = true;
     this.postWorker({ type: 'setEarningsText', text });
   }
 
   setQueue(queue: ChatQueueInput | null): void {
     this.queue = queue;
-    this.chatEngine?.setQueue(queue);
     this.dirty = true;
     this.postWorker({ type: 'setQueue', queue });
   }
 
   setViewers(count: number | null): void {
     this.viewers = count;
-    this.chatEngine?.setViewers(count);
     this.dirty = true;
     this.postWorker({ type: 'setViewers', count });
   }
 
   setMusic(music: { name: string; paused: boolean } | null): void {
     this.music = music;
-    this.chatEngine?.setMusic(music);
     this.dirty = true;
     this.postWorker({ type: 'setMusic', music });
   }
@@ -434,12 +389,10 @@ export class UnifiedOverlayEngine {
     }
   }
 
-  /** Used by the worker thread to mark a frame dirty after external telemetry/rect updates. */
   markDirty(): void {
     this.dirty = true;
   }
 
-  /** Used by the worker thread to mirror exact countdown timestamps. */
   setMediaCountdownEndMs(endMs: number | null): void {
     this.mediaCountdownEndMs = endMs;
     this.dirty = true;
@@ -484,24 +437,9 @@ export class UnifiedOverlayEngine {
       telemetry: this.getTelemetry?.() ?? null,
       shutdownCountdown: this.shutdownCountdown,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
-      videoLayout: this.settings.video.layout,
       chatMessages: this.messages,
       activeGiftAlert: this.giftAlerts.getActive(),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
-      pinnedMedia: (this.mediaStore?.list() ?? [])
-        .filter((entry) => entry.mode === 'pinned' && entry.visible)
-        .map((entry) => ({
-          id: entry.id,
-          layerId: entry.layer_id ?? null,
-          xPct: entry.position_x,
-          yPct: entry.position_y,
-          renderWidth: entry.render_width,
-          opacity: entry.opacity,
-          width: entry.width,
-          height: entry.height,
-          animated: entry.animated,
-          zIndex: entry.z_index,
-        })),
       resolveMediaFrame: (mediaId, width, _height, ts) => this.resolveProMediaFrame(mediaId, width, ts),
     };
   }
@@ -514,10 +452,10 @@ export class UnifiedOverlayEngine {
         key: `builtin:${BUILTIN_LOGO_MEDIA_ID}`,
       };
     }
-    const entry = this.mediaStore?.get(mediaId);
-    if (!entry) return null;
+    const asset = this.mediaStore?.get(mediaId);
+    if (!asset) return null;
     const renderWidth = Math.max(24, Math.min(1920, Math.round(targetW)));
-    const decoded = this.getOrQueueDecode(entry, renderWidth);
+    const decoded = this.getOrQueueDecode(asset, renderWidth);
     if (!decoded || decoded.frames.length === 0) return null;
 
     let frameIdx = 0;
@@ -536,12 +474,12 @@ export class UnifiedOverlayEngine {
     const frame = decoded.frames[frameIdx]!;
     return {
       image: frame.canvas,
-      key: `${entry.filename}:${renderWidth}:${frameIdx}`,
+      key: `${asset.filename}:${renderWidth}:${frameIdx}`,
     };
   }
 
   setMediaCountdown(durationSeconds: number | null, offsetSeconds = 0): void {
-    if (durationSeconds !== null && durationSeconds > 0) {
+    if (durationSeconds !== null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
       const remaining = Math.max(0, durationSeconds - Math.max(0, offsetSeconds));
       this.mediaCountdownEndMs = Date.now() + remaining * 1000;
     } else {
@@ -557,24 +495,23 @@ export class UnifiedOverlayEngine {
     this.postWorker({ type: 'setShutdownCountdown', snapshot: this.shutdownCountdown });
   }
 
-  invalidateMedia(id?: string): void {
-    if (id) {
-      const latest = this.mediaStore?.get(id);
-      const keepKey = latest ? `${latest.filename}:${latest.render_width}` : null;
-      for (const [key, cached] of this.decodedCache.entries()) {
-        if ((key === id || key.startsWith(`${id}:`)) && (!keepKey || cached.key !== keepKey)) {
+  invalidateMedia(assetId?: string): void {
+    if (assetId) {
+      const latest = this.mediaStore?.get(assetId);
+      for (const [key] of this.decodedCache.entries()) {
+        if (key === assetId || key.startsWith(`${assetId}:`)) {
           this.decodedCache.delete(key);
         }
       }
-      if (this.activeTrigger?.entry.id === id) {
+      if (this.activeTrigger?.asset.id === assetId) {
         if (latest) {
-          this.activeTrigger.entry = latest;
+          this.activeTrigger.asset = latest;
         } else {
           this.activeTrigger = null;
         }
       }
       if (!latest) {
-        this.triggerQueue = this.triggerQueue.filter((item) => item.id !== id);
+        this.triggerQueue = this.triggerQueue.filter((item) => item.asset.id !== assetId);
       }
     } else {
       this.decodedCache.clear();
@@ -582,12 +519,12 @@ export class UnifiedOverlayEngine {
     this.dirty = true;
     this.postWorker({
       type: 'invalidateMedia',
-      id,
+      id: assetId,
       entries: this.mediaStore?.list(),
     });
   }
 
-  async triggerMedia(entry: OverlayMediaEntry): Promise<OverlayMediaTriggerState> {
+  async triggerAlert(alert: MediaAlertEntry, asset: OverlayMediaAsset): Promise<OverlayMediaTriggerState> {
     if (this.worker) {
       const requestId = ++this.workerRequestSeq;
       const result = await new Promise<OverlayMediaTriggerState>((resolve, reject) => {
@@ -595,42 +532,46 @@ export class UnifiedOverlayEngine {
           resolve: (val) => resolve(val as OverlayMediaTriggerState),
           reject,
         });
-        this.postWorker({ type: 'triggerMedia', requestId, entry });
+        this.postWorker({ type: 'triggerAlert', requestId, alert, asset });
       });
       const now = Date.now();
-      const durationMs = Math.max(250, entry.duration_ms || 4000);
+      const durationMs = Math.max(250, alert.duration_ms || 4000);
       if (!this.activeTrigger || this.activeTrigger.endsAtMs <= now) {
-        this.activeTrigger = { entry, startedAtMs: now, endsAtMs: now + durationMs };
+        this.activeTrigger = { alert, asset, startedAtMs: now, endsAtMs: now + durationMs };
       } else if (this.triggerQueue.length < 16) {
-        this.triggerQueue.push(entry);
+        this.triggerQueue.push({ alert, asset });
       }
       return result;
     }
-    await this.ensureDecoded(entry);
+    const targetWidth = Math.max(24, Math.min(1920, Math.round((this.width * alert.width_pct) / 100)));
+    await this.ensureDecoded(asset, targetWidth);
     const now = Date.now();
-    const durationMs = Math.max(250, entry.duration_ms || 4000);
+    const durationMs = Math.max(250, alert.duration_ms || 4000);
     if (!this.activeTrigger) {
       this.activeTrigger = {
-        entry,
+        alert,
+        asset,
         startedAtMs: now,
         endsAtMs: now + durationMs,
       };
       this.dirty = true;
       this.onMediaStateChange?.();
       return {
-        id: entry.id,
-        name: entry.name,
+        id: alert.id,
+        name: alert.name,
+        asset_id: asset.id,
         started_at: new Date(now).toISOString(),
         ends_at: new Date(now + durationMs).toISOString(),
       };
     }
     if (this.triggerQueue.length < 16) {
-      this.triggerQueue.push(entry);
+      this.triggerQueue.push({ alert, asset });
     }
     this.onMediaStateChange?.();
     return {
-      id: entry.id,
-      name: entry.name,
+      id: alert.id,
+      name: alert.name,
+      asset_id: asset.id,
       started_at: new Date(this.activeTrigger.endsAtMs).toISOString(),
       ends_at: new Date(this.activeTrigger.endsAtMs + durationMs).toISOString(),
     };
@@ -653,29 +594,27 @@ export class UnifiedOverlayEngine {
       count: Math.max(1, event.combo_count || event.count || 1),
       coins: event.coins,
     };
-    this.dirty = true;
     const cfg = resolveEffectiveGiftAlertConfig(this.overlays);
-    if (!cfg) return false;
-    const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);
-    if (!accepted) return false;
-    if (cfg.show_icon && event.gift_icon_url && !this.worker) {
-      void this.ensureGiftIconLoaded(event.gift_icon_url);
+    if (!cfg) {
+      this.dirty = true;
+      this.postWorker({ type: 'setLastGift', gift: this.lastGift });
+      return false;
+    }
+    if (event.gift_icon_url) {
+      void this.ensureGiftIcon(event.gift_icon_url);
     }
     if (this.worker) {
-      this.postWorker({
-        type: 'triggerGiftAlert',
-        requestId: ++this.workerRequestSeq,
-        event,
-        nowMs,
-      });
+      const requestId = ++this.workerRequestSeq;
+      this.postWorker({ type: 'triggerGiftAlert', requestId, event, nowMs });
+      this.postWorker({ type: 'setLastGift', gift: this.lastGift });
     }
-    this.dirty = true;
-    return true;
+    const accepted = this.giftAlerts.enqueue(event, cfg, nowMs);
+    if (accepted) this.dirty = true;
+    return accepted;
   }
 
-  private async ensureGiftIconLoaded(url: string): Promise<void> {
+  private async ensureGiftIcon(url: string): Promise<void> {
     if (this.giftIconCache.has(url) || this.giftIconInFlight.has(url)) return;
-    if (!/^https?:\/\//i.test(url)) return;
     this.giftIconInFlight.add(url);
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
@@ -684,6 +623,7 @@ export class UnifiedOverlayEngine {
         return;
       }
       const buf = Buffer.from(await res.arrayBuffer());
+      const { loadImage } = await import('@napi-rs/canvas');
       const img = await loadImage(buf);
       this.cacheGiftIcon(url, img);
       this.dirty = true;
@@ -707,8 +647,9 @@ export class UnifiedOverlayEngine {
     return {
       active: this.activeTrigger
         ? {
-            id: this.activeTrigger.entry.id,
-            name: this.activeTrigger.entry.name,
+            id: this.activeTrigger.alert.id,
+            name: this.activeTrigger.alert.name,
+            asset_id: this.activeTrigger.asset.id,
             started_at: new Date(this.activeTrigger.startedAtMs).toISOString(),
             ends_at: new Date(this.activeTrigger.endsAtMs).toISOString(),
           }
@@ -717,11 +658,11 @@ export class UnifiedOverlayEngine {
     };
   }
 
-  private async ensureDecoded(entry: OverlayMediaEntry, widthOverride?: number): Promise<DecodedOverlayAnimation | null> {
+  private async ensureDecoded(asset: OverlayMediaAsset, targetWidth: number): Promise<DecodedOverlayAnimation | null> {
     if (!this.mediaStore) return null;
-    const targetWidth = widthOverride ?? entry.render_width;
-    const cacheId = `${entry.id}:${targetWidth}`;
-    const cacheKey = `${entry.filename}:${targetWidth}`;
+    const width = Math.max(24, Math.min(1920, Math.round(targetWidth)));
+    const cacheId = `${asset.id}:${width}`;
+    const cacheKey = `${asset.filename}:${width}`;
     const existing = this.decodedCache.get(cacheId);
     if (existing && existing.key === cacheKey) {
       return existing.data;
@@ -732,12 +673,12 @@ export class UnifiedOverlayEngine {
     this.decodingInFlight.add(cacheKey);
     try {
       const decoded = await decodeOverlayMediaFrames({
-        filePath: this.mediaStore.assetPath(entry),
-        extension: `.${entry.filename.split('.').pop() ?? 'png'}`,
-        animated: entry.animated,
-        targetWidth,
-        sourceWidth: entry.width,
-        sourceHeight: entry.height,
+        filePath: this.mediaStore.assetPath(asset),
+        extension: `.${asset.filename.split('.').pop() ?? 'png'}`,
+        animated: asset.animated,
+        targetWidth: width,
+        sourceWidth: asset.width,
+        sourceHeight: asset.height,
         ffmpegBin: this.ffmpegBin,
         ffprobeBin: this.ffprobeBin,
       });
@@ -745,32 +686,34 @@ export class UnifiedOverlayEngine {
       this.dirty = true;
       return decoded;
     } catch (error) {
-      this.logger.warn({ error, id: entry.id }, 'Overlay-Medium konnte nicht dekodiert werden');
+      this.logger.warn({ error, id: asset.id }, 'Overlay-Medium konnte nicht dekodiert werden');
       return null;
     } finally {
       this.decodingInFlight.delete(cacheKey);
     }
   }
 
-  private getOrQueueDecode(entry: OverlayMediaEntry, widthOverride?: number): DecodedOverlayAnimation | null {
-    const targetWidth = widthOverride ?? entry.render_width;
-    const cacheId = `${entry.id}:${targetWidth}`;
-    const cacheKey = `${entry.filename}:${targetWidth}`;
+  private getOrQueueDecode(asset: OverlayMediaAsset, targetWidth: number): DecodedOverlayAnimation | null {
+    const width = Math.max(24, Math.min(1920, Math.round(targetWidth)));
+    const cacheId = `${asset.id}:${width}`;
+    const cacheKey = `${asset.filename}:${width}`;
     const existing = this.decodedCache.get(cacheId);
     if (existing && existing.key === cacheKey) {
       return existing.data;
     }
-    void this.ensureDecoded(entry, targetWidth);
+    void this.ensureDecoded(asset, width);
     return existing?.data ?? null;
   }
 
-  private drawMediaItem(
-    entry: OverlayMediaEntry,
+  private drawAlertItem(
+    alert: MediaAlertEntry,
+    asset: OverlayMediaAsset,
     nowMs: number,
     startedAtMs: number,
     alphaMultiplier = 1,
   ): void {
-    const decoded = this.getOrQueueDecode(entry);
+    const targetWidth = Math.max(24, Math.min(1920, Math.round((this.width * alert.width_pct) / 100)));
+    const decoded = this.getOrQueueDecode(asset, targetWidth);
     if (!decoded || decoded.frames.length === 0) return;
 
     let frame = decoded.frames[0]!;
@@ -788,10 +731,10 @@ export class UnifiedOverlayEngine {
       }
     }
 
-    const x = Math.round((this.width * entry.position_x) / 100 - decoded.width / 2);
-    const y = Math.round((this.height * entry.position_y) / 100 - decoded.height / 2);
+    const x = Math.round((this.width * alert.position_x) / 100 - decoded.width / 2);
+    const y = Math.round((this.height * alert.position_y) / 100 - decoded.height / 2);
     this.ctx.save();
-    this.ctx.globalAlpha = Math.max(0, Math.min(1, entry.opacity * alphaMultiplier));
+    this.ctx.globalAlpha = Math.max(0, Math.min(1, alert.opacity * alphaMultiplier));
     this.ctx.drawImage(frame.canvas, x, y, decoded.width, decoded.height);
     this.ctx.restore();
   }
@@ -801,9 +744,10 @@ export class UnifiedOverlayEngine {
     if (nowMs < this.activeTrigger.endsAtMs) return;
     const next = this.triggerQueue.shift();
     if (next) {
-      const durationMs = Math.max(250, next.duration_ms || 4000);
+      const durationMs = Math.max(250, next.alert.duration_ms || 4000);
       this.activeTrigger = {
-        entry: next,
+        alert: next.alert,
+        asset: next.asset,
         startedAtMs: nowMs,
         endsAtMs: nowMs + durationMs,
       };
@@ -814,31 +758,21 @@ export class UnifiedOverlayEngine {
     this.onMediaStateChange?.();
   }
 
-  private hasContinuousAnimation(
-    pinnedEntries: OverlayMediaEntry[],
-    layerCtx: LayerRenderContext,
-  ): boolean {
+  private hasContinuousAnimation(layerCtx: LayerRenderContext): boolean {
     if (this.activeTrigger) return true;
     if (this.giftAlerts.isActive()) return true;
-    if (pinnedEntries.some((entry) => entry.animated)) return true;
     if (
       (this.overlays.layers ?? []).some(
         (layer) =>
           layer.enabled &&
           layer.kind === 'media' &&
-          (layer.media_id
-            ? this.mediaStore?.get(layer.media_id)?.animated
-            : (layerCtx.pinnedMedia ?? []).some((item) => item.animated)),
+          Boolean(layer.media_id) &&
+          this.mediaStore?.get(layer.media_id)?.animated,
       )
     ) {
       return true;
     }
-    if (this.layerRenderer.hasContinuousLayer(this.overlays.layers ?? [], layerCtx)) return true;
-    const text = this.overlays.text;
-    if (!isBroadcastCanvasMode(this.settings) && text.enabled && text.marquee && text.text.trim()) {
-      return true;
-    }
-    return false;
+    return this.layerRenderer.hasContinuousLayer(this.overlays.layers ?? [], layerCtx);
   }
 
   renderFrame(nowMs = Date.now()): Buffer {
@@ -849,28 +783,23 @@ export class UnifiedOverlayEngine {
     }
     const secondBucket = Math.floor(nowMs / 1000);
     const layers = this.overlays.layers ?? [];
-    const hasUnifiedMediaLayer = layers.some((l) => l.kind === 'media' && !l.media_id);
-    const proMediaIds = new Set(
-      layers.filter((l) => l.enabled && l.kind === 'media' && l.media_id).map((l) => l.media_id),
-    );
-    const pinnedEntries = hasUnifiedMediaLayer
-      ? []
-      : (this.mediaStore?.list() ?? [])
-          .filter((entry) => entry.mode === 'pinned' && entry.visible && !proMediaIds.has(entry.id))
-          .sort((a, b) => a.z_index - b.z_index);
-    const layerCtx = this.buildLayerContext(nowMs);
+    const liveVideoRect = this.getVideoRect?.() ?? null;
+    const videoRectKey = liveVideoRect ? JSON.stringify(liveVideoRect) : '';
+    if (videoRectKey !== this.lastTrackedVideoRectKey) {
+      this.lastTrackedVideoRectKey = videoRectKey;
+      this.dirty = true;
+    }
+    const layerCtx = this.buildLayerContext(nowMs, liveVideoRect);
 
     const timeSensitiveVisible =
-      this.overlays.clock.enabled ||
       this.mediaCountdownEndMs !== null ||
-      (this.overlays.chat.enabled && this.overlays.chat.layout_mode !== 'standard') ||
       this.layerRenderer.hasTimeSensitiveLayer(layers, layerCtx);
 
     if (secondBucket !== this.lastSecondBucket && timeSensitiveVisible) {
       this.lastSecondBucket = secondBucket;
       this.dirty = true;
     }
-    if (this.hasContinuousAnimation(pinnedEntries, layerCtx)) {
+    if (this.hasContinuousAnimation(layerCtx)) {
       this.dirty = true;
     }
 
@@ -879,93 +808,39 @@ export class UnifiedOverlayEngine {
     }
 
     const renderStartedAt = performance.now();
+    const minVideoZ = resolveMinVideoZIndex(layers);
+    const hasUnderlayLayers = layers.some(
+      (layer) => layer.enabled && layer.kind !== 'video' && layer.z_index < minVideoZ,
+    );
+
+    if (hasUnderlayLayers) {
+      if (!this.underlayCanvas || this.underlayCanvas.width !== this.width || this.underlayCanvas.height !== this.height) {
+        this.underlayCanvas = createCanvas(this.width, this.height);
+        this.underlayCtx = this.underlayCanvas.getContext('2d');
+      }
+      this.underlayCtx!.clearRect(0, 0, this.width, this.height);
+      const underlayStats = this.layerRenderer.render(
+        this.underlayCtx!,
+        layers,
+        layerCtx,
+        { zFilter: (layer) => layer.z_index < minVideoZ },
+      );
+      if (underlayStats.activeLayers > 0) {
+        this.onUnderlayFrame?.(this.underlayCanvas.data());
+        this.hadUnderlay = true;
+      } else if (this.hadUnderlay) {
+        this.onUnderlayFrame?.(null);
+        this.hadUnderlay = false;
+      }
+    } else if (this.hadUnderlay) {
+      this.onUnderlayFrame?.(null);
+      this.hadUnderlay = false;
+    }
+
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // Z1: Pinned media overlays (underneath UI panels or ordered by z_index)
-    for (const entry of pinnedEntries) {
-      this.drawMediaItem(entry, nowMs, 0, 1);
-    }
-
-    // Z2: Chat / Broadcast / Queue / Earnings panel
-    if (this.chatEngine && this.overlays.chat.enabled) {
-      const panel = this.chatEngine.panel;
-      const panelCanvas = this.chatEngine.previewCanvas(false);
-      ctx.drawImage(panelCanvas, panel.x, panel.y);
-    }
-
-    // Z3: Classic Skia text overlays (replaces ffmpeg drawtext)
-    const unifiedCanvas = isBroadcastCanvasMode(this.settings);
-    const clock = this.overlays.clock;
-    if (!unifiedCanvas && clock.enabled) {
-      drawBoxedText(ctx, formatClockText(clock.format, new Date(nowMs)), clock.position, {
-        width: this.width,
-        height: this.height,
-        fontSize: clock.font_size,
-        fontColor: clock.font_color,
-        boxColor: clock.box_color,
-        showBox: clock.show_box,
-        margin: clock.margin,
-        alignTop: clock.position.startsWith('top'),
-        offsetX: clock.offset_x,
-        offsetY: clock.offset_y,
-      });
-    }
-
-    const text = this.overlays.text;
-    if (!unifiedCanvas && text.enabled && text.text.trim()) {
-      if (text.marquee) {
-        ctx.save();
-        ctx.font = `700 ${text.font_size}px ${overlayFontFamily()}`;
-        ctx.textBaseline = 'top';
-        const textWidth = ctx.measureText(text.text).width;
-        const speed = Math.max(10, text.speed || 90);
-        const span = this.width + textWidth;
-        const x = this.width - (((nowMs / 1000) * speed) % span);
-        const y = text.position.startsWith('top')
-          ? text.margin + (text.offset_y ?? 0)
-          : Math.max(text.margin, this.height - Math.round(text.font_size * 1.3) - text.margin) +
-            (text.offset_y ?? 0);
-        if (text.show_box) {
-          const box = parseColor(text.box_color, { r: 0, g: 0, b: 0, a: 0.45 });
-          ctx.fillStyle = rgba(box);
-          ctx.fillRect(0, y - 6, this.width, Math.round(text.font_size * 1.3) + 8);
-        }
-        ctx.fillStyle = rgba(parseColor(text.font_color, { r: 255, g: 255, b: 255, a: 1 }));
-        ctx.fillText(text.text, x, y);
-        ctx.restore();
-      } else {
-        drawBoxedText(ctx, text.text, text.position, {
-          width: this.width,
-          height: this.height,
-          fontSize: text.font_size,
-          fontColor: text.font_color,
-          boxColor: text.box_color,
-          showBox: text.show_box,
-          margin: text.margin,
-          alignTop: text.position.startsWith('top'),
-          offsetX: text.offset_x,
-          offsetY: text.offset_y,
-        });
-      }
-    }
-
-    if (!unifiedCanvas && this.settings.earnings.overlay_enabled && this.earningsText) {
-      drawBoxedText(ctx, this.earningsText, this.settings.earnings.overlay_position, {
-        width: this.width,
-        height: this.height,
-        fontSize: this.settings.earnings.overlay_font_size,
-        fontColor: this.settings.earnings.overlay_font_color,
-        boxColor: this.settings.earnings.overlay_box_color,
-        showBox: this.settings.earnings.overlay_show_box,
-        margin: this.settings.earnings.overlay_margin,
-        alignTop: this.settings.earnings.overlay_position.startsWith('top'),
-        offsetX: this.settings.earnings.overlay_offset_x,
-        offsetY: this.settings.earnings.overlay_offset_y,
-      });
-    }
-
-    // Z4: Local media remaining-time countdown
+    // Local media remaining-time countdown
     if (this.mediaCountdownEndMs !== null) {
       const remaining = Math.max(0, (this.mediaCountdownEndMs - nowMs) / 1000);
       drawBoxedText(ctx, formatCountdown(remaining), 'bottom-right', {
@@ -980,40 +855,18 @@ export class UnifiedOverlayEngine {
       });
     }
 
-    // Z5: Logo overlay
-    const logo = this.overlays.logo;
-    if (logo?.enabled && this.logoImage) {
-      const logoWidth = Math.max(32, Math.min(logo.width, this.width));
-      const ratio =
-        this.logoImage.width > 0 && this.logoImage.height > 0
-          ? this.logoImage.height / this.logoImage.width
-          : 1;
-      const logoHeight = Math.max(1, Math.round(logoWidth * ratio));
-      const margin = Math.max(0, logo.margin);
-      const x = logo.position.endsWith('right') ? this.width - logoWidth - margin : margin;
-      const y = logo.position.startsWith('top') ? margin : this.height - logoHeight - margin;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, logo.opacity));
-      ctx.drawImage(
-        this.logoImage,
-        x + logo.offset_x,
-        y + logo.offset_y,
-        logoWidth,
-        logoHeight,
-      );
-      ctx.restore();
-    }
-
-    // Z5.5: Studio Pro Multi-Layer stack (#105)
+    // Main Overlay pass (all non-video layers with z_index >= minVideoZ)
     this.lastLayerStats =
       layers.length > 0
-        ? this.layerRenderer.render(ctx, layers, layerCtx)
+        ? this.layerRenderer.render(ctx, layers, layerCtx, {
+            zFilter: (layer) => layer.z_index >= minVideoZ,
+          })
         : { activeLayers: 0, renderedLayers: 0, cachedLayers: 0 };
 
-    // Z6: Active timed alert / one-shot trigger
+    // Active timed Media-Alert popup (always on top)
     if (this.activeTrigger) {
-      const { entry, startedAtMs, endsAtMs } = this.activeTrigger;
-      const fadeMs = Math.max(0, entry.fade_ms || 0);
+      const { alert, asset, startedAtMs, endsAtMs } = this.activeTrigger;
+      const fadeMs = Math.max(0, alert.fade_ms || 0);
       let fadeAlpha = 1;
       if (fadeMs > 0) {
         const elapsed = nowMs - startedAtMs;
@@ -1021,21 +874,7 @@ export class UnifiedOverlayEngine {
         if (elapsed < fadeMs) fadeAlpha = Math.min(fadeAlpha, elapsed / fadeMs);
         if (left < fadeMs) fadeAlpha = Math.min(fadeAlpha, left / fadeMs);
       }
-      this.drawMediaItem(entry, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
-    }
-
-    // Z7: TokTracker live gift alert popup (#106)
-    const activeGift = this.giftAlerts.getActive();
-    if (activeGift && this.overlays.gift_alerts?.enabled) {
-      const iconUrl = activeGift.event.gift_icon_url;
-      drawGiftAlertCard(ctx, {
-        width: this.width,
-        height: this.height,
-        config: this.overlays.gift_alerts,
-        active: activeGift,
-        nowMs,
-        icon: iconUrl ? this.giftIconCache.get(iconUrl) : null,
-      });
+      this.drawAlertItem(alert, asset, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
     }
 
     this.cachedFrame = this.canvas.data();
@@ -1149,6 +988,13 @@ export class UnifiedOverlayEngine {
           };
           this.lastRenderDurationMs = stats.lastRenderMs;
           setOverlayPerfStats(stats);
+        } else if (type === 'underlayFrame') {
+          const raw = msg.frame;
+          if (raw === null) {
+            this.onUnderlayFrame?.(null);
+          } else if (raw instanceof Uint8Array || Buffer.isBuffer(raw)) {
+            this.onUnderlayFrame?.(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength));
+          }
         } else if (type === 'mediaStateChange') {
           this.onMediaStateChange?.();
         } else if (type === 'triggerResult' && typeof msg.requestId === 'number') {
@@ -1304,11 +1150,8 @@ export class UnifiedOverlayEngine {
 
     this.syncRuntimeStateToWorker();
 
-    // +5% write headroom so ffmpeg's overlay filter never throttles CompositorEngine while waiting on [2:v].
     const frameIntervalMs = 1000 / (this.fps * 1.05);
     const now = performance.now();
-    // Catch up smoothly after transient pipe/RTMP stalls without dropping PTS slots;
-    // only reset the origin after an extreme (> 30s) blockage.
     const nextDue = this.tickOriginMs + this.tickCount * frameIntervalMs;
     if (now - nextDue > 30_000) {
       this.tickOriginMs = now;
@@ -1341,7 +1184,6 @@ export class UnifiedOverlayEngine {
             throw err;
           }
         } else {
-          // Worker booting or disabled: use synchronous frame (or cached frame while booting).
           const frame = ctrl && this.cachedFrame ? this.cachedFrame : this.renderFrame(Date.now());
           this.tickCount += 1;
           emitted += 1;
@@ -1391,6 +1233,5 @@ export class UnifiedOverlayEngine {
     this.stopped = true;
     this.detach();
     this.stopWorker();
-    this.chatEngine?.stop();
   }
 }

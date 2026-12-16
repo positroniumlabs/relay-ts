@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { CompositorEngine } from '../relay/compositor.js';
 import type { LoadedConfig } from '../config/loader.js';
 import {
+  OverlayLayerSchema,
   resolveStreamKey,
   type OverlayLayer,
   type PlaylistConfig,
@@ -90,6 +91,7 @@ import { probeMediaFile } from '../media/media-files.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
 import { SoundboardStore } from '../soundboard/store.js';
 import { SoundboardEngine } from '../soundboard/engine.js';
+import { MediaAlertStore } from '../overlays/alert-store.js';
 import { OverlayMediaStore } from '../overlays/media-store.js';
 import type { SoundboardState } from '../soundboard/types.js';
 import { QueueController, QUEUE_PLAYLIST_ID, type QueuePlayback } from './queue-controller.js';
@@ -182,6 +184,7 @@ export class Supervisor {
   private readonly soundboardStore: SoundboardStore;
   private readonly soundboardEngine: SoundboardEngine;
   readonly overlayMediaStore: OverlayMediaStore;
+  readonly mediaAlertStore: MediaAlertStore;
   private readonly chatReplayStore: ChatReplayStore;
   private readonly shutdownCountdown: ShutdownCountdownService;
   private readonly overlayLayers: OverlayLayerController;
@@ -195,6 +198,11 @@ export class Supervisor {
       join(deps.config.paths.dataDir, 'overlay-media'),
       deps.logger,
     );
+    this.mediaAlertStore = new MediaAlertStore(
+      join(deps.config.paths.dataDir, 'overlay-media', 'alerts.json'),
+      deps.logger,
+    );
+    this.upgradeLegacyOverlayMedia();
     this.chatReplayStore = new ChatReplayStore(deps.config.paths.dataDir, deps.logger);
     this.shutdownCountdown = new ShutdownCountdownService({
       path: join(deps.config.paths.dataDir, 'countdown.json'),
@@ -228,10 +236,10 @@ export class Supervisor {
         this.overlayRuntime?.setSoundboardSfx(sfxEntry?.name ?? null);
       },
       onPadPlay: (padId) => {
-        for (const entry of this.overlayMediaStore.list()) {
-          if (entry.soundboard_pad_id === padId) {
-            void this.triggerOverlayMedia(entry.id).catch((error) => {
-              this.deps.logger.warn({ error, id: entry.id }, 'Verknüpftes Overlay-Medium fehlgeschlagen');
+        for (const alert of this.mediaAlertStore.list()) {
+          if (alert.soundboard_pad_id === padId) {
+            void this.triggerOverlayAlert(alert.id).catch((error) => {
+              this.deps.logger.warn({ error, id: alert.id }, 'Verknüpfter Media-Alert fehlgeschlagen');
             });
           }
         }
@@ -302,6 +310,7 @@ export class Supervisor {
       settingsService: deps.settingsService,
       scenes: this.scenes,
       overlayMediaStore: this.overlayMediaStore,
+      mediaAlertStore: this.mediaAlertStore,
       soundboardEngine: this.soundboardEngine,
       bus: deps.bus,
       logger: deps.logger,
@@ -424,9 +433,8 @@ export class Supervisor {
           const signature = this.overlayRuntime.signature(filters, candidateEngine);
           this.sinkController.key = key;
           this.sinkController.filters = filters;
-          this.sinkController.logoInput = undefined;
           this.sinkController.signature = signature;
-          this.startSinkOrPrefillLocked(key, filters, signature, candidateEngine.panel, undefined);
+          this.startSinkOrPrefillLocked(key, filters, signature, candidateEngine.panel);
           this.transitionTo('live', 'rtmp_ingest_takeover');
         }
       }
@@ -620,7 +628,6 @@ export class Supervisor {
       Boolean(this.activeStreamer),
     );
     this.sinkController.overlayInput = rebuilt.panel;
-    this.sinkController.logoInput = rebuilt.logoPanel;
     this.sinkController.signature = rebuilt.signature;
   }
 
@@ -645,13 +652,11 @@ export class Supervisor {
 
     const previousKey = this.sinkController.key;
     const candidateEngine = this.overlayRuntime.createEngine();
-    const logoEngine = this.overlayRuntime.createLogoEngine();
     const filters: string[] = [];
     this.media.start(file, seekSeconds, probe.duration);
     this.overlayRuntime.setMediaCountdown(probe.duration ?? null, seekSeconds);
     const overlayInput = candidateEngine?.panel;
-    const logoInput = logoEngine?.panel;
-    const signature = this.overlayRuntime.signature(filters, candidateEngine, logoEngine);
+    const signature = this.overlayRuntime.signature(filters, candidateEngine);
     const reusable =
       this.sinkController.running &&
       previousKey === options.key &&
@@ -666,16 +671,11 @@ export class Supervisor {
       this.sourceSession.resetTimeline();
       if (previousKey && previousKey !== options.key) this.sinkController.notifyStopped(previousKey);
       if (this.sinkController.running) await this.stopSinkLocked();
-      this.overlayRuntime.replaceEngine(candidateEngine, logoEngine);
-    } else if (
-      (!this.overlayRuntime.engine && candidateEngine) ||
-      (!this.overlayRuntime.logo && logoEngine)
-    ) {
+      this.overlayRuntime.replaceEngine(candidateEngine);
+    } else if (!this.overlayRuntime.engine && candidateEngine) {
       this.overlayRuntime.adoptEngine(
         candidateEngine,
-        logoEngine,
         this.sinkController.overlayStream(),
-        this.sinkController.logoStream(),
       );
     }
     this.applyConfiguredDelay();
@@ -684,7 +684,6 @@ export class Supervisor {
     this.sinkController.key = options.key;
     this.sinkController.filters = filters;
     this.sinkController.overlayInput = overlayInput;
-    this.sinkController.logoInput = logoInput;
     this.sinkController.signature = signature;
     this.startedAt = new Date();
     this.activeTitle = file;
@@ -696,7 +695,7 @@ export class Supervisor {
 
     this.sourceSession.start(synthetic, resolved, this.reencodeSource(reusable), offset, seekSeconds);
     if (!reusable) {
-      this.startSinkOrPrefillLocked(options.key, filters, signature, overlayInput, logoInput);
+      this.startSinkOrPrefillLocked(options.key, filters, signature, overlayInput);
     }
     this.sourceSession.markProducerStarted(offset);
     this.markSinkGrace();
@@ -733,7 +732,6 @@ export class Supervisor {
     filters: string[],
     signature: string,
     overlayInput?: SinkOverlayInput,
-    logoInput?: SinkOverlayInput,
   ): void {
     const delaySeconds = this.settings.delay_buffer.enabled
       ? Math.max(0, this.settings.delay_buffer.size)
@@ -744,7 +742,6 @@ export class Supervisor {
       filters,
       signature,
       overlayInput,
-      logoInput,
       soundboardInput: this.settings.soundboard.enabled
         ? { fd: 5, ducking: this.settings.soundboard.ducking, duckDb: this.settings.soundboard.duck_db }
         : undefined,
@@ -816,7 +813,6 @@ export class Supervisor {
     this.sinkController.key = '';
     this.sinkController.filters = [];
     this.sinkController.overlayInput = undefined;
-    this.sinkController.logoInput = undefined;
     this.sinkController.soundboardInput = undefined;
     this.sinkController.signature = '';
     this.soundboardEngine.detach();
@@ -1244,7 +1240,6 @@ export class Supervisor {
     maxDimension = 720,
     chatMessages?: ChatMessage[],
     earningsDraft?: Partial<Settings['earnings']>,
-    videoLayoutDraft?: Partial<Settings['video']['layout']>,
     videoAspect?: PreviewAspect,
   ): Buffer {
     return this.overlayRuntime.studioPreviewPng(
@@ -1253,7 +1248,6 @@ export class Supervisor {
       maxDimension,
       chatMessages,
       earningsDraft,
-      videoLayoutDraft,
       videoAspect,
     );
   }
@@ -1472,10 +1466,6 @@ export class Supervisor {
     );
   }
 
-  getOverlayMediaState() {
-    return this.overlayLayers.getMediaState();
-  }
-
   getOverlayLayers(): OverlayLayer[] {
     return this.overlayLayers.getLayers();
   }
@@ -1512,8 +1502,70 @@ export class Supervisor {
     return this.overlayLayers.importPack(incoming, mode);
   }
 
+  getOverlayMediaState() {
+    return this.overlayLayers.getMediaState();
+  }
+
+  getOverlayAlertsState() {
+    return this.overlayLayers.getAlertsState();
+  }
+
+  createOverlayAlert(input: unknown) {
+    const assetId =
+      input && typeof input === 'object' ? String((input as Record<string, unknown>).asset_id ?? '') : '';
+    const asset = this.overlayMediaStore.get(assetId);
+    if (!asset) throw new NotFoundError('Zugehöriges Overlay-Medium nicht gefunden');
+    const created = this.mediaAlertStore.create(input, {
+      name: asset.name,
+      duration_ms: asset.duration_ms,
+    });
+    this.deps.bus.emit({ type: 'overlay_alerts', data: this.getOverlayAlertsState() });
+    return created;
+  }
+
+  updateOverlayAlert(id: string, patch: unknown) {
+    const updated = this.mediaAlertStore.update(id, patch);
+    this.deps.bus.emit({ type: 'overlay_alerts', data: this.getOverlayAlertsState() });
+    return updated;
+  }
+
+  deleteOverlayAlert(id: string): boolean {
+    const removed = this.mediaAlertStore.delete(id);
+    if (removed) {
+      this.deps.bus.emit({ type: 'overlay_alerts', data: this.getOverlayAlertsState() });
+    }
+    return removed;
+  }
+
+  deleteOverlayMediaAsset(id: string): boolean {
+    const removed = this.overlayMediaStore.delete(id);
+    if (!removed) return false;
+    this.mediaAlertStore.deleteByAsset(id);
+    // Clean dangling media_id references in active layers & scenes.
+    const layers = this.settings.overlays.layers ?? [];
+    const nextLayers = layers.filter((layer) => !(layer.kind === 'media' && layer.media_id === id));
+    if (nextLayers.length !== layers.length) {
+      const { previous, next } = this.deps.settingsService.update({
+        overlays: { ...this.settings.overlays, layers: nextLayers },
+      });
+      void this.applySettings(next, previous);
+    }
+    this.invalidateOverlayMedia(id);
+    this.deps.bus.emit({ type: 'overlay_alerts', data: this.getOverlayAlertsState() });
+    return true;
+  }
+
+  async triggerOverlayAlert(id: string) {
+    return this.overlayLayers.triggerAlert(id);
+  }
+
   async triggerOverlayMedia(id: string) {
-    return this.overlayLayers.triggerMedia(id);
+    // Support triggering either by alert ID or by legacy asset ID (first matching alert).
+    const direct = this.mediaAlertStore.get(id);
+    if (direct) return this.overlayLayers.triggerAlert(direct.id);
+    const byAsset = this.mediaAlertStore.list().find((item) => item.asset_id === id);
+    if (byAsset) return this.overlayLayers.triggerAlert(byAsset.id);
+    return null;
   }
 
   stopOverlayMediaTriggers(): void {
@@ -1522,6 +1574,76 @@ export class Supervisor {
 
   invalidateOverlayMedia(id?: string): void {
     this.overlayLayers.invalidateMedia(id);
+    this.deps.bus.emit({ type: 'overlay_media', data: this.getOverlayMediaState() });
+  }
+
+  private upgradeLegacyOverlayMedia(): void {
+    const upgrades = this.overlayMediaStore.consumeLegacyUpgrades();
+    if (upgrades.length === 0) return;
+    const existingAssetsWithAlert = new Set(this.mediaAlertStore.list().map((a) => a.asset_id));
+    const [resW] = this.settings.video.resolution.split('x').map(Number) as [number, number];
+    const widthPx = resW || 1920;
+    const newLayers = [...(this.settings.overlays.layers ?? [])];
+    let layersChanged = false;
+
+    for (const item of upgrades) {
+      if (item.mode === 'alert') {
+        if (!existingAssetsWithAlert.has(item.id)) {
+          this.mediaAlertStore.create({
+            name: item.name,
+            asset_id: item.id,
+            position_x: item.position_x,
+            position_y: item.position_y,
+            width_pct: Math.max(4, Math.min(100, Math.round((item.render_width / widthPx) * 100))),
+            opacity: item.opacity,
+            duration_ms: Math.max(250, item.duration_ms || 4000),
+            loop_count: item.loop_count,
+            fade_ms: item.fade_ms,
+            soundboard_pad_id: item.soundboard_pad_id,
+          });
+        }
+      } else if (item.visible) {
+        const asset = this.overlayMediaStore.get(item.id);
+        const alreadyInLayer = newLayers.some((l) => l.kind === 'media' && l.media_id === item.id);
+        if (asset && !alreadyInLayer && newLayers.length < 40) {
+          const widthPct = Math.max(4, Math.min(100, Math.round((item.render_width / widthPx) * 100)));
+          const heightPct = Math.max(4, Math.min(100, Math.round(widthPct * (asset.height / Math.max(1, asset.width)))));
+          const x = Math.max(0, Math.min(100 - widthPct, Math.round((item.position_x - widthPct / 2) * 10) / 10));
+          const y = Math.max(0, Math.min(100 - heightPct, Math.round((item.position_y - heightPct / 2) * 10) / 10));
+          newLayers.push(
+            OverlayLayerSchema.parse({
+              id: `media-${item.id}`,
+              name: item.name,
+              kind: 'media',
+              enabled: true,
+              locked: false,
+              visible_when: 'always',
+              z_index: 30,
+              x,
+              y,
+              width: widthPct,
+              height: heightPct,
+              opacity: item.opacity,
+              media_id: item.id,
+              media_fit: 'contain',
+              style: {
+                bg_color: 'rgba(0,0,0,0)',
+                bg_gradient_end: '',
+                border_width: 0,
+                padding: 0,
+              },
+            }),
+          );
+          layersChanged = true;
+        }
+      }
+    }
+    if (layersChanged) {
+      const { next } = this.deps.settingsService.update({
+        overlays: { ...this.settings.overlays, layers: newLayers },
+      });
+      this.settings = next;
+    }
   }
 
   triggerGiftAlert(event: GiftAlertEvent): void {

@@ -153,6 +153,7 @@ export const GiftAlertOverlaySchema = z.object({
 });
 
 export const OverlayLayerKindSchema = z.enum([
+  'video',
   'card',
   'text',
   'ticker',
@@ -171,6 +172,13 @@ export const OverlayLayerKindSchema = z.enum([
 ]);
 
 export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
+export const OverlayLayerVideoSourceSchema = z.enum(['primary', 'pip']);
+export const OverlayLayerVideoCropSchema = z.object({
+  top: z.number().min(0).max(45).default(0),
+  right: z.number().min(0).max(45).default(0),
+  bottom: z.number().min(0).max(45).default(0),
+  left: z.number().min(0).max(45).default(0),
+});
 
 export const OverlayLayerFrameStyleSchema = z.enum([
   'solid',
@@ -306,6 +314,10 @@ export const OverlayLayerSchema = z.object({
   frame_padding: z.number().int().min(-40).max(80).default(0),
   media_id: z.string().max(64).default(''),
   media_fit: OverlayLayerMediaFitSchema.default('contain'),
+  video_source: OverlayLayerVideoSourceSchema.default('primary'),
+  video_fit: OverlayLayerMediaFitSchema.default('contain'),
+  video_crop: OverlayLayerVideoCropSchema.default({ top: 0, right: 0, bottom: 0, left: 0 }),
+  video_aspect_lock: z.boolean().default(true),
   avoid_video: z.boolean().default(false),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
@@ -315,22 +327,47 @@ export type OverlayLayer = z.infer<typeof OverlayLayerSchema>;
 export type OverlayLayerKind = z.infer<typeof OverlayLayerKindSchema>;
 export type OverlayLayerVisibility = z.infer<typeof OverlayLayerVisibilitySchema>;
 
+export function createDefaultPrimaryVideoLayer(): OverlayLayer {
+  return OverlayLayerSchema.parse({
+    id: 'video-main',
+    name: 'Hauptvideo',
+    kind: 'video',
+    enabled: true,
+    locked: false,
+    visible_when: 'always',
+    z_index: 10,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    opacity: 1,
+    video_source: 'primary',
+    video_fit: 'contain',
+    video_crop: { top: 0, right: 0, bottom: 0, left: 0 },
+    video_aspect_lock: true,
+    style: {
+      bg_color: 'rgba(0,0,0,0)',
+      bg_gradient_end: '',
+      border_color: '#3b82f6@0.8',
+      border_width: 0,
+      border_radius: 0,
+      glow_color: '',
+      padding: 0,
+    },
+    animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+  });
+}
+
 export const OverlaysSchema = z.object({
+  version: z.literal(2).optional(),
   chat: ChatOverlaySchema.optional(),
-  clock: ClockOverlaySchema.optional(),
-  text: TextOverlaySchema.optional(),
-  logo: LogoOverlaySchema.optional(),
-  gift_alerts: GiftAlertOverlaySchema.optional(),
   layers: z.array(OverlayLayerSchema).max(40).optional(),
 });
 
 export const OverlaysSettingsSchema = z.object({
+  version: z.literal(2).default(2),
   chat: ChatOverlaySchema.default(ChatOverlaySchema.parse({})),
-  clock: ClockOverlaySchema.default(ClockOverlaySchema.parse({})),
-  text: TextOverlaySchema.default(TextOverlaySchema.parse({})),
-  logo: LogoOverlaySchema.default(LogoOverlaySchema.parse({})),
-  gift_alerts: GiftAlertOverlaySchema.default(GiftAlertOverlaySchema.parse({})),
-  layers: z.array(OverlayLayerSchema).max(40).default([]),
+  layers: z.array(OverlayLayerSchema).max(40).default(() => [createDefaultPrimaryVideoLayer()]),
 });
 
 export const StreamerFieldsSchema = z
@@ -441,13 +478,6 @@ export const SourceSettingsSchema = z.object({
   reencode: z.enum(['off', 'always', 'on_reconnect']).default('on_reconnect'),
 });
 
-export const VideoLayoutSchema = z.object({
-  enabled: z.boolean().default(false),
-  scale: z.number().int().min(50).max(400).default(100),
-  position_x: z.number().int().min(0).max(100).default(50),
-  position_y: z.number().int().min(0).max(100).default(50),
-});
-
 export const VideoSettingsSchema = z.object({
   resolution: z.enum(RESOLUTIONS).default('720x1280'),
   fps: z.number().int().min(1).max(60).default(25),
@@ -456,7 +486,6 @@ export const VideoSettingsSchema = z.object({
   preset: z.enum(PRESETS).default('veryfast'),
   tune: z.enum(VIDEO_TUNES).default('zerolatency'),
   encoder: z.enum(VIDEO_ENCODERS).default('auto'),
-  layout: VideoLayoutSchema.default(VideoLayoutSchema.parse({})),
 });
 
 export const WatchdogSettingsSchema = z.object({
@@ -969,8 +998,6 @@ export type DiscoverySettings = z.infer<typeof DiscoverySettingsSchema>;
 export type McpSettings = z.infer<typeof McpSettingsSchema>;
 export type RtmpIngestSettings = z.infer<typeof RtmpIngestSettingsSchema>;
 export type ChatOverlayConfig = z.infer<typeof ChatOverlaySchema>;
-export type ClockOverlayConfig = z.infer<typeof ClockOverlaySchema>;
-export type TextOverlayConfig = z.infer<typeof TextOverlaySchema>;
 export type SourceSettings = z.infer<typeof SourceSettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});

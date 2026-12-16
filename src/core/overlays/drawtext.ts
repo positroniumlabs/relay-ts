@@ -59,52 +59,6 @@ export function positionExpressions(
   }
 }
 
-export function clockFilter(settings: Settings, fontFile: string): string | null {
-  const config = settings.overlays.clock;
-  if (!config.enabled) return null;
-  const { x, y } = positionExpressions(
-    config.position,
-    config.margin,
-    config.offset_x,
-    config.offset_y,
-  );
-  // Three layers of escaping are required: filtergraph, option parser and
-  // drawtext's localtime argument parser. The argument separator needs one
-  // backslash, colons inside the strftime format need three.
-  const format = config.format.replace(/:/g, '\\\\\\:');
-  return (
-    `drawtext=fontfile='${escapePath(fontFile)}':` +
-    `text='%{localtime\\:${format}}':` +
-    `fontsize=${config.font_size}:fontcolor=${config.font_color}:` +
-    `box=${config.show_box ? 1 : 0}:boxcolor=${config.box_color}:boxborderw=10:x=${x}:y=${y}`
-  );
-}
-
-export function textFilter(
-  settings: Settings,
-  fontFile: string,
-  textFile: string,
-): string | null {
-  const config = settings.overlays.text;
-  if (!config.enabled || !config.text.trim()) return null;
-  const { x, y } = positionExpressions(
-    config.position,
-    config.margin,
-    config.offset_x,
-    config.offset_y,
-  );
-  const xExpression = config.marquee
-    ? `w-mod(t*${config.speed}\\,w+tw)`
-    : x;
-  return (
-    `drawtext=fontfile='${escapePath(fontFile)}':` +
-    `textfile='${escapePath(textFile)}':reload=1:expansion=none:` +
-    `fontsize=${config.font_size}:fontcolor=${config.font_color}:` +
-    `box=${config.show_box ? 1 : 0}:boxcolor=${config.box_color}:boxborderw=10:` +
-    `x=${xExpression}:y=${y}`
-  );
-}
-
 export function earningsFilter(
   settings: Settings,
   fontFile: string,

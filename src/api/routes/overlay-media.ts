@@ -1,10 +1,9 @@
 import { createReadStream, existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { NotFoundError, ValidationError } from '../../utils/errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
 import {
   MAX_OVERLAY_MEDIA_BYTES,
-  OverlayMediaModeSchema,
   OverlayMediaPatchSchema,
 } from '../../core/overlays/media-types.js';
 import type { ApiContext } from '../context.js';
@@ -52,14 +51,11 @@ export async function registerOverlayMediaRoutes(
       });
     }
 
-    const query = (request.query ?? {}) as { name?: string; mode?: string; layer_id?: string };
-    const modeParsed = query.mode ? OverlayMediaModeSchema.safeParse(query.mode) : null;
+    const query = (request.query ?? {}) as { name?: string };
     const entry = await ctx.supervisor.overlayMediaStore.addFromBuffer({
       buffer,
       originalFilename: basename(upload.filename || 'overlay.png'),
       name: query.name,
-      mode: modeParsed?.success ? modeParsed.data : 'alert',
-      layerId: typeof query.layer_id === 'string' && query.layer_id.trim() ? query.layer_id.trim().slice(0, 64) : null,
     });
     ctx.supervisor.invalidateOverlayMedia(entry.id);
     return reply.code(201).send({
@@ -93,43 +89,18 @@ export async function registerOverlayMediaRoutes(
 
   app.delete('/api/overlays/media/:id', writeLimit, async (request) => {
     const { id } = request.params as { id: string };
-    const removed = ctx.supervisor.overlayMediaStore.delete(id);
-    if (!removed) throw new NotFoundError('Overlay-Medium nicht gefunden');
-    ctx.supervisor.invalidateOverlayMedia(id);
-    return { ok: true, state: ctx.supervisor.getOverlayMediaState() };
-  });
-
-  app.post('/api/overlays/media/:id/show', writeLimit, async (request) => {
-    const { id } = request.params as { id: string };
-    const updated = ctx.supervisor.overlayMediaStore.update(id, { mode: 'pinned', visible: true });
-    if (!updated) throw new NotFoundError('Overlay-Medium nicht gefunden');
-    ctx.supervisor.invalidateOverlayMedia(id);
-    return { entry: updated, state: ctx.supervisor.getOverlayMediaState() };
-  });
-
-  app.post('/api/overlays/media/:id/hide', writeLimit, async (request) => {
-    const { id } = request.params as { id: string };
-    const updated = ctx.supervisor.overlayMediaStore.update(id, { visible: false });
-    if (!updated) throw new NotFoundError('Overlay-Medium nicht gefunden');
-    ctx.supervisor.invalidateOverlayMedia(id);
-    return { entry: updated, state: ctx.supervisor.getOverlayMediaState() };
-  });
-
-  app.post('/api/overlays/media/:id/trigger', writeLimit, async (request) => {
-    const { id } = request.params as { id: string };
-    const trigger = await ctx.supervisor.triggerOverlayMedia(id);
-    if (!trigger) throw new NotFoundError('Overlay-Medium nicht gefunden');
-    return { ok: true, trigger, state: ctx.supervisor.getOverlayMediaState() };
-  });
-
-  app.post('/api/overlays/media/stop', writeLimit, async () => {
-    ctx.supervisor.stopOverlayMediaTriggers();
-    for (const entry of ctx.supervisor.overlayMediaStore.list()) {
-      if (entry.mode === 'pinned' && entry.visible) {
-        ctx.supervisor.overlayMediaStore.update(entry.id, { visible: false });
-      }
+    const query = (request.query ?? {}) as { force?: string };
+    const force = query.force === 'true' || query.force === '1';
+    const state = ctx.supervisor.getOverlayMediaState();
+    const usage = state.usage?.[id];
+    const totalRefs = (usage?.layers ?? 0) + (usage?.scenes ?? 0) + (usage?.alerts ?? 0);
+    if (totalRefs > 0 && !force) {
+      throw new ConflictError(
+        `Asset wird noch verwendet (${usage?.layers ?? 0} Ebene(n), ${usage?.scenes ?? 0} Szene(n), ${usage?.alerts ?? 0} Alert(s)). Mit ?force=true trotzdem löschen.`,
+      );
     }
-    ctx.supervisor.invalidateOverlayMedia();
+    const removed = ctx.supervisor.deleteOverlayMediaAsset(id);
+    if (!removed) throw new NotFoundError('Overlay-Medium nicht gefunden');
     return { ok: true, state: ctx.supervisor.getOverlayMediaState() };
   });
 }

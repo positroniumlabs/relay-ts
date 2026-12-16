@@ -1,5 +1,4 @@
 import type { Settings } from '../config/schema.js';
-import type { OverlayMediaEntry } from './media-types.js';
 
 export interface ResolutionSize {
   width: number;
@@ -90,28 +89,6 @@ export function rescaleSettingsForResolution(
     c.earnings_hud_offset_x = scaleInt(c.earnings_hud_offset_x, scaleX, -1920, 1920);
     c.earnings_hud_offset_y = scaleInt(c.earnings_hud_offset_y, scaleY, -1080, 1080);
 
-    for (const boxed of [next.overlays.clock, next.overlays.text]) {
-      boxed.font_size = scaleInt(boxed.font_size, fontScale, 8, 72);
-      boxed.margin = scaleInt(boxed.margin, fontScale, 0, 200);
-      boxed.offset_x = scaleInt(boxed.offset_x, scaleX, -1920, 1920);
-      boxed.offset_y = scaleInt(boxed.offset_y, scaleY, -1080, 1080);
-    }
-    next.overlays.text.speed = scaleInt(next.overlays.text.speed, scaleX, 10, 500);
-
-    next.overlays.logo.width = scaleInt(next.overlays.logo.width, fontScale, 32, 800);
-    next.overlays.logo.margin = scaleInt(next.overlays.logo.margin, fontScale, 0, 200);
-    next.overlays.logo.offset_x = scaleInt(next.overlays.logo.offset_x, scaleX, -1920, 1920);
-    next.overlays.logo.offset_y = scaleInt(next.overlays.logo.offset_y, scaleY, -1080, 1080);
-
-    const ga = next.overlays.gift_alerts;
-    if (ga) {
-      ga.width = scaleInt(ga.width, scaleX, 200, 1400);
-      ga.font_size = scaleInt(ga.font_size, fontScale, 10, 72);
-      ga.margin = scaleInt(ga.margin, fontScale, 0, 200);
-      ga.offset_x = scaleInt(ga.offset_x, scaleX, -1920, 1920);
-      ga.offset_y = scaleInt(ga.offset_y, scaleY, -1080, 1080);
-    }
-
     for (const layer of next.overlays.layers ?? []) {
       layer.style.font_size = scaleInt(layer.style.font_size, fontScale, 8, 160);
       layer.style.subtext_size = scaleInt(layer.style.subtext_size, fontScale, 8, 120);
@@ -140,13 +117,4 @@ export function rescaleSettingsForResolution(
   }
 
   return next;
-}
-
-export function scaleMediaRenderWidth(
-  entry: OverlayMediaEntry,
-  fromResolution: string,
-  toResolution: string,
-): number {
-  const { fontScale } = computeResolutionScale(fromResolution, toResolution);
-  return scaleInt(entry.render_width, fontScale, 32, 1920);
 }

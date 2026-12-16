@@ -1,12 +1,11 @@
 import type { OverlayPosition } from '@/src/api/types';
 
 export type { OverlayPosition };
-export type Section = 'layers' | 'video';
+export type Section = 'layers';
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
 
 export const SECTIONS: { id: Section; label: string }[] = [
-  { id: 'layers', label: 'Ebenen Pro' },
-  { id: 'video', label: 'Video-Layout' },
+  { id: 'layers', label: 'Ebenen' },
 ];
 
 export const PREVIEW_ASPECTS: { value: PreviewAspect; label: string }[] = [

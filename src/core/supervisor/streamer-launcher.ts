@@ -68,7 +68,6 @@ export interface StreamerLauncherDeps {
     filters: string[],
     signature: string,
     input?: SinkOverlayInput,
-    logoInput?: SinkOverlayInput,
   ) => void;
   stopSourceAndChat: (options?: { keepChat?: boolean }) => Promise<void>;
   stopSink: () => Promise<void>;
@@ -153,14 +152,8 @@ export class StreamerLauncher {
     const previousKey = this.deps.sinkController.key;
     const filters: string[] = [];
     const candidateEngine = this.deps.overlayRuntime.createEngine();
-    const candidateLogo = this.deps.overlayRuntime.createLogoEngine();
     const overlayInput = candidateEngine?.panel;
-    const logoInput = candidateLogo?.panel;
-    const signature = this.deps.overlayRuntime.signature(
-      filters,
-      candidateEngine,
-      candidateLogo,
-    );
+    const signature = this.deps.overlayRuntime.signature(filters, candidateEngine);
     const reusable =
       this.deps.sinkController.running &&
       previousKey === key &&
@@ -176,16 +169,11 @@ export class StreamerLauncher {
       this.deps.sourceSession.resetTimeline();
       if (previousKey && previousKey !== key) this.deps.sinkController.notifyStopped(previousKey);
       if (this.deps.sinkController.running) await this.deps.stopSink();
-      this.deps.overlayRuntime.replaceEngine(candidateEngine, candidateLogo);
-    } else if (
-      (!this.deps.overlayRuntime.engine && candidateEngine) ||
-      (!this.deps.overlayRuntime.logo && candidateLogo)
-    ) {
+      this.deps.overlayRuntime.replaceEngine(candidateEngine);
+    } else if (!this.deps.overlayRuntime.engine && candidateEngine) {
       this.deps.overlayRuntime.adoptEngine(
         candidateEngine,
-        candidateLogo,
         this.deps.sinkController.overlayStream(),
-        this.deps.sinkController.logoStream(),
       );
     }
     this.deps.applyConfiguredDelay();
@@ -198,7 +186,6 @@ export class StreamerLauncher {
     this.deps.sinkController.key = key;
     this.deps.sinkController.filters = filters;
     this.deps.sinkController.overlayInput = overlayInput;
-    this.deps.sinkController.logoInput = logoInput;
     this.deps.sinkController.signature = signature;
     this.deps.setStartedAt(new Date());
     this.deps.setActiveTitle(stream.title);
@@ -260,7 +247,7 @@ export class StreamerLauncher {
       this.deps.transitionTo('live');
     }
     if (!reusable) {
-      this.deps.startSinkOrPrefill(key, filters, signature, overlayInput, logoInput);
+      this.deps.startSinkOrPrefill(key, filters, signature, overlayInput);
     }
     this.deps.playlistController.activate(options.playlist ?? null);
     this.deps.emitAll();
@@ -320,14 +307,8 @@ export class StreamerLauncher {
     this.deps.overlayRuntime.setMediaCountdown(null);
     const filters: string[] = [];
     const candidateEngine = this.deps.overlayRuntime.createEngine();
-    const candidateLogo = this.deps.overlayRuntime.createLogoEngine();
     const overlayInput = candidateEngine?.panel;
-    const logoInput = candidateLogo?.panel;
-    const signature = this.deps.overlayRuntime.signature(
-      filters,
-      candidateEngine,
-      candidateLogo,
-    );
+    const signature = this.deps.overlayRuntime.signature(filters, candidateEngine);
     const reusable =
       this.deps.sinkController.running &&
       this.deps.sinkController.key === key &&
@@ -338,16 +319,11 @@ export class StreamerLauncher {
       this.deps.buffer.reset();
       this.deps.sourceSession.resetTimeline();
       if (this.deps.sinkController.running) await this.deps.stopSink();
-      this.deps.overlayRuntime.replaceEngine(candidateEngine, candidateLogo);
-    } else if (
-      (!this.deps.overlayRuntime.engine && candidateEngine) ||
-      (!this.deps.overlayRuntime.logo && candidateLogo)
-    ) {
+      this.deps.overlayRuntime.replaceEngine(candidateEngine);
+    } else if (!this.deps.overlayRuntime.engine && candidateEngine) {
       this.deps.overlayRuntime.adoptEngine(
         candidateEngine,
-        candidateLogo,
         this.deps.sinkController.overlayStream(),
-        this.deps.sinkController.logoStream(),
       );
     }
 
@@ -356,7 +332,6 @@ export class StreamerLauncher {
     this.deps.sinkController.key = key;
     this.deps.sinkController.filters = filters;
     this.deps.sinkController.overlayInput = overlayInput;
-    this.deps.sinkController.logoInput = logoInput;
     this.deps.sinkController.signature = signature;
     this.deps.setStartedAt(new Date());
     this.deps.setActiveTitle(streamer.name);

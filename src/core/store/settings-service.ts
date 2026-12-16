@@ -8,7 +8,7 @@ import {
 import { ValidationError } from '../../utils/errors.js';
 import { readYamlFile, writeYamlFile } from '../../utils/fs.js';
 import { deepMerge } from '../../utils/format.js';
-import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
+import { upgradeRawSettingsToV2 } from '../overlays/overlay-v2-upgrade.js';
 import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
 export type SanitizedSettings = Omit<
@@ -63,13 +63,9 @@ export class SettingsService {
   /** Reloads settings from disk (e.g. after a backup restore). */
   reload(): Settings {
     const raw = readYamlFile(this.path);
-    const parsed = SettingsSchema.safeParse(raw ?? {});
+    const upgraded = upgradeRawSettingsToV2(raw ?? {});
+    const parsed = SettingsSchema.safeParse(upgraded.settings);
     if (parsed.success) {
-      const migration = migrateLegacyOverlaysToLayers({
-        overlays: parsed.data.overlays,
-        earnings: parsed.data.earnings,
-        resolution: parsed.data.video.resolution,
-      });
       let pauseMigrated = false;
       const legacyDisconnect = parsed.data.pause.disconnect_asset.trim();
       if (legacyDisconnect && !parsed.data.pause.situations.disconnect.background.trim()) {
@@ -77,7 +73,7 @@ export class SettingsService {
         pauseMigrated = true;
       }
       this.current = parsed.data;
-      if (migration.changed || pauseMigrated) {
+      if (upgraded.changed || pauseMigrated) {
         this.persist();
       }
       setGlobalStreamKeyOverride({
@@ -170,7 +166,8 @@ export class SettingsService {
       if (!('url' in raw.webhooks)) merged.webhooks.url = this.current.webhooks.url;
       if (!('secret' in raw.webhooks)) merged.webhooks.secret = this.current.webhooks.secret;
     }
-    const parsed = SettingsSchema.safeParse(merged);
+    const upgraded = upgradeRawSettingsToV2(merged);
+    const parsed = SettingsSchema.safeParse(upgraded.settings);
     if (!parsed.success) {
       throw new ValidationError(`Ungültige Einstellungen: ${formatZodError(parsed.error)}`, parsed.error.issues);
     }

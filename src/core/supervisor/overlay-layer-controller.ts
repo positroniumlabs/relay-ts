@@ -12,7 +12,7 @@ import {
   reorderOverlayLayers,
 } from '../overlays/layer-ops.js';
 import { resolveEffectiveGiftAlertConfig } from '../overlays/gift-alert-renderer.js';
-import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
+import type { MediaAlertStore } from '../overlays/alert-store.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayScene, SceneStore } from '../overlays/scene-store.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
@@ -24,6 +24,7 @@ export interface OverlayLayerControllerHost {
   settingsService: SettingsService;
   scenes: SceneStore;
   overlayMediaStore: OverlayMediaStore;
+  mediaAlertStore: MediaAlertStore;
   soundboardEngine: SoundboardEngine;
   bus: EventBus;
   logger: Logger;
@@ -47,32 +48,15 @@ export class OverlayLayerController {
       const scene = this.host.scenes.require(id);
       const current = this.host.settingsService.get();
       const overlays = structuredClone(scene.overlays);
-      migrateLegacyOverlaysToLayers({
-        overlays,
-        resolution: current.video.resolution,
-      });
       // Preserve live chat API key so activating a sanitized scene never wipes it.
       overlays.chat.api_key = current.overlays.chat.api_key;
       const { previous, next } = this.host.settingsService.update({
         overlays,
-        video: { ...current.video, layout: structuredClone(scene.video_layout) },
       });
       this.host.setApplyingScene(true);
       let status: StatusSnapshot;
       try {
         this.host.scenes.setActiveId(scene.id);
-        if (scene.pinned_media_ids) {
-          const pinnedSet = new Set(scene.pinned_media_ids);
-          for (const entry of this.host.overlayMediaStore.list()) {
-            if (entry.mode === 'pinned') {
-              const shouldShow = pinnedSet.has(entry.id);
-              if (entry.visible !== shouldShow) {
-                this.host.overlayMediaStore.update(entry.id, { visible: shouldShow });
-              }
-            }
-          }
-          this.invalidateMedia();
-        }
         status = await this.host.applySettingsLocked(next, previous);
       } finally {
         this.host.setApplyingScene(false);
@@ -86,7 +70,32 @@ export class OverlayLayerController {
   }
 
   getMediaState() {
-    return this.host.getOverlayRuntime()!.getMediaLiveState();
+    const base = this.host.getOverlayRuntime()!.getMediaLiveState();
+    const usage: Record<string, { layers: number; scenes: number; alerts: number }> = {};
+    const ensure = (id: string) => {
+      usage[id] ??= { layers: 0, scenes: 0, alerts: 0 };
+      return usage[id]!;
+    };
+    for (const layer of this.getLayers()) {
+      if (layer.kind === 'media' && layer.media_id) {
+        ensure(layer.media_id).layers += 1;
+      }
+    }
+    for (const scene of this.host.scenes.list()) {
+      for (const layer of scene.overlays.layers ?? []) {
+        if (layer.kind === 'media' && layer.media_id) {
+          ensure(layer.media_id).scenes += 1;
+        }
+      }
+    }
+    for (const alert of this.host.mediaAlertStore.list()) {
+      ensure(alert.asset_id).alerts += 1;
+    }
+    return { ...base, usage };
+  }
+
+  getAlertsState() {
+    return this.host.getOverlayRuntime()!.getAlertsLiveState();
   }
 
   getLayers(): OverlayLayer[] {
@@ -157,8 +166,8 @@ export class OverlayLayerController {
     });
   }
 
-  async triggerMedia(id: string) {
-    return this.host.getOverlayRuntime()!.triggerMedia(id);
+  async triggerAlert(id: string) {
+    return this.host.getOverlayRuntime()!.triggerAlert(id);
   }
 
   stopMediaTriggers(): void {

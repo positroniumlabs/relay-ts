@@ -6,7 +6,7 @@ import type { StreamerView } from './store/streamer-store.js';
 import type { EarningsSnapshot } from './earnings/monitor.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
-import type { OverlayMediaLiveState } from './overlays/media-types.js';
+import type { MediaAlertLiveState, OverlayMediaLiveState } from './overlays/media-types.js';
 import type {
   YouTubeAutomationHistoryEntry,
   YouTubeAutomationRuntimeState,
@@ -201,6 +201,7 @@ export type SystemEvent =
   | { type: 'discovery'; data: DiscoveryResponse }
   | { type: 'soundboard'; data: SoundboardState }
   | { type: 'overlay_media'; data: OverlayMediaLiveState }
+  | { type: 'overlay_alerts'; data: MediaAlertLiveState }
   | {
       type: 'youtube_automation';
       data: { event: YouTubeAutomationHistoryEntry; state: YouTubeAutomationRuntimeState };

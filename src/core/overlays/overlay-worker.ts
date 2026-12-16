@@ -16,7 +16,11 @@ import type {
   VideoRect,
 } from './layer-renderer.js';
 import type { OverlayMediaStore } from './media-store.js';
-import type { OverlayMediaEntry, OverlayMediaTriggerState } from './media-types.js';
+import type {
+  MediaAlertEntry,
+  OverlayMediaAsset,
+  OverlayMediaTriggerState,
+} from './media-types.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import { UnifiedOverlayEngine } from './unified-overlay-engine.js';
@@ -30,7 +34,7 @@ export interface OverlayWorkerInitData {
   overlays: Settings['overlays'];
   logoPath?: string;
   mediaDir?: string;
-  mediaEntries?: OverlayMediaEntry[];
+  mediaEntries?: OverlayMediaAsset[];
   ffmpegBin?: string;
   ffprobeBin?: string;
   initialState?: OverlayWorkerStateSnapshot;
@@ -96,35 +100,35 @@ export type OverlayWorkerInboundMessage =
       videoRect?: VideoRect | null;
       telemetry?: LayerStreamTelemetry | null;
     }
-  | { type: 'mediaEntries'; entries: OverlayMediaEntry[] }
-  | { type: 'invalidateMedia'; id?: string; entries?: OverlayMediaEntry[] }
-  | { type: 'triggerMedia'; requestId: number; entry: OverlayMediaEntry }
+  | { type: 'mediaEntries'; entries: OverlayMediaAsset[] }
+  | { type: 'invalidateMedia'; id?: string; entries?: OverlayMediaAsset[] }
+  | { type: 'triggerAlert'; requestId: number; alert: MediaAlertEntry; asset: OverlayMediaAsset }
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'stop' };
 
 class WorkerMediaStore {
   private readonly dir: string;
-  private entries: OverlayMediaEntry[];
+  private entries: OverlayMediaAsset[];
 
-  constructor(dir: string, entries: OverlayMediaEntry[] = []) {
+  constructor(dir: string, entries: OverlayMediaAsset[] = []) {
     this.dir = dir;
     this.entries = entries;
   }
 
-  setEntries(entries: OverlayMediaEntry[]): void {
+  setEntries(entries: OverlayMediaAsset[]): void {
     this.entries = entries;
   }
 
-  list(): OverlayMediaEntry[] {
+  list(): OverlayMediaAsset[] {
     return this.entries;
   }
 
-  get(id: string): OverlayMediaEntry | undefined {
+  get(id: string): OverlayMediaAsset | undefined {
     return this.entries.find((entry) => entry.id === id);
   }
 
-  assetPath(entry: OverlayMediaEntry): string {
+  assetPath(entry: OverlayMediaAsset): string {
     return join(this.dir, basename(entry.filename));
   }
 }
@@ -164,6 +168,14 @@ if (parentPort && workerData) {
     worker: false,
     onMediaStateChange: () => {
       port.postMessage({ type: 'mediaStateChange' });
+    },
+    onUnderlayFrame: (rgba) => {
+      if (rgba === null) {
+        port.postMessage({ type: 'underlayFrame', frame: null });
+      } else {
+        const copy = Buffer.from(rgba);
+        port.postMessage({ type: 'underlayFrame', frame: copy }, [copy.buffer]);
+      }
     },
     getVideoRect: () => currentVideoRect,
     getTelemetry: () => currentTelemetry,
@@ -323,9 +335,9 @@ if (parentPort && workerData) {
         if (msg.entries) mediaStore?.setEntries(msg.entries);
         engine.invalidateMedia(msg.id);
         break;
-      case 'triggerMedia':
+      case 'triggerAlert':
         void engine
-          .triggerMedia(msg.entry)
+          .triggerAlert(msg.alert, msg.asset)
           .then((result: OverlayMediaTriggerState) => {
             port.postMessage({ type: 'triggerResult', requestId: msg.requestId, result });
           })

@@ -428,22 +428,8 @@ export class AutomationEngine {
         const mode = String(params.mode ?? 'trigger');
         if (mode === 'stop') {
           this.supervisor.stopOverlayMediaTriggers();
-          for (const entry of this.supervisor.overlayMediaStore.list()) {
-            if (entry.mode === 'pinned' && entry.visible) {
-              this.supervisor.overlayMediaStore.update(entry.id, { visible: false });
-            }
-          }
-          this.supervisor.invalidateOverlayMedia();
         } else if (mediaId) {
-          if (mode === 'show') {
-            this.supervisor.overlayMediaStore.update(mediaId, { mode: 'pinned', visible: true });
-            this.supervisor.invalidateOverlayMedia(mediaId);
-          } else if (mode === 'hide') {
-            this.supervisor.overlayMediaStore.update(mediaId, { visible: false });
-            this.supervisor.invalidateOverlayMedia(mediaId);
-          } else {
-            await this.supervisor.triggerOverlayMedia(mediaId);
-          }
+          await this.supervisor.triggerOverlayMedia(mediaId);
         }
         return { outputPort: 'out' };
       }

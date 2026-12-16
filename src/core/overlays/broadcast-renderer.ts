@@ -623,42 +623,7 @@ export function renderBroadcastOverlay(
     }
   }
 
-  // 5. Unified Clock, Text & Standalone Earnings overlays (no drawtext needed)
-  const overlays = settings.overlays;
-  if (overlays.clock.enabled) {
-    drawPositionedOverlayText(ctx, formatClockText(overlays.clock.format), {
-      width,
-      height,
-      position: overlays.clock.position,
-      fontSize: overlays.clock.font_size,
-      fontColor: overlays.clock.font_color,
-      showBox: isGlass && overlays.clock.show_box,
-      opacity,
-      margin: overlays.clock.margin,
-      offsetX: overlays.clock.offset_x,
-      offsetY: overlays.clock.offset_y,
-      font,
-      textShadow,
-    });
-  }
-
-  if (overlays.text.enabled && overlays.text.text.trim()) {
-    drawPositionedOverlayText(ctx, overlays.text.text, {
-      width,
-      height,
-      position: overlays.text.position,
-      fontSize: overlays.text.font_size,
-      fontColor: overlays.text.font_color,
-      showBox: isGlass && overlays.text.show_box,
-      opacity,
-      margin: overlays.text.margin,
-      offsetX: overlays.text.offset_x,
-      offsetY: overlays.text.offset_y,
-      font,
-      textShadow,
-    });
-  }
-
+  // 5. Standalone Earnings overlay (no drawtext needed)
   if (settings.earnings.overlay_enabled && earningsText.trim()) {
     drawPositionedOverlayText(ctx, earningsText, {
       width,

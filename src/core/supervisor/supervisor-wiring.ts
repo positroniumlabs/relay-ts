@@ -41,7 +41,9 @@ import type { PlaylistController } from './playlist-controller.js';
 import type { AutoSwitchController } from './auto-switch-controller.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { QueueController } from './queue-controller.js';
+import type { MediaAlertStore } from '../overlays/alert-store.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
+import { extractCompositorVideoSpecs } from '../overlays/video-layer.js';
 
 export interface SupervisorWiringHost {
   deps: SupervisorDeps;
@@ -60,6 +62,7 @@ export interface SupervisorWiringHost {
   media: MediaPlaybackController;
   queue: QueueController;
   overlayMediaStore: OverlayMediaStore;
+  mediaAlertStore: MediaAlertStore;
 
   bufferMaxBytes(settings: Settings): number;
   handleSourceExit(code: number | null, signal: NodeJS.Signals | null): void;
@@ -183,7 +186,7 @@ export async function createSupervisorSubsystems(
     fps: host.settings.video.fps,
     delaySeconds: host.settings.delay_buffer.size,
     enabled: host.settings.delay_buffer.enabled,
-    layout: host.settings.video.layout,
+    videoLayers: extractCompositorVideoSpecs(host.settings.overlays.layers),
     audioGainDb: host.settings.audio.gain_db,
     logger,
   });
@@ -277,10 +280,7 @@ export async function createSupervisorSubsystems(
       (pauseControllerRef?.pauseRunning ?? false) ||
       (pauseControllerRef?.startupRunning ?? false),
     onStarted: () => {
-      overlayRuntimeRef?.attachToSink(
-        sinkController.overlayStream(),
-        sinkController.logoStream(),
-      );
+      overlayRuntimeRef?.attachToSink(sinkController.overlayStream());
       host.attachSoundboard?.(sinkController.soundboardStream());
     },
     onStopping: () => {
@@ -462,8 +462,10 @@ export async function createSupervisorSubsystems(
     sessionFor: (streamer) => ({ cookieFile: sessionFor(streamer).cookieFile }),
     queue: () => host.buildQueueSnapshot(),
     mediaStore: host.overlayMediaStore,
+    alertStore: host.mediaAlertStore,
     ffmpegBin: config.media.ffmpegBin,
     ffprobeBin: config.media.ffmpegBin.replace(/ffmpeg([^/]*)$/, 'ffprobe$1'),
+    onUnderlayFrame: (rgba) => compositor.setUnderlayFrame(rgba),
     getVideoRect: () => compositor.getActiveVideoRect(),
     getMediaInfo: () => {
       const m = host.media.status();
@@ -512,6 +514,7 @@ export async function createSupervisorSubsystems(
     onMediaStateChange: () => {
       if (overlayRuntimeRef) {
         host.deps.bus.emit({ type: 'overlay_media', data: overlayRuntimeRef.getMediaLiveState() });
+        host.deps.bus.emit({ type: 'overlay_alerts', data: overlayRuntimeRef.getAlertsLiveState() });
       }
     },
   });
@@ -559,8 +562,8 @@ export async function createSupervisorSubsystems(
     transitionTo: (state, reason) => host.transitionTo(state, reason),
     markSinkGrace: () => host.markSinkGrace(),
     applyConfiguredDelay: () => host.applyConfiguredDelay(),
-    startSinkOrPrefill: (key, filters, sig, input, logo) =>
-      host.startSinkOrPrefillLocked(key, filters, sig, input, logo),
+    startSinkOrPrefill: (key, filters, sig, input) =>
+      host.startSinkOrPrefillLocked(key, filters, sig, input),
     stopSourceAndChat: (options) => host.stopSourceAndChatLocked(options),
     stopSink: () => host.stopSinkLocked(),
     autoRefresh,
@@ -591,8 +594,8 @@ export async function createSupervisorSubsystems(
     emitAll: () => host.emitAll(),
     applyConfiguredDelay: () => host.applyConfiguredDelay(),
     markSinkGrace: () => host.markSinkGrace(),
-    startSinkOrPrefill: (key, filters, sig, input, logo) =>
-      host.startSinkOrPrefillLocked(key, filters, sig, input, logo),
+    startSinkOrPrefill: (key, filters, sig, input) =>
+      host.startSinkOrPrefillLocked(key, filters, sig, input),
     returnToPreferredOrigin: (reason) => host.returnToPreferredOriginLocked(reason),
     setLastError: (err) => {
       host.lastError = err;
@@ -631,8 +634,8 @@ export async function createSupervisorSubsystems(
     emitAll: () => host.emitAll(),
     applyConfiguredDelay: () => host.applyConfiguredDelay(),
     markSinkGrace: () => host.markSinkGrace(),
-    startSinkOrPrefill: (key, filters, sig, input, logo) =>
-      host.startSinkOrPrefillLocked(key, filters, sig, input, logo),
+    startSinkOrPrefill: (key, filters, sig, input) =>
+      host.startSinkOrPrefillLocked(key, filters, sig, input),
     stopSourceAndChat: (options) => host.stopSourceAndChatLocked(options),
     stopSink: () => host.stopSinkLocked(),
     startPauseLocked: (situation) => host.startPauseLocked(situation),

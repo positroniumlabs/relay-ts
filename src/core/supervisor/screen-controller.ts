@@ -72,7 +72,6 @@ export interface ScreenPlaybackDeps {
     filters: string[],
     signature: string,
     input?: SinkOverlayInput,
-    logoInput?: SinkOverlayInput,
   ) => void;
   stopSourceAndChat: (options?: { keepChat?: boolean }) => Promise<void>;
   stopSink: () => Promise<void>;
@@ -148,7 +147,6 @@ export class ScreenPlaybackController {
         if (this.deps.sinkController.running) await this.deps.stopSink();
         this.deps.overlayRuntime.stopEngine();
         this.deps.overlayRuntime.setMediaCountdown(null);
-        this.deps.sinkController.logoInput = undefined;
         this.deps.overlayRuntime.resetMessages(false, false);
         this.deps.buffer.reset();
         this.deps.sourceSession.resetTimeline();
@@ -177,7 +175,6 @@ export class ScreenPlaybackController {
         pendingSink.filters,
         pendingSink.signature,
         pendingSink.input,
-        this.deps.sinkController.logoInput,
       );
     }
     this.deps.sourceSession.markProducerStarted(offset);

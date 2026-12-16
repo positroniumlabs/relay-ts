@@ -1,27 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type {
-  EarningsSettings,
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
   OverlayLayerVisibility,
-  OverlayMediaEntry,
   StreamerOverlays,
-  VideoLayout,
 } from '@/src/api/types';
 import type { Section } from '@/src/overlay-studio';
 
-interface CoreModuleRow {
-  id: 'video';
-  section: Section;
-  label: string;
-  tag: string;
-  enabled: boolean;
-  canToggle: boolean;
-}
-
 const KIND_BADGES: Record<OverlayLayerKind, string> = {
+  video: 'Video',
   card: 'Karte',
   text: 'Text',
   ticker: 'Ticker',
@@ -62,9 +51,6 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
 
 const props = defineProps<{
   draft: StreamerOverlays;
-  earnings: EarningsSettings | null;
-  videoLayout: VideoLayout | null;
-  mediaEntries: OverlayMediaEntry[];
   activeSection: Section;
   selectedLayerId: string | null;
   selectedLayerIds: string[];
@@ -79,23 +65,11 @@ const emit = defineEmits<{
   (e: 'duplicate', id: string): void;
   (e: 'remove', id: string): void;
   (e: 'moveZ', id: string, direction: 'up' | 'down'): void;
-  (e: 'toggleCoreModule', module: 'video'): void;
 }>();
 
 const orderedProLayers = computed(() =>
   [...(props.draft.layers ?? [])].sort((a, b) => b.z_index - a.z_index),
 );
-
-const coreModules = computed<CoreModuleRow[]>(() => [
-  {
-    id: 'video',
-    section: 'video',
-    label: 'Video-Layout',
-    tag: props.videoLayout?.enabled ? `${props.videoLayout.scale}%` : 'Vollbild',
-    enabled: Boolean(props.videoLayout?.enabled),
-    canToggle: Boolean(props.videoLayout),
-  },
-]);
 
 function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
   emit('selectLayer', layer.id, event.shiftKey);
@@ -118,6 +92,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
       <div class="studio-overview-add">
         <button type="button" class="btn btn-primary btn-sm" @click="$emit('addKind', 'card'); $emit('selectSection', 'layers')">
           + Karte
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'video'); $emit('selectSection', 'layers')">
+          + Video / PiP
         </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('addKind', 'text'); $emit('selectSection', 'layers')">
           + Text
@@ -218,29 +195,6 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
               ✕
             </button>
           </div>
-        </div>
-      </div>
-
-      <div class="studio-core-chips" role="list" aria-label="Basis-Module">
-        <div
-          v-for="mod in coreModules"
-          :key="mod.id"
-          role="listitem"
-          class="studio-core-pill"
-          :class="{ 'is-active': activeSection === mod.section, 'is-enabled': mod.enabled }"
-          @click="$emit('selectSection', mod.section)"
-        >
-          <button
-            v-if="mod.canToggle"
-            type="button"
-            class="studio-core-eye"
-            :title="mod.enabled ? `${mod.label} ausblenden` : `${mod.label} einblenden`"
-            @click.stop="$emit('toggleCoreModule', mod.id)"
-          >
-            {{ mod.enabled ? '●' : '○' }}
-          </button>
-          <span v-else class="studio-core-dot" aria-hidden="true">{{ mod.enabled ? '●' : '○' }}</span>
-          <span class="studio-core-label">{{ mod.label }}</span>
         </div>
       </div>
     </div>

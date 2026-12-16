@@ -22,7 +22,7 @@ import type { SinkController } from './sink-controller.js';
 import type { OutputFanout } from './output-fanout.js';
 import type { OverlayManager } from '../overlays/overlay-manager.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
-import { scaleMediaRenderWidth } from '../overlays/resolution-scale.js';
+import { extractCompositorVideoSpecs } from '../overlays/video-layer.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { PauseController } from './pause-controller.js';
 import type { Watchdog } from './watchdog.js';
@@ -39,7 +39,6 @@ export interface SettingsDiff {
   videoEncodeChanged: boolean;
   overlaysChanged: boolean;
   earningsOverlayChanged: boolean;
-  videoLayoutChanged: boolean;
   audioGainChanged: boolean;
   audioFilterChanged: boolean;
   soundboardPipeChanged: boolean;
@@ -72,8 +71,6 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
     previous.earnings.overlay_box_color !== next.earnings.overlay_box_color ||
     previous.earnings.overlay_show_box !== next.earnings.overlay_show_box;
 
-  const videoLayoutChanged =
-    JSON.stringify(previous.video.layout) !== JSON.stringify(next.video.layout);
   const audioGainChanged = previous.audio.gain_db !== next.audio.gain_db;
   const audioFilterChanged =
     previous.audio.normalize !== next.audio.normalize ||
@@ -96,7 +93,6 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
     videoEncodeChanged,
     overlaysChanged,
     earningsOverlayChanged,
-    videoLayoutChanged,
     audioGainChanged,
     audioFilterChanged,
     soundboardPipeChanged,
@@ -213,10 +209,13 @@ export async function applySupervisorSettings(
       host.sinkController.signature = host.overlayRuntime.signature(
         [],
         host.overlayRuntime.engine,
-        host.overlayRuntime.logo,
       );
       needsSinkRestart = true;
     }
+  }
+
+  if (diff.overlaysChanged) {
+    host.compositor?.setVideoLayers(extractCompositorVideoSpecs(next.overlays.layers));
   }
 
   if (diff.overlaysChanged && overlayCarrier) {
@@ -241,9 +240,6 @@ export async function applySupervisorSettings(
     }
   }
 
-  if (diff.videoLayoutChanged) {
-    host.compositor?.setVideoLayout(next.video.layout);
-  }
   if (diff.audioGainChanged) {
     host.compositor?.setAudioGainDb(next.audio.gain_db);
   }
@@ -251,7 +247,7 @@ export async function applySupervisorSettings(
   if (diff.soundboardPipeChanged) needsSinkRestart = true;
   if (diff.sinkTimeoutChanged) needsSinkRestart = true;
   if (diff.youtubeRtmpChanged) needsSinkRestart = true;
-  if ((diff.overlaysChanged || diff.videoLayoutChanged) && !host.applyingScene) {
+  if (diff.overlaysChanged && !host.applyingScene) {
     host.scenes.setActiveId(null);
   }
 
@@ -269,12 +265,6 @@ export async function applySupervisorSettings(
   }
 
   if (previous.video.resolution !== next.video.resolution && host.overlayMediaStore) {
-    for (const entry of host.overlayMediaStore.list()) {
-      const nextWidth = scaleMediaRenderWidth(entry, previous.video.resolution, next.video.resolution);
-      if (nextWidth !== entry.render_width) {
-        host.overlayMediaStore.update(entry.id, { render_width: nextWidth });
-      }
-    }
     host.overlayRuntime.invalidateMedia();
   }
 

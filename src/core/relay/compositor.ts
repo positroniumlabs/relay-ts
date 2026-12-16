@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { Logger } from 'pino';
+import type { CompositorVideoLayerSpec } from '../overlays/video-layer.js';
 
 export interface CompositorVideoLayout {
   enabled: boolean;
@@ -18,13 +19,16 @@ export interface CompositorOptions {
   delaySeconds?: number;
   enabled?: boolean;
   layout?: CompositorVideoLayout;
+  videoLayers?: CompositorVideoLayerSpec[];
   audioGainDb?: number;
   logger: Logger;
   autoTick?: boolean;
 }
 
 interface VideoLayoutPlan {
+  source: 'primary' | 'pip';
   identityScale: boolean;
+  fullFrameIdentity: boolean;
   srcStartX: number;
   srcStartY: number;
   dstStartX: number;
@@ -35,6 +39,14 @@ interface VideoLayoutPlan {
   ySrcY: Int32Array;
   uvSrcX: Int32Array;
   uvSrcY: Int32Array;
+  opacity: number;
+  /** Optional rounded-corner/opacity mask for luma (0..255). */
+  maskY: Uint8Array | null;
+  /** Optional border overlay in YUV + alpha (0..255). */
+  borderY: number;
+  borderU: number;
+  borderV: number;
+  borderAlphaY: Uint8Array | null;
 }
 
 interface DelayedVideoFrame {
@@ -83,6 +95,89 @@ function makeBlackYuv420pFrame(width: number, height: number): Buffer {
   buf.fill(16, 0, ySize); // Broadcast black Y=16
   buf.fill(128, ySize); // Neutral chroma U/V=128
   return buf;
+}
+
+function clampByte(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : v | 0;
+}
+
+function rgbToYuv(r: number, g: number, b: number): { y: number; u: number; v: number } {
+  return {
+    y: clampByte(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16),
+    u: clampByte(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128),
+    v: clampByte(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128),
+  };
+}
+
+function parseColorRgbaSimple(raw: string): { r: number; g: number; b: number; a: number } {
+  const s = (raw ?? '').trim();
+  const atIdx = s.indexOf('@');
+  const base = (atIdx >= 0 ? s.slice(0, atIdx) : s).trim();
+  const alphaSuffix = atIdx >= 0 ? Number(s.slice(atIdx + 1)) : NaN;
+  const hex = base.startsWith('#') ? base.slice(1) : base;
+  if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    const a = Number.isFinite(alphaSuffix) ? Math.max(0, Math.min(1, alphaSuffix)) : 1;
+    return { r, g, b, a };
+  }
+  const rgbaMatch = s.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+  if (rgbaMatch) {
+    return {
+      r: Number(rgbaMatch[1]) || 0,
+      g: Number(rgbaMatch[2]) || 0,
+      b: Number(rgbaMatch[3]) || 0,
+      a: rgbaMatch[4] !== undefined ? Math.max(0, Math.min(1, Number(rgbaMatch[4]))) : 1,
+    };
+  }
+  return { r: 59, g: 130, b: 246, a: 1 };
+}
+
+function roundEven(val: number): number {
+  return Math.max(0, Math.round(val / 2) * 2);
+}
+
+function buildRoundedMasks(
+  w: number,
+  h: number,
+  radius: number,
+  borderWidth: number,
+  borderAlpha: number,
+): { maskY: Uint8Array | null; borderAlphaY: Uint8Array | null } {
+  const r = Math.max(0, Math.min(radius, Math.floor(Math.min(w, h) / 2)));
+  const bw = Math.max(0, Math.min(Math.round(borderWidth), Math.floor(Math.min(w, h) / 4)));
+  if (r <= 0 && (bw <= 0 || borderAlpha <= 0)) {
+    return { maskY: null, borderAlphaY: null };
+  }
+  const maskY = r > 0 ? new Uint8Array(w * h) : null;
+  const borderAlphaY = bw > 0 && borderAlpha > 0 ? new Uint8Array(w * h) : null;
+  const innerR = Math.max(0, r - bw);
+  for (let y = 0; y < h; y += 1) {
+    const dyEdge = Math.min(y, h - 1 - y);
+    for (let x = 0; x < w; x += 1) {
+      const dxEdge = Math.min(x, w - 1 - x);
+      const idx = y * w + x;
+      let inside = true;
+      let inBorder = false;
+      if (r > 0 && dxEdge < r && dyEdge < r) {
+        const cx = r - dxEdge - 0.5;
+        const cy = r - dyEdge - 0.5;
+        const dist = Math.hypot(cx, cy);
+        inside = dist <= r;
+        if (inside && borderAlphaY && dist >= innerR) {
+          inBorder = true;
+        }
+      } else if (borderAlphaY && (dxEdge < bw || dyEdge < bw)) {
+        inBorder = true;
+      }
+      if (maskY) maskY[idx] = inside ? 255 : 0;
+      if (borderAlphaY && inBorder && inside) {
+        borderAlphaY[idx] = Math.round(borderAlpha * 255);
+      }
+    }
+  }
+  return { maskY, borderAlphaY };
 }
 
 /**
@@ -153,9 +248,11 @@ export class CompositorEngine {
     position_x: 50,
     position_y: 50,
   };
+  private videoLayersSpec: CompositorVideoLayerSpec[] | null = null;
   private detectedRegion: { x: number; y: number; w: number; h: number } | null = null;
   private detectedRegionLockedBySource = false;
-  private layoutPlan: VideoLayoutPlan | null = null;
+  private layoutPlans: VideoLayoutPlan[] = [];
+  private underlayBaseYuv: Buffer | null = null;
   private layoutVersion = 0;
   private lastTransformedSrc: Buffer | null = null;
   private lastTransformedVersion = -1;
@@ -203,7 +300,11 @@ export class CompositorEngine {
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
     this.activeAudioPort = options.audioPort;
-    if (options.layout) this.setVideoLayout(options.layout);
+    if (options.videoLayers) {
+      this.setVideoLayers(options.videoLayers);
+    } else if (options.layout) {
+      this.setVideoLayout(options.layout);
+    }
     if (options.audioGainDb !== undefined) this.setAudioGainDb(options.audioGainDb);
   }
 
@@ -213,8 +314,106 @@ export class CompositorEngine {
   }
 
   setVideoLayout(layout: CompositorVideoLayout): void {
+    this.videoLayersSpec = null;
     this.currentLayout = { ...layout };
     this.rebuildLayoutPlan();
+  }
+
+  setVideoLayers(layers: CompositorVideoLayerSpec[]): void {
+    this.videoLayersSpec = [...layers].sort((a, b) => a.z_index - b.z_index);
+    this.rebuildLayoutPlan();
+  }
+
+  /**
+   * Pre-bakes an RGBA underlay canvas (all layers below the video layer) into
+   * YUV420p blended over broadcast black so per-frame composition only copies once.
+   */
+  setUnderlayFrame(rgba: Buffer | null): void {
+    const expected = this.width * this.height * 4;
+    if (!rgba || rgba.length !== expected) {
+      if (this.underlayBaseYuv !== null) {
+        this.underlayBaseYuv = null;
+        this.layoutVersion += 1;
+        this.lastTransformedSrc = null;
+      }
+      return;
+    }
+
+    let anyOpaque = false;
+    for (let i = 3; i < expected; i += 4) {
+      if (rgba[i]! > 0) {
+        anyOpaque = true;
+        break;
+      }
+    }
+    if (!anyOpaque) {
+      if (this.underlayBaseYuv !== null) {
+        this.underlayBaseYuv = null;
+        this.layoutVersion += 1;
+        this.lastTransformedSrc = null;
+      }
+      return;
+    }
+
+    const w = this.width;
+    const h = this.height;
+    const ySize = w * h;
+    const halfW = w >> 1;
+    const halfH = h >> 1;
+    const uvSize = halfW * halfH;
+    const out = Buffer.allocUnsafe(ySize + uvSize * 2);
+
+    // Y plane (blend RGB onto black RGB(0,0,0) -> BT.601 Y)
+    for (let i = 0; i < ySize; i += 1) {
+      const p = i * 4;
+      const a = rgba[p + 3]!;
+      if (a === 0) {
+        out[i] = 16;
+      } else {
+        const alpha = a / 255;
+        const r = rgba[p]! * alpha;
+        const g = rgba[p + 1]! * alpha;
+        const b = rgba[p + 2]! * alpha;
+        out[i] = clampByte(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+      }
+    }
+
+    // Subsampled U/V planes (2x2 average)
+    const uOff = ySize;
+    const vOff = ySize + uvSize;
+    for (let hy = 0; hy < halfH; hy += 1) {
+      const y0 = hy * 2;
+      const y1 = y0 + 1;
+      for (let hx = 0; hx < halfW; hx += 1) {
+        const x0 = hx * 2;
+        const x1 = x0 + 1;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        for (const [px, py] of [
+          [x0, y0],
+          [x1, y0],
+          [x0, y1],
+          [x1, y1],
+        ] as const) {
+          const idx = (py * w + px) * 4;
+          const a = rgba[idx + 3]! / 255;
+          sr += rgba[idx]! * a;
+          sg += rgba[idx + 1]! * a;
+          sb += rgba[idx + 2]! * a;
+        }
+        const r = sr * 0.25;
+        const g = sg * 0.25;
+        const b = sb * 0.25;
+        const uvIdx = hy * halfW + hx;
+        out[uOff + uvIdx] = clampByte(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+        out[vOff + uvIdx] = clampByte(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+      }
+    }
+
+    this.underlayBaseYuv = out;
+    this.layoutVersion += 1;
+    this.lastTransformedSrc = null;
   }
 
   /**
@@ -237,13 +436,17 @@ export class CompositorEngine {
   }
 
   getActiveVideoRect(): { x: number; y: number; w: number; h: number } {
-    if (this.layoutPlan) {
+    const primary = this.layoutPlans.find((plan) => plan.source === 'primary');
+    if (primary) {
       return {
-        x: this.layoutPlan.dstStartX,
-        y: this.layoutPlan.dstStartY,
-        w: this.layoutPlan.copyW,
-        h: this.layoutPlan.copyH,
+        x: primary.dstStartX,
+        y: primary.dstStartY,
+        w: primary.copyW,
+        h: primary.copyH,
       };
+    }
+    if (this.videoLayersSpec !== null) {
+      return { x: 0, y: 0, w: 0, h: 0 };
     }
     return this.detectedRegion
       ? { ...this.detectedRegion }
@@ -313,19 +516,12 @@ export class CompositorEngine {
     return { x, y, w: activeW, h: activeH };
   }
 
-  private rebuildLayoutPlan(): void {
-    const layout = this.currentLayout;
-    this.layoutVersion += 1;
-    const prevOut = this.lastTransformedOut;
-    this.lastTransformedSrc = null;
-    this.lastTransformedOut = null;
-    this.releaseTransformBuffer(prevOut);
+  private buildPlanForLegacyLayout(layout: CompositorVideoLayout): VideoLayoutPlan | null {
     if (
       !layout.enabled ||
       (layout.scale === 100 && layout.position_x === 50 && layout.position_y === 50)
     ) {
-      this.layoutPlan = null;
-      return;
+      return null;
     }
 
     const srcBox = this.detectedRegion ?? { x: 0, y: 0, w: this.width, h: this.height };
@@ -385,8 +581,10 @@ export class CompositorEngine {
     }
 
     const identityScale = scaledW === srcBox.w && scaledH === srcBox.h;
-    this.layoutPlan = {
+    return {
+      source: 'primary',
       identityScale,
+      fullFrameIdentity: false,
       srcStartX: (srcBox.x + srcRelX) & ~1,
       srcStartY: (srcBox.y + srcRelY) & ~1,
       dstStartX: dstStartX & ~1,
@@ -397,7 +595,158 @@ export class CompositorEngine {
       ySrcY,
       uvSrcX,
       uvSrcY,
+      opacity: 1,
+      maskY: null,
+      borderY: 16,
+      borderU: 128,
+      borderV: 128,
+      borderAlphaY: null,
     };
+  }
+
+  private buildPlanForVideoLayer(spec: CompositorVideoLayerSpec): VideoLayoutPlan | null {
+    if (!spec.enabled || spec.source !== 'primary') return null;
+    const baseSrc = this.detectedRegion ?? { x: 0, y: 0, w: this.width, h: this.height };
+    const cropL = Math.max(0, Math.min(45, spec.crop?.left ?? 0)) / 100;
+    const cropR = Math.max(0, Math.min(45, spec.crop?.right ?? 0)) / 100;
+    const cropT = Math.max(0, Math.min(45, spec.crop?.top ?? 0)) / 100;
+    const cropB = Math.max(0, Math.min(45, spec.crop?.bottom ?? 0)) / 100;
+
+    const srcX = baseSrc.x + roundEven(baseSrc.w * cropL);
+    const srcY = baseSrc.y + roundEven(baseSrc.h * cropT);
+    const srcW = Math.max(2, roundEven(baseSrc.w * Math.max(0.1, 1 - cropL - cropR)));
+    const srcH = Math.max(2, roundEven(baseSrc.h * Math.max(0.1, 1 - cropT - cropB)));
+    const clampedSrcW = Math.min(this.width - srcX, srcW) & ~1;
+    const clampedSrcH = Math.min(this.height - srcY, srcH) & ~1;
+    if (clampedSrcW < 2 || clampedSrcH < 2) return null;
+
+    const boxX = Math.min(this.width - 2, roundEven((this.width * Math.max(0, Math.min(100, spec.x))) / 100));
+    const boxY = Math.min(this.height - 2, roundEven((this.height * Math.max(0, Math.min(100, spec.y))) / 100));
+    const boxW = Math.min(this.width - boxX, Math.max(2, roundEven((this.width * Math.max(2, Math.min(100, spec.width))) / 100)));
+    const boxH = Math.min(this.height - boxY, Math.max(2, roundEven((this.height * Math.max(2, Math.min(100, spec.height))) / 100)));
+
+    let effSrcX = srcX;
+    let effSrcY = srcY;
+    let effSrcW = clampedSrcW;
+    let effSrcH = clampedSrcH;
+    let dstX = boxX;
+    let dstY = boxY;
+    let dstW = boxW;
+    let dstH = boxH;
+
+    if (spec.fit === 'contain') {
+      const scale = Math.min(boxW / clampedSrcW, boxH / clampedSrcH);
+      dstW = Math.max(2, Math.min(boxW, roundEven(clampedSrcW * scale)));
+      dstH = Math.max(2, Math.min(boxH, roundEven(clampedSrcH * scale)));
+      dstX = boxX + (roundEven(boxW - dstW) >> 1);
+      dstY = boxY + (roundEven(boxH - dstH) >> 1);
+    } else if (spec.fit === 'cover') {
+      const srcAspect = clampedSrcW / clampedSrcH;
+      const boxAspect = boxW / boxH;
+      if (srcAspect > boxAspect) {
+        effSrcW = Math.max(2, Math.min(clampedSrcW, roundEven(clampedSrcH * boxAspect)));
+        effSrcX = srcX + (roundEven(clampedSrcW - effSrcW) >> 1);
+      } else if (srcAspect < boxAspect) {
+        effSrcH = Math.max(2, Math.min(clampedSrcH, roundEven(clampedSrcW / boxAspect)));
+        effSrcY = srcY + (roundEven(clampedSrcH - effSrcH) >> 1);
+      }
+    }
+
+    dstX = Math.max(0, Math.min(this.width - 2, dstX)) & ~1;
+    dstY = Math.max(0, Math.min(this.height - 2, dstY)) & ~1;
+    dstW = Math.max(2, Math.min(this.width - dstX, dstW)) & ~1;
+    dstH = Math.max(2, Math.min(this.height - dstY, dstH)) & ~1;
+
+    const ySrcX = new Int32Array(dstW);
+    for (let dx = 0; dx < dstW; dx += 1) {
+      ySrcX[dx] = Math.min(effSrcX + effSrcW - 1, effSrcX + Math.floor((dx * effSrcW) / dstW));
+    }
+    const ySrcY = new Int32Array(dstH);
+    for (let dy = 0; dy < dstH; dy += 1) {
+      ySrcY[dy] = Math.min(effSrcY + effSrcH - 1, effSrcY + Math.floor((dy * effSrcH) / dstH));
+    }
+
+    const halfSrcX = effSrcX >> 1;
+    const halfSrcY = effSrcY >> 1;
+    const halfSrcW = Math.max(1, effSrcW >> 1);
+    const halfSrcH = Math.max(1, effSrcH >> 1);
+    const halfDstW = dstW >> 1;
+    const halfDstH = dstH >> 1;
+
+    const uvSrcX = new Int32Array(halfDstW);
+    for (let dx = 0; dx < halfDstW; dx += 1) {
+      uvSrcX[dx] = Math.min(halfSrcX + halfSrcW - 1, halfSrcX + Math.floor((dx * halfSrcW) / halfDstW));
+    }
+    const uvSrcY = new Int32Array(halfDstH);
+    for (let dy = 0; dy < halfDstH; dy += 1) {
+      uvSrcY[dy] = Math.min(halfSrcY + halfSrcH - 1, halfSrcY + Math.floor((dy * halfSrcH) / halfDstH));
+    }
+
+    const parsedBorder = parseColorRgbaSimple(spec.border_color);
+    const borderYuv = rgbToYuv(parsedBorder.r, parsedBorder.g, parsedBorder.b);
+    const { maskY, borderAlphaY } = buildRoundedMasks(
+      dstW,
+      dstH,
+      spec.border_radius ?? 0,
+      spec.border_width ?? 0,
+      parsedBorder.a,
+    );
+    const opacity = Math.max(0, Math.min(1, spec.opacity ?? 1));
+    const identityScale = dstW === effSrcW && dstH === effSrcH;
+    const fullFrameIdentity =
+      identityScale &&
+      dstX === 0 &&
+      dstY === 0 &&
+      effSrcX === 0 &&
+      effSrcY === 0 &&
+      dstW === this.width &&
+      dstH === this.height &&
+      !maskY &&
+      !borderAlphaY &&
+      opacity >= 0.999;
+
+    return {
+      source: spec.source,
+      identityScale,
+      fullFrameIdentity,
+      srcStartX: effSrcX & ~1,
+      srcStartY: effSrcY & ~1,
+      dstStartX: dstX,
+      dstStartY: dstY,
+      copyW: dstW,
+      copyH: dstH,
+      ySrcX,
+      ySrcY,
+      uvSrcX,
+      uvSrcY,
+      opacity,
+      maskY,
+      borderY: borderYuv.y,
+      borderU: borderYuv.u,
+      borderV: borderYuv.v,
+      borderAlphaY,
+    };
+  }
+
+  private rebuildLayoutPlan(): void {
+    this.layoutVersion += 1;
+    const prevOut = this.lastTransformedOut;
+    this.lastTransformedSrc = null;
+    this.lastTransformedOut = null;
+    this.releaseTransformBuffer(prevOut);
+
+    if (this.videoLayersSpec !== null) {
+      const plans: VideoLayoutPlan[] = [];
+      for (const spec of this.videoLayersSpec) {
+        const plan = this.buildPlanForVideoLayer(spec);
+        if (plan) plans.push(plan);
+      }
+      this.layoutPlans = plans;
+      return;
+    }
+
+    const legacyPlan = this.buildPlanForLegacyLayout(this.currentLayout);
+    this.layoutPlans = legacyPlan ? [legacyPlan] : [];
   }
 
   private hasOuterContent(
@@ -444,12 +793,17 @@ export class CompositorEngine {
   }
 
   private applyVideoLayout(src: Buffer): Buffer {
-    const identityOrDisabled =
-      !this.currentLayout.enabled ||
-      (this.currentLayout.scale === 100 &&
-        this.currentLayout.position_x === 50 &&
-        this.currentLayout.position_y === 50);
-    if (!this.layoutPlan && identityOrDisabled) {
+    const usesVideoLayers = this.videoLayersSpec !== null;
+    const identityOrDisabled = usesVideoLayers
+      ? this.layoutPlans.length === 1 && this.layoutPlans[0]!.fullFrameIdentity
+      : !this.currentLayout.enabled ||
+        (this.currentLayout.scale === 100 &&
+          this.currentLayout.position_x === 50 &&
+          this.currentLayout.position_y === 50);
+    if (!this.underlayBaseYuv && this.layoutPlans.length === 0 && !usesVideoLayers && identityOrDisabled) {
+      return src;
+    }
+    if (!this.underlayBaseYuv && identityOrDisabled) {
       return src;
     }
     if (src !== this.lastRegionCheckedSrc) {
@@ -458,7 +812,7 @@ export class CompositorEngine {
         const region = this.detectActiveContentRegion(src);
         if (region) {
           this.detectedRegion = region;
-          if (this.currentLayout.enabled) {
+          if (usesVideoLayers || this.currentLayout.enabled) {
             this.rebuildLayoutPlan();
           }
         }
@@ -471,13 +825,22 @@ export class CompositorEngine {
         this.hasOuterContent(src, this.detectedRegion)
       ) {
         this.detectedRegion = { x: 0, y: 0, w: this.width, h: this.height };
-        if (this.currentLayout.enabled) {
+        if (usesVideoLayers || this.currentLayout.enabled) {
           this.rebuildLayoutPlan();
         }
       }
     }
-    const plan = this.layoutPlan;
-    if (!plan) return src;
+
+    if (
+      !this.underlayBaseYuv &&
+      this.layoutPlans.length === 1 &&
+      this.layoutPlans[0]!.fullFrameIdentity
+    ) {
+      return src;
+    }
+    if (this.layoutPlans.length === 0 && !usesVideoLayers && !this.underlayBaseYuv) {
+      return src;
+    }
     if (
       this.lastTransformedSrc === src &&
       this.lastTransformedVersion === this.layoutVersion &&
@@ -488,67 +851,120 @@ export class CompositorEngine {
 
     const prevOut = this.lastTransformedOut;
     const out = this.acquireTransformBuffer();
-    this.blackFrame.copy(out);
+    if (this.underlayBaseYuv) {
+      this.underlayBaseYuv.copy(out);
+    } else {
+      this.blackFrame.copy(out);
+    }
 
     const srcW = this.width;
     const srcH = this.height;
-    const {
-      identityScale,
-      srcStartX,
-      srcStartY,
-      dstStartX,
-      dstStartY,
-      copyW,
-      copyH,
-      ySrcX,
-      ySrcY,
-      uvSrcX,
-      uvSrcY,
-    } = plan;
-
     const srcYSize = srcW * srcH;
     const halfW = srcW >> 1;
     const halfH = srcH >> 1;
     const uvPlaneSize = halfW * halfH;
     const srcUOffset = srcYSize;
     const srcVOffset = srcYSize + uvPlaneSize;
-    const halfDstX = dstStartX >> 1;
-    const halfDstY = dstStartY >> 1;
 
-    if (identityScale) {
-      for (let dy = 0; dy < copyH; dy += 1) {
-        const sIdx = (srcStartY + dy) * srcW + srcStartX;
-        const dIdx = (dstStartY + dy) * srcW + dstStartX;
-        src.copy(out, dIdx, sIdx, sIdx + copyW);
-      }
-      const halfSrcX = srcStartX >> 1;
-      const halfSrcY = srcStartY >> 1;
-      const halfCopyW = copyW >> 1;
-      const halfCopyH = copyH >> 1;
-      for (let dy = 0; dy < halfCopyH; dy += 1) {
-        const sRow = (halfSrcY + dy) * halfW + halfSrcX;
-        const dRow = (halfDstY + dy) * halfW + halfDstX;
-        src.copy(out, srcUOffset + dRow, srcUOffset + sRow, srcUOffset + sRow + halfCopyW);
-        src.copy(out, srcVOffset + dRow, srcVOffset + sRow, srcVOffset + sRow + halfCopyW);
-      }
-    } else {
-      for (let dy = 0; dy < copyH; dy += 1) {
-        const syOffset = ySrcY[dy]! * srcW;
-        const dyOffset = (dstStartY + dy) * srcW + dstStartX;
-        for (let dx = 0; dx < copyW; dx += 1) {
-          out[dyOffset + dx] = src[syOffset + ySrcX[dx]!]!;
+    for (const plan of this.layoutPlans) {
+      const {
+        identityScale,
+        srcStartX,
+        srcStartY,
+        dstStartX,
+        dstStartY,
+        copyW,
+        copyH,
+        ySrcX,
+        ySrcY,
+        uvSrcX,
+        uvSrcY,
+        maskY,
+        borderAlphaY,
+        borderY,
+        borderU,
+        borderV,
+        opacity,
+      } = plan;
+      const halfDstX = dstStartX >> 1;
+      const halfDstY = dstStartY >> 1;
+      const hasAlpha = Boolean(maskY) || opacity < 0.999;
+
+      if (identityScale && !hasAlpha && !borderAlphaY) {
+        for (let dy = 0; dy < copyH; dy += 1) {
+          const sIdx = (srcStartY + dy) * srcW + srcStartX;
+          const dIdx = (dstStartY + dy) * srcW + dstStartX;
+          src.copy(out, dIdx, sIdx, sIdx + copyW);
         }
-      }
+        const halfSrcX = srcStartX >> 1;
+        const halfSrcY = srcStartY >> 1;
+        const halfCopyW = copyW >> 1;
+        const halfCopyH = copyH >> 1;
+        for (let dy = 0; dy < halfCopyH; dy += 1) {
+          const sRow = (halfSrcY + dy) * halfW + halfSrcX;
+          const dRow = (halfDstY + dy) * halfW + halfDstX;
+          src.copy(out, srcUOffset + dRow, srcUOffset + sRow, srcUOffset + sRow + halfCopyW);
+          src.copy(out, srcVOffset + dRow, srcVOffset + sRow, srcVOffset + sRow + halfCopyW);
+        }
+      } else {
+        for (let dy = 0; dy < copyH; dy += 1) {
+          const syOffset = ySrcY[dy]! * srcW;
+          const dyOffset = (dstStartY + dy) * srcW + dstStartX;
+          const mRow = dy * copyW;
+          for (let dx = 0; dx < copyW; dx += 1) {
+            const mIdx = mRow + dx;
+            const mask = maskY ? maskY[mIdx]! : 255;
+            if (mask === 0) continue;
+            const bAlpha = borderAlphaY ? borderAlphaY[mIdx]! : 0;
+            const pxIdx = dyOffset + dx;
+            if (bAlpha >= 250) {
+              out[pxIdx] = borderY;
+              continue;
+            }
+            let yVal = src[syOffset + ySrcX[dx]!]!;
+            if (opacity < 0.999) {
+              yVal = Math.round(out[pxIdx]! * (1 - opacity) + yVal * opacity);
+            }
+            if (bAlpha > 0) {
+              const ba = bAlpha / 255;
+              yVal = Math.round(yVal * (1 - ba) + borderY * ba);
+            }
+            out[pxIdx] = yVal;
+          }
+        }
 
-      const halfCopyW = uvSrcX.length;
-      const halfCopyH = uvSrcY.length;
-      for (let dy = 0; dy < halfCopyH; dy += 1) {
-        const sRow = uvSrcY[dy]! * halfW;
-        const dRow = (halfDstY + dy) * halfW + halfDstX;
-        for (let dx = 0; dx < halfCopyW; dx += 1) {
-          const sx = uvSrcX[dx]!;
-          out[srcUOffset + dRow + dx] = src[srcUOffset + sRow + sx]!;
-          out[srcVOffset + dRow + dx] = src[srcVOffset + sRow + sx]!;
+        const halfCopyW = uvSrcX.length;
+        const halfCopyH = uvSrcY.length;
+        for (let dy = 0; dy < halfCopyH; dy += 1) {
+          const sRow = uvSrcY[dy]! * halfW;
+          const dRow = (halfDstY + dy) * halfW + halfDstX;
+          const mRow = (dy * 2) * copyW;
+          for (let dx = 0; dx < halfCopyW; dx += 1) {
+            const mIdx = mRow + dx * 2;
+            const mask = maskY ? maskY[mIdx]! : 255;
+            if (mask === 0) continue;
+            const bAlpha = borderAlphaY ? borderAlphaY[mIdx]! : 0;
+            const outIdx = dRow + dx;
+            if (bAlpha >= 250) {
+              out[srcUOffset + outIdx] = borderU;
+              out[srcVOffset + outIdx] = borderV;
+              continue;
+            }
+            const sx = uvSrcX[dx]!;
+            let uVal = src[srcUOffset + sRow + sx]!;
+            let vVal = src[srcVOffset + sRow + sx]!;
+            if (opacity < 0.999) {
+              uVal = Math.round(out[srcUOffset + outIdx]! * (1 - opacity) + uVal * opacity);
+              vVal = Math.round(out[srcVOffset + outIdx]! * (1 - opacity) + vVal * opacity);
+            }
+            if (bAlpha > 0) {
+              const ba = bAlpha / 255;
+              uVal = Math.round(uVal * (1 - ba) + borderU * ba);
+              vVal = Math.round(vVal * (1 - ba) + borderV * ba);
+            }
+            out[srcUOffset + outIdx] = uVal;
+            out[srcVOffset + outIdx] = vVal;
+          }
         }
       }
     }

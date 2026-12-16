@@ -4,7 +4,6 @@ import type {
   Settings,
   StreamerOverlays,
 } from '@/src/api/types';
-import { migrateDraftLegacyOverlays } from '@/src/utils/legacy-overlay-migration';
 
 export type QuickPresetKind = 'clock' | 'logo' | 'earnings';
 
@@ -14,6 +13,7 @@ export function clone<T>(value: T): T {
 
 export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'id' | 'z_index'> {
   const names: Record<OverlayLayerKind, string> = {
+    video: 'Video',
     card: 'Info-Karte',
     text: 'Text-Ebene',
     ticker: 'Stream-Ticker',
@@ -30,6 +30,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     chat: 'Live-Chat',
     gift_alerts: 'Gift-Alerts',
   };
+  const isVideo = kind === 'video';
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
   const isChat = kind === 'chat';
@@ -59,30 +60,28 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 ? 'earnings_available'
                 : 'always',
     x:
-      kind === 'ticker'
+      isVideo || isMedia || kind === 'ticker'
         ? 0
         : isVideoFrame
           ? 10
-          : isMedia
-            ? 0
-            : isChat
-              ? 3
-              : isGiftAlert
-                ? 63
-                : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'shutdown_countdown'
-                  ? 2
-                  : kind === 'earnings_hud' || kind === 'music_hud'
-                    ? 74
-                    : kind === 'queue_hud'
-                      ? 72
-                      : 6,
+          : isChat
+            ? 3
+            : isGiftAlert
+              ? 63
+              : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'shutdown_countdown'
+                ? 2
+                : kind === 'earnings_hud' || kind === 'music_hud'
+                  ? 74
+                  : kind === 'queue_hud'
+                    ? 72
+                    : 6,
     y:
-      kind === 'ticker'
-        ? 93
-        : isVideoFrame
-          ? 5
-          : isMedia
-            ? 0
+      isVideo || isMedia
+        ? 0
+        : kind === 'ticker'
+          ? 93
+          : isVideoFrame
+            ? 5
             : isChat
               ? 44
               : isGiftAlert
@@ -99,32 +98,30 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                           ? 88
                           : 10,
     width:
-      kind === 'ticker'
+      isVideo || isMedia || kind === 'ticker'
         ? 100
         : isVideoFrame
           ? 80
-          : isMedia
-            ? 100
-            : kind === 'progress_bar'
-              ? 42
-              : isChat || isGiftAlert
-                ? 34
-                : kind === 'shutdown_countdown'
-                  ? 28
-                  : kind === 'status_hud' || kind === 'queue_hud'
-                    ? 26
-                    : kind === 'earnings_hud' || kind === 'music_hud'
+          : kind === 'progress_bar'
+            ? 42
+            : isChat || isGiftAlert
+              ? 34
+              : kind === 'shutdown_countdown'
+                ? 28
+                : kind === 'status_hud' || kind === 'queue_hud'
+                  ? 26
+                  : kind === 'earnings_hud' || kind === 'music_hud'
+                    ? 24
+                    : kind === 'autolive_hud'
                       ? 24
-                      : kind === 'autolive_hud'
-                        ? 24
-                        : 34,
+                      : 34,
     height:
-      kind === 'ticker'
-        ? 7
-        : isVideoFrame
-          ? 90
-          : isMedia
-            ? 100
+      isVideo || isMedia
+        ? 100
+        : kind === 'ticker'
+          ? 7
+          : isVideoFrame
+            ? 90
             : isChat
               ? 50
               : isGiftAlert
@@ -148,7 +145,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
             ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-            : kind === 'countdown' || isVideoFrame || isMedia || isHud || isChat
+            : kind === 'countdown' || isVideo || isVideoFrame || isMedia || isHud || isChat
               ? ''
               : kind === 'card'
                 ? '{{streamer}}'
@@ -185,10 +182,14 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     frame_padding: 0,
     media_id: '',
     media_fit: 'contain',
+    video_source: 'primary',
+    video_fit: 'contain',
+    video_crop: { top: 0, right: 0, bottom: 0, left: 0 },
+    video_aspect_lock: true,
     avoid_video: false,
     style: {
       bg_color:
-        isVideoFrame || isMedia
+        isVideo || isVideoFrame || isMedia
           ? 'rgba(0,0,0,0)'
           : isChat
             ? 'black@0.45'
@@ -199,7 +200,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 : '#0f172a@0.82',
       bg_gradient_end: '',
       bg_gradient_direction: 'diagonal',
-      border_color: isVideoFrame
+      border_color: isVideoFrame || isVideo
         ? '#3b82f6'
         : isMedia || isChat
           ? 'rgba(0,0,0,0)'
@@ -212,9 +213,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 : isHud
                   ? 'rgba(255,255,255,0.12)'
                   : '#3b82f6@0.45',
-      border_width: isVideoFrame ? 5 : isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
+      border_width: isVideoFrame ? 5 : isVideo || isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
       border_radius:
-        kind === 'ticker'
+        isVideo || kind === 'ticker'
           ? 0
           : isVideoFrame || kind === 'earnings_hud' || kind === 'queue_hud' || kind === 'shutdown_countdown'
             ? 14
@@ -256,9 +257,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       vertical_align: 'middle',
       line_gap: 4,
       text_shadow: false,
-      padding: isMedia ? 0 : isChat ? 12 : 14,
+      padding: isVideo || isMedia ? 0 : isChat ? 12 : 14,
     },
-    animation: { enter: isChat || isGiftAlert ? 'none' : 'fade', enter_ms: isChat || isGiftAlert ? 0 : 250, loop: 'none' },
+    animation: { enter: isVideo || isChat || isGiftAlert ? 'none' : 'fade', enter_ms: isVideo || isChat || isGiftAlert ? 0 : 250, loop: 'none' },
   };
 }
 
@@ -322,63 +323,21 @@ export function buildQuickPresetTemplate(preset: QuickPresetKind): Omit<OverlayL
   };
 }
 
-export function defaultLogo(settings: Settings | null): StreamerOverlays['logo'] {
-  return (
-    settings?.overlays.logo ?? {
-      enabled: false,
-      position: 'top-left',
-      width: 160,
-      opacity: 1,
-      margin: 32,
-      offset_x: 0,
-      offset_y: 0,
-    }
-  );
-}
-
-export function defaultGiftAlerts(settings: Settings | null): NonNullable<StreamerOverlays['gift_alerts']> {
-  return (
-    settings?.overlays.gift_alerts ?? {
-      enabled: false,
-      min_coins: 1,
-      duration_ms: 4500,
-      combo_window_ms: 3000,
-      position: 'top-right',
-      offset_x: 0,
-      offset_y: 80,
-      width: 440,
-      font_size: 22,
-      margin: 32,
-      bg_color: 'rgba(15,23,42,0.92)',
-      border_color: 'rgba(59,130,246,0.7)',
-      accent_color: '#f59e0b',
-      text_color: '#ffffff',
-      glow_color: '#3b82f6@0.55',
-      show_icon: true,
-      match_all_streamers: false,
-      animation: 'slide_up',
-      template: '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)',
-      soundboard_sound_id: '',
-    }
-  );
-}
-
 export function normalizeOverlays(
   value: StreamerOverlays,
-  settings: Settings | null,
-  resolution: string,
-  migrateLegacy = false,
+  _settings: Settings | null = null,
 ): StreamerOverlays {
   const result = clone(value);
-  result.logo ??= clone(defaultLogo(settings));
-  result.gift_alerts ??= clone(defaultGiftAlerts(settings));
+  result.version = 2;
   result.layers ??= [];
-  for (const key of ['chat', 'clock', 'text', 'logo'] as const) {
-    result[key]!.offset_x ??= 0;
-    result[key]!.offset_y ??= 0;
-  }
-  if (migrateLegacy) {
-    migrateDraftLegacyOverlays(result, settings?.earnings, resolution);
+  if (!result.layers.some((layer) => layer.kind === 'video')) {
+    const baseVideo = makeLayerDefaults('video');
+    result.layers.unshift({
+      ...baseVideo,
+      id: 'video-main',
+      name: 'Hauptvideo',
+      z_index: 10,
+    });
   }
   return result;
 }

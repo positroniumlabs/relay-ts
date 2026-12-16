@@ -1,9 +1,10 @@
 import type { Image, SKRSContext2D } from '@napi-rs/canvas';
-import type { OverlayLayer, Settings } from '../config/schema.js';
+import type { z } from 'zod';
+import type { GiftAlertOverlaySchema, OverlayLayer, Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { overlayFontFamily, parseColor, rgba, roundedRect } from './canvas-utils.js';
 
-export type GiftAlertConfig = NonNullable<Settings['overlays']['gift_alerts']>;
+export type GiftAlertConfig = z.infer<typeof GiftAlertOverlaySchema>;
 export const DEFAULT_GIFT_ALERT_TEMPLATE = '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)';
 
 export function findActiveGiftAlertLayer(overlays: Settings['overlays']): OverlayLayer | undefined {
@@ -38,7 +39,7 @@ export function resolveEffectiveGiftAlertConfig(
       soundboard_sound_id: layer.gift_soundboard_sound_id,
     };
   }
-  return overlays.gift_alerts?.enabled ? overlays.gift_alerts : undefined;
+  return undefined;
 }
 
 export function createSampleGiftAlert(options: {

@@ -131,6 +131,7 @@ export interface GiftAlertOverlay {
 }
 
 export type OverlayLayerKind =
+  | 'video'
   | 'card'
   | 'text'
   | 'ticker'
@@ -146,6 +147,13 @@ export type OverlayLayerKind =
   | 'queue_hud'
   | 'chat'
   | 'gift_alerts';
+export type OverlayLayerVideoSource = 'primary' | 'pip';
+export interface OverlayLayerVideoCrop {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
 export type OverlayLayerMediaFit = 'contain' | 'cover' | 'fill';
 export type OverlayLayerFrameStyle = 'solid' | 'gradient' | 'corners' | 'double' | 'neon_pulse';
 export type OverlayLayerVisibility =
@@ -266,6 +274,10 @@ export interface OverlayLayer {
   frame_padding?: number;
   media_id?: string;
   media_fit?: OverlayLayerMediaFit;
+  video_source?: OverlayLayerVideoSource;
+  video_fit?: OverlayLayerMediaFit;
+  video_crop?: OverlayLayerVideoCrop;
+  video_aspect_lock?: boolean;
   avoid_video?: boolean;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
@@ -279,11 +291,8 @@ export interface OverlayLayerStats {
 }
 
 export interface StreamerOverlays {
+  version?: 2;
   chat: ChatOverlay;
-  clock: ClockOverlay;
-  text: TextOverlay;
-  logo: LogoOverlay;
-  gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }
 
@@ -634,13 +643,6 @@ export interface DelayBufferSettings {
   catchup_rate?: number;
 }
 
-export interface VideoLayout {
-  enabled: boolean;
-  scale: number;
-  position_x: number;
-  position_y: number;
-}
-
 export interface VideoSettings {
   resolution: string;
   fps: number;
@@ -649,7 +651,6 @@ export interface VideoSettings {
   preset: VideoPreset;
   tune?: VideoTuneSetting;
   encoder: VideoEncoderSetting;
-  layout: VideoLayout;
 }
 
 export interface AudioSettings {
@@ -737,7 +738,6 @@ export interface OverlayScene {
   id: string;
   name: string;
   overlays: StreamerOverlays;
-  video_layout: VideoLayout;
   updated_at: string;
 }
 
@@ -1646,11 +1646,13 @@ export interface TelegramLoginStatus {
 }
 
 export interface StreamerOverlaysInput {
+  version?: 2;
   chat: {
     enabled: boolean;
     engine: 'canvas';
     position: OverlayPosition;
     style: 'bubbles' | 'panel' | 'minimal';
+    layout_mode?: 'standard' | 'glass_minimal' | 'ultra_clean';
     max_lines: number;
     font_size: number;
     font_color: string;
@@ -1665,10 +1667,6 @@ export interface StreamerOverlaysInput {
     delay: number;
     api_key?: string;
   };
-  clock: ClockOverlay;
-  text: TextOverlay;
-  logo: LogoOverlay;
-  gift_alerts?: GiftAlertOverlay;
   layers?: OverlayLayer[];
 }
 
@@ -1692,7 +1690,6 @@ export interface StudioPreviewInput {
   streamer_id?: string;
   overlays: StreamerOverlaysInput;
   earnings?: Partial<EarningsSettings>;
-  video_layout?: Partial<VideoLayout>;
   video_aspect?: '9:16' | '16:9' | '1:1';
   sample?: boolean;
   max_dimension?: number;
@@ -1985,8 +1982,6 @@ export interface ApiErrorBody {
   error: ApiErrorDetail;
 }
 
-export type OverlayMediaMode = 'pinned' | 'alert';
-
 export interface OverlayMediaEntry {
   id: string;
   name: string;
@@ -1998,46 +1993,75 @@ export interface OverlayMediaEntry {
   animated: boolean;
   frame_count: number;
   duration_ms: number;
-  mode: OverlayMediaMode;
-  visible: boolean;
-  position_x: number;
-  position_y: number;
-  render_width: number;
-  opacity: number;
-  loop_count: number;
-  fade_ms: number;
-  z_index: number;
-  soundboard_pad_id: string | null;
-  layer_id?: string | null;
   created_at: string;
 }
 
 export interface OverlayMediaPatch {
+  name: string;
+}
+
+export interface OverlayMediaAssetUsage {
+  layers: number;
+  scenes: number;
+  alerts: number;
+}
+
+export interface OverlayMediaLiveState {
+  entries: OverlayMediaEntry[];
+  usage?: Record<string, OverlayMediaAssetUsage>;
+}
+
+export interface MediaAlertEntry {
+  id: string;
+  name: string;
+  asset_id: string;
+  position_x: number;
+  position_y: number;
+  width_pct: number;
+  opacity: number;
+  duration_ms: number;
+  loop_count: number;
+  fade_ms: number;
+  soundboard_pad_id: string | null;
+  created_at: string;
+}
+
+export interface MediaAlertCreateInput {
   name?: string;
-  mode?: OverlayMediaMode;
-  visible?: boolean;
+  asset_id: string;
   position_x?: number;
   position_y?: number;
-  render_width?: number;
+  width_pct?: number;
   opacity?: number;
   duration_ms?: number;
   loop_count?: number;
   fade_ms?: number;
-  z_index?: number;
   soundboard_pad_id?: string | null;
-  layer_id?: string | null;
+}
+
+export interface MediaAlertPatch {
+  name?: string;
+  asset_id?: string;
+  position_x?: number;
+  position_y?: number;
+  width_pct?: number;
+  opacity?: number;
+  duration_ms?: number;
+  loop_count?: number;
+  fade_ms?: number;
+  soundboard_pad_id?: string | null;
 }
 
 export interface OverlayMediaTriggerState {
   id: string;
   name: string;
+  asset_id: string;
   started_at: string;
   ends_at: string;
 }
 
-export interface OverlayMediaLiveState {
-  entries: OverlayMediaEntry[];
-  active_pinned_ids: string[];
+export interface MediaAlertLiveState {
+  alerts: MediaAlertEntry[];
   active_trigger: OverlayMediaTriggerState | null;
   queued_count: number;
 }

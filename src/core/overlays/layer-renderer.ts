@@ -3,6 +3,7 @@ import type { OverlayLayer } from '../config/schema.js';
 import { computeChatStatsLabel } from './chat-engine.js';
 import { createSampleGiftAlert } from './gift-alert-renderer.js';
 import type { VideoRect } from './layer-bounds.js';
+import { computeVideoLayerRect } from './video-layer.js';
 import {
   overlayFontFamily,
   parseColor,
@@ -329,24 +330,33 @@ export function computeAspectVideoRect(
   };
 }
 
-export function activeVideoRectForContext(ctx: LayerRenderContext): VideoRect {
+export function activeVideoRectForContext(
+  ctx: LayerRenderContext,
+  allLayers?: readonly OverlayLayer[],
+): VideoRect {
   const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
-  return (
-    ctx.videoRect ?? computeAspectVideoRect(ctx.width, ctx.height, ctx.videoLayout, defaultAspect)
+  if (ctx.videoRect) return ctx.videoRect;
+  const primaryVideo = allLayers?.find(
+    (item) => item.enabled && item.kind === 'video' && (item.video_source ?? 'primary') === 'primary',
   );
+  if (primaryVideo) {
+    return computeVideoLayerRect(ctx.width, ctx.height, primaryVideo, defaultAspect);
+  }
+  return computeAspectVideoRect(ctx.width, ctx.height, ctx.videoLayout, defaultAspect);
 }
 
 export function resolveLayerBounds(
   layer: OverlayLayer,
   ctx: LayerRenderContext,
-  _allLayers?: readonly OverlayLayer[],
+  allLayers?: readonly OverlayLayer[],
 ): VideoRect {
   if (layer.kind === 'video_frame' && layer.frame_follow_video !== false) {
+    const base = activeVideoRectForContext(ctx, allLayers);
     const pad = layer.frame_padding ?? 0;
-    const left = Math.max(0, Math.round(-pad));
-    const top = Math.max(0, Math.round(-pad));
-    const right = Math.min(ctx.width, Math.round(ctx.width + pad));
-    const bottom = Math.min(ctx.height, Math.round(ctx.height + pad));
+    const left = Math.max(0, Math.round(base.x - pad));
+    const top = Math.max(0, Math.round(base.y - pad));
+    const right = Math.min(ctx.width, Math.round(base.x + base.w + pad));
+    const bottom = Math.min(ctx.height, Math.round(base.y + base.h + pad));
     return {
       x: left,
       y: top,
@@ -553,6 +563,83 @@ function drawVideoFrame(
   ctx.restore();
 }
 
+function drawVideoPlaceholder(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  sourceAspect: string,
+): void {
+  const { style } = layer;
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const bw = Math.max(0, style.border_width || 0);
+  const fit = layer.video_fit ?? 'contain';
+
+  ctx.save();
+  if (style.glow_color.trim()) {
+    const glow = parseColor(style.glow_color, { r: 59, g: 130, b: 246, a: 0.6 });
+    ctx.shadowColor = rgba(glow);
+    ctx.shadowBlur = 18;
+  }
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.fillStyle = '#080d13';
+  ctx.fill();
+  ctx.restore();
+
+  // Inner aspect guide when fit === 'contain'
+  let innerX = 0;
+  let innerY = 0;
+  let innerW = w;
+  let innerH = h;
+  if (fit === 'contain' && layer.video_aspect_lock !== false) {
+    const [aw, ah] = sourceAspect.split(':').map(Number);
+    const ratio = aw && ah && Number.isFinite(aw) && Number.isFinite(ah) && ah > 0 ? aw / ah : w / h;
+    if (w / h > ratio) {
+      innerH = h;
+      innerW = Math.round(h * ratio);
+    } else {
+      innerW = w;
+      innerH = Math.round(w / ratio);
+    }
+    innerX = Math.round((w - innerW) / 2);
+    innerY = Math.round((h - innerH) / 2);
+  }
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.fillRect(innerX, innerY, innerW, innerH);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = Math.max(1, Math.round(w / 640));
+  ctx.strokeRect(innerX + 0.5, innerY + 0.5, Math.max(1, innerW - 1), Math.max(1, innerH - 1));
+
+  const labelSize = Math.max(12, Math.min(28, Math.round(Math.min(w, h) * 0.04)));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = `700 ${labelSize}px ${overlayFontFamily()}`;
+  const title = layer.video_source === 'pip' ? 'PiP-VIDEO' : 'TIKTOK LIVE';
+  ctx.fillText(title, innerX + innerW / 2, innerY + innerH / 2 - labelSize * 0.45);
+  ctx.font = `${Math.max(10, Math.round(labelSize * 0.7))}px ${overlayFontFamily()}`;
+  ctx.fillStyle = 'rgba(226,232,240,0.48)';
+  ctx.fillText(`${sourceAspect} · ${fit}`, innerX + innerW / 2, innerY + innerH / 2 + labelSize * 0.55);
+  ctx.restore();
+
+  if (bw > 0) {
+    const border = parseColor(style.border_color, { r: 59, g: 130, b: 246, a: 0.85 });
+    if (border.a > 0) {
+      ctx.save();
+      const inset = bw / 2;
+      roundedRect(ctx, inset, inset, Math.max(1, w - bw), Math.max(1, h - bw), Math.max(0, radius - inset));
+      ctx.strokeStyle = rgba(border);
+      ctx.lineWidth = bw;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
 function drawMediaLayer(
   ctx: SKRSContext2D,
   w: number,
@@ -704,12 +791,13 @@ export class MultiLayerRenderer {
     targetCtx: SKRSContext2D,
     layers: OverlayLayer[],
     ctx: LayerRenderContext,
+    options?: {
+      zFilter?: (layer: OverlayLayer) => boolean;
+      renderVideoPlaceholder?: boolean;
+    },
   ): LayerRenderStats {
     const activeIds = new Set<string>();
     const ordered = [...layers].sort((a, b) => a.z_index - b.z_index);
-    const unifiedMediaLayers = ordered.filter((item) => item.kind === 'media' && !item.media_id);
-    const unifiedMediaIds = new Set(unifiedMediaLayers.map((item) => item.id));
-    const defaultUnifiedMediaId = unifiedMediaLayers[0]?.id ?? null;
 
     let activeLayers = 0;
     let renderedLayers = 0;
@@ -723,6 +811,13 @@ export class MultiLayerRenderer {
         continue;
       }
       activeIds.add(layer.id);
+
+      if (layer.kind === 'video' && !options?.renderVideoPlaceholder) {
+        continue;
+      }
+      if (options?.zFilter && !options.zFilter(layer)) {
+        continue;
+      }
       activeLayers += 1;
 
       if (!this.prevVisible.has(layer.id)) {
@@ -730,46 +825,6 @@ export class MultiLayerRenderer {
         if (layer.animation.enter !== 'none' && layer.animation.enter_ms > 0 && !ctx.forceVisibleInStudio) {
           this.enterStartedAt.set(layer.id, ctx.nowMs);
         }
-      }
-
-      // Unified Medien-Layer (kind: 'media' with empty media_id) composites pinned
-      // media items assigned to this layer (or unassigned items on the first Medien-Layer).
-      if (layer.kind === 'media' && !layer.media_id) {
-        const items = [...(ctx.pinnedMedia ?? [])]
-          .filter((item) => {
-            if (item.layerId && unifiedMediaIds.has(item.layerId)) {
-              return item.layerId === layer.id;
-            }
-            return layer.id === defaultUnifiedMediaId;
-          })
-          .sort((a, b) => a.zIndex - b.zIndex);
-        let drewAny = false;
-        for (const item of items) {
-          const aspect = item.width > 0 ? item.height / item.width : 1;
-          const targetW = Math.max(24, Math.round(item.renderWidth));
-          const targetH = Math.max(24, Math.round(targetW * aspect));
-          let frame: LayerMediaFrame | null =
-            ctx.resolveMediaFrame?.(item.id, targetW, targetH, ctx.nowMs) ?? null;
-          if (!frame) {
-            const staticImg = ctx.mediaImages?.get(item.id);
-            if (staticImg) frame = { image: staticImg, key: item.id };
-          }
-          if (!frame) continue;
-          const drawW = frame.image.width > 0 ? targetW : targetW;
-          const drawH =
-            frame.image.width > 0 && frame.image.height > 0
-              ? Math.max(24, Math.round(targetW * (frame.image.height / frame.image.width)))
-              : targetH;
-          const drawX = Math.round((ctx.width * item.xPct) / 100 - drawW / 2);
-          const drawY = Math.round((ctx.height * item.yPct) / 100 - drawH / 2);
-          targetCtx.save();
-          targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity * item.opacity));
-          targetCtx.drawImage(frame.image, drawX, drawY, drawW, drawH);
-          targetCtx.restore();
-          drewAny = true;
-        }
-        if (drewAny) renderedLayers += 1;
-        continue;
       }
 
       const { x, y, w, h } = resolveLayerBounds(layer, ctx, layers);
@@ -878,6 +933,10 @@ export class MultiLayerRenderer {
             layer.frame_padding,
             layer.media_id,
             layer.media_fit,
+            layer.video_source,
+            layer.video_fit,
+            layer.video_crop,
+            layer.video_aspect_lock,
             layer.avoid_video,
             mediaFrame?.key ?? (ctx.forceVisibleInStudio ? 'studio-empty' : ''),
             mainText,
@@ -919,6 +978,9 @@ export class MultiLayerRenderer {
 
         if (isVideoFrame) {
           drawVideoFrame(lctx, w, h, layer, mainText, subText, glowBoost);
+        } else if (layer.kind === 'video') {
+          const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
+          drawVideoPlaceholder(lctx, w, h, layer, defaultAspect);
         } else if (layer.kind === 'chat') {
           drawChatLayer(lctx, w, h, layer, chatMessages, chatStatsLabel);
         } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {

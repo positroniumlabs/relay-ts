@@ -132,8 +132,6 @@ export interface LayerRenderContext {
   } | null;
   /** Preview source aspect ratio (defaults to `'9:16'` on landscape outputs). */
   videoAspect?: string;
-  /** Pinned media items rendered inside a unified `kind: 'media'` container layer. */
-  pinnedMedia?: readonly PinnedMediaItem[];
   /** Live chat messages for `chat` Pro layers. */
   chatMessages?: readonly ChatMessage[];
   /** Currently active gift alert for `gift_alerts` Pro layers. */

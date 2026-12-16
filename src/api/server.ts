@@ -38,6 +38,7 @@ import { registerMcpRoutes } from './routes/mcp.js';
 import { registerApiKeyRoutes } from './routes/api-keys.js';
 import { registerSoundboardRoutes } from './routes/soundboard.js';
 import { registerOverlayMediaRoutes } from './routes/overlay-media.js';
+import { registerOverlayAlertRoutes } from './routes/overlay-alerts.js';
 import { registerOverlayLayerRoutes } from './routes/overlay-layers.js';
 import { registerCountdownRoutes } from './routes/countdown.js';
 
@@ -291,6 +292,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerApiKeyRoutes(app, ctx);
   await registerSoundboardRoutes(app, ctx);
   await registerOverlayMediaRoutes(app, ctx);
+  await registerOverlayAlertRoutes(app, ctx);
   await registerOverlayLayerRoutes(app, ctx);
   await registerCountdownRoutes(app, ctx);
   await registerOpenApiRoutes(app);

@@ -10,22 +10,38 @@ import {
 import { basename, extname, join } from 'node:path';
 import type { Logger } from 'pino';
 import {
-  OverlayMediaEntrySchema,
-  type OverlayMediaEntry,
+  OverlayMediaAssetSchema,
+  type OverlayMediaAsset,
   type OverlayMediaPatch,
 } from './media-types.js';
 import { inspectOverlayMediaBuffer } from './media-decoder.js';
 
 interface OverlayMediaIndex {
-  version: 1;
-  entries: OverlayMediaEntry[];
+  version: 2;
+  entries: OverlayMediaAsset[];
+}
+
+export interface LegacyMediaUpgradeItem {
+  id: string;
+  name: string;
+  mode: 'pinned' | 'alert';
+  visible: boolean;
+  position_x: number;
+  position_y: number;
+  render_width: number;
+  opacity: number;
+  duration_ms: number;
+  loop_count: number;
+  fade_ms: number;
+  soundboard_pad_id: string | null;
 }
 
 export class OverlayMediaStore {
   private readonly dir: string;
   private readonly indexPath: string;
   private readonly logger: Logger;
-  private entries: OverlayMediaEntry[] = [];
+  private entries: OverlayMediaAsset[] = [];
+  private legacyUpgrades: LegacyMediaUpgradeItem[] = [];
 
   constructor(dir: string, logger: Logger) {
     this.dir = dir;
@@ -41,13 +57,45 @@ export class OverlayMediaStore {
       return;
     }
     try {
-      const raw = JSON.parse(readFileSync(this.indexPath, 'utf8')) as Partial<OverlayMediaIndex>;
+      const raw = JSON.parse(readFileSync(this.indexPath, 'utf8')) as {
+        version?: number;
+        entries?: unknown[];
+      };
       const list = Array.isArray(raw.entries) ? raw.entries : [];
-      this.entries = list
-        .map((item) => OverlayMediaEntrySchema.safeParse(item))
-        .filter((res): res is { success: true; data: OverlayMediaEntry } => res.success)
-        .map((res) => res.data)
-        .filter((entry) => existsSync(this.assetPath(entry)));
+      const wasV1 = raw.version !== 2;
+      const upgradedEntries: OverlayMediaAsset[] = [];
+      this.legacyUpgrades = [];
+
+      for (const item of list) {
+        const parsed = OverlayMediaAssetSchema.safeParse(item);
+        if (!parsed.success) continue;
+        if (!existsSync(this.assetPath(parsed.data))) continue;
+        upgradedEntries.push(parsed.data);
+
+        if (wasV1 && item && typeof item === 'object') {
+          const legacy = item as Record<string, unknown>;
+          const mode = legacy.mode === 'pinned' ? 'pinned' : 'alert';
+          this.legacyUpgrades.push({
+            id: parsed.data.id,
+            name: parsed.data.name,
+            mode,
+            visible: Boolean(legacy.visible),
+            position_x: typeof legacy.position_x === 'number' ? legacy.position_x : 50,
+            position_y: typeof legacy.position_y === 'number' ? legacy.position_y : 50,
+            render_width: typeof legacy.render_width === 'number' ? legacy.render_width : 280,
+            opacity: typeof legacy.opacity === 'number' ? legacy.opacity : 1,
+            duration_ms: parsed.data.duration_ms,
+            loop_count: typeof legacy.loop_count === 'number' ? legacy.loop_count : 0,
+            fade_ms: typeof legacy.fade_ms === 'number' ? legacy.fade_ms : 200,
+            soundboard_pad_id:
+              typeof legacy.soundboard_pad_id === 'string' ? legacy.soundboard_pad_id : null,
+          });
+        }
+      }
+      this.entries = upgradedEntries;
+      if (wasV1 && this.entries.length > 0) {
+        this.persist();
+      }
     } catch (error) {
       this.logger.warn({ error }, 'Overlay-Media-Index konnte nicht gelesen werden');
       this.entries = [];
@@ -57,7 +105,7 @@ export class OverlayMediaStore {
   private persist(): void {
     mkdirSync(this.dir, { recursive: true });
     const tmp = `${this.indexPath}.tmp.${process.pid}`;
-    const payload: OverlayMediaIndex = { version: 1, entries: this.entries };
+    const payload: OverlayMediaIndex = { version: 2, entries: this.entries };
     writeFileSync(tmp, JSON.stringify(payload, null, 2), { mode: 0o600 });
     renameSync(tmp, this.indexPath);
   }
@@ -66,16 +114,22 @@ export class OverlayMediaStore {
     return this.dir;
   }
 
-  list(): OverlayMediaEntry[] {
+  consumeLegacyUpgrades(): LegacyMediaUpgradeItem[] {
+    const out = this.legacyUpgrades;
+    this.legacyUpgrades = [];
+    return out;
+  }
+
+  list(): OverlayMediaAsset[] {
     return this.entries.map((entry) => ({ ...entry }));
   }
 
-  get(id: string): OverlayMediaEntry | undefined {
+  get(id: string): OverlayMediaAsset | undefined {
     const found = this.entries.find((entry) => entry.id === id);
     return found ? { ...found } : undefined;
   }
 
-  assetPath(entry: OverlayMediaEntry): string {
+  assetPath(entry: Pick<OverlayMediaAsset, 'filename'>): string {
     return join(this.dir, basename(entry.filename));
   }
 
@@ -83,9 +137,7 @@ export class OverlayMediaStore {
     buffer: Buffer;
     originalFilename: string;
     name?: string;
-    mode?: 'pinned' | 'alert';
-    layerId?: string | null;
-  }): Promise<OverlayMediaEntry> {
+  }): Promise<OverlayMediaAsset> {
     const inspected = await inspectOverlayMediaBuffer(options.buffer, options.originalFilename);
     const id = randomUUID().slice(0, 12);
     const safeStem =
@@ -105,7 +157,7 @@ export class OverlayMediaStore {
       basename(options.originalFilename, extname(options.originalFilename)).slice(0, 80) ||
       'Overlay';
 
-    const entry: OverlayMediaEntry = OverlayMediaEntrySchema.parse({
+    const entry: OverlayMediaAsset = OverlayMediaAssetSchema.parse({
       id,
       name: displayName,
       filename,
@@ -116,17 +168,6 @@ export class OverlayMediaStore {
       animated: inspected.animated,
       frame_count: inspected.frameCount,
       duration_ms: inspected.defaultDurationMs,
-      mode: options.mode ?? 'alert',
-      visible: false,
-      position_x: 50,
-      position_y: 50,
-      render_width: Math.min(480, Math.max(160, Math.min(inspected.width, 320))),
-      opacity: 1,
-      loop_count: 0,
-      fade_ms: 200,
-      z_index: 10,
-      soundboard_pad_id: null,
-      layer_id: options.layerId?.trim() || null,
       created_at: new Date().toISOString(),
     });
 
@@ -135,13 +176,13 @@ export class OverlayMediaStore {
     return { ...entry };
   }
 
-  update(id: string, patch: OverlayMediaPatch): OverlayMediaEntry | null {
+  update(id: string, patch: OverlayMediaPatch): OverlayMediaAsset | null {
     const idx = this.entries.findIndex((entry) => entry.id === id);
     if (idx < 0) return null;
     const current = this.entries[idx]!;
-    const updated = OverlayMediaEntrySchema.parse({
+    const updated = OverlayMediaAssetSchema.parse({
       ...current,
-      ...patch,
+      name: patch.name,
     });
     this.entries[idx] = updated;
     this.persist();

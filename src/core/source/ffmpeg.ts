@@ -196,15 +196,7 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   args.push(ingestUrl(relay));
   if (options.compositor) {
     const [width, height] = settings.video.resolution.split('x').map(Number) as [number, number];
-    // Normalize source frames to neutral 100% canvas framing; YouTubeSink applies
-    // `settings.video.layout` so layout edits only restart the sink, not sources.
-    const neutralSettings: Settings = settings.video.layout.enabled
-      ? {
-          ...settings,
-          video: { ...settings.video, layout: { ...settings.video.layout, enabled: false } },
-        }
-      : settings;
-    const rawFilters = buildVideoFilters(neutralSettings, width, height).filter(
+    const rawFilters = buildVideoFilters(settings, width, height).filter(
       (f) => f !== 'setpts=PTS-STARTPTS',
     );
     args.push(
@@ -264,7 +256,6 @@ export interface SinkCommandOptions {
   relay: RelayEndpoint;
   overlayFilters?: string[];
   overlayInput?: SinkOverlayInput;
-  logoInput?: SinkOverlayInput;
   soundboardInput?: SinkSoundboardInput;
   /** Overrides the probed encoder (tests, diagnostics). */
   encoder?: VideoEncoder;
@@ -274,54 +265,22 @@ export interface SinkCommandOptions {
   previewEndpoint?: SinkPreviewEndpoint;
 }
 
-function evenDimension(value: number): number {
-  return Math.max(2, Math.round(value / 2) * 2);
-}
-
-/** Builds the video filter chain; a disabled layout keeps the legacy framing. */
+/** Builds the neutral source-normalization video filter chain; CompositorEngine applies video layer geometry. */
 export function buildVideoFilters(
   settings: Settings,
   width: number,
   height: number,
   overlayFilters: string[] = [],
 ): string[] {
-  const layout = settings.video.layout;
-  const enabled = layout.enabled;
-  const scalePercent = enabled ? layout.scale : 100;
-  const positionX = enabled ? layout.position_x : 50;
-  const positionY = enabled ? layout.position_y : 50;
-  const targetWidth = evenDimension((width * scalePercent) / 100);
-  const targetHeight = evenDimension((height * scalePercent) / 100);
-
-  const filters = [
+  return [
     'setpts=PTS-STARTPTS',
-    `scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
-  ];
-
-  // Zoom above 100%: crop the scaled image to the output size, then pad the
-  // remaining dimension if the source aspect does not fill the canvas.
-  if (scalePercent > 100) {
-    const cropX =
-      positionX === 50 ? `(iw-${width})/2` : `(iw-${width})*${positionX}/100`;
-    const cropY =
-      positionY === 50 ? `(ih-${height})/2` : `(ih-${height})*${positionY}/100`;
-    filters.push(
-      `crop=w='min(iw\\,${width})':h='min(ih\\,${height})':` +
-        `x='max(0\\,min(iw-${width}\\,${cropX}))':` +
-        `y='max(0\\,min(ih-${height}\\,${cropY}))'`,
-    );
-  }
-
-  const padX = positionX === 50 ? '(ow-iw)/2' : `(ow-iw)*${positionX}/100`;
-  const padY = positionY === 50 ? '(oh-ih)/2' : `(oh-ih)*${positionY}/100`;
-  filters.push(
-    `pad=${width}:${height}:${padX}:${padY}:color=black`,
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
+    `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black`,
     'setsar=1',
     `fps=${settings.video.fps}`,
     'format=yuv420p',
     ...overlayFilters,
-  );
-  return filters;
+  ];
 }
 
 /** Builds the sink audio filter chain (smooth resample, optional gain/loudnorm/silence detect). */
@@ -430,9 +389,6 @@ export function buildSinkCommand(options: SinkCommandOptions): string[] {
   const overlayInputs: { overlay: SinkOverlayInput; fd: number }[] = [];
   if (options.overlayInput) {
     overlayInputs.push({ overlay: options.overlayInput, fd: options.overlayInput.fd ?? 3 });
-  }
-  if (options.logoInput) {
-    overlayInputs.push({ overlay: options.logoInput, fd: options.logoInput.fd ?? 4 });
   }
   for (const { overlay, fd } of overlayInputs) {
     inputArgs.push(

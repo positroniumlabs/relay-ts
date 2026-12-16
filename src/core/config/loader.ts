@@ -20,7 +20,7 @@ import { ConfigError } from '../../utils/errors.js';
 import { ensureDir, readYamlFile, writeFileAtomic, writeYamlFile } from '../../utils/fs.js';
 import { deepMerge, parseBoolean, parseNumber } from '../../utils/format.js';
 import type { LogLevel } from '../../utils/logger.js';
-import { migrateLegacyOverlaysToLayers } from '../overlays/legacy-migration.js';
+import { upgradeRawOverlaysToV2, upgradeRawSettingsToV2 } from '../overlays/overlay-v2-upgrade.js';
 
 export interface AppPaths {
   root: string;
@@ -214,7 +214,8 @@ export function readStreamersFile(path: string): {
       if (!item || typeof item !== 'object') continue;
       const record = item as Record<string, unknown>;
       if (!Object.hasOwn(record, 'overlays')) continue;
-      const overlays = OverlaysSettingsSchema.safeParse(record.overlays);
+      const upgradedOverlays = upgradeRawOverlaysToV2(record.overlays);
+      const overlays = OverlaysSettingsSchema.safeParse(upgradedOverlays.overlays);
       if (overlays.success) {
         legacyOverlays.push({
           streamerId: typeof record.id === 'string' ? record.id : 'unknown',
@@ -282,7 +283,7 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
   if (!Object.hasOwn(settingsRaw, 'overlays') && file.legacyOverlays.length > 0) {
     const source =
       file.legacyOverlays.find(
-        ({ overlays }) => overlays.chat.enabled || overlays.clock.enabled || overlays.text.enabled,
+        ({ overlays }) => overlays.chat.enabled || (overlays.layers?.length ?? 0) > 0,
       ) ?? file.legacyOverlays[0]!;
     settingsRaw.overlays = structuredClone(source.overlays);
     migratedOverlays = true;
@@ -292,17 +293,14 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
     env,
     parseBoolean(env.SETTINGS_ENV_OVERRIDES) ?? false,
   );
-  const settingsResult = SettingsSchema.safeParse(deepMerge(DEFAULT_SETTINGS, settingsRaw));
+  const mergedSettings = deepMerge(DEFAULT_SETTINGS, settingsRaw);
+  const upgraded = upgradeRawSettingsToV2(mergedSettings);
+  const settingsResult = SettingsSchema.safeParse(upgraded.settings);
   if (!settingsResult.success) {
     throw new ConfigError(`Ungültige Einstellungen: ${formatZodError(settingsResult.error)}`);
   }
   const settingsFileExisted = existsSync(paths.settingsFile);
-  const legacyMigration = migrateLegacyOverlaysToLayers({
-    overlays: settingsResult.data.overlays,
-    earnings: settingsResult.data.earnings,
-    resolution: settingsResult.data.video.resolution,
-  });
-  if (migratedOverlays || (legacyMigration.changed && settingsFileExisted)) {
+  if ((migratedOverlays || upgraded.changed) && settingsFileExisted) {
     writeYamlFile(paths.settingsFile, settingsResult.data);
   }
 

@@ -634,13 +634,6 @@ export class ChatOverlayEngine {
     if (this.stopped || !this.stream || this.blocked) return;
     const now = Date.now();
     if (isBroadcastCanvasMode(this.options.settings)) {
-      if (this.options.overlays.clock.enabled) {
-        const clockLabel = formatClockText(this.options.overlays.clock.format, new Date(now));
-        if (clockLabel !== this.lastClockLabel) {
-          this.lastClockLabel = clockLabel;
-          this.dirty = true;
-        }
-      }
       if (this.options.overlays.chat.top_banner_enabled !== false) {
         const sec = Math.floor(now / 1000);
         if (sec !== this.lastUptimeSecond) {

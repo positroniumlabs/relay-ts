@@ -40,7 +40,6 @@ export interface SinkStartOptions {
   filters: string[];
   signature: string;
   overlayInput?: SinkOverlayInput;
-  logoInput?: SinkOverlayInput;
   soundboardInput?: SinkSoundboardInput;
   delaySeconds: number;
   bufferedSeconds: number;
@@ -63,7 +62,6 @@ export class SinkController {
   private currentKey = '';
   private currentFilters: string[] = [];
   private currentOverlayInput?: SinkOverlayInput;
-  private currentLogoInput?: SinkOverlayInput;
   private currentSoundboardInput?: SinkSoundboardInput;
   private currentSignature = '';
   private delaySeconds = 0;
@@ -117,14 +115,6 @@ export class SinkController {
     this.currentOverlayInput = value;
   }
 
-  get logoInput(): SinkOverlayInput | undefined {
-    return this.currentLogoInput;
-  }
-
-  set logoInput(value: SinkOverlayInput | undefined) {
-    this.currentLogoInput = value;
-  }
-
   get signature(): string {
     return this.currentSignature;
   }
@@ -165,10 +155,6 @@ export class SinkController {
     return this.sink.overlayStream();
   }
 
-  logoStream(): NodeJS.WritableStream | null {
-    return this.sink.logoStream();
-  }
-
   soundboardStream(): NodeJS.WritableStream | null {
     return this.sink.soundboardStream();
   }
@@ -198,7 +184,6 @@ export class SinkController {
     this.currentFilters = options.filters;
     this.currentSignature = options.signature;
     this.currentOverlayInput = options.overlayInput;
-    this.currentLogoInput = options.logoInput;
     this.currentSoundboardInput = options.soundboardInput;
     this.delaySeconds = options.delaySeconds;
     const remaining = Math.max(0, options.delaySeconds - options.bufferedSeconds);
@@ -317,11 +302,10 @@ export class SinkController {
       key,
       this.currentFilters,
       this.currentOverlayInput,
-      this.currentLogoInput,
       this.currentSoundboardInput,
     );
     this.scheduleYouTubeStarted(key);
-    if (this.currentOverlayInput || this.currentLogoInput || this.currentSoundboardInput) {
+    if (this.currentOverlayInput || this.currentSoundboardInput) {
       this.onStarted();
     }
   }
