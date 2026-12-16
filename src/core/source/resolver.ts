@@ -217,15 +217,21 @@ export function extractProfileRoomStatus(html: string): ProfileRoomStatus {
         };
       };
       const detail = parsed.__DEFAULT_SCOPE__?.['webapp.user-detail'];
-      const roomId = detail?.userInfo?.user?.roomId;
+      const user = detail?.userInfo?.user;
+      const roomId = user?.roomId;
       const nickname =
-        typeof detail?.userInfo?.user?.nickname === 'string'
-          ? detail.userInfo.user.nickname
+        typeof user?.nickname === 'string'
+          ? user.nickname
           : undefined;
       if (typeof roomId === 'string' && /^\d{10,}$/.test(roomId)) {
         return { state: 'live', roomId, nickname };
       }
-      if (roomId === '' && detail?.statusCode === 0) {
+      if (
+        detail?.statusCode === 0 &&
+        user &&
+        typeof user === 'object' &&
+        (roomId === '' || roomId === '0' || roomId === null || roomId === undefined)
+      ) {
         return { state: 'offline', nickname };
       }
     } catch {
@@ -274,7 +280,15 @@ export function extractProfileRoomStatus(html: string): ProfileRoomStatus {
 }
 
 function hasSsrRoomState(html: string): boolean {
-  return /<script\s+id="(?:__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE)"/i.test(html);
+  const uniMatch = /<script\s+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/i.exec(
+    html,
+  );
+  if (uniMatch?.[1]?.includes('"webapp.user-detail"')) return true;
+  const sigiMatch = /<script\s+id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (sigiMatch?.[1]?.includes('"LiveRoom"') && sigiMatch[1].includes('"liveRoomUserInfo"')) {
+    return true;
+  }
+  return false;
 }
 
 async function fetchHtmlProfileStatus(
@@ -372,9 +386,9 @@ export async function fetchTikTokRoomPayload(
     }
   }
 
-  // Fallback: resolve roomId from TikTok SSR HTML (`/@handle/live`, then `/@handle`),
-  // then query webcast/room/info. `/@handle` frequently serves a SlardarWAF interstitial
-  // while `/@handle/live` returns the SIGI_STATE SSR payload directly.
+  // Fallback: resolve roomId from TikTok SSR HTML (`/@handle`, then `/@handle/live`),
+  // then query webcast/room/info. `/@handle` carries `webapp.user-detail` directly, while
+  // `/@handle/live` may only render an empty `CurrentRoom` shell (without `LiveRoom`).
   try {
     const htmlHeaders: Record<string, string> = {
       accept: 'text/html,application/xhtml+xml',
@@ -383,26 +397,28 @@ export async function fetchTikTokRoomPayload(
     };
     const encoded = encodeURIComponent(handle);
     let htmlResult = await fetchHtmlProfileStatus(
-      `https://www.tiktok.com/@${encoded}/live`,
+      `https://www.tiktok.com/@${encoded}`,
       htmlHeaders,
       timeoutMs,
     );
     if (htmlResult.rateLimited) {
       return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
     }
-    if (htmlResult.profile.state === 'unknown' && !htmlResult.hasSsrState) {
-      const profileFallback = await fetchHtmlProfileStatus(
-        `https://www.tiktok.com/@${encoded}`,
+    if (htmlResult.profile.state === 'unknown') {
+      const liveFallback = await fetchHtmlProfileStatus(
+        `https://www.tiktok.com/@${encoded}/live`,
         htmlHeaders,
         timeoutMs,
       );
-      if (profileFallback.rateLimited) {
+      if (liveFallback.rateLimited) {
         return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
       }
-      if (profileFallback.profile.state !== 'unknown' || profileFallback.hasSsrState) {
-        htmlResult = profileFallback;
-      } else if (profileFallback.status && !htmlResult.status) {
-        htmlResult = profileFallback;
+      if (liveFallback.profile.state !== 'unknown') {
+        htmlResult = liveFallback;
+      } else if (!htmlResult.hasSsrState && liveFallback.hasSsrState) {
+        htmlResult = liveFallback;
+      } else if (liveFallback.status && !htmlResult.status) {
+        htmlResult = liveFallback;
       }
     }
 
@@ -665,7 +681,9 @@ export class TikTokResolver {
     if (!fetched.ok || !fetched.payload) {
       throw new ResolveError(
         fetched.status
-          ? `TikTok Live-API antwortete mit HTTP ${fetched.status}`
+          ? fetched.status === 200
+            ? 'TikTok Live-API lieferte keine Daten (HTTP 200)'
+            : `TikTok Live-API antwortete mit HTTP ${fetched.status}`
           : 'TikTok Live-API nicht erreichbar',
       );
     }

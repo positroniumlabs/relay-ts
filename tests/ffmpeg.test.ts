@@ -863,6 +863,128 @@ describe('resolver', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('resolves live stream from /@handle webapp.user-detail + webcast/room/info even when api-live is empty 200 and /@handle/live only has CurrentRoom', async () => {
+    const emptyLiveHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: { 'webapp.app-context': { language: 'de' } },
+    })}</script><script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      CurrentRoom: { roomInfo: null, roomId: '' },
+    })}</script>`;
+    const profileLiveHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': {
+          statusCode: 0,
+          userInfo: { user: { uniqueId: 'ben187erz', roomId: '7719943721156250401', nickname: 'Ben' } },
+        },
+      },
+    })}</script>`;
+
+    expect(extractProfileRoomStatus(emptyLiveHtml)).toEqual({ state: 'unknown' });
+
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const target = String(input);
+        calls.push(target);
+        if (target.includes('/api-live/user/room')) {
+          return { ok: true, status: 200, text: async () => '' };
+        }
+        if (target.endsWith('/@ben187erz/live')) {
+          return { ok: true, status: 200, text: async () => emptyLiveHtml };
+        }
+        if (target.endsWith('/@ben187erz')) {
+          return { ok: true, status: 200, text: async () => profileLiveHtml };
+        }
+        if (target.includes('/webcast/room/info/')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                data: {
+                  id_str: '7719943721156250401',
+                  status: 2,
+                  title: 'Lass uns reden',
+                  user_count: 5,
+                  owner: { display_id: 'ben187erz', nickname: 'Ben' },
+                  stream_url: {
+                    flv_pull_url: { HD1: 'https://pull.tiktokcdn.com/stage/ben_hd.flv' },
+                  },
+                },
+              }),
+          };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      }),
+    );
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        runner: async () => ({
+          code: 1,
+          stderr: 'ERROR: [tiktok:live] ben187erz: The channel is not currently live',
+          stdout: '',
+        }),
+      });
+      const resolved = await resolver.resolve({ ...streamer, tiktok: 'ben187erz' });
+      expect(resolved.url).toBe('https://pull.tiktokcdn.com/stage/ben_hd.flv');
+      expect(resolved.title).toBe('Lass uns reden');
+      expect(calls.some((url) => url.endsWith('/@ben187erz'))).toBe(true);
+      expect(calls.some((url) => url.endsWith('/@ben187erz/live'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves StreamerOfflineError when /@handle returns statusCode 209002 and /@handle/live lacks LiveRoom', async () => {
+    const emptyLiveHtml = `<script id="SIGI_STATE" type="application/json">${JSON.stringify({
+      CurrentRoom: { roomInfo: null, roomId: '' },
+    })}</script>`;
+    const missingUserHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': { statusCode: 209002, statusMsg: '', needFix: true },
+      },
+    })}</script>`;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const target = String(input);
+        if (target.includes('/api-live/user/room')) {
+          return { ok: true, status: 200, text: async () => '' };
+        }
+        if (target.endsWith('/@luecker/live')) {
+          return { ok: true, status: 200, text: async () => emptyLiveHtml };
+        }
+        if (target.endsWith('/@luecker')) {
+          return { ok: true, status: 200, text: async () => missingUserHtml };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      }),
+    );
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        runner: async () => ({
+          code: 1,
+          stderr: 'ERROR: [tiktok:live] luecker: The channel is not currently live',
+          stdout: '',
+        }),
+      });
+      await expect(resolver.resolve({ ...streamer, tiktok: 'luecker' })).rejects.toBeInstanceOf(
+        StreamerOfflineError,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('runCommand', () => {
