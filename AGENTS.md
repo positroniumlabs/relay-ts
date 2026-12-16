@@ -240,15 +240,17 @@ Wichtige Pfade:
   (Zahl oder `null`) im Status-Snapshot und speist die Cockpit-Kennzahl.
   Der 15-s-Poll von `fetchTikTokRoomPayload` sendet die Cookies der Streamer-Session
   mit; bei frischen WebSocket-Events hat der Socket Vorrang.
-  - **Primär (`tiktok-live-connector`):** Nutzt EulerStream (optional über
-    `SIGN_API_URL` / `SIGN_API_KEY` auf einen eigenen Sign-Server umleitbar) mit
-    exponentiellem Backoff (`30 s` → `5 Min.`), Anonym-Fallback bei Auth-Fehlern
-    (inkl. `illegal secret key`) und klassenweitem 30-Min.-Cooldown über
+  - **Primär (`DirectWebcastClient`, `tiklive/core`):** Verbindet ohne
+    Sign-Server/API-Key direkt über die aufgelöste `roomId` (`chat`,
+    `viewers`, `gift`, `streamEnd`) mit eigenem Fehler-Backoff (`30 s` → `5 Min.`)
+    und hängt vorhandene Streamer-Session-Cookies (z. B. für 18+-Räume) über
+    einen eigenen `Socket.WebSocketConstructor` direkt an TikToks `Cookie`-Header.
+  - **Deprecated Legacy-Fallback (`tiktok-live-connector`):** Greift nur noch,
+    wenn keine `roomId` vorliegt oder `tiklive` scheitert (optional über
+    `SIGN_API_URL` / `SIGN_API_KEY` umleitbar), mit exponentiellem Backoff
+    (`30 s` → `5 Min.`), Anonym-Fallback bei Auth-Fehlern (inkl.
+    `illegal secret key`) und klassenweitem 30-Min.-Cooldown über
     Streamer-Wechsel bei `rate_limit_daily_rooms_day`.
-  - **Direkt-WebSocket-Fallback (`DirectWebcastClient`, `tiklive/core`):** Greift
-    automatisch, sobald EulerStream im Cooldown ist oder fehlschlägt – verbindet
-    ohne Sign-Server/API-Key direkt über die aufgelöste `roomId` (`chat`,
-    `viewers`, `gift`, `streamEnd`) mit eigenem Fehler-Backoff (`30 s` → `5 Min.`).
   - **Externe Chat-API (`ChatService.poll`):** Schützt mit `pollInFlight`-Flag
     gegen überlappende 8-s-Timeouts und nutzt Backoff bis `60 s`.
 - Das globale Video-Layout (`video.layout`) skaliert und positioniert das

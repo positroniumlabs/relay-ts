@@ -75,7 +75,7 @@ describe('WebcastLiveRoomClient', () => {
     (client as any).running = true;
     (client as any).isLive = true;
     (client as any).roomId = '123';
-    (client as any).connectWebSocket('123');
+    (client as any).connectLegacyEulerWebSocket('123');
 
     listeners.get('roomUser')?.({ viewerCount: 42, totalUser: 1337, total: 1337 });
 
@@ -174,7 +174,7 @@ describe('WebcastLiveRoomClient', () => {
     (client as any).running = true;
     (client as any).isLive = true;
     (client as any).roomId = '123';
-    (client as any).connectWebSocket('123');
+    (client as any).connectLegacyEulerWebSocket('123');
 
     // Real payload from the webcast socket: total = concurrent viewers,
     // totalUser = cumulative viewers.
@@ -256,7 +256,7 @@ describe('WebcastLiveRoomClient', () => {
     (client as unknown as { running: boolean }).running = true;
     (client as unknown as { isLive: boolean }).isLive = true;
 
-    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('999');
+    (client as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('999');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(1);
     expect((client as unknown as { wsCooldownUntil: number }).wsCooldownUntil).toBeGreaterThan(
@@ -264,7 +264,7 @@ describe('WebcastLiveRoomClient', () => {
     );
 
     // Subsequent poll ticks during cooldown must not spam EulerStream
-    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('999');
+    (client as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('999');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(1);
     client.stop();
@@ -310,12 +310,12 @@ describe('WebcastLiveRoomClient', () => {
     const first = new FreshClient({ handle: 'creator_one', logger });
     (first as unknown as { running: boolean }).running = true;
     (first as unknown as { isLive: boolean }).isLive = true;
-    (first as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('101');
+    (first as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('101');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(1);
 
     // Next 15s poll tick during backoff must not reconnect immediately
-    (first as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('101');
+    (first as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('101');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(1);
     first.stop();
@@ -325,7 +325,7 @@ describe('WebcastLiveRoomClient', () => {
     const second = new FreshClient({ handle: 'creator_two', logger });
     (second as unknown as { running: boolean }).running = true;
     (second as unknown as { isLive: boolean }).isLive = true;
-    (second as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('202');
+    (second as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('202');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(2);
     second.stop();
@@ -333,14 +333,14 @@ describe('WebcastLiveRoomClient', () => {
     const third = new FreshClient({ handle: 'creator_three', logger });
     (third as unknown as { running: boolean }).running = true;
     (third as unknown as { isLive: boolean }).isLive = true;
-    (third as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('303');
+    (third as unknown as { connectLegacyEulerWebSocket: (r: string | null) => void }).connectLegacyEulerWebSocket('303');
     await new Promise((r) => setTimeout(r, 20));
     expect(connectCalls).toBe(2);
     third.stop();
     FreshClient.resetRateLimitCooldown();
   });
 
-  it('falls back to signless tiklive direct WebSocket when EulerStream hits daily limit', async () => {
+  it('uses signless tiklive direct WebSocket as primary transport without calling EulerStream', async () => {
     listeners.clear();
     let eulerCalls = 0;
     const directCalls: Array<{ handle: string; roomId?: string }> = [];
@@ -353,9 +353,7 @@ describe('WebcastLiveRoomClient', () => {
         removeAllListeners() {}
         connect = vi.fn().mockImplementation(() => {
           eulerCalls += 1;
-          return Promise.reject(
-            new Error('[Rate Limited] (rate_limit_daily_rooms_day) Daily limit of 100 LIVE rooms reached'),
-          );
+          return Promise.resolve({ roomId: '123' });
         });
         disconnect = vi.fn().mockResolvedValue(undefined);
       },
@@ -374,7 +372,7 @@ describe('WebcastLiveRoomClient', () => {
                 msgId: 'direct-1',
                 timestamp: 1797445000000,
                 user: { userId: '1', uniqueId: 'gast_eins', nickname: 'Gast Eins', profilePictureUrl: '' },
-                comment: 'Hallo über Direct Fallback!',
+                comment: 'Hallo über tiklive Primary!',
                 emotes: [],
               },
             },
@@ -436,35 +434,70 @@ describe('WebcastLiveRoomClient', () => {
 
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(eulerCalls).toBe(1);
+    expect(eulerCalls).toBe(0);
     expect(directCalls).toEqual([{ handle: 'dkm_real_moflix', roomId: '7719964103057443623' }]);
     expect(chats).toHaveLength(1);
     expect(chats[0]).toMatchObject({
       id: 'direct-1',
       username: 'gast_eins',
       displayName: 'Gast Eins',
-      text: 'Hallo über Direct Fallback!',
+      text: 'Hallo über tiklive Primary!',
     });
     expect(viewers).toEqual([312]);
     expect(gifts).toEqual([{ username: 'Gast Zwei', giftName: 'Rose', coins: 5, count: 2 }]);
     expect(stats).toContainEqual(expect.objectContaining({ isLive: false, viewers: 0 }));
 
-    // Next streamer during shared daily cooldown skips EulerStream and goes straight to Option C
-    const nextClient = new FreshClient({ handle: 'anderer_streamer', logger });
-    (nextClient as unknown as { running: boolean }).running = true;
-    (nextClient as unknown as { isLive: boolean }).isLive = true;
-    (nextClient as unknown as { roomId: string | null }).roomId = '8889990001';
-    (nextClient as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket('8889990001');
-    await new Promise((r) => setTimeout(r, 50));
+    client.stop();
+    FreshClient.resetRateLimitCooldown();
+  });
 
+  it('falls back to deprecated EulerStream only when tiklive direct fails', async () => {
+    listeners.clear();
+    let eulerCalls = 0;
+    let directCalls = 0;
+    vi.resetModules();
+    vi.doMock('tiktok-live-connector', () => ({
+      TikTokLiveConnection: class {
+        on(event: string, cb: (...args: unknown[]) => void) {
+          listeners.set(event, cb);
+        }
+        removeAllListeners() {}
+        connect = vi.fn().mockImplementation(() => {
+          eulerCalls += 1;
+          return Promise.resolve({ roomId: '7719964103057443623' });
+        });
+        disconnect = vi.fn().mockResolvedValue(undefined);
+      },
+    }));
+    vi.doMock('tiklive/core', () => ({
+      LiveConnection: {
+        layer: () => Layer.empty,
+        connect: () => {
+          directCalls += 1;
+          return Stream.fail(new Error('18+ room rejected direct WS'));
+        },
+      },
+    }));
+
+    const { WebcastLiveRoomClient: FreshClient } = await import(
+      '../src/core/source/webcast/live-room-client.js'
+    );
+    FreshClient.resetRateLimitCooldown();
+
+    const client = new FreshClient({ handle: 'age_gated_creator', logger });
+    (client as unknown as { running: boolean }).running = true;
+    (client as unknown as { isLive: boolean }).isLive = true;
+    (client as unknown as { roomId: string | null }).roomId = '7719964103057443623';
+    (client as unknown as { connectWebSocket: (r: string | null) => void }).connectWebSocket(
+      '7719964103057443623',
+    );
+
+    await new Promise((r) => setTimeout(r, 650));
+
+    expect(directCalls).toBe(1);
     expect(eulerCalls).toBe(1);
-    expect(directCalls).toEqual([
-      { handle: 'dkm_real_moflix', roomId: '7719964103057443623' },
-      { handle: 'anderer_streamer', roomId: '8889990001' },
-    ]);
 
     client.stop();
-    nextClient.stop();
     FreshClient.resetRateLimitCooldown();
   });
 });

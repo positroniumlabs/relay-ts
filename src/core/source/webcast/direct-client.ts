@@ -1,14 +1,18 @@
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Socket from 'effect/socket/Socket';
 import * as Stream from 'effect/Stream';
 import type { Logger } from 'pino';
-import { LiveConnection, type LiveEvent } from 'tiklive/core';
+import { LiveConnection, TikTokWeb, type LiveEvent } from 'tiklive/core';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 
 export interface DirectWebcastClientOptions {
   handle: string;
   roomId: string;
   logger: Logger;
+  /** Optional Netscape cookie header (for 18+ rooms), sent directly to TikTok. */
+  cookieHeader?: string | null;
   onConnected?: (roomId: string) => void;
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -18,9 +22,49 @@ export interface DirectWebcastClientOptions {
   onError?: (error: Error) => void;
 }
 
+function mergeCookieHeaders(baseCookie: string, sessionCookie: string): string {
+  const extras = sessionCookie
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !/^ttwid=/i.test(part));
+  if (extras.length === 0) return baseCookie;
+  return baseCookie ? `${baseCookie}; ${extras.join('; ')}` : extras.join('; ');
+}
+
+function buildConnectionLayer(cookieHeader?: string | null): ReturnType<typeof LiveConnection.layer> {
+  const cleanCookie = cookieHeader?.trim();
+  if (!cleanCookie || typeof TikTokWeb?.layer !== 'function') {
+    return LiveConnection.layer();
+  }
+  const wsLayer = Layer.succeed(Socket.WebSocketConstructor)((url, wsOptions) => {
+    const clientOpts =
+      wsOptions && typeof wsOptions === 'object' && !Array.isArray(wsOptions)
+        ? (wsOptions as Socket.WebSocketClientOptions)
+        : undefined;
+    const baseHeaders = clientOpts?.headers ?? {};
+    const existingCookie =
+      typeof baseHeaders.Cookie === 'string'
+        ? baseHeaders.Cookie
+        : typeof baseHeaders.cookie === 'string'
+          ? baseHeaders.cookie
+          : '';
+    const mergedCookie = mergeCookieHeaders(existingCookie, cleanCookie);
+    const mergedOptions: Socket.WebSocketClientOptions = {
+      ...clientOpts,
+      headers: {
+        ...baseHeaders,
+        Cookie: mergedCookie,
+      },
+    };
+    // Node 22+ native WebSocket accepts `{ headers }` at runtime even though DOM lib types list protocols.
+    return new globalThis.WebSocket(url, mergedOptions as unknown as string | string[]) as unknown as Socket.WebSocketLike;
+  });
+  return Layer.mergeAll(TikTokWeb.layer(), wsLayer) as ReturnType<typeof LiveConnection.layer>;
+}
+
 /**
  * Direct sign-server-free TikTok Live WebSocket client backed by `tiklive/core`
- * (Option C fallback when EulerStream is rate-limited or rejects handshakes).
+ * (Option C: primary Webcast transport without EulerStream).
  */
 export class DirectWebcastClient {
   private readonly options: DirectWebcastClientOptions;
@@ -83,7 +127,7 @@ export class DirectWebcastClient {
           }
         }),
       ),
-      Effect.provide(LiveConnection.layer()),
+      Effect.provide(buildConnectionLayer(this.options.cookieHeader)),
     );
 
     this.fiber = Effect.runFork(stream);

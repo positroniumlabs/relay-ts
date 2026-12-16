@@ -215,15 +215,12 @@ export class WebcastLiveRoomClient {
       const ageRestricted = Boolean(
         liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data?.ageRestricted ?? data?.age_restricted,
       );
-      if (
-        ageRestricted &&
-        !this.ageWarningLogged &&
-        !process.env.WHITELIST_AUTHENTICATED_SESSION_ID_HOST?.trim()
-      ) {
+      const hasCookieSession = Boolean(this.cookiesFile && readCookieSession(this.cookiesFile));
+      if (ageRestricted && !this.ageWarningLogged && !hasCookieSession) {
         this.ageWarningLogged = true;
         this.logger.warn(
           { handle: this.handle, roomId: this.roomId },
-          'TikTok 18+-Live-Raum erkannt – anonymer Webcast-Chat kann blockiert sein (für authentifizierten WebSocket WHITELIST_AUTHENTICATED_SESSION_ID_HOST + tt-target-idc setzen oder CHAT_API_URL nutzen)',
+          'TikTok 18+-Live-Raum erkannt – ohne TikTok-Session-Cookie kann Webcast-Chat blockiert sein (Konto unter Einstellungen → TikTok-Konten anmelden oder CHAT_API_URL nutzen)',
         );
       }
 
@@ -298,9 +295,9 @@ export class WebcastLiveRoomClient {
   private scheduleReconnect(delayMs = 5000): void {
     if (!this.running || !this.isLive || this.reconnectTimer || this.hasActiveSocket()) return;
     const now = Date.now();
-    const canEuler = now >= this.effectiveCooldownUntil();
     const canDirect = Boolean(this.roomId) && now >= this.directCooldownUntil;
-    if (!canEuler && !canDirect) return;
+    const canEuler = now >= this.effectiveCooldownUntil();
+    if (!canDirect && !canEuler) return;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       if (this.running && this.isLive && !this.hasActiveSocket()) {
@@ -309,16 +306,20 @@ export class WebcastLiveRoomClient {
     }, delayMs);
   }
 
-  private tryConnectDirect(roomId: string | null): void {
-    if (!this.running || this.hasActiveSocket()) return;
+  private tryConnectDirect(roomId: string | null): boolean {
+    if (!this.running || this.hasActiveSocket()) return false;
     const targetRoomId = roomId ?? this.roomId;
-    if (!targetRoomId) return;
+    if (!targetRoomId) return false;
     const now = Date.now();
-    if (now < this.directCooldownUntil) return;
+    if (now < this.directCooldownUntil) return false;
+
+    const cookieHeader = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
+    let failedThisAttempt = false;
 
     const client = new DirectWebcastClient({
       handle: this.handle,
       roomId: targetRoomId,
+      cookieHeader,
       logger: this.logger,
       onConnected: (connectedRoomId) => {
         if (this.directConnection !== client || !this.running) return;
@@ -326,8 +327,8 @@ export class WebcastLiveRoomClient {
         this.consecutiveDirectFailures = 0;
         this.directCooldownUntil = 0;
         this.logger.info(
-          { handle: this.handle, roomId: connectedRoomId },
-          'TikTok Live Room verbunden (Direkt-WebSocket-Fallback)',
+          { handle: this.handle, roomId: connectedRoomId, authenticated: Boolean(cookieHeader) },
+          'TikTok Live Room verbunden (tiklive Direkt-WebSocket)',
         );
       },
       onChatMessage: (msg) => {
@@ -350,6 +351,7 @@ export class WebcastLiveRoomClient {
       },
       onError: (err) => {
         if (this.directConnection !== client) return;
+        failedThisAttempt = true;
         const errNow = Date.now();
         this.consecutiveDirectFailures += 1;
         const backoffMs = Math.min(
@@ -365,23 +367,34 @@ export class WebcastLiveRoomClient {
               err: err.message,
               retryAfterSeconds: Math.round(backoffMs / 1000),
             },
-            'Direkt-WebSocket-Fallback fehlgeschlagen',
+            'tiklive Direkt-WebSocket fehlgeschlagen – versuche Fallback',
           );
         }
       },
       onDisconnected: (reason) => {
         if (this.directConnection !== client) return;
         this.directConnection = undefined;
-        this.logger.debug({ handle: this.handle, reason }, 'Direkt-WebSocket-Fallback getrennt');
-        this.scheduleReconnect(5000);
+        this.logger.debug({ handle: this.handle, reason }, 'tiklive Direkt-WebSocket getrennt');
+        this.scheduleReconnect(failedThisAttempt ? 500 : 5000);
       },
     });
 
     this.directConnection = client;
     client.start();
+    return true;
   }
 
   private connectWebSocket(roomId: string | null): void {
+    if (!this.running || this.hasActiveSocket()) return;
+    if (this.tryConnectDirect(roomId)) return;
+    this.connectLegacyEulerWebSocket(roomId);
+  }
+
+  /**
+   * @deprecated Legacy EulerStream WebSocket fallback (`tiktok-live-connector`).
+   * Only used when `tiklive` direct connection has no `roomId` or fails (e.g. strict 18+ rooms).
+   */
+  private connectLegacyEulerWebSocket(roomId: string | null): void {
     if (!this.running || this.hasActiveSocket()) return;
     const now = Date.now();
     const cooldownUntil = this.effectiveCooldownUntil();
@@ -393,10 +406,9 @@ export class WebcastLiveRoomClient {
             handle: this.handle,
             cooldownMinutes: Math.max(1, Math.round((cooldownUntil - now) / 60_000)),
           },
-          'TikTok Live WebSocket pausiert – Eulerstream-Tageslimit im Cooldown, nutze Direkt-Fallback',
+          'Veralteter EulerStream-Fallback pausiert – Tageslimit noch im Cooldown',
         );
       }
-      this.tryConnectDirect(roomId);
       return;
     }
 
@@ -565,18 +577,19 @@ export class WebcastLiveRoomClient {
             if (this.running && this.isLive && !this.reconnectTimer) {
               this.reconnectTimer = setTimeout(() => {
                 this.reconnectTimer = undefined;
-                if (this.running && this.isLive) this.connectWebSocket(this.roomId);
+                if (this.running && this.isLive && !this.hasActiveSocket()) {
+                  this.connectLegacyEulerWebSocket(this.roomId);
+                }
               }, 1000);
             }
             return;
           }
           this.disconnectLiveConnection();
-          this.tryConnectDirect(roomId ?? this.roomId);
+          this.scheduleReconnect(5000);
         });
     } catch (err) {
       this.logger.debug({ handle: this.handle, err }, 'Fehler beim Initialisieren der TikTok Live Verbindung');
       this.disconnectLiveConnection();
-      this.tryConnectDirect(roomId ?? this.roomId);
     }
   }
 }
