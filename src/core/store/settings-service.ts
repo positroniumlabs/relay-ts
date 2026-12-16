@@ -13,11 +13,20 @@ import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
 export type SanitizedSettings = Omit<
   Settings,
-  'online' | 'chat' | 'earnings' | 'overlays' | 'secondary_sink' | 'rtmp_ingest' | 'webhooks' | 'streaming'
+  | 'online'
+  | 'chat'
+  | 'earnings'
+  | 'blizzard'
+  | 'overlays'
+  | 'secondary_sink'
+  | 'rtmp_ingest'
+  | 'webhooks'
+  | 'streaming'
 > & {
   online: Omit<Settings['online'], 'api_key'> & { api_key_set: boolean };
   chat: Omit<Settings['chat'], 'api_key'> & { api_key_set: boolean };
   earnings: Omit<Settings['earnings'], 'api_key'> & { api_key_set: boolean };
+  blizzard: Omit<Settings['blizzard'], 'client_secret'> & { client_secret_set: boolean };
   overlays: Omit<Settings['overlays'], 'chat'> & {
     chat: Omit<Settings['overlays']['chat'], 'api_key'> & { api_key_set: boolean };
   };
@@ -96,6 +105,11 @@ export class SettingsService {
         api_key: undefined,
         api_key_set: Boolean(settings.earnings.api_key),
       },
+      blizzard: {
+        ...settings.blizzard,
+        client_secret: undefined,
+        client_secret_set: Boolean(settings.blizzard.client_secret),
+      },
       overlays: {
         ...settings.overlays,
         chat: {
@@ -149,6 +163,9 @@ export class SettingsService {
     if (raw.chat && !('api_key' in raw.chat)) merged.chat.api_key = this.current.chat.api_key;
     if (raw.earnings && !('api_key' in raw.earnings)) {
       merged.earnings.api_key = this.current.earnings.api_key;
+    }
+    if (raw.blizzard && !('client_secret' in raw.blizzard)) {
+      merged.blizzard.client_secret = this.current.blizzard.client_secret;
     }
     if (raw.secondary_sink && !('stream_key' in raw.secondary_sink)) {
       merged.secondary_sink.stream_key = this.current.secondary_sink.stream_key;
@@ -213,6 +230,10 @@ function stripSecretFlags(input: Record<string, unknown>): Record<string, unknow
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       delete (value as Record<string, unknown>).api_key_set;
     }
+  }
+  const blizzardSection = result.blizzard;
+  if (blizzardSection && typeof blizzardSection === 'object' && !Array.isArray(blizzardSection)) {
+    delete (blizzardSection as Record<string, unknown>).client_secret_set;
   }
   const overlays = result.overlays;
   if (overlays && typeof overlays === 'object' && !Array.isArray(overlays)) {

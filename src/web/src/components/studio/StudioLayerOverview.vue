@@ -22,6 +22,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   autolive_hud: 'AutoLive',
   shutdown_countdown: 'Abschalt-Timer',
   earnings_hud: 'Einnahmen',
+  wow_hud: 'WoW Forever',
   music_hud: 'Musik',
   queue_hud: 'Queue',
   chat: 'Chat',
@@ -47,6 +48,7 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
   chat_active: 'Chat',
   gift_received: 'Gifts',
   earnings_available: 'TokTracker',
+  wow_available: 'WoW Forever',
 };
 
 const props = defineProps<{
@@ -122,6 +124,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'earnings_hud'); $emit('selectSection', 'layers')">
           + Einnahmen-HUD
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'wow_hud'); $emit('selectSection', 'layers')">
+          + WoW Forever-HUD
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'music_hud'); $emit('selectSection', 'layers')">
           + Musik

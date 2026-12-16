@@ -49,6 +49,10 @@
       "description": "Einnahmen und Verlauf"
     },
     {
+      "name": "blizzard",
+      "description": "Blizzard API (WoW Forever Charakter-Stats)"
+    },
+    {
       "name": "media",
       "description": "Lokale Videos"
     },
@@ -3837,6 +3841,7 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
+                                "wow_hud",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -3870,6 +3875,7 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
+                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active"
@@ -5744,6 +5750,61 @@
         }
       }
     },
+    "/api/blizzard/character": {
+      "get": {
+        "tags": [
+          "blizzard"
+        ],
+        "summary": "Aktuelle WoW-Forever-Charakterdaten von der Blizzard API",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlizzardCharacter"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/blizzard/refresh": {
+      "post": {
+        "tags": [
+          "blizzard"
+        ],
+        "summary": "WoW-Forever-Charakterdaten sofort aktualisieren",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/analytics": {
       "get": {
         "tags": [
@@ -6329,6 +6390,7 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
+                                "wow_hud",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -6362,6 +6424,7 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
+                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active"
@@ -7394,6 +7457,7 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
+                                "wow_hud",
                                 "music_hud",
                                 "queue_hud",
                                 "chat",
@@ -7427,6 +7491,7 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
+                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active"
@@ -15556,6 +15621,66 @@
               }
             }
           },
+          "blizzard": {
+            "default": {
+              "enabled": false,
+              "client_id": "",
+              "client_secret": "",
+              "region": "eu",
+              "namespace": "",
+              "character_name": "",
+              "character_surname": "",
+              "interval": 120
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "client_id": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
+              },
+              "client_secret": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
+              },
+              "region": {
+                "default": "eu",
+                "type": "string",
+                "enum": [
+                  "eu",
+                  "us",
+                  "kr",
+                  "tw"
+                ]
+              },
+              "namespace": {
+                "default": "",
+                "type": "string",
+                "maxLength": 64
+              },
+              "character_name": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "character_surname": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "interval": {
+                "default": 120,
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600
+              }
+            }
+          },
           "overlays": {
             "type": "object",
             "properties": {
@@ -16016,6 +16141,7 @@
                         "autolive_hud",
                         "shutdown_countdown",
                         "earnings_hud",
+                        "wow_hud",
                         "music_hud",
                         "queue_hud",
                         "chat",
@@ -16049,6 +16175,7 @@
                         "recording",
                         "gift_received",
                         "earnings_available",
+                        "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
                         "shutdown_countdown_active"
@@ -18329,6 +18456,66 @@
               }
             }
           },
+          "blizzard": {
+            "default": {
+              "enabled": false,
+              "client_id": "",
+              "client_secret": "",
+              "region": "eu",
+              "namespace": "",
+              "character_name": "",
+              "character_surname": "",
+              "interval": 120
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "client_id": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
+              },
+              "client_secret": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
+              },
+              "region": {
+                "default": "eu",
+                "type": "string",
+                "enum": [
+                  "eu",
+                  "us",
+                  "kr",
+                  "tw"
+                ]
+              },
+              "namespace": {
+                "default": "",
+                "type": "string",
+                "maxLength": 64
+              },
+              "character_name": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "character_surname": {
+                "default": "",
+                "type": "string",
+                "maxLength": 40
+              },
+              "interval": {
+                "default": 120,
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600
+              }
+            }
+          },
           "overlays": {
             "type": "object",
             "properties": {
@@ -18789,6 +18976,7 @@
                         "autolive_hud",
                         "shutdown_countdown",
                         "earnings_hud",
+                        "wow_hud",
                         "music_hud",
                         "queue_hud",
                         "chat",
@@ -18822,6 +19010,7 @@
                         "recording",
                         "gift_received",
                         "earnings_available",
+                        "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
                         "shutdown_countdown_active"
@@ -20165,6 +20354,44 @@
           },
           "currency": {
             "type": "string"
+          }
+        }
+      },
+      "BlizzardCharacter": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "region": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "fetched_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "character": {
+            "type": [
+              "object",
+              "null"
+            ]
           }
         }
       }

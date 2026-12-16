@@ -303,6 +303,7 @@ function onPackFile(event: Event): void {
           v-if="
             selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'wow_hud' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat'
@@ -393,6 +394,7 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'status_hud' &&
             selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'wow_hud' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat' &&

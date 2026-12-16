@@ -4,6 +4,7 @@ import type { DiscoveryResponse } from './source/discovery/types.js';
 import type { ShutdownCountdownSnapshot } from './supervisor/shutdown-countdown.js';
 import type { StreamerView } from './store/streamer-store.js';
 import type { EarningsSnapshot } from './earnings/monitor.js';
+import type { BlizzardCharacterSnapshot } from './integrations/blizzard/service.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
 import type { MediaAlertLiveState, OverlayMediaLiveState } from './overlays/media-types.js';
@@ -194,6 +195,7 @@ export type SystemEvent =
   | { type: 'streamers'; data: StreamerView[] }
   | { type: 'log'; data: LogEntry }
   | { type: 'earnings'; data: EarningsSnapshot }
+  | { type: 'blizzard'; data: BlizzardCharacterSnapshot }
   | { type: 'gift_alert'; data: GiftAlertEvent }
   | { type: 'queue'; data: QueueSnapshot }
   | { type: 'playback'; data: PlaybackState }

@@ -165,6 +165,7 @@ export const OverlayLayerKindSchema = z.enum([
   'autolive_hud',
   'shutdown_countdown',
   'earnings_hud',
+  'wow_hud',
   'music_hud',
   'queue_hud',
   'chat',
@@ -204,6 +205,7 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'recording',
   'gift_received',
   'earnings_available',
+  'wow_available',
   'streamer_selected',
   'auto_live_enabled',
   'shutdown_countdown_active',
@@ -658,6 +660,19 @@ export const EarningsSettingsSchema = z.object({
   goal_bar_enabled: z.boolean().default(true),
 });
 
+export const BlizzardRegionSchema = z.enum(['eu', 'us', 'kr', 'tw']);
+
+export const BlizzardSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  client_id: z.string().max(120).default(''),
+  client_secret: z.string().max(200).default(''),
+  region: BlizzardRegionSchema.default('eu'),
+  namespace: z.string().max(64).default(''),
+  character_name: z.string().max(40).default(''),
+  character_surname: z.string().max(40).default(''),
+  interval: z.number().int().min(30).max(3600).default(120),
+});
+
 export const TitleModuleSchema = z.object({
   id: z.string().trim().min(1).max(40),
   label: z.string().trim().min(1).max(60),
@@ -909,6 +924,7 @@ export const SettingsSchema = z.object({
   chat: ChatSettingsSchema.default(ChatSettingsSchema.parse({})),
   streaming: StreamingSettingsSchema.default(StreamingSettingsSchema.parse({})),
   earnings: EarningsSettingsSchema.default(EarningsSettingsSchema.parse({})),
+  blizzard: BlizzardSettingsSchema.default(BlizzardSettingsSchema.parse({})),
   overlays: OverlaysSettingsSchema.default(OverlaysSettingsSchema.parse({})),
   youtube: YouTubeAutomationSettingsSchema.default(YouTubeAutomationSettingsSchema.parse({})),
   secondary_sink: SecondarySinkSettingsSchema.default(SecondarySinkSettingsSchema.parse({})),
@@ -997,6 +1013,7 @@ export type LoggingSettings = z.infer<typeof LoggingSettingsSchema>;
 export type DiscoverySettings = z.infer<typeof DiscoverySettingsSchema>;
 export type McpSettings = z.infer<typeof McpSettingsSchema>;
 export type RtmpIngestSettings = z.infer<typeof RtmpIngestSettingsSchema>;
+export type BlizzardSettings = z.infer<typeof BlizzardSettingsSchema>;
 export type ChatOverlayConfig = z.infer<typeof ChatOverlaySchema>;
 export type SourceSettings = z.infer<typeof SourceSettingsSchema>;
 

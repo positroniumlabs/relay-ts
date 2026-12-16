@@ -82,6 +82,16 @@ export function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.youtube ??= { rtmp_url: '' };
   settings.earnings.gift_source_url ??= '';
   settings.earnings.gift_poll_interval ??= 4;
+  settings.blizzard ??= {
+    enabled: false,
+    client_id: '',
+    client_secret_set: false,
+    region: 'eu',
+    namespace: '',
+    character_name: '',
+    character_surname: '',
+    interval: 120,
+  };
   return settings;
 }
 
@@ -98,6 +108,7 @@ export function useSettingsForm(ownedSections: readonly EditableSettingsSectionI
   const apiKey = ref('');
   const chatApiKey = ref('');
   const earningsApiKey = ref('');
+  const blizzardClientSecret = ref('');
   const globalYoutubeKey = ref('');
   const clearGlobalYoutubeKey = ref(false);
   const webhookUrl = ref('');
@@ -107,6 +118,7 @@ export function useSettingsForm(ownedSections: readonly EditableSettingsSectionI
     onlineApiKey: apiKey.value,
     chatApiKey: chatApiKey.value,
     earningsApiKey: earningsApiKey.value,
+    blizzardClientSecret: blizzardClientSecret.value,
     globalYoutubeKey: globalYoutubeKey.value,
     clearGlobalYoutubeKey: clearGlobalYoutubeKey.value,
     webhookUrl: webhookUrl.value,
@@ -129,6 +141,7 @@ export function useSettingsForm(ownedSections: readonly EditableSettingsSectionI
     if (!section || section === 'monitor') apiKey.value = '';
     if (!section || section === 'chat') chatApiKey.value = '';
     if (!section || section === 'earnings') earningsApiKey.value = '';
+    if (!section || section === 'blizzard') blizzardClientSecret.value = '';
     if (!section || section === 'title') {
       globalYoutubeKey.value = '';
       clearGlobalYoutubeKey.value = false;
@@ -218,6 +231,7 @@ export function useSettingsForm(ownedSections: readonly EditableSettingsSectionI
     apiKey,
     chatApiKey,
     earningsApiKey,
+    blizzardClientSecret,
     globalYoutubeKey,
     clearGlobalYoutubeKey,
     webhookUrl,

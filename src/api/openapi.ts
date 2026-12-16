@@ -1051,6 +1051,19 @@ const routes: RouteDoc[] = [
   },
   {
     method: 'get',
+    path: '/api/blizzard/character',
+    tag: 'blizzard',
+    summary: 'Aktuelle WoW-Forever-Charakterdaten von der Blizzard API',
+    response: 'BlizzardCharacter',
+  },
+  {
+    method: 'post',
+    path: '/api/blizzard/refresh',
+    tag: 'blizzard',
+    summary: 'WoW-Forever-Charakterdaten sofort aktualisieren',
+  },
+  {
+    method: 'get',
     path: '/api/chat/analytics',
     tag: 'overlays',
     summary: 'Chat-Aktivität der letzten 30 Minuten (Nachrichten/min, Top-Chatter, Badges)',
@@ -2413,6 +2426,19 @@ const components = {
         currency: { type: 'string' },
       },
     },
+    BlizzardCharacter: {
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        stale: { type: 'boolean' },
+        region: { type: 'string' },
+        namespace: { type: 'string' },
+        slug: { type: 'string' },
+        fetched_at: { type: ['string', 'null'] },
+        error: { type: ['string', 'null'] },
+        character: { type: ['object', 'null'] },
+      },
+    },
   },
   securitySchemes: {
     cookieAuth: {
@@ -2456,6 +2482,7 @@ export const openApiDocument = {
     { name: 'schedules', description: 'Zeitplan-Automatik' },
     { name: 'screens', description: 'Pause-/Startbildschirme und Assets' },
     { name: 'earnings', description: 'Einnahmen und Verlauf' },
+    { name: 'blizzard', description: 'Blizzard API (WoW Forever Charakter-Stats)' },
     { name: 'media', description: 'Lokale Videos' },
     { name: 'discovery', description: 'Stream Discovery und Suche' },
     { name: 'preview', description: 'Live-Vorschau' },

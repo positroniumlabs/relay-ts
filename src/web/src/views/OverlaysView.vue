@@ -312,7 +312,7 @@ function applyQuickMode(mode: 'glass_minimal' | 'ultra_clean' | 'standard'): voi
     const bg = isGlass ? 'rgba(12,15,22,0.64)' : 'rgba(0,0,0,0)';
     const border = isGlass ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0)';
     const bw = isGlass ? 1 : 0;
-    for (const kind of ['status_hud', 'earnings_hud', 'music_hud'] as const) {
+    for (const kind of ['status_hud', 'earnings_hud', 'wow_hud', 'music_hud'] as const) {
       const existing = draft.value.layers.find((l) => l.kind === kind);
       if (existing) {
         existing.enabled = true;

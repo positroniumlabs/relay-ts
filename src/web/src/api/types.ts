@@ -143,6 +143,7 @@ export type OverlayLayerKind =
   | 'autolive_hud'
   | 'shutdown_countdown'
   | 'earnings_hud'
+  | 'wow_hud'
   | 'music_hud'
   | 'queue_hud'
   | 'chat'
@@ -172,6 +173,7 @@ export type OverlayLayerVisibility =
   | 'recording'
   | 'gift_received'
   | 'earnings_available'
+  | 'wow_available'
   | 'streamer_selected'
   | 'auto_live_enabled'
   | 'shutdown_countdown_active';
@@ -1061,6 +1063,70 @@ export interface DiscoveryResponse {
   fetched_at: string;
 }
 
+export type BlizzardRegion = 'eu' | 'us' | 'kr' | 'tw';
+
+export interface BlizzardSettings {
+  enabled: boolean;
+  client_id: string;
+  client_secret?: string;
+  client_secret_set?: boolean;
+  region: BlizzardRegion;
+  namespace: string;
+  character_name: string;
+  character_surname: string;
+  interval: number;
+}
+
+export interface BlizzardCharacterStats {
+  health: number | null;
+  power: number | null;
+  power_type: string | null;
+  stamina: number | null;
+  strength: number | null;
+  agility: number | null;
+  intellect: number | null;
+  armor: number | null;
+  crit_pct: number | null;
+  haste_pct: number | null;
+  mastery_pct: number | null;
+  versatility_pct: number | null;
+  attack_power: number | null;
+  spell_power: number | null;
+}
+
+export interface BlizzardCharacterData {
+  name: string;
+  surname: string;
+  full_name: string;
+  level: number | null;
+  race: string | null;
+  class_name: string | null;
+  class_id: number | null;
+  spec: string | null;
+  guild: string | null;
+  faction: string | null;
+  equipped_ilvl: number | null;
+  average_ilvl: number | null;
+  achievement_points: number | null;
+  honorable_kills: number | null;
+  avatar_url: string | null;
+  bust_url: string | null;
+  render_url: string | null;
+  last_login_at: string | null;
+  stats: BlizzardCharacterStats;
+}
+
+export interface BlizzardCharacterSnapshot {
+  status: 'disabled' | 'unconfigured' | 'ok' | 'not_found' | 'error';
+  stale: boolean;
+  region: BlizzardRegion;
+  namespace: string;
+  slug: string;
+  fetched_at: string | null;
+  error: string | null;
+  character: BlizzardCharacterData | null;
+}
+
 export interface Settings {
   delay_buffer: DelayBufferSettings;
   video: VideoSettings;
@@ -1077,6 +1143,7 @@ export interface Settings {
   streaming: StreamingSettings;
   youtube?: YouTubeSettings;
   earnings: EarningsSettings;
+  blizzard?: BlizzardSettings;
   overlays: StreamerOverlays;
   secondary_sink?: SecondarySinkSettings;
   recording?: RecordingSettings;
@@ -1467,6 +1534,7 @@ export interface SettingsUpdate {
   logging?: Partial<LoggingSettings>;
   mcp?: Partial<McpSettings>;
   rtmp_ingest?: Partial<RtmpIngestSettings>;
+  blizzard?: Partial<BlizzardSettings>;
 }
 
 export type ChatlogAnchorMode = 'first_message' | 'custom';

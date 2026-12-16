@@ -360,6 +360,7 @@ describe('settings sections partial updates', () => {
     expect(Object.keys(payload).sort()).toEqual([
       'audio',
       'auto_refresh',
+      'blizzard',
       'chat',
       'delay_buffer',
       'earnings',

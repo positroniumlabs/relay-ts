@@ -29,6 +29,7 @@ import type { Watchdog } from './watchdog.js';
 import type { AutoRefresh } from './auto-refresh.js';
 import type { OnlineMonitor } from '../online/monitor.js';
 import type { EarningsMonitor } from '../earnings/monitor.js';
+import type { BlizzardService } from '../integrations/blizzard/service.js';
 import type { SceneStore } from '../overlays/scene-store.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { RtmpIngestServer } from '../ingest/rtmp-server.js';
@@ -122,6 +123,7 @@ export interface SettingsApplyHost {
   autoRefresh: AutoRefresh;
   online: OnlineMonitor;
   earnings: EarningsMonitor;
+  blizzard?: BlizzardService;
   scenes: SceneStore;
   media: MediaPlaybackController;
   rtmpIngest: RtmpIngestServer;
@@ -170,6 +172,10 @@ export async function applySupervisorSettings(
   host.sourceSession.updateSettings(next);
   host.pauseController.updateSettings(next);
   host.earnings.updateSettings(next);
+  if (next.blizzard?.client_secret) {
+    host.deps.registerSecret?.(next.blizzard.client_secret);
+  }
+  host.blizzard?.updateSettings(next);
   host.rtmpIngest?.updateSettings(next.rtmp_ingest);
   host.soundboardEngine?.updateSettings(next.soundboard);
   host.sinkController.soundboardInput = next.soundboard.enabled

@@ -13,6 +13,7 @@ import TotpSection from '@/src/components/TotpSection.vue';
 import ViewSubTabs, { type ViewSubTabItem } from '@/src/components/ViewSubTabs.vue';
 import SettingsApiKeysCard from '@/src/components/settings/SettingsApiKeysCard.vue';
 import SettingsAppearanceCard from '@/src/components/settings/SettingsAppearanceCard.vue';
+import SettingsBlizzardCard from '@/src/components/settings/SettingsBlizzardCard.vue';
 import SettingsChatCard from '@/src/components/settings/SettingsChatCard.vue';
 import SettingsDelayCard from '@/src/components/settings/SettingsDelayCard.vue';
 import SettingsEarningsCard from '@/src/components/settings/SettingsEarningsCard.vue';
@@ -80,6 +81,7 @@ const {
   apiKey,
   chatApiKey,
   earningsApiKey,
+  blizzardClientSecret,
   webhookUrl,
   webhookSecret,
   sectionDirty,
@@ -132,6 +134,7 @@ const tabs = computed<ViewSubTabItem[]>(() => [
     dirty:
       sectionDirty('monitor') ||
       sectionDirty('earnings') ||
+      sectionDirty('blizzard') ||
       sectionDirty('chat') ||
       sectionDirty('webhooks') ||
       sectionDirty('mcp'),
@@ -339,6 +342,17 @@ onMounted(() => {
           :busy-saving="busySaving"
           @update:earnings-api-key="earningsApiKey = $event"
           @save="saveSection('earnings')"
+        />
+
+        <SettingsBlizzardCard
+          v-if="form.blizzard"
+          :blizzard="form.blizzard"
+          :blizzard-client-secret="blizzardClientSecret"
+          :dirty="sectionDirty('blizzard')"
+          :saving="savingSection === 'blizzard'"
+          :busy-saving="busySaving"
+          @update:blizzard-client-secret="blizzardClientSecret = $event"
+          @save="saveSection('blizzard')"
         />
 
         <SettingsChatCard

@@ -27,6 +27,7 @@ import type {
   OverlayMediaTriggerState,
 } from './media-types.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
+import type { BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import {
   BUILTIN_LOGO_MEDIA_ID,
   MultiLayerRenderer,
@@ -129,6 +130,7 @@ export class UnifiedOverlayEngine {
   private mediaInfo: LayerMediaPlaybackInfo | null = null;
   private mediaCountdownEndMs: number | null = null;
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
+  private blizzard: BlizzardCharacterSnapshot | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
   private mediaPlaying = false;
@@ -437,6 +439,7 @@ export class UnifiedOverlayEngine {
       mediaInfo: effectiveMediaInfo,
       telemetry: this.getTelemetry?.() ?? null,
       shutdownCountdown: this.shutdownCountdown,
+      blizzard: this.blizzard,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       chatMessages: this.messages,
       activeGiftAlert: this.giftAlerts.getActive(),
@@ -494,6 +497,12 @@ export class UnifiedOverlayEngine {
     this.shutdownCountdown = snapshot ? { ...snapshot } : null;
     this.dirty = true;
     this.postWorker({ type: 'setShutdownCountdown', snapshot: this.shutdownCountdown });
+  }
+
+  setBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
+    this.blizzard = snapshot ? { ...snapshot } : null;
+    this.dirty = true;
+    this.postWorker({ type: 'setBlizzard', snapshot: this.blizzard });
   }
 
   invalidateMedia(assetId?: string): void {
@@ -980,6 +989,7 @@ export class UnifiedOverlayEngine {
           mediaInfo: this.mediaInfo,
           mediaCountdownEndMs: this.mediaCountdownEndMs,
           shutdownCountdown: this.shutdownCountdown,
+          blizzard: this.blizzard,
           streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,

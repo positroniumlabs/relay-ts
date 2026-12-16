@@ -1249,6 +1249,56 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
     }),
   },
   {
+    id: 'wow-hud',
+    label: 'WoW Forever-HUD',
+    description: 'Kompakte Blizzard-API-Charakterkarte für World of Warcraft: Forever',
+    build: () => ({
+      name: 'WoW Forever-HUD',
+      kind: 'wow_hud',
+      enabled: true,
+      locked: false,
+      visible_when: 'wow_available',
+      x: 70,
+      y: 16,
+      width: 28,
+      height: 11,
+      opacity: 1,
+      text: '',
+      subtext: '',
+      speed: 90,
+      separator: '   •   ',
+      goal_source: 'coins',
+      goal_target: 10000,
+      goal_value: 0,
+      goal_unit: 'Coins',
+      show_percent: true,
+      show_goal_bar: false,
+      queue_max_entries: 5,
+      countdown_mode: 'duration',
+      countdown_seconds: 300,
+      countdown_started_at: '',
+      countdown_until: '',
+      style: {
+        bg_color: 'rgba(12,15,22,0.72)',
+        bg_gradient_end: '',
+        border_color: 'rgba(245,158,11,0.35)',
+        border_width: 1,
+        border_radius: 14,
+        glow_color: '',
+        text_color: '#ffffff',
+        subtext_color: '#cbd5e1',
+        accent_color: '#f59e0b',
+        track_color: '#ffffff@0.14',
+        font_size: 16,
+        subtext_size: 12,
+        font_weight: 'bold',
+        align: 'left',
+        padding: 14,
+      },
+      animation: { enter: 'fade', enter_ms: 200, loop: 'none' },
+    }),
+  },
+  {
     id: 'music-hud',
     label: 'Musik-HUD',
     description: 'Zeigt den aktiven Soundboard-Track automatisch während der Wiedergabe',
@@ -1463,7 +1513,7 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
   },
 ];
 
-export type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'tech';
+export type VariableCategory = 'stream' | 'earnings' | 'chat' | 'regie' | 'wow' | 'tech';
 
 export interface LayerVariableItem {
   token: string;
@@ -1479,6 +1529,7 @@ export const VARIABLE_CATEGORIES: { id: VariableCategory | 'all'; label: string 
   { id: 'earnings', label: 'Einnahmen & Gifts' },
   { id: 'chat', label: 'Chat' },
   { id: 'regie', label: 'Regie & Audio' },
+  { id: 'wow', label: 'WoW Forever' },
   { id: 'tech', label: 'Technik & Goal' },
 ];
 
@@ -1542,6 +1593,28 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{music}}', label: 'Musik', category: 'regie', sample: 'Synthwave Mix', hint: 'Aktiver Soundboard-Musiktrack' },
   { token: '{{soundboard_sfx}}', label: 'Aktives SFX', category: 'regie', sample: 'Airhorn', hint: 'Gerade abgespieltes SFX-Pad' },
 
+  // WoW Forever (Blizzard API)
+  { token: '{{wow_full_name}}', label: 'WoW Vollname', category: 'wow', sample: 'Theron Sturmsang', hint: 'Vor- und Nachname des WoW-Forever-Charakters' },
+  { token: '{{wow_name}}', label: 'WoW Vorname', category: 'wow', sample: 'Theron', hint: 'Vorname des Charakters' },
+  { token: '{{wow_surname}}', label: 'WoW Nachname', category: 'wow', sample: 'Sturmsang', hint: 'Nachname des Charakters' },
+  { token: '{{wow_level}}', label: 'WoW Level', category: 'wow', sample: '60', hint: 'Aktuelles Charakterlevel' },
+  { token: '{{wow_class}}', label: 'WoW Klasse', category: 'wow', sample: 'Paladin', hint: 'Charakterklasse' },
+  { token: '{{wow_spec}}', label: 'WoW Spezialisierung', category: 'wow', sample: 'Vergeltung', hint: 'Aktive Spezialisierung' },
+  { token: '{{wow_race}}', label: 'WoW Volk', category: 'wow', sample: 'Mensch', hint: 'Volk / Rasse des Charakters' },
+  { token: '{{wow_guild}}', label: 'WoW Gilde', category: 'wow', sample: 'Silberhand', hint: 'Gildenname (falls vorhanden)' },
+  { token: '{{wow_ilvl}}', label: 'WoW iLvl', category: 'wow', sample: '64', hint: 'Ausgerüstete Gegenstandsstufe' },
+  { token: '{{wow_hp}}', label: 'WoW HP', category: 'wow', sample: '4.280', hint: 'Maximale Lebenspunkte' },
+  { token: '{{wow_power}}', label: 'WoW Ressource', category: 'wow', sample: '2.150', hint: 'Mana / Wut / Energie' },
+  { token: '{{wow_power_type}}', label: 'WoW Ressource-Typ', category: 'wow', sample: 'Mana', hint: 'Art der Ressource (Mana, Wut, Energie)' },
+  { token: '{{wow_stamina}}', label: 'WoW Ausdauer', category: 'wow', sample: '198', hint: 'Ausdauer-Wert' },
+  { token: '{{wow_str}}', label: 'WoW Stärke', category: 'wow', sample: '164', hint: 'Stärke-Wert' },
+  { token: '{{wow_agi}}', label: 'WoW Beweglichkeit', category: 'wow', sample: '82', hint: 'Beweglichkeit-Wert' },
+  { token: '{{wow_int}}', label: 'WoW Intelligenz', category: 'wow', sample: '112', hint: 'Intelligenz-Wert' },
+  { token: '{{wow_armor}}', label: 'WoW Rüstung', category: 'wow', sample: '5.840', hint: 'Rüstungswert' },
+  { token: '{{wow_crit}}', label: 'WoW Krit', category: 'wow', sample: '18,4%', hint: 'Kritische Trefferchance' },
+  { token: '{{wow_haste}}', label: 'WoW Tempo', category: 'wow', sample: '6,2%', hint: 'Tempo-Wert in %' },
+  { token: '{{wow_kills}}', label: 'WoW Ehrenhafte Siege', category: 'wow', sample: '318', hint: 'Ehrenhafte PvP-Siege' },
+
   // Technik & Goal
   { token: '{{time}}', label: 'Uhrzeit', category: 'tech', sample: '21:45:00', hint: 'Aktuelle Uhrzeit (HH:MM:SS)' },
   { token: '{{time_short}}', label: 'Uhrzeit (kurz)', category: 'tech', sample: '21:45', hint: 'Aktuelle Uhrzeit ohne Sekunden (HH:MM)' },
@@ -1602,6 +1675,7 @@ export const VISIBILITY_GROUPS: {
       { value: 'chat_active', label: 'Nur bei Chat-Aktivität' },
       { value: 'gift_received', label: 'Nur wenn Gifts vorhanden' },
       { value: 'earnings_available', label: 'Nur wenn TokTracker-Daten vorhanden' },
+      { value: 'wow_available', label: 'Nur wenn WoW-Forever-Daten vorhanden' },
     ],
   },
 ];
@@ -1619,6 +1693,7 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   autolive_hud: 'AutoLive-Indikator (LED & Modus)',
   shutdown_countdown: 'Stream-Ende Countdown (Abschalt-HUD)',
   earnings_hud: 'Einnahmen-HUD (Coins · Umsatz · Ziel)',
+  wow_hud: 'WoW Forever-HUD (Level · Klasse · Stats)',
   music_hud: 'Musik-HUD (Now Playing)',
   queue_hud: 'Queue-HUD (Regie-Leiste)',
   chat: 'Live-Chat Panel',

@@ -31,6 +31,7 @@ import {
   drawQueueHud,
   drawShutdownCountdownHud,
   drawStatusHud,
+  drawWowHud,
   resolveAutoLiveHudData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
@@ -38,6 +39,7 @@ import {
   resolveQueueHudData,
   resolveShutdownCountdownHudData,
   resolveStatusHudData,
+  resolveWowHudData,
 } from './layer-hud-renderers.js';
 
 export * from './layer-templates.js';
@@ -850,6 +852,8 @@ export class MultiLayerRenderer {
           : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
+      const wowHudData =
+        layer.kind === 'wow_hud' ? resolveWowHudData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
@@ -882,6 +886,7 @@ export class MultiLayerRenderer {
         autoLiveHudData?.key ??
         shutdownCountdownData?.key ??
         earningsHudData?.key ??
+        wowHudData?.key ??
         musicHudLabel ??
         (queueHudData
           ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
@@ -1019,6 +1024,8 @@ export class MultiLayerRenderer {
             drawShutdownCountdownHud(lctx, w, h, layer, shutdownCountdownData);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
+          } else if (layer.kind === 'wow_hud' && wowHudData) {
+            drawWowHud(lctx, w, h, layer, wowHudData);
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {
             drawMusicHud(lctx, w, h, layer, musicHudLabel);
           } else if (layer.kind === 'queue_hud' && queueHudData) {

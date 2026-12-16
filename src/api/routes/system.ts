@@ -424,6 +424,13 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
     earnings: await ctx.supervisor.refreshEarnings(),
   }));
 
+  app.get('/api/blizzard/character', async () => ctx.supervisor.blizzardStatus());
+
+  app.post('/api/blizzard/refresh', async () => ({
+    ok: true,
+    blizzard: await ctx.supervisor.refreshBlizzard(),
+  }));
+
   app.get('/api/chat/analytics', async () => ctx.supervisor.chatAnalytics());
 
   app.post('/api/chat/test', async (request) => {    const body = z

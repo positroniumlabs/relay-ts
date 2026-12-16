@@ -43,12 +43,14 @@ import {
   type EarningsMonitor,
   type EarningsSnapshot,
 } from '../earnings/monitor.js';
+import type { BlizzardCharacterSnapshot, BlizzardService } from '../integrations/blizzard/service.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 
 export interface OverlayRuntimeDeps {
   settings: Settings;
   overlays: OverlayManager;
   earnings: EarningsMonitor;
+  blizzard?: BlizzardService;
   logger: Logger;
   logoPath: string;
   cookiesFile?: string;
@@ -78,6 +80,7 @@ export class OverlayRuntime {
   private settings: Settings;
   private readonly overlays: OverlayManager;
   private readonly earnings: EarningsMonitor;
+  private readonly blizzard?: BlizzardService;
   private readonly logger: Logger;
   private readonly logoPath: string;
   private readonly cookiesFile?: string;
@@ -127,6 +130,7 @@ export class OverlayRuntime {
     this.settings = deps.settings;
     this.overlays = deps.overlays;
     this.earnings = deps.earnings;
+    this.blizzard = deps.blizzard;
     this.logger = deps.logger;
     this.logoPath = deps.logoPath;
     this.cookiesFile = deps.cookiesFile;
@@ -179,6 +183,10 @@ export class OverlayRuntime {
           )
         : '',
     );
+  }
+
+  updateBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
+    this.chatEngine?.setBlizzard(snapshot);
   }
 
   get engine(): UnifiedOverlayEngine | undefined {
@@ -307,6 +315,7 @@ export class OverlayRuntime {
     engine.setLastGift(this.lastGift);
     engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
     engine.setShutdownCountdown(this.shutdownCountdown);
+    engine.setBlizzard(this.blizzard?.get() ?? null);
     engine.setStreamContext({
       streamState: this.streamState,
       pauseSituation: this.pauseSituation,
@@ -665,6 +674,11 @@ export class OverlayRuntime {
       soundboardSfx: sample ? null : this.currentSoundboardSfx,
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
       shutdownCountdown: sample ? null : this.shutdownCountdown,
+      blizzard: (() => {
+        const snap = this.blizzard?.get() ?? null;
+        if (!sample) return snap;
+        return snap?.character ? snap : null;
+      })(),
       telemetry: sample
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),

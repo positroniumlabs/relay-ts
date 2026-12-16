@@ -15,6 +15,7 @@ export type EditableSettingsSectionId =
   | 'pause'
   | 'monitor'
   | 'earnings'
+  | 'blizzard'
   | 'chat'
   | 'title'
   | 'webhooks'
@@ -52,6 +53,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   { id: 'pause', domId: 'settings-pause', label: 'Pausenscreen', editable: true, route: '/screens', view: 'screens' },
   { id: 'monitor', domId: 'settings-monitor', label: 'Online-Monitor', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
   { id: 'earnings', domId: 'settings-earnings', label: 'Einnahmen', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
+  { id: 'blizzard', domId: 'settings-blizzard', label: 'Blizzard API (WoW Forever)', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
   { id: 'chat', domId: 'settings-chat', label: 'Chat-Overlay', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
   { id: 'title', domId: 'settings-title', label: 'YouTube-Key & Ingest', editable: true, route: '/youtube', view: 'connection' },
   { id: 'webhooks', domId: 'settings-webhooks', label: 'Webhooks', editable: true, route: '/settings', view: 'integrations', settingsTab: 'integrations' },
@@ -73,6 +75,7 @@ export const EDITABLE_SETTINGS_SECTIONS: readonly EditableSettingsSectionId[] = 
   'pause',
   'monitor',
   'earnings',
+  'blizzard',
   'chat',
   'title',
   'webhooks',
@@ -87,6 +90,7 @@ export const SETTINGS_VIEW_EDITABLE_SECTIONS: readonly EditableSettingsSectionId
   'refresh',
   'monitor',
   'earnings',
+  'blizzard',
   'chat',
   'webhooks',
   'mcp',
@@ -96,6 +100,7 @@ export interface SettingsSecretsDraft {
   onlineApiKey: string;
   chatApiKey: string;
   earningsApiKey: string;
+  blizzardClientSecret?: string;
   globalYoutubeKey?: string;
   clearGlobalYoutubeKey?: boolean;
   webhookUrl?: string;
@@ -307,6 +312,30 @@ export function buildSectionPayload(
           ...(secrets.earningsApiKey.trim() ? { api_key: secrets.earningsApiKey.trim() } : {}),
         },
       };
+    case 'blizzard': {
+      const blizz = current.blizzard ?? {
+        enabled: false,
+        client_id: '',
+        region: 'eu' as const,
+        namespace: '',
+        character_name: '',
+        character_surname: '',
+        interval: 120,
+      };
+      const nextSecret = secrets.blizzardClientSecret?.trim() ?? '';
+      return {
+        blizzard: {
+          enabled: Boolean(blizz.enabled),
+          client_id: blizz.client_id.trim(),
+          region: blizz.region,
+          namespace: blizz.namespace.trim(),
+          character_name: blizz.character_name.trim(),
+          character_surname: blizz.character_surname.trim(),
+          interval: toNumber(blizz.interval, 120),
+          ...(nextSecret ? { client_secret: nextSecret } : {}),
+        },
+      };
+    }
     case 'chat':
       return {
         chat: {
@@ -441,6 +470,11 @@ export function isSectionDirty(
         secrets.earningsApiKey.length > 0 ||
         JSON.stringify(current.earnings) !== JSON.stringify(baseline.earnings)
       );
+    case 'blizzard':
+      return (
+        (secrets.blizzardClientSecret?.length ?? 0) > 0 ||
+        JSON.stringify(current.blizzard ?? null) !== JSON.stringify(baseline.blizzard ?? null)
+      );
     case 'chat':
       return (
         secrets.chatApiKey.length > 0 ||
@@ -501,6 +535,9 @@ export function applySavedSection(
       return;
     case 'earnings':
       target.earnings = clone(saved.earnings);
+      return;
+    case 'blizzard':
+      if (saved.blizzard) target.blizzard = clone(saved.blizzard);
       return;
     case 'chat':
       target.chat = clone(saved.chat);

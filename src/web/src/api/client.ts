@@ -7,6 +7,7 @@ import type {
   AuthMethods,
   AuthSessionInfo,
   AutoStartTimeWindow,
+  BlizzardCharacterSnapshot,
   LoginResult,
   TotpEnableResponse,
   TotpSetupResponse,
@@ -348,6 +349,14 @@ export const api = {
       }),
     refresh: () =>
       request<{ ok: true; earnings: EarningsSnapshot | null }>('/api/earnings/refresh', {
+        method: 'POST',
+      }),
+  },
+
+  blizzard: {
+    character: () => request<BlizzardCharacterSnapshot | null>('/api/blizzard/character'),
+    refresh: () =>
+      request<{ ok: true; blizzard: BlizzardCharacterSnapshot | null }>('/api/blizzard/refresh', {
         method: 'POST',
       }),
   },

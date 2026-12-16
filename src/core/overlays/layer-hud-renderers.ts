@@ -1,5 +1,6 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
+import type { BlizzardCharacterData } from '../integrations/blizzard/service.js';
 import {
   buildQueueWindow,
   renderStandardChatPanel,
@@ -25,6 +26,7 @@ import {
   hasToktrackerData,
   resolveGoalMetrics,
   resolveShutdownCountdownValues,
+  resolveWowCharacter,
   stateLabel,
   type LayerRenderContext,
 } from './layer-templates.js';
@@ -807,4 +809,268 @@ export function drawGiftAlertLayer(
       soundboard_sound_id: layer.gift_soundboard_sound_id,
     },
   });
+}
+
+const WOW_CLASS_ID_COLORS: Record<number, string> = {
+  1: '#C69B6D', // Warrior
+  2: '#F48CBA', // Paladin
+  3: '#AAD372', // Hunter
+  4: '#FFF468', // Rogue
+  5: '#F0EBE0', // Priest
+  6: '#C41E3A', // Death Knight
+  7: '#0070DD', // Shaman
+  8: '#3FC7EB', // Mage
+  9: '#8788EE', // Warlock
+  10: '#00FF98', // Monk
+  11: '#FF7C0A', // Druid
+  12: '#A330C9', // Demon Hunter
+  13: '#33937F', // Evoker
+};
+
+function resolveWowClassColor(ch: BlizzardCharacterData, fallback: string): string {
+  if (ch.class_id && WOW_CLASS_ID_COLORS[ch.class_id]) {
+    return WOW_CLASS_ID_COLORS[ch.class_id]!;
+  }
+  const lower = (ch.class_name ?? '').toLowerCase();
+  if (lower.includes('krieger') || lower.includes('warrior')) return WOW_CLASS_ID_COLORS[1]!;
+  if (lower.includes('paladin')) return WOW_CLASS_ID_COLORS[2]!;
+  if (lower.includes('jäger') || lower.includes('hunter')) return WOW_CLASS_ID_COLORS[3]!;
+  if (lower.includes('schurke') || lower.includes('rogue')) return WOW_CLASS_ID_COLORS[4]!;
+  if (lower.includes('priester') || lower.includes('priest')) return WOW_CLASS_ID_COLORS[5]!;
+  if (lower.includes('todesritter') || lower.includes('death knight')) return WOW_CLASS_ID_COLORS[6]!;
+  if (lower.includes('schamane') || lower.includes('shaman')) return WOW_CLASS_ID_COLORS[7]!;
+  if (lower.includes('magier') || lower.includes('mage')) return WOW_CLASS_ID_COLORS[8]!;
+  if (lower.includes('hexenmeister') || lower.includes('warlock')) return WOW_CLASS_ID_COLORS[9]!;
+  if (lower.includes('mönch') || lower.includes('monk')) return WOW_CLASS_ID_COLORS[10]!;
+  if (lower.includes('druide') || lower.includes('druid')) return WOW_CLASS_ID_COLORS[11]!;
+  return fallback;
+}
+
+export interface WowHudData {
+  key: string;
+  character: BlizzardCharacterData | null;
+  statusMessage: string | null;
+  stale: boolean;
+}
+
+export function resolveWowHudData(layer: OverlayLayer, ctx: LayerRenderContext): WowHudData {
+  const ch = resolveWowCharacter(ctx);
+  if (!ch) {
+    const status = ctx.blizzard?.status ?? 'disabled';
+    const statusMessage =
+      status === 'disabled'
+        ? 'WoW Forever API: Aus'
+        : ctx.blizzard?.error || 'WoW Forever: Warte auf Charakterdaten…';
+    return {
+      key: `empty:${status}:${statusMessage}:${layer.style.font_size}:${layer.style.accent_color}`,
+      character: null,
+      statusMessage,
+      stale: false,
+    };
+  }
+  const s = ch.stats;
+  const stale = Boolean(ctx.blizzard?.stale);
+  const key = [
+    ch.full_name,
+    ch.level,
+    ch.class_name,
+    ch.class_id,
+    ch.spec,
+    ch.race,
+    ch.guild,
+    ch.equipped_ilvl,
+    ch.average_ilvl,
+    s.health,
+    s.power,
+    s.power_type,
+    s.stamina,
+    s.strength,
+    s.agility,
+    s.intellect,
+    s.armor,
+    s.crit_pct,
+    s.haste_pct,
+    stale ? 1 : 0,
+    layer.style.font_size,
+    layer.style.accent_color,
+  ].join('|');
+  return { key, character: ch, statusMessage: null, stale };
+}
+
+export function drawWowHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: WowHudData,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.min(style.padding, Math.floor(w / 4));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const accentColor = parseColor(style.accent_color, { r: 245, g: 158, b: 11, a: 1 });
+  const accentRgba = rgba(accentColor);
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  const ch = data.character;
+  if (!ch) {
+    const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.48)));
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = `600 ${fontSize}px ${font}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.fillText(truncateHudText(ctx, data.statusMessage ?? 'WoW Forever', Math.max(20, w - padX * 2)), padX, h / 2);
+    ctx.restore();
+    return;
+  }
+
+  const classColor = resolveWowClassColor(ch, accentRgba);
+  const ilvl = ch.equipped_ilvl ?? ch.average_ilvl;
+
+  // Compact single-line HUD strip for shallow heights (< 68px)
+  if (h < 68) {
+    const cy = h / 2;
+    const fontSize = Math.max(10, Math.min(style.font_size, Math.round(h * 0.52)));
+    let x = Math.max(8, padX);
+    const dotR = Math.max(3, Math.round(fontSize * 0.22));
+    ctx.fillStyle = classColor;
+    ctx.beginPath();
+    ctx.arc(x + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+    x += dotR * 2 + 8;
+
+    const parts: string[] = [ch.full_name];
+    if (ch.level !== null) parts.push(`Lv.${formatNumberDe(ch.level)}`);
+    if (ch.class_name) parts.push(ch.class_name);
+    if (ilvl !== null) parts.push(`iLvl ${formatNumberDe(ilvl)}`);
+    if (ch.stats.health !== null) parts.push(`HP ${formatNumberDe(ch.stats.health)}`);
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = `700 ${fontSize}px ${font}`;
+    ctx.fillStyle = mainColor;
+    ctx.fillText(truncateHudText(ctx, parts.join(' · '), Math.max(20, w - x - padX)), x, cy);
+    ctx.restore();
+    return;
+  }
+
+  // Multi-row WoW Forever character card
+  const titleFont = Math.max(12, Math.min(style.font_size, Math.round(h * 0.22)));
+  const metaFont = Math.max(10, Math.round(titleFont * 0.78));
+  const statFont = Math.max(10, Math.round(titleFont * 0.8));
+  const topY = Math.max(8, Math.round(h * 0.14));
+
+  // Class accent bar on the left inside the card
+  ctx.fillStyle = classColor;
+  roundedRect(ctx, padX, topY + 2, 3, Math.max(14, titleFont + 2), 1.5);
+  ctx.fill();
+
+  const textLeft = padX + 10;
+  let rightEdge = w - padX;
+
+  if (ilvl !== null) {
+    const ilvlText = `iLvl ${formatNumberDe(ilvl)}`;
+    ctx.font = `700 ${metaFont}px ${font}`;
+    const badgeW = Math.ceil(ctx.measureText(ilvlText).width + 12);
+    const badgeH = Math.max(16, metaFont + 6);
+    const badgeX = w - padX - badgeW;
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    roundedRect(ctx, badgeX, topY, badgeW, badgeH, 4);
+    ctx.fill();
+    ctx.fillStyle = accentRgba;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(ilvlText, badgeX + badgeW / 2, topY + badgeH / 2);
+    rightEdge = badgeX - 8;
+  }
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${titleFont}px ${font}`;
+  ctx.fillStyle = classColor;
+  const headerName = ch.level !== null ? `${ch.full_name} · Lv.${formatNumberDe(ch.level)}` : ch.full_name;
+  ctx.fillText(truncateHudText(ctx, headerName, Math.max(30, rightEdge - textLeft)), textLeft, topY);
+
+  const subParts = [ch.race, ch.class_name, ch.spec, ch.guild ? `<${ch.guild}>` : null].filter(
+    (part): part is string => Boolean(part),
+  );
+  const subY = topY + titleFont + 4;
+  if (subParts.length > 0 && subY + metaFont < h - 8) {
+    ctx.font = `600 ${metaFont}px ${font}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillText(
+      truncateHudText(ctx, subParts.join(' · '), Math.max(30, w - textLeft - padX)),
+      textLeft,
+      subY,
+    );
+  }
+
+  // Primary stats row
+  const statItems: Array<{ label: string; value: string; color: string }> = [];
+  if (ch.stats.health !== null) {
+    statItems.push({ label: 'HP', value: formatNumberDe(ch.stats.health), color: '#4ade80' });
+  }
+  if (ch.stats.power !== null) {
+    statItems.push({
+      label: ch.stats.power_type || 'Ress.',
+      value: formatNumberDe(ch.stats.power),
+      color: '#60a5fa',
+    });
+  }
+  const primaryAttr =
+    ch.stats.strength !== null &&
+    (ch.stats.agility === null || ch.stats.strength >= ch.stats.agility) &&
+    (ch.stats.intellect === null || ch.stats.strength >= ch.stats.intellect)
+      ? { label: 'STR', val: ch.stats.strength }
+      : ch.stats.agility !== null && (ch.stats.intellect === null || ch.stats.agility >= ch.stats.intellect)
+        ? { label: 'AGI', val: ch.stats.agility }
+        : ch.stats.intellect !== null
+          ? { label: 'INT', val: ch.stats.intellect }
+          : null;
+  if (primaryAttr) {
+    statItems.push({ label: primaryAttr.label, value: formatNumberDe(primaryAttr.val), color: mainColor });
+  }
+  if (ch.stats.stamina !== null) {
+    statItems.push({ label: 'AUS', value: formatNumberDe(ch.stats.stamina), color: mainColor });
+  }
+  if (ch.stats.armor !== null) {
+    statItems.push({ label: 'RÜS', value: formatNumberDe(ch.stats.armor), color: mainColor });
+  }
+  if (ch.stats.crit_pct !== null) {
+    statItems.push({
+      label: 'KRIT',
+      value: `${ch.stats.crit_pct.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`,
+      color: accentRgba,
+    });
+  }
+
+  const statY = Math.max(subY + metaFont + 8, h - statFont - Math.max(10, Math.round(h * 0.14)));
+  if (statItems.length > 0 && statY + statFont <= h - 4) {
+    let sx = padX;
+    const maxStatX = w - padX;
+    for (const item of statItems) {
+      const labelText = `${item.label} `;
+      const valText = item.value;
+      ctx.font = `600 ${Math.max(9, Math.round(statFont * 0.85))}px ${font}`;
+      const lw = ctx.measureText(labelText).width;
+      ctx.font = `700 ${statFont}px ${font}`;
+      const vw = ctx.measureText(valText).width;
+      if (sx + lw + vw > maxStatX) break;
+
+      ctx.font = `600 ${Math.max(9, Math.round(statFont * 0.85))}px ${font}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
+      ctx.fillText(labelText, sx, statY + 1);
+      sx += lw;
+
+      ctx.font = `700 ${statFont}px ${font}`;
+      ctx.fillStyle = item.color;
+      ctx.fillText(valText, sx, statY);
+      sx += vw + 12;
+    }
+  }
+  ctx.restore();
 }

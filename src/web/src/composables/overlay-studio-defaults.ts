@@ -25,6 +25,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     autolive_hud: 'AutoLive-Indikator',
     shutdown_countdown: 'Stream-Ende Countdown',
     earnings_hud: 'Einnahmen-HUD',
+    wow_hud: 'WoW Forever-HUD',
     music_hud: 'Musik-HUD',
     queue_hud: 'Regie-Queue',
     chat: 'Live-Chat',
@@ -40,6 +41,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     kind === 'autolive_hud' ||
     kind === 'shutdown_countdown' ||
     kind === 'earnings_hud' ||
+    kind === 'wow_hud' ||
     kind === 'music_hud' ||
     kind === 'queue_hud';
   return {
@@ -58,7 +60,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 'queue_active'
               : kind === 'earnings_hud'
                 ? 'earnings_available'
-                : 'always',
+                : kind === 'wow_hud'
+                  ? 'wow_available'
+                  : 'always',
     x:
       isVideo || isMedia || kind === 'ticker'
         ? 0
@@ -72,7 +76,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 ? 2
                 : kind === 'earnings_hud' || kind === 'music_hud'
                   ? 74
-                  : kind === 'queue_hud'
+                  : kind === 'wow_hud'
+                    ? 70
+                    : kind === 'queue_hud'
                     ? 72
                     : 6,
     y:
@@ -94,7 +100,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       ? 15
                       : kind === 'music_hud'
                         ? 10
-                        : kind === 'queue_hud'
+                        : kind === 'wow_hud'
+                          ? 16
+                          : kind === 'queue_hud'
                           ? 88
                           : 10,
     width:
@@ -106,7 +114,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 42
             : isChat || isGiftAlert
               ? 34
-              : kind === 'shutdown_countdown'
+              : kind === 'shutdown_countdown' || kind === 'wow_hud'
                 ? 28
                 : kind === 'status_hud' || kind === 'queue_hud'
                   ? 26
@@ -134,7 +142,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       ? 5
                       : kind === 'earnings_hud'
                         ? 6
-                        : kind === 'queue_hud'
+                        : kind === 'wow_hud'
+                          ? 11
+                          : kind === 'queue_hud'
                           ? 8
                           : 10,
     opacity: 1,
@@ -217,7 +227,11 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       border_radius:
         isVideo || kind === 'ticker'
           ? 0
-          : isVideoFrame || kind === 'earnings_hud' || kind === 'queue_hud' || kind === 'shutdown_countdown'
+          : isVideoFrame ||
+              kind === 'earnings_hud' ||
+              kind === 'wow_hud' ||
+              kind === 'queue_hud' ||
+              kind === 'shutdown_countdown'
             ? 14
             : isGiftAlert
               ? 12
@@ -233,7 +247,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       subtext_color: '#e2e8f0@0.8',
       accent_color: isVideoFrame
         ? '#38bdf8'
-        : isGiftAlert || kind === 'shutdown_countdown'
+        : isGiftAlert || kind === 'shutdown_countdown' || kind === 'wow_hud'
           ? '#f59e0b'
           : kind === 'autolive_hud'
             ? '#22c55e'
