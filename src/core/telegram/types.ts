@@ -11,6 +11,15 @@ export interface TelegramUser {
   last_name?: string;
   username?: string;
   language_code?: string;
+  has_topics_enabled?: boolean;
+  allows_users_to_create_topics?: boolean;
+}
+
+export interface TelegramForumTopic {
+  message_thread_id: number;
+  name: string;
+  icon_color: number;
+  icon_custom_emoji_id?: string;
 }
 
 export interface TelegramChat {
@@ -69,6 +78,7 @@ export interface TelegramVoice {
 export interface TelegramMessage {
   message_id: number;
   message_thread_id?: number;
+  is_topic_message?: boolean;
   chat: TelegramChat;
   from?: TelegramUser;
   text?: string;

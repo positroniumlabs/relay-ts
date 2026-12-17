@@ -211,7 +211,7 @@ export async function sendPreview(
     }
 
     try {
-      await ctx.api.sendPhoto({
+      await ctx.sendPhoto({
         chat_id: chatId,
         photo: frame,
         filename: 'preview.png',
@@ -281,7 +281,7 @@ export async function sendPreviewCompare(
     return;
   }
   try {
-    await ctx.api.sendMediaGroup({ chat_id: chatId, media });
+    await ctx.sendMediaGroup({ chat_id: chatId, media });
   } catch (err) {
     ctx.logger.warn({ err: errorName(err) }, 'sendMediaGroup fehlgeschlagen');
   }
@@ -509,38 +509,44 @@ export async function handlePinCommand(
   ctx: BotHandlerContext,
   chatId: number,
   threadId?: number,
+  options?: { silent?: boolean },
 ): Promise<void> {
   const snap = ctx.control?.status();
   if (!snap) {
-    await ctx.sendMessage(chatId, '⚠️ Kein Status verfügbar.');
+    if (!options?.silent) {
+      await ctx.sendMessage(chatId, '⚠️ Kein Status verfügbar.');
+    }
     return;
   }
+  const resolvedThread = threadId ?? ctx.currentThreadId(chatId) ?? ctx.stateStore.getTopicThreadId(chatId, 'status');
   const text = renderLiveStatusCard(snap, {
     dashboardUrl: ctx.options.dashboardUrl,
     streamerName: snap.active_streamer_name ?? snap.active_streamer_id ?? undefined,
   });
   const keyboard = buildPinnedStatusKeyboard(snap, ctx.options.dashboardUrl);
   try {
-    const res = await ctx.api.sendMessage({
-      chat_id: chatId,
-      ...(threadId ? { message_thread_id: threadId } : {}),
-      text,
-      parse_mode: 'HTML',
-      link_preview_options: { is_disabled: true },
-      reply_markup: keyboard,
+    const res = await ctx.sendMessage(chatId, text, keyboard, {
+      threadId: resolvedThread,
+      disableNotification: options?.silent,
     });
     if (res?.message_id) {
       ctx.stateStore.setPinned({
         chatId,
         messageId: res.message_id,
-        ...(threadId ? { threadId } : {}),
+        ...(resolvedThread ? { threadId: resolvedThread } : {}),
       });
-      await ctx.api.pinChatMessage({
-        chat_id: chatId,
-        message_id: res.message_id,
-        disable_notification: true,
-      });
-      await ctx.sendMessage(chatId, '📌 Live-Dashboard angepinnt (aktualisiert automatisch).');
+      await ctx.api
+        .pinChatMessage({
+          chat_id: chatId,
+          message_id: res.message_id,
+          disable_notification: true,
+        })
+        .catch(() => undefined);
+      if (!options?.silent) {
+        await ctx.sendMessage(chatId, '📌 Live-Dashboard angepinnt (aktualisiert automatisch).', undefined, {
+          threadId: resolvedThread,
+        });
+      }
     }
   } catch (err) {
     ctx.logger.warn({ err: errorName(err) }, 'Telegram pinChatMessage fehlgeschlagen');

@@ -145,6 +145,7 @@ export function buildMainMenuKeyboard(
       makeCallbackButton('🔔 Alerts', 'menu:notify'),
     ],
     [
+      makeCallbackButton('🗂 Topics', 'menu:topics'),
       makeInlineQueryButton('🔎 Schnellsuche (@Bot)', ''),
     ],
   );

@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Logger } from 'pino';
 import type { TelegramApiClient } from '../api.js';
-import { isMessageNotModifiedError } from '../api.js';
+import { isMessageNotModifiedError, isThreadNotFoundError } from '../api.js';
 import type { TelegramAuthStore } from '../auth-store.js';
 import { ConfirmationStore, type PendingAction } from '../confirmations.js';
 import { ConversationStore } from '../conversations.js';
@@ -40,6 +41,11 @@ export function errorName(error: unknown): string {
   return String(error).slice(0, 160);
 }
 
+interface ThreadContext {
+  chatId: number;
+  threadId?: number;
+}
+
 export class BotHandlerContext {
   public readonly allowed: Set<number>;
   public readonly confirmations = new ConfirmationStore();
@@ -49,7 +55,10 @@ export class BotHandlerContext {
   public readonly sessionRefs = new Map<string, string>();
   public readonly youtubeDrafts = new Map<number, YouTubeDraft>();
   public readonly pendingUploads = new Map<number, PendingUpload>();
+  public hasTopicsEnabled = false;
+  public botUsername = '';
   private sessionRefSeq = 0;
+  private readonly threadStorage = new AsyncLocalStorage<ThreadContext>();
 
   constructor(
     public readonly api: TelegramApiClient,
@@ -75,6 +84,17 @@ export class BotHandlerContext {
     return [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Telegram';
   }
 
+  runInThread<T>(chatId: number, threadId: number | undefined, fn: () => Promise<T>): Promise<T> {
+    return this.threadStorage.run({ chatId, threadId }, fn);
+  }
+
+  currentThreadId(chatId?: number): number | undefined {
+    const active = this.threadStorage.getStore();
+    if (!active) return undefined;
+    if (chatId !== undefined && active.chatId !== chatId) return undefined;
+    return active.threadId;
+  }
+
   nextSessionRef(sessionId: string): string {
     const ref = `s${++this.sessionRefSeq}`;
     this.sessionRefs.set(ref, sessionId);
@@ -91,15 +111,20 @@ export class BotHandlerContext {
     return normalized;
   }
 
+  private resolveThreadId(chatId: number, explicit?: number): number | undefined {
+    return explicit ?? this.currentThreadId(chatId);
+  }
+
   async sendChatAction(
     chatId: number,
     action: TelegramChatAction,
     threadId?: number,
   ): Promise<void> {
+    const resolvedThread = this.resolveThreadId(chatId, threadId);
     try {
       await this.api.sendChatAction({
         chat_id: chatId,
-        ...(threadId ? { message_thread_id: threadId } : {}),
+        ...(resolvedThread ? { message_thread_id: resolvedThread } : {}),
         action,
       });
     } catch {
@@ -130,10 +155,11 @@ export class BotHandlerContext {
       replyToMessageId?: number;
     },
   ): Promise<TelegramMessage | null> {
-    try {
-      return await this.api.sendMessage({
+    const resolvedThread = this.resolveThreadId(chatId, opts?.threadId);
+    const send = (thread?: number) =>
+      this.api.sendMessage({
         chat_id: chatId,
-        ...(opts?.threadId ? { message_thread_id: opts.threadId } : {}),
+        ...(thread ? { message_thread_id: thread } : {}),
         text,
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
@@ -143,9 +169,96 @@ export class BotHandlerContext {
           : {}),
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       });
+    try {
+      return await send(resolvedThread);
     } catch (error) {
+      if (resolvedThread && isThreadNotFoundError(error)) {
+        this.stateStore.invalidateThreadId(chatId, resolvedThread);
+        try {
+          return await send(undefined);
+        } catch (retryErr) {
+          this.logger.warn({ err: errorName(retryErr) }, 'Telegram-Nachricht fehlgeschlagen');
+          return null;
+        }
+      }
       this.logger.warn({ err: errorName(error) }, 'Telegram-Nachricht fehlgeschlagen');
       return null;
+    }
+  }
+
+  async sendPhoto(
+    params: Parameters<TelegramApiClient['sendPhoto']>[0],
+  ): Promise<TelegramMessage> {
+    const resolvedThread = this.resolveThreadId(params.chat_id, params.message_thread_id);
+    try {
+      return await this.api.sendPhoto({
+        ...params,
+        ...(resolvedThread ? { message_thread_id: resolvedThread } : {}),
+      });
+    } catch (error) {
+      if (resolvedThread && isThreadNotFoundError(error)) {
+        this.stateStore.invalidateThreadId(params.chat_id, resolvedThread);
+        const { message_thread_id: _ignored, ...rest } = params;
+        return this.api.sendPhoto(rest);
+      }
+      throw error;
+    }
+  }
+
+  async sendVideo(
+    params: Parameters<TelegramApiClient['sendVideo']>[0],
+  ): Promise<TelegramMessage> {
+    const resolvedThread = this.resolveThreadId(params.chat_id, params.message_thread_id);
+    try {
+      return await this.api.sendVideo({
+        ...params,
+        ...(resolvedThread ? { message_thread_id: resolvedThread } : {}),
+      });
+    } catch (error) {
+      if (resolvedThread && isThreadNotFoundError(error)) {
+        this.stateStore.invalidateThreadId(params.chat_id, resolvedThread);
+        const { message_thread_id: _ignored, ...rest } = params;
+        return this.api.sendVideo(rest);
+      }
+      throw error;
+    }
+  }
+
+  async sendDocument(
+    params: Parameters<TelegramApiClient['sendDocument']>[0],
+  ): Promise<TelegramMessage> {
+    const resolvedThread = this.resolveThreadId(params.chat_id, params.message_thread_id);
+    try {
+      return await this.api.sendDocument({
+        ...params,
+        ...(resolvedThread ? { message_thread_id: resolvedThread } : {}),
+      });
+    } catch (error) {
+      if (resolvedThread && isThreadNotFoundError(error)) {
+        this.stateStore.invalidateThreadId(params.chat_id, resolvedThread);
+        const { message_thread_id: _ignored, ...rest } = params;
+        return this.api.sendDocument(rest);
+      }
+      throw error;
+    }
+  }
+
+  async sendMediaGroup(
+    params: Parameters<TelegramApiClient['sendMediaGroup']>[0],
+  ): Promise<TelegramMessage[]> {
+    const resolvedThread = this.resolveThreadId(params.chat_id, params.message_thread_id);
+    try {
+      return await this.api.sendMediaGroup({
+        ...params,
+        ...(resolvedThread ? { message_thread_id: resolvedThread } : {}),
+      });
+    } catch (error) {
+      if (resolvedThread && isThreadNotFoundError(error)) {
+        this.stateStore.invalidateThreadId(params.chat_id, resolvedThread);
+        const { message_thread_id: _ignored, ...rest } = params;
+        return this.api.sendMediaGroup(rest);
+      }
+      throw error;
     }
   }
 

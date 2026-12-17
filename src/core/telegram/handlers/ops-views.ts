@@ -415,7 +415,7 @@ export async function exportLogsDocument(
     const entries = control.queryLogs?.(filter) ?? control.logs(200);
     content = entries.map((e) => `${e.time} [${e.level.toUpperCase()}] ${e.msg}`).join('\n');
   }
-  await ctx.api.sendDocument({
+  await ctx.sendDocument({
     chat_id: chatId,
     document: Buffer.from(content || 'Keine Log-Einträge', 'utf8'),
     filename,
@@ -478,7 +478,7 @@ export async function sendBackupArchive(
   try {
     const archive = await control.createBackup();
     const buffer = await readFile(archive.archivePath);
-    await ctx.api.sendDocument({
+    await ctx.sendDocument({
       chat_id: chatId,
       document: buffer,
       filename: archive.filename,
@@ -563,7 +563,7 @@ export async function exportQuickClip(
     const clip = await control.createClip(filename, startSeconds, endSeconds, true);
     const buffer = await readFile(clip.path);
     if (buffer.byteLength <= 48 * 1024 * 1024) {
-      await ctx.api.sendVideo({
+      await ctx.sendVideo({
         chat_id: chatId,
         video: buffer,
         filename: clip.filename,

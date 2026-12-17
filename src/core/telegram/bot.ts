@@ -9,6 +9,8 @@ import { handleInlineQuery } from './handlers/inline.js';
 import { StatusNotifier } from './handlers/status-notifier.js';
 import { RefStore } from './refs.js';
 import { TelegramBotStateStore } from './state.js';
+import { ensureAllAllowedUserTopics } from './topic-manager.js';
+import type { TelegramTopicKey } from './topics.js';
 import type {
   TelegramBotOptions,
   TelegramCallbackQuery,
@@ -142,16 +144,22 @@ export class TelegramBot {
     text: string;
     silent?: boolean;
     withPreview?: boolean;
+    topic?: TelegramTopicKey;
   }): Promise<boolean> {
     const chatId = this.options.notify?.chatId ?? this.options.allowedUserIds[0];
     if (!chatId) return false;
-    const threadId = this.options.notify?.threadId ?? undefined;
+    const preferredTopic = params.topic ?? 'alerts';
+    const threadId =
+      this.stateStore.getTopicThreadId(chatId, preferredTopic) ??
+      this.stateStore.getTopicThreadId(chatId, 'youtube') ??
+      this.options.notify?.threadId ??
+      undefined;
 
     if (params.withPreview && this.options.control?.previewFrame) {
       try {
         const frame = await this.options.control.previewFrame();
         if (frame) {
-          await this.api.sendPhoto({
+          await this.ctx.sendPhoto({
             chat_id: chatId,
             ...(threadId ? { message_thread_id: threadId } : {}),
             photo: frame,
@@ -241,11 +249,18 @@ export class TelegramBot {
     const me = await this.api.getMe();
     if (!me?.username) throw new Error('Bot hat keinen Benutzernamen');
     this.username = me.username;
+    this.ctx.botUsername = me.username;
+    this.ctx.hasTopicsEnabled = Boolean(me.has_topics_enabled);
     this.logger.info(
-      { bot: `@${this.username}`, allowedUsers: this.ctx.allowed.size },
+      {
+        bot: `@${this.username}`,
+        allowedUsers: this.ctx.allowed.size,
+        topicsEnabled: this.ctx.hasTopicsEnabled,
+      },
       'Telegram-Bot verbunden',
     );
     await registerBotMetadata(this.ctx);
+    await ensureAllAllowedUserTopics(this.ctx).catch(() => undefined);
   }
 
   private async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -267,11 +282,15 @@ export class TelegramBot {
   }
 
   private async handleMessage(message: TelegramMessage): Promise<void> {
-    await handleMessage(this.ctx, message);
+    await this.ctx.runInThread(message.chat.id, message.message_thread_id, () =>
+      handleMessage(this.ctx, message),
+    );
   }
 
   private async handleCallback(query: TelegramCallbackQuery): Promise<void> {
-    await handleCallback(this.ctx, query);
+    const chatId = query.message?.chat.id ?? 0;
+    const threadId = query.message?.message_thread_id;
+    await this.ctx.runInThread(chatId, threadId, () => handleCallback(this.ctx, query));
   }
 
   private async handleInlineQuery(query: TelegramInlineQuery): Promise<void> {

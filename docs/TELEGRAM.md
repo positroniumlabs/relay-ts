@@ -28,6 +28,22 @@ gesendet oder geloggt.
 | `/media` | Lokale Videos in `data/media` |
 | `/logs [n]` | Letzte Logzeilen |
 | `/notify [on\|off\|live\|reconnect\|error]` | Benachrichtigungen |
+| `/topics [setup\|bind\|reset]` | Privatchat-Topics verwalten (Threaded Mode) |
+
+## Privatchat-Topics (Threaded Mode)
+
+Wenn in `@BotFather` unter *Bot Settings → Threaded Mode* Themen aktiviert sind (`has_topics_enabled: true`), legt RELAY beim Bot-Start (bzw. `/start` oder `/topics setup`) automatisch 6 getrennte Topics direkt im Privatchat an (`data/telegram-state.json`, pro User-ID):
+
+| Topic | Geroutete Events / Funktion |
+| --- | --- |
+| `📊 Live-Status` (`status`) | Angepinnte Live-Karte, Stream-Start/Ende (`live`), Szenen & Playlists (`scene_playlist`) |
+| `🎛 Steuerung` (`control`) | Regie-Cockpit (`/menu`, `/streamers`, `/queue`, `/screens`, `/overlays`, `/soundboard`) |
+| `🚨 Alerts & Fehler` (`alerts`) | Watchdog-/Sink-Fehler (`error`), Reconnect/Pause (`reconnect`), Audio-Stille (`silence`) |
+| `📡 Online-Radar` (`online`) | TikTok Live/Offline-Meldungen (`streamer_online`) mit Schnellstart-Buttons |
+| `📺 YouTube & AutoLive` (`youtube`) | YouTube AutoLive-Übergänge, Broadcast-Erstellung & Assist-Hinweise (`youtube`) |
+| `⏺ Aufnahmen & Gifts` (`media`) | Aufnahme-Status & Disk-Warnungen (`recording`), TikTok-Gift-Alerts (`gifts_earnings`) |
+
+Befehle und Dialoge antworten immer in dem Topic, in dem du schreibst. Mit `/topics bind <bereich>` lassen sich auch manuell angelegte Topics verknüpfen.
 
 `/stop`, Session-Widerruf und YouTube-Aktionen verlangen eine Bestätigung über
 Inline-Buttons. Der Nonce ist 60 Sekunden gültig, einmalig und an Chat + User

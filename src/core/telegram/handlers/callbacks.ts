@@ -1,5 +1,6 @@
 import type { PendingAction } from '../confirmations.js';
 import { makeCallbackButton, makeInlineKeyboard } from '../keyboards.js';
+import { ensureUserTopics, sendTopicsOverview, topicsTargetForPin } from '../topic-manager.js';
 import type { TelegramCallbackQuery } from '../types.js';
 import { escapeHtml, truncate } from '../views.js';
 import {
@@ -170,6 +171,9 @@ async function handleSectionNavigation(
     case 'notify':
       await handleNotifyToggle(ctx, chatId, '', undefined, query);
       return true;
+    case 'topics':
+      await sendTopicsOverview(ctx, chatId, query);
+      return true;
     default:
       return false;
   }
@@ -225,8 +229,37 @@ export async function handleCallback(
   }
   if (action === 'pin' && first === 'create') {
     await ctx.answerCallback(query.id, 'Pinne Live-Dashboard…');
-    await handlePinCommand(ctx, chatId, query.message.message_thread_id);
+    await handlePinCommand(ctx, chatId, topicsTargetForPin(ctx, chatId, query.message.message_thread_id));
     return;
+  }
+
+  if (action === 'topics') {
+    if (first === 'setup') {
+      const res = await ensureUserTopics(ctx, chatId, { pinStatus: true, sendWelcome: true });
+      await ctx.answerCallback(
+        query.id,
+        res.supported
+          ? res.created.length > 0
+            ? `${res.created.length} Topic(s) angelegt`
+            : 'Alle Topics bereits vorhanden'
+          : 'Threaded Mode in @BotFather nicht aktiv',
+        !res.supported,
+      );
+      await sendTopicsOverview(ctx, chatId, query);
+      return;
+    }
+    if (first === 'pin') {
+      await ctx.answerCallback(query.id, 'Pinne Live-Dashboard…');
+      await handlePinCommand(ctx, chatId, topicsTargetForPin(ctx, chatId, query.message.message_thread_id));
+      return;
+    }
+    if (first === 'reset') {
+      ctx.stateStore.clearTopics(chatId);
+      const res = await ensureUserTopics(ctx, chatId, { pinStatus: true, sendWelcome: true });
+      await ctx.answerCallback(query.id, `Topics neu eingerichtet (${res.created.length})`);
+      await sendTopicsOverview(ctx, chatId, query);
+      return;
+    }
   }
 
   if (action === 'queue') {

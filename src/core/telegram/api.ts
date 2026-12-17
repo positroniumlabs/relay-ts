@@ -3,6 +3,7 @@ import type {
   TelegramBotCommand,
   TelegramChatAction,
   TelegramFile,
+  TelegramForumTopic,
   TelegramInlineKeyboardMarkup,
   TelegramInlineQueryResultArticle,
   TelegramMenuButton,
@@ -32,6 +33,17 @@ export function isMessageNotModifiedError(error: unknown): boolean {
     error instanceof TelegramApiError &&
     error.errorCode === 400 &&
     error.description.toLowerCase().includes('message is not modified')
+  );
+}
+
+export function isThreadNotFoundError(error: unknown): boolean {
+  if (!(error instanceof TelegramApiError) || error.errorCode !== 400) return false;
+  const msg = error.description.toLowerCase();
+  return (
+    msg.includes('message thread not found') ||
+    msg.includes('thread_id_invalid') ||
+    msg.includes('topic_deleted') ||
+    msg.includes('topic_closed')
   );
 }
 
@@ -302,6 +314,45 @@ export class TelegramApiClient {
 
   async deleteMessage(params: { chat_id: number; message_id: number }): Promise<boolean> {
     return this.call<boolean>('deleteMessage', params);
+  }
+
+  async createForumTopic(params: {
+    chat_id: number;
+    name: string;
+    icon_color?: number;
+    icon_custom_emoji_id?: string;
+  }): Promise<TelegramForumTopic> {
+    return this.call<TelegramForumTopic>('createForumTopic', params);
+  }
+
+  async editForumTopic(params: {
+    chat_id: number;
+    message_thread_id: number;
+    name?: string;
+    icon_custom_emoji_id?: string;
+  }): Promise<boolean> {
+    return this.call<boolean>('editForumTopic', params);
+  }
+
+  async closeForumTopic(params: {
+    chat_id: number;
+    message_thread_id: number;
+  }): Promise<boolean> {
+    return this.call<boolean>('closeForumTopic', params);
+  }
+
+  async reopenForumTopic(params: {
+    chat_id: number;
+    message_thread_id: number;
+  }): Promise<boolean> {
+    return this.call<boolean>('reopenForumTopic', params);
+  }
+
+  async deleteForumTopic(params: {
+    chat_id: number;
+    message_thread_id: number;
+  }): Promise<boolean> {
+    return this.call<boolean>('deleteForumTopic', params);
   }
 
   async sendPhoto(params: {

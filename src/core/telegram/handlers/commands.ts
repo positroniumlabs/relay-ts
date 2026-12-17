@@ -1,4 +1,5 @@
 import { buildMainMenuKeyboard } from '../keyboards.js';
+import { ensureUserTopics, handleTopicsCommand, topicsTargetForPin } from '../topic-manager.js';
 import type { TelegramMessage, TelegramUser } from '../types.js';
 import { escapeHtml } from '../views.js';
 import {
@@ -75,6 +76,7 @@ export async function registerBotMetadata(ctx: BotHandlerContext): Promise<void>
         { command: 'pin', description: 'Live-Dashboard anpinnen' },
         { command: 'unpin', description: 'Live-Dashboard lösen' },
         { command: 'notify', description: 'Benachrichtigungen' },
+        { command: 'topics', description: 'Privatchat-Topics verwalten' },
         { command: 'help', description: 'Befehlsübersicht' },
       ],
     });
@@ -219,6 +221,9 @@ async function handleStartCommand(
     await handleLoginRequest(ctx, chatId, user, argument.slice('login_'.length));
     return;
   }
+  if (isPrivate && ctx.hasTopicsEnabled) {
+    await ensureUserTopics(ctx, chatId, { pinStatus: true, sendWelcome: true }).catch(() => undefined);
+  }
   const snap = ctx.control?.status() ?? null;
   await ctx.sendMessage(
     chatId,
@@ -226,6 +231,9 @@ async function handleStartCommand(
       '🔐 <b>RELAY DASHBOARD</b>',
       '',
       'Mit <b>/menu</b> steuerst du den Stream direkt aus Telegram.',
+      ...(ctx.hasTopicsEnabled
+        ? ['Mit <b>/topics</b> siehst du alle eingerichteten Themen-Bereiche im Privatchat.']
+        : []),
       'Für die Anmeldung öffne die Website und wähle <b>Mit Telegram anmelden</b>.',
       '',
       `Deine ID: <code>${user.id}</code>`,
@@ -286,7 +294,7 @@ export async function handleMessage(
             '<b>Regie:</b> /menu, /status, /preview [compare], /go [id], /stop, /pause, /resume, /next, /prev, /queue, /scene [name]',
             '<b>Medien & Audio:</b> /streamers, /playlists, /soundboard, /sound &lt;name&gt;, /music &lt;name&gt;, /soundstop, /media, /discovery [suche]',
             '<b>Aufnahme & YouTube:</b> /recordings, /marker [text], /clip &lt;datei&gt; [start] [ende], /youtube, /title [neu]',
-            '<b>System:</b> /schedules, /earnings [periode], /logs, /diagnostics, /backup, /settings, /sessions, /pin, /unpin, /notify, /cancel',
+            '<b>System:</b> /schedules, /earnings [periode], /logs, /diagnostics, /backup, /settings, /sessions, /pin, /unpin, /notify, /topics, /cancel',
             '',
             '💡 <i>Videos oder Bilder kannst du direkt in den Chat senden, um sie hochzuladen. Inline-Suche funktioniert mit @Botname.</i>',
           ].join('\n'),
@@ -375,7 +383,7 @@ export async function handleMessage(
         await sendQueue(ctx, chatId);
         return;
       case '/pin':
-        await handlePinCommand(ctx, chatId, message.message_thread_id);
+        await handlePinCommand(ctx, chatId, topicsTargetForPin(ctx, chatId, message.message_thread_id));
         return;
       case '/unpin':
         await handleUnpinCommand(ctx, chatId);
@@ -424,6 +432,9 @@ export async function handleMessage(
         return;
       case '/notify':
         await handleNotifyCommand(ctx, chatId, args);
+        return;
+      case '/topics':
+        await handleTopicsCommand(ctx, chatId, args, message.message_thread_id);
         return;
       case '/start':
         await handleStartCommand(ctx, chatId, user, args, isPrivate);

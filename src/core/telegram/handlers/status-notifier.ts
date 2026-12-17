@@ -10,6 +10,7 @@ import {
   makeInlineKeyboard,
 } from '../keyboards.js';
 import type { NotifyCategory } from '../notify-store.js';
+import { topicForNotifyCategory } from '../topics.js';
 import type { TelegramInlineKeyboardMarkup } from '../types.js';
 import { escapeHtml, formatBytes, renderLiveStatusCard } from '../views.js';
 import type { BotHandlerContext } from './context.js';
@@ -349,6 +350,18 @@ export class StatusNotifier {
       });
   }
 
+  private resolveNotifyTargets(): number[] {
+    if (this.ctx.options.notify?.chatId) {
+      return [this.ctx.options.notify.chatId];
+    }
+    const topicChats = this.ctx.stateStore
+      .listTopicChatIds()
+      .filter((id) => this.ctx.allowed.has(id));
+    if (topicChats.length > 0) return topicChats;
+    const first = [...this.ctx.allowed][0];
+    return first ? [first] : [];
+  }
+
   private notify(
     category: NotifyCategory,
     text: string,
@@ -364,11 +377,18 @@ export class StatusNotifier {
       if (now - last < cooldownMs) return;
       this.lastNotifyAt.set(category, now);
     }
-    const chatId = this.ctx.options.notify?.chatId ?? [...this.ctx.allowed][0];
-    if (!chatId) return;
-    void this.ctx.sendMessage(chatId, text, replyMarkup, {
-      disableNotification: settings.silent_all || silent,
-      threadId: this.ctx.options.notify?.threadId ?? undefined,
-    });
+    const targets = this.resolveNotifyTargets();
+    if (targets.length === 0) return;
+    const topicKey = topicForNotifyCategory(category);
+    for (const chatId of targets) {
+      const threadId =
+        this.ctx.stateStore.getTopicThreadId(chatId, topicKey) ??
+        this.ctx.options.notify?.threadId ??
+        undefined;
+      void this.ctx.sendMessage(chatId, text, replyMarkup, {
+        disableNotification: settings.silent_all || silent,
+        threadId,
+      });
+    }
   }
 }
