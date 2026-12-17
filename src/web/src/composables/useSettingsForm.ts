@@ -17,6 +17,7 @@ function clone<T>(value: T): T {
 }
 
 export function normalizeSettingsDefaults(settings: Settings): Settings {
+  settings.source.uri_cache_minutes ??= 3;
   settings.delay_buffer.catchup_rate ??= 1.01;
   settings.sink ??= { rw_timeout_seconds: 15 };
   settings.audio ??= {

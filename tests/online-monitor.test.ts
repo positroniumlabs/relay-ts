@@ -5,6 +5,7 @@ import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
 import { OnlineMonitor, parseTokTrackerStatuses } from '../src/core/online/monitor.js';
+import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -239,6 +240,67 @@ describe('OnlineMonitor', () => {
       expect(apiLiveCalls).toContain('ok4');
       expect(monitor.isOnline(streamer('ok3'))).toBe(true);
       expect(monitor.isOnline(streamer('ok4'))).toBe(true);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('polls cached roomIds directly via webcast.tiktok.com and aborts uncached checks on 403 WAF bursts', async () => {
+    const roomCache = new TikTokRoomCache();
+    roomCache.rememberRoomId('cached_live', '7716503209082112807');
+
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('webcast.tiktok.com/webcast/room/info/') && url.includes('7716503209082112807')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              data: { id_str: '7716503209082112807', status: 2, owner: { display_id: 'cached_live' } },
+            }),
+        };
+      }
+      return { ok: false, status: 403, text: async () => 'Access Denied' };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const list = [
+      streamer('cached_live'),
+      streamer('u1'),
+      streamer('u2'),
+      streamer('u3'),
+      streamer('u4'),
+      streamer('u5'),
+      streamer('u6'),
+    ];
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok' }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => list,
+      cookiesFile: '/nonexistent/cookies.txt',
+      roomCache,
+      requestDelayMs: 0,
+    });
+
+    try {
+      await monitor.checkNow();
+      expect(monitor.isOnline(streamer('cached_live'))).toBe(true);
+      expect(roomCache.isWafBlocked()).toBe(true);
+      // Aborted after 3 consecutive 403s instead of checking all uncached handles.
+      const uncachedProfileHits = requestedUrls.filter((url) => url.includes('www.tiktok.com/@'));
+      expect(uncachedProfileHits.length).toBeLessThan(6);
+      expect(requestedUrls.some((url) => url.endsWith('/live'))).toBe(false);
+
+      // Next poll during cooldown still refreshes cached_live via webcast, skips uncached www scrapes.
+      requestedUrls.length = 0;
+      await monitor.checkNow();
+      expect(monitor.isOnline(streamer('cached_live'))).toBe(true);
+      expect(requestedUrls.some((url) => url.includes('www.tiktok.com/@'))).toBe(false);
     } finally {
       monitor.stop();
       vi.unstubAllGlobals();

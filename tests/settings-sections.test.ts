@@ -183,6 +183,7 @@ describe('settings sections partial updates', () => {
     const videoPayload = buildSectionPayload('video', settings, emptySecrets);
     expect(Object.keys(videoPayload).sort()).toEqual(['source', 'video']);
     expect(videoPayload.video?.tune).toBe('zerolatency');
+    expect(videoPayload.source).toEqual({ reencode: 'on_reconnect', uri_cache_minutes: 3 });
 
     const titlePayload = buildSectionPayload('title', settings, emptySecrets);
     expect(Object.keys(titlePayload).sort()).toEqual(['streaming', 'youtube']);
@@ -319,6 +320,12 @@ describe('settings sections partial updates', () => {
     const baseline = makeSettings();
     const current = makeSettings();
     current.watchdog.stall_timeout = 45;
+    current.source.reencode = 'always';
+    expect(isSectionDirty('video', current, baseline, emptySecrets)).toBe(true);
+    current.source.reencode = 'on_reconnect';
+    current.source.uri_cache_minutes = 12;
+    expect(isSectionDirty('video', current, baseline, emptySecrets)).toBe(true);
+    current.source.uri_cache_minutes = 3;
     current.source.reencode = 'always';
 
     expect(isSectionDirty('watchdog', current, baseline, emptySecrets)).toBe(true);

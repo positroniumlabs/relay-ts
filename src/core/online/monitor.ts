@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { parseRoomInfoPayload } from '../source/discovery/room-info-provider.js';
+import type { TikTokRoomCache } from '../source/live-cache.js';
 import { fetchTikTokRoomPayload, readCookieHeader } from '../source/resolver.js';
 
 export interface OnlineMonitorOptions {
@@ -20,9 +21,16 @@ export interface OnlineMonitorOptions {
   /** Builds a Cookie header for a configured TikTok account id. */
   accountCookie?: (accountId: string) => string | null;
   userAgent?: string;
+  roomCache?: TikTokRoomCache;
+  /** Optional inter-request delay per worker when polling large TikTok lists (ms). */
+  requestDelayMs?: number;
 }
 
-const TIKTOK_POLL_CONCURRENCY = 4;
+const TIKTOK_POLL_CONCURRENCY = 2;
+const TIKTOK_DEFAULT_REQUEST_DELAY_MS = 150;
+const TIKTOK_PACING_THRESHOLD = 4;
+const TIKTOK_WAF_COOLDOWN_MS = 3 * 60_000;
+const TIKTOK_API_LIVE_SKIP_MS = 10 * 60_000;
 const TIKTOK_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -116,6 +124,8 @@ export class OnlineMonitor {
   private statuses = new Map<string, boolean>();
   private lastErrorLog = 0;
   private lastPollAt: Date | null = null;
+  private wafCooldownUntil = 0;
+  private apiLiveSkipUntil = 0;
 
   constructor(options: OnlineMonitorOptions) {
     this.options = options;
@@ -245,47 +255,103 @@ export class OnlineMonitor {
       (this.options.cookiesFile ? readCookieHeader(this.options.cookiesFile) : null);
     const previous = new Map(this.statuses);
     const checked = new Map<string, boolean>();
+    const requestDelayMs =
+      streamers.length > TIKTOK_PACING_THRESHOLD
+        ? (this.options.requestDelayMs ?? TIKTOK_DEFAULT_REQUEST_DELAY_MS)
+        : 0;
     let nextIndex = 0;
     let failures = 0;
     let consecutiveApiLiveEmpty = 0;
+    let apiLiveEmptyTotal = 0;
+    let consecutiveWafBlocks = 0;
+    let wafAborted = false;
+    let requestCount = 0;
+
+    const wafActive = (): boolean =>
+      Date.now() <
+      Math.max(
+        this.wafCooldownUntil,
+        this.options.roomCache?.isWafBlocked() ? Date.now() + 1 : 0,
+      );
 
     const worker = async (): Promise<void> => {
       while (true) {
+        if (wafAborted) return;
         const index = nextIndex++;
         const streamer = streamers[index];
         if (!streamer) return;
         const handle = normalizeHandle(streamer.tiktok);
         if (!handle) continue;
+
+        const cachedRoomId = this.options.roomCache?.getRoomId(handle) ?? null;
+        // During an Akamai WAF cooldown on www.tiktok.com, still refresh handles
+        // with a known roomId via webcast.tiktok.com, and skip uncached scrapes.
+        if (wafActive() && !cachedRoomId) {
+          failures += 1;
+          continue;
+        }
+
+        if (requestDelayMs > 0 && requestCount > 0 && !cachedRoomId) {
+          await new Promise<void>((resolve) => setTimeout(resolve, requestDelayMs));
+        }
+        requestCount += 1;
+
         // Per-streamer sessions win over the global online account (#95).
         const cookie = streamer.tiktok_account
           ? (this.options.streamerCookie?.(streamer) ?? defaultCookie)
           : defaultCookie;
+        const skipApiLive = Date.now() < this.apiLiveSkipUntil || consecutiveApiLiveEmpty >= 10;
         const result = await fetchTikTokRoomPayload({
           handle,
           cookie,
           userAgent: this.options.userAgent || TIKTOK_USER_AGENT,
           timeoutMs: 8_000,
           statusOnly: true,
-          skipApiLive: consecutiveApiLiveEmpty >= 10,
+          skipApiLive,
+          roomCache: this.options.roomCache,
+          cachedRoomId,
         });
         if (result.apiLiveEmpty) {
           consecutiveApiLiveEmpty += 1;
+          apiLiveEmptyTotal += 1;
         } else if (result.ok) {
           consecutiveApiLiveEmpty = 0;
+        }
+        if (result.rateLimited || result.status === 403 || result.status === 429) {
+          consecutiveWafBlocks += 1;
+          failures += 1;
+          if (result.rateLimited || consecutiveWafBlocks >= 3) {
+            wafAborted = true;
+            this.wafCooldownUntil = Date.now() + TIKTOK_WAF_COOLDOWN_MS;
+            this.options.roomCache?.markWafBlocked(TIKTOK_WAF_COOLDOWN_MS);
+            return;
+          }
+          continue;
         }
         if (!result.ok || !result.payload) {
           failures += 1;
           continue;
         }
+        consecutiveWafBlocks = 0;
         const hit = parseRoomInfoPayload(result.payload, handle);
-        if (hit) checked.set(handle, hit.live);
-        else failures += 1;
+        if (hit) {
+          checked.set(handle, hit.live);
+          if (!hit.live) {
+            this.options.roomCache?.invalidateHandle(handle);
+          }
+        } else {
+          failures += 1;
+        }
       }
     };
 
     await Promise.all(
       Array.from({ length: Math.min(TIKTOK_POLL_CONCURRENCY, streamers.length) }, () => worker()),
     );
+
+    if (apiLiveEmptyTotal >= 15) {
+      this.apiLiveSkipUntil = Date.now() + TIKTOK_API_LIVE_SKIP_MS;
+    }
 
     const next = new Map<string, boolean>();
     for (const streamer of streamers) {
@@ -297,7 +363,14 @@ export class OnlineMonitor {
     this.statuses = next;
     this.lastPollAt = new Date();
     this.options.onStatuses(this.statuses);
-    if (failures > 0) this.logError(`${failures}/${streamers.length} TikTok-Checks fehlgeschlagen`);
+    if (wafAborted) {
+      const unchecked = Math.max(0, streamers.length - checked.size);
+      this.logError(
+        `TikTok WAF HTTP 403/429 – Online-Monitor pausiert uncached Checks für 3 Min. (${unchecked}/${streamers.length} übersprungen)`,
+      );
+    } else if (failures > 0) {
+      this.logError(`${failures}/${streamers.length} TikTok-Checks fehlgeschlagen`);
+    }
   }
 
   private logError(message: string): void {

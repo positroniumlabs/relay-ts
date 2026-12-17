@@ -15049,7 +15049,8 @@
           },
           "source": {
             "default": {
-              "reencode": "on_reconnect"
+              "reencode": "on_reconnect",
+              "uri_cache_minutes": 3
             },
             "type": "object",
             "properties": {
@@ -15061,6 +15062,12 @@
                   "always",
                   "on_reconnect"
                 ]
+              },
+              "uri_cache_minutes": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 30
               }
             }
           },
@@ -17917,7 +17924,8 @@
           },
           "source": {
             "default": {
-              "reencode": "on_reconnect"
+              "reencode": "on_reconnect",
+              "uri_cache_minutes": 3
             },
             "type": "object",
             "properties": {
@@ -17929,6 +17937,12 @@
                   "always",
                   "on_reconnect"
                 ]
+              },
+              "uri_cache_minutes": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 30
               }
             }
           },

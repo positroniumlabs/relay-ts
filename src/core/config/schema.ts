@@ -484,6 +484,9 @@ export const SourceSettingsSchema = z.object({
   // clean, keyframe-aligned stream and the sink does not stutter on mid-GOP
   // decode errors.
   reencode: z.enum(['off', 'always', 'on_reconnect']).default('on_reconnect'),
+  // Cache resolved TikTok Live stream URIs for fast channel switching without
+  // re-scraping TikTok on every switch (0 = off, default 3, max 30 minutes).
+  uri_cache_minutes: z.number().int().min(0).max(30).default(3),
 });
 
 export const VideoSettingsSchema = z.object({

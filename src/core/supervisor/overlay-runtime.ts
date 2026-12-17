@@ -45,6 +45,7 @@ import {
 } from '../earnings/monitor.js';
 import type { BlizzardCharacterSnapshot, BlizzardService } from '../integrations/blizzard/service.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
+import type { TikTokRoomCache } from '../source/live-cache.js';
 
 export interface OverlayRuntimeDeps {
   settings: Settings;
@@ -54,6 +55,7 @@ export interface OverlayRuntimeDeps {
   logger: Logger;
   logoPath: string;
   cookiesFile?: string;
+  roomCache?: TikTokRoomCache;
   /** Per-streamer TikTok session for the chat Webcast client (#95). */
   sessionFor?: (streamer: StreamerConfig) => { cookieFile: string | null };
   /** Current regie queue for the `{queue}` earnings placeholder (#95). */
@@ -84,6 +86,7 @@ export class OverlayRuntime {
   private readonly logger: Logger;
   private readonly logoPath: string;
   private readonly cookiesFile?: string;
+  private readonly roomCache?: TikTokRoomCache;
   private readonly sessionFor?: (streamer: StreamerConfig) => { cookieFile: string | null };
   private readonly queue?: () => QueueSnapshot;
   private readonly mediaStore?: OverlayMediaStore;
@@ -136,6 +139,7 @@ export class OverlayRuntime {
     this.logger = deps.logger;
     this.logoPath = deps.logoPath;
     this.cookiesFile = deps.cookiesFile;
+    this.roomCache = deps.roomCache;
     this.sessionFor = deps.sessionFor;
     this.queue = deps.queue;
     this.mediaStore = deps.mediaStore;
@@ -507,6 +511,7 @@ export class OverlayRuntime {
       settings: this.settings,
       logger: this.logger,
       cookiesFile: this.sessionFor?.(streamer).cookieFile ?? this.cookiesFile,
+      roomCache: this.roomCache,
       onMessages: (messages) => {
         this.currentMessages = messages;
         this.recordSeenMessages(messages);

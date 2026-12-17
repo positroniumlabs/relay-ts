@@ -20,6 +20,7 @@ describe('config loader', () => {
     expect(config.server.logLevel).toBe('debug');
     expect(config.settings.delay_buffer.size).toBe(DEFAULT_SETTINGS.delay_buffer.size);
     expect(config.settings.source.reencode).toBe('on_reconnect');
+    expect(config.settings.source.uri_cache_minutes).toBe(3);
     expect(config.settings.overlays.version).toBe(2);
     expect(config.settings.overlays.layers.some((layer) => layer.kind === 'video')).toBe(true);
     expect(config.streamers).toEqual([]);
@@ -37,6 +38,7 @@ describe('config loader', () => {
         AUDIO_BITRATE: '160k',
         OUTPUT_RESOLUTION: '1280x720',
         SOURCE_REENCODE: 'always',
+        SOURCE_URI_CACHE_MINUTES: '10',
         STALL_TIMEOUT: '60',
         AUTO_REFRESH_MINUTES: '30',
         ONLINE_CHECK_ENABLED: 'true',
@@ -49,6 +51,7 @@ describe('config loader', () => {
     expect(config.settings.video.audio_bitrate).toBe(160);
     expect(config.settings.video.resolution).toBe('1280x720');
     expect(config.settings.source.reencode).toBe('always');
+    expect(config.settings.source.uri_cache_minutes).toBe(10);
     expect(config.settings.watchdog.stall_timeout).toBe(60);
     expect(config.settings.auto_refresh.interval).toBe(30);
     expect(config.settings.online.enabled).toBe(true);

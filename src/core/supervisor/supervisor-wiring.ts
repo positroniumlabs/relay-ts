@@ -12,6 +12,7 @@ import type { SinkOverlayInput } from '../source/ffmpeg.js';
 import { CompositorEngine } from '../relay/compositor.js';
 import { DelayBuffer } from '../relay/delay-buffer.js';
 import { MpegTsRelay } from '../relay/relay-server.js';
+import { TikTokRoomCache } from '../source/live-cache.js';
 import { TikTokResolver } from '../source/resolver.js';
 import { TikTokSource } from '../source/tiktok-source.js';
 import { SourceSession } from './source-session.js';
@@ -210,12 +211,15 @@ export async function createSupervisorSubsystems(
     audioPort: compositor.audioPort,
   };
 
+  const roomCache = new TikTokRoomCache();
   const resolver =
     host.deps.resolver ??
     new TikTokResolver({
       media: config.media,
       logger,
       cookiesFile: config.paths.cookiesFile,
+      settings: host.settings,
+      roomCache,
       sessionFor,
       redact: host.deps.redact,
     });
@@ -437,6 +441,7 @@ export async function createSupervisorSubsystems(
       }`;
     },
     userAgent: config.media.sourceUserAgent,
+    roomCache,
   });
 
   const earningsHistory = new EarningsHistoryStore(
@@ -481,6 +486,7 @@ export async function createSupervisorSubsystems(
     logger,
     logoPath: join(config.paths.webDir, 'logo.png'),
     cookiesFile: config.paths.cookiesFile,
+    roomCache,
     sessionFor: (streamer) => ({ cookieFile: sessionFor(streamer).cookieFile }),
     queue: () => host.buildQueueSnapshot(),
     mediaStore: host.overlayMediaStore,

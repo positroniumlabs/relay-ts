@@ -13,6 +13,7 @@ interface VideoModel {
 
 interface SourceModel {
   reencode: 'off' | 'always' | 'on_reconnect';
+  uri_cache_minutes?: number;
 }
 
 defineProps<{
@@ -116,6 +117,20 @@ defineEmits<{
             <option value="off">Nie (Copy)</option>
           </select>
           <p class="field-hint">Verhindert Mid-GOP-Ruckler beim Neustart der TikTok-Quelle.</p>
+        </div>
+        <div class="field">
+          <label for="source-uri-cache-minutes">Live-URI-Cache (Minuten)</label>
+          <input
+            id="source-uri-cache-minutes"
+            v-model.number="source.uri_cache_minutes"
+            type="number"
+            min="0"
+            max="30"
+          />
+          <p class="field-hint">
+            Zwischenspeicher für aufgelöste Stream-URIs (0 = Aus, Standard 3 Min., max. 30 Min.).
+            Beschleunigt Kanalwechsel und verhindert TikTok-403-Blocks (wirkt sofort ohne Neustart).
+          </p>
         </div>
       </div>
     </div>

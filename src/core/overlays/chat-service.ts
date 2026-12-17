@@ -3,6 +3,7 @@ import type { ChatOverlayConfig, Settings, StreamerConfig } from '../config/sche
 import { normalizeHandle } from '../../utils/format.js';
 import { parseChatTimestampMs } from '../chat-replay/parser.js';
 import { incMetric } from '../metrics.js';
+import type { TikTokRoomCache } from '../source/live-cache.js';
 import { WebcastLiveRoomClient } from '../source/webcast/live-room-client.js';
 
 export interface ChatMessage {
@@ -23,6 +24,7 @@ export interface ChatServiceOptions {
   logger: Logger;
   /** Netscape cookie file; the live-room poll needs a TikTok session. */
   cookiesFile?: string;
+  roomCache?: TikTokRoomCache;
   onMessages: (messages: ChatMessage[]) => void;
   onViewerUpdate?: (viewers: number) => void;
   onRoomStats?: (stats: { roomId: string | null; isLive: boolean; viewers: number | null; title: string | null }) => void;
@@ -92,6 +94,7 @@ export class ChatService {
       handle: this.options.streamer.tiktok,
       logger: this.options.logger,
       cookiesFile: this.options.cookiesFile,
+      roomCache: this.options.roomCache,
       onChatMessage: (msg) => {
         this.addIncomingMessage(msg);
       },

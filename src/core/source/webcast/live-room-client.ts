@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import { TikTokLiveConnection } from 'tiktok-live-connector';
 import type { ChatMessage } from '../../overlays/chat-service.js';
+import type { TikTokRoomCache } from '../live-cache.js';
 import { fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
 import { DirectWebcastClient } from './direct-client.js';
 
@@ -15,6 +16,7 @@ export interface WebcastLiveRoomOptions {
   handle: string;
   logger: Logger;
   cookiesFile?: string;
+  roomCache?: TikTokRoomCache;
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   onViewerUpdate?: (viewers: number) => void;
@@ -47,6 +49,7 @@ export class WebcastLiveRoomClient {
   private readonly handle: string;
   private readonly logger: Logger;
   private readonly cookiesFile?: string;
+  private readonly roomCache?: TikTokRoomCache;
   private running = false;
   private pollTimer?: NodeJS.Timeout;
   private reconnectTimer?: NodeJS.Timeout;
@@ -77,6 +80,7 @@ export class WebcastLiveRoomClient {
     this.handle = options.handle.replace(/^@+/, '');
     this.logger = options.logger;
     this.cookiesFile = options.cookiesFile;
+    this.roomCache = options.roomCache;
     this.onChatMessage = options.onChatMessage;
     this.onGift = options.onGift;
     this.onViewerUpdate = options.onViewerUpdate;
@@ -153,6 +157,8 @@ export class WebcastLiveRoomClient {
         handle: this.handle,
         cookie,
         timeoutMs: 6_000,
+        roomCache: this.roomCache,
+        cachedRoomId: this.roomId,
       });
 
       if (!result.ok || !result.payload || typeof result.payload !== 'object') return;
@@ -210,7 +216,10 @@ export class WebcastLiveRoomClient {
       if (title) this.currentTitle = title;
 
       const roomId = user?.roomId ? String(user.roomId) : liveRoom?.roomId ? String(liveRoom.roomId) : null;
-      if (roomId) this.roomId = roomId;
+      if (roomId) {
+        this.roomId = roomId;
+        if (roomIsLive) this.roomCache?.rememberRoomId(this.handle, roomId);
+      }
 
       const ageRestricted = Boolean(
         liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data?.ageRestricted ?? data?.age_restricted,
@@ -283,6 +292,7 @@ export class WebcastLiveRoomClient {
     this.isLive = false;
     this.notLivePolls = 0;
     this.lastWebcastEventAt = null;
+    this.roomCache?.invalidateHandle(this.handle);
     this.onRoomStats?.({
       roomId: this.roomId,
       isLive: false,
@@ -324,6 +334,7 @@ export class WebcastLiveRoomClient {
       onConnected: (connectedRoomId) => {
         if (this.directConnection !== client || !this.running) return;
         this.roomId = connectedRoomId;
+        this.roomCache?.rememberRoomId(this.handle, connectedRoomId);
         this.consecutiveDirectFailures = 0;
         this.directCooldownUntil = 0;
         this.logger.info(
@@ -514,7 +525,10 @@ export class WebcastLiveRoomClient {
             void conn.disconnect();
             return;
           }
-          if (state?.roomId) this.roomId = String(state.roomId);
+          if (state?.roomId) {
+            this.roomId = String(state.roomId);
+            this.roomCache?.rememberRoomId(this.handle, this.roomId);
+          }
           this.wsCooldownUntil = 0;
           this.consecutiveWsFailures = 0;
           this.logger.info({ handle: this.handle, roomId: this.roomId }, 'TikTok Live Room verbunden (WebSocket)');

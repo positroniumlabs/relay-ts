@@ -1,10 +1,13 @@
 import type { Settings, StreamerConfig } from '../config/schema.js';
+import type { ResolveOptions } from '../source/resolver.js';
 import type { ResolvedStream } from '../source/tiktok.js';
 import type { TikTokSource } from '../source/tiktok-source.js';
 import { reconnectDelay } from './reconnect-policy.js';
 
 export interface SourceResolver {
-  resolve(streamer: StreamerConfig): Promise<ResolvedStream>;
+  resolve(streamer: StreamerConfig, options?: ResolveOptions): Promise<ResolvedStream>;
+  updateSettings?(settings: Settings): void;
+  invalidate?(streamerOrHandle: StreamerConfig | string, mode?: 'stream' | 'all'): void;
 }
 
 export interface SourceSessionDeps {
@@ -47,6 +50,7 @@ export class SourceSession {
   updateSettings(settings: Settings): void {
     this.settings = settings;
     this.source.updateSettings(settings);
+    this.resolver.updateSettings?.(settings);
   }
 
   get running(): boolean {
@@ -97,8 +101,12 @@ export class SourceSession {
     return this.stoppingValue;
   }
 
-  resolve(streamer: StreamerConfig): Promise<ResolvedStream> {
-    return this.resolver.resolve(streamer);
+  resolve(streamer: StreamerConfig, options?: ResolveOptions): Promise<ResolvedStream> {
+    return options ? this.resolver.resolve(streamer, options) : this.resolver.resolve(streamer);
+  }
+
+  invalidateCache(streamerOrHandle: StreamerConfig | string, mode: 'stream' | 'all' = 'stream'): void {
+    this.resolver.invalidate?.(streamerOrHandle, mode);
   }
 
   start(

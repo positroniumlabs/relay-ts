@@ -88,7 +88,7 @@ export class SourceRecoveryController {
       this.deps.transitionTo('reconnecting');
       this.deps.emitStatus();
       try {
-        const stream = await this.deps.sourceSession.resolve(streamer);
+        const stream = await this.deps.sourceSession.resolve(streamer, { bypassUriCache: true });
         this.deps.pauseController.clearAutoLiveGrace();
         this.deps.pauseController.markDisconnectProtection(false);
         await this.deps.pauseController.stopPause();
@@ -232,6 +232,7 @@ export class SourceRecoveryController {
     const state = this.deps.getState();
     if (!['live', 'starting'].includes(state)) return;
     incMetric('source_exits_total');
+    this.deps.sourceSession.invalidateCache?.(streamer, 'stream');
     this.deps.sourceSession.incrementReconnects();
     this.deps.setLastError('Stream-Quelle beendet');
     if (this.deps.autoSwitch.isAutoLiveSession) {
@@ -331,7 +332,7 @@ export class SourceRecoveryController {
       if (!['live', 'paused'].includes(state)) return;
       this.deps.logger.info({ reason }, 'Quell-URL wird aktualisiert');
       try {
-        const stream = await this.deps.sourceSession.resolve(streamer);
+        const stream = await this.deps.sourceSession.resolve(streamer, { bypassUriCache: true });
         this.deps.pauseController.clearAutoLiveGrace();
         this.deps.pauseController.markDisconnectProtection(false);
         await this.deps.pauseController.stopPause();

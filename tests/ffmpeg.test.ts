@@ -22,6 +22,7 @@ import {
   parseApiLivePayload,
   TikTokResolver,
 } from '../src/core/source/resolver.js';
+import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 import { StreamerOfflineError } from '../src/utils/errors.js';
 import { selectFormat } from '../src/core/source/tiktok.js';
 import { secretRedactor } from '../src/utils/logger.js';
@@ -981,6 +982,164 @@ describe('resolver', () => {
       await expect(resolver.resolve({ ...streamer, tiktok: 'luecker' })).rejects.toBeInstanceOf(
         StreamerOfflineError,
       );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('caches resolved live URIs for the configured minutes, honours bypass/0-min/CDN expire, and supports invalidation', async () => {
+    vi.useFakeTimers({ now: 1_700_000_000_000 });
+    let resolveCount = 0;
+    const roomCache = new TikTokRoomCache();
+    const resolver = new TikTokResolver({
+      media,
+      logger: pino({ level: 'silent' }),
+      cookiesFile: '/nonexistent',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        source: { ...DEFAULT_SETTINGS.source, uri_cache_minutes: 3 },
+      },
+      roomCache,
+      runner: async () => {
+        resolveCount += 1;
+        const expireSec = Math.floor((Date.now() + 600_000) / 1000);
+        return {
+          code: 0,
+          stderr: '',
+          stdout: JSON.stringify({
+            id: '7716503209082112807',
+            is_live: true,
+            title: `Live-${resolveCount}`,
+            formats: [
+              {
+                url: `https://cdn/stream_${resolveCount}.flv?expire=${expireSec}`,
+                vcodec: 'avc1',
+                height: 720,
+              },
+            ],
+          }),
+        };
+      },
+    });
+
+    try {
+      const first = await resolver.resolve(streamer);
+      expect(resolveCount).toBe(1);
+      expect(first.title).toBe('Live-1');
+      // RoomId from yt-dlp is also retained in the shared room cache.
+      expect(roomCache.getRoomId(streamer.tiktok)).toBe('7716503209082112807');
+
+      // Within 3 minutes -> served from URI cache with zero runner calls.
+      vi.advanceTimersByTime(2 * 60_000);
+      const second = await resolver.resolve(streamer);
+      expect(resolveCount).toBe(1);
+      expect(second.url).toBe(first.url);
+
+      // bypassUriCache forces fresh lookup (uses known roomId or runner when mocked).
+      roomCache.clearRoomId(streamer.tiktok);
+      const refreshed = await resolver.resolve(streamer, { bypassUriCache: true });
+      expect(resolveCount).toBe(2);
+      expect(refreshed.title).toBe('Live-2');
+
+      // Invalidate clears URI entry.
+      resolver.invalidate(streamer, 'stream');
+      roomCache.clearRoomId(streamer.tiktok);
+      await resolver.resolve(streamer);
+      expect(resolveCount).toBe(3);
+
+      // Expired after 3 minutes -> re-resolves.
+      vi.advanceTimersByTime(3 * 60_000 + 1);
+      roomCache.clearRoomId(streamer.tiktok);
+      await resolver.resolve(streamer);
+      expect(resolveCount).toBe(4);
+
+      // Setting uri_cache_minutes = 0 disables URI caching immediately.
+      resolver.updateSettings({
+        ...DEFAULT_SETTINGS,
+        source: { ...DEFAULT_SETTINGS.source, uri_cache_minutes: 0 },
+      });
+      roomCache.clearRoomId(streamer.tiktok);
+      await resolver.resolve(streamer);
+      expect(resolveCount).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resolves directly via webcast.tiktok.com when roomId is cached without calling yt-dlp or www.tiktok.com', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const target = String(input);
+        calls.push(target);
+        if (target.includes('webcast.tiktok.com/webcast/room/info/')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                data: {
+                  id_str: '7716503209082112807',
+                  status: 2,
+                  title: 'Webcast Fast Path',
+                  owner: { display_id: 'alpha', nickname: 'Alpha' },
+                  stream_url: {
+                    flv_pull_url: { HD1: 'https://pull.tiktokcdn.com/stage/fast_hd.flv' },
+                  },
+                },
+              }),
+          };
+        }
+        return { ok: false, status: 403, text: async () => 'Access Denied' };
+      }),
+    );
+
+    const runnerSpy = vi.fn(async () => ({ code: 1, stdout: '', stderr: 'should not run' }));
+    const roomCache = new TikTokRoomCache();
+    roomCache.rememberRoomId('alpha', '7716503209082112807');
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        roomCache,
+        runner: runnerSpy,
+      });
+      const resolved = await resolver.resolve(streamer);
+      expect(resolved.url).toBe('https://pull.tiktokcdn.com/stage/fast_hd.flv');
+      expect(resolved.title).toBe('Webcast Fast Path');
+      expect(runnerSpy).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain('webcast.tiktok.com/webcast/room/info/');
+      expect(calls.some((url) => url.includes('www.tiktok.com'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not hit /@handle/live fallback when /@handle returns Akamai HTTP 403', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const target = String(input);
+        calls.push(target);
+        return { ok: false, status: 403, text: async () => '<TITLE>Access Denied</TITLE>' };
+      }),
+    );
+
+    try {
+      const roomCache = new TikTokRoomCache();
+      const fetched = await fetchTikTokRoomPayload({
+        handle: 'blocked_user',
+        roomCache,
+      });
+      expect(fetched.ok).toBe(false);
+      expect(fetched.status).toBe(403);
+      expect(calls.some((url) => url.endsWith('/@blocked_user/live'))).toBe(false);
+      expect(roomCache.isWafBlocked()).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

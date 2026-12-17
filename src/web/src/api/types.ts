@@ -929,6 +929,7 @@ export interface ShutdownCountdownStartInput {
 
 export interface SourceSettings {
   reencode: 'off' | 'always' | 'on_reconnect';
+  uri_cache_minutes?: number;
 }
 
 export interface SinkSettings {

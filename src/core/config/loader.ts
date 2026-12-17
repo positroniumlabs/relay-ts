@@ -434,6 +434,7 @@ export function applyEnvSettings(
   set(['delay_buffer', 'size'], parseNumber(env.RELAY_DELAY_SECONDS) ?? parseNumber(env.DELAY_SECONDS));
   set(['delay_buffer', 'catchup_rate'], parseNumber(env.DELAY_CATCHUP_RATE));
   set(['source', 'reencode'], env.SOURCE_REENCODE?.trim() || undefined);
+  set(['source', 'uri_cache_minutes'], parseNumber(env.SOURCE_URI_CACHE_MINUTES));
   set(['video', 'resolution'], env.OUTPUT_RESOLUTION?.trim() || undefined);
   set(['video', 'fps'], parseNumber(env.OUTPUT_FPS));
   set(['video', 'video_bitrate'], parseBitrate(env.VIDEO_BITRATE));
