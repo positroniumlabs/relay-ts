@@ -102,6 +102,27 @@ describe('Telegram Private-Chat Topics', () => {
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         const method = url.split('/').pop() ?? '';
+        if (method === 'getUpdates') {
+          await new Promise<void>((resolve) => {
+            if (init?.signal?.aborted) {
+              resolve();
+              return;
+            }
+            const t = setTimeout(resolve, 500);
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(t);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          return new Response(JSON.stringify({ ok: true, result: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
         calls.push({ method, body });
 
@@ -296,6 +317,27 @@ describe('Telegram Private-Chat Topics', () => {
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         const method = url.split('/').pop() ?? '';
+        if (method === 'getUpdates') {
+          await new Promise<void>((resolve) => {
+            if (init?.signal?.aborted) {
+              resolve();
+              return;
+            }
+            const t = setTimeout(resolve, 500);
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(t);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          return new Response(JSON.stringify({ ok: true, result: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
         calls.push({ method, body });
 
