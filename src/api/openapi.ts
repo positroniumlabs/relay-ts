@@ -2025,6 +2025,19 @@ const routes: RouteDoc[] = [
     },
   },
   {
+    method: 'put',
+    path: '/api/youtube/automation/mode',
+    tag: 'youtube',
+    summary: 'AutoLive-Modus atomar setzen (off, idle_only, takeover, assist)',
+    body: {
+      type: 'object',
+      required: ['mode'],
+      properties: {
+        mode: { type: 'string', enum: ['off', 'idle_only', 'takeover', 'assist'] },
+      },
+    },
+  },
+  {
     method: 'post',
     path: '/api/youtube/automation/sync-metadata',
     tag: 'youtube',

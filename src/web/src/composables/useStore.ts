@@ -18,7 +18,7 @@ import type {
   YouTubeAutomationHistoryEntry,
   YouTubeAutomationRuntimeState,
 } from '@/src/api/types';
-import { applyAutomationPush } from '@/src/composables/useAutoLive';
+import { applyAutomationPush, applyStatusAutoLivePush } from '@/src/composables/useAutoLive';
 import { StatusPatchStore } from '@/src/composables/status-patch';
 import { recordStatus, resetTelemetry } from '@/src/composables/useTelemetry';
 
@@ -266,6 +266,7 @@ function connectEvents(): void {
       const payload = JSON.parse((event as MessageEvent<string>).data) as StatusPayload;
       if (payload && typeof payload === 'object' && 'state' in payload) {
         store.status = markRaw(mergePendingPatch(payload));
+        applyStatusAutoLivePush(store.status.autolive);
         recordStatus(store.status!);
       }
     } catch {

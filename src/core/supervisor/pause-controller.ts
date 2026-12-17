@@ -16,6 +16,7 @@ export interface PauseControllerHooks {
   canStartOfflinePause(): boolean;
   startOfflinePause(): Promise<void>;
   onPauseLimit(minutes: number): Promise<void>;
+  onAutoLiveDisconnectGraceExpired?: () => Promise<void>;
 }
 
 export interface PauseControllerDeps {
@@ -40,6 +41,9 @@ export class PauseController {
   private pauseLimitTimer?: NodeJS.Timeout;
   private startupTimer?: NodeJS.Timeout;
   private offlinePauseTimer?: NodeJS.Timeout;
+  private autoLiveGraceTimer?: NodeJS.Timeout;
+  private autoLiveGraceDeadlineMs: number | null = null;
+  private autoLiveOfflineConfirmationsCount = 0;
   private pauseReasonState: 'user' | 'offline' | null = null;
   private manualScreenState: 'startup' | 'pause' | null = null;
   private pauseSituationState: PauseSituation | null = null;
@@ -169,6 +173,56 @@ export class PauseController {
     this.pauseSituationState = null;
     this.disconnectProtectionActiveState = false;
     this.disconnectProtectionStartedAt = null;
+    this.clearAutoLiveGrace();
+  }
+
+  get autoLiveDisconnectRemainingSeconds(): number | null {
+    if (this.autoLiveGraceDeadlineMs === null) return null;
+    return Math.max(0, Math.ceil((this.autoLiveGraceDeadlineMs - Date.now()) / 1000));
+  }
+
+  get autoLiveOfflineConfirmations(): number {
+    return this.autoLiveOfflineConfirmationsCount;
+  }
+
+  recordAutoLiveOfflineConfirmation(): number {
+    this.autoLiveOfflineConfirmationsCount += 1;
+    return this.autoLiveOfflineConfirmationsCount;
+  }
+
+  /**
+   * Starts the AutoLive disconnect grace countdown if not already running.
+   * Returns `true` when `seconds <= 0` so callers can terminate immediately.
+   */
+  startAutoLiveDisconnectGrace(seconds: number): boolean {
+    const clamped = Math.max(0, Math.round(seconds));
+    if (clamped <= 0) {
+      this.clearAutoLiveGrace();
+      return true;
+    }
+    if (this.autoLiveGraceTimer || this.autoLiveGraceDeadlineMs !== null) {
+      return false;
+    }
+    const delayMs = clamped * 1000;
+    this.autoLiveGraceDeadlineMs = Date.now() + delayMs;
+    this.autoLiveGraceTimer = setTimeout(() => {
+      this.autoLiveGraceTimer = undefined;
+      this.autoLiveGraceDeadlineMs = null;
+      void this.lock.run(async () => {
+        if (this.hooks.isShuttingDown()) return;
+        this.logger.info({ graceSeconds: clamped }, 'AutoLive-Abbruchkulanz abgelaufen – beende Session');
+        await this.hooks.onAutoLiveDisconnectGraceExpired?.();
+      });
+    }, delayMs);
+    this.autoLiveGraceTimer.unref?.();
+    return false;
+  }
+
+  clearAutoLiveGrace(): void {
+    if (this.autoLiveGraceTimer) clearTimeout(this.autoLiveGraceTimer);
+    this.autoLiveGraceTimer = undefined;
+    this.autoLiveGraceDeadlineMs = null;
+    this.autoLiveOfflineConfirmationsCount = 0;
   }
 
   scheduleStartupFinish(delaySeconds: number, onFinish: () => void): void {
@@ -207,6 +261,7 @@ export class PauseController {
 
   schedulePauseLimit(): void {
     this.clearPauseLimit();
+    if (this.autoLiveGraceDeadlineMs !== null) return;
     const minutes =
       this.disconnectProtectionActiveState && this.settings.pause.disconnect_max_minutes > 0
         ? this.settings.pause.disconnect_max_minutes
@@ -222,6 +277,12 @@ export class PauseController {
       });
     }, delayMs);
     this.pauseLimitTimer.unref?.();
+  }
+
+  rearmPauseLimitIfPaused(): void {
+    if (this.hooks.isPaused() && this.pauseReasonState === 'offline') {
+      this.schedulePauseLimit();
+    }
   }
 
   clearPauseLimit(): void {
@@ -254,6 +315,7 @@ export class PauseController {
     this.clearStartupTimer();
     this.clearOfflinePauseTimer();
     this.clearPauseLimit();
+    this.clearAutoLiveGrace();
     if (this.pauseRestartTimer) clearTimeout(this.pauseRestartTimer);
     this.pauseRestartTimer = undefined;
   }

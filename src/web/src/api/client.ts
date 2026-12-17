@@ -31,6 +31,7 @@ import type {
   EarningsSnapshot,
   PauseAsset,
   PausePreviewInput,
+  PreferredAutoMode,
   ChatlogAnchorMode,
   LogEntry,
   LogPageResponse,
@@ -873,6 +874,15 @@ export const api = {
     status: () => request<YouTubeStatus>('/api/youtube/status'),
     automationState: () =>
       request<YouTubeAutomationRuntimeState>('/api/youtube/automation/state'),
+    setAutoLiveMode: (mode: PreferredAutoMode) =>
+      request<{
+        ok: boolean;
+        mode: PreferredAutoMode;
+        switched_monitor_provider: boolean;
+        settings: Settings;
+        automation: YouTubeAutomationStatus;
+        state: YouTubeAutomationRuntimeState;
+      }>('/api/youtube/automation/mode', { method: 'PUT', body: { mode } }),
     recheckAutomation: () =>
       request<YouTubeAutomationRuntimeState>('/api/youtube/automation/recheck', { method: 'POST' }),
     clearCooldown: (streamerId?: string) =>

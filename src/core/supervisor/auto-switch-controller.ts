@@ -2,6 +2,8 @@ import type { PlaylistConfig, StreamerConfig } from '../config/schema.js';
 import { sortStreamersByPriority } from '../streamer-order.js';
 import type { PlaylistRunState } from './playlist-controller.js';
 
+export type SessionOrigin = 'manual' | 'autolive_idle' | 'autolive_takeover';
+
 export interface PreferredReturnTarget {
   kind: 'streamer' | 'file';
   streamer?: StreamerConfig;
@@ -11,10 +13,16 @@ export interface PreferredReturnTarget {
   seekSeconds?: number;
 }
 
+const DEFAULT_COOLDOWN_MS = 300_000;
+
 export class AutoSwitchController {
   private preferredReturn: PreferredReturnTarget | null = null;
   private autoActiveId: string | null = null;
+  private sessionOriginState: SessionOrigin | null = null;
+  /** Stores cooldown expiry epoch ms (`untilMs`) per streamer ID. */
   private readonly endedPreferred = new Map<string, number>();
+  /** Streamers manually stopped by the operator; suppressed until they go offline. */
+  private readonly manualStoppedIds = new Set<string>();
 
   get returnTarget(): PreferredReturnTarget | null {
     return this.preferredReturn;
@@ -24,8 +32,29 @@ export class AutoSwitchController {
     return this.autoActiveId;
   }
 
-  markAutoActivePreferred(streamerId: string | null): void {
+  get sessionOrigin(): SessionOrigin | null {
+    return this.sessionOriginState;
+  }
+
+  get isAutoLiveSession(): boolean {
+    return (
+      this.sessionOriginState === 'autolive_idle' ||
+      this.sessionOriginState === 'autolive_takeover'
+    );
+  }
+
+  setSessionOrigin(origin: SessionOrigin | null): void {
+    this.sessionOriginState = origin;
+  }
+
+  markAutoActivePreferred(
+    streamerId: string | null,
+    mode?: 'idle_only' | 'takeover',
+  ): void {
     this.autoActiveId = streamerId;
+    if (streamerId) {
+      this.sessionOriginState = mode === 'takeover' ? 'autolive_takeover' : 'autolive_idle';
+    }
   }
 
   setReturnTarget(target: PreferredReturnTarget | null): void {
@@ -36,27 +65,49 @@ export class AutoSwitchController {
     this.preferredReturn = null;
   }
 
-  markEnded(streamerId: string): void {
-    this.endedPreferred.set(streamerId, Date.now());
+  markEnded(streamerId: string, cooldownMs = DEFAULT_COOLDOWN_MS): void {
+    const untilMs = Date.now() + Math.max(1_000, cooldownMs);
+    this.endedPreferred.set(streamerId, untilMs);
+  }
+
+  markManuallyStopped(streamerId: string): void {
+    this.manualStoppedIds.add(streamerId);
   }
 
   clearEnded(streamerId: string): void {
     this.endedPreferred.delete(streamerId);
+    this.manualStoppedIds.delete(streamerId);
   }
 
   clearAllEnded(): void {
     this.endedPreferred.clear();
+    this.manualStoppedIds.clear();
   }
 
-  suppressedEntries(now = Date.now()): Array<{ id: string; untilMs: number; remainingSeconds: number }> {
-    const result: Array<{ id: string; untilMs: number; remainingSeconds: number }> = [];
-    for (const [id, endedAt] of this.endedPreferred) {
-      const untilMs = endedAt + 300_000;
+  suppressedEntries(
+    now = Date.now(),
+  ): Array<{ id: string; untilMs: number; remainingSeconds: number; manual?: boolean }> {
+    const result: Array<{
+      id: string;
+      untilMs: number;
+      remainingSeconds: number;
+      manual?: boolean;
+    }> = [];
+    for (const id of this.manualStoppedIds) {
+      result.push({
+        id,
+        untilMs: now + DEFAULT_COOLDOWN_MS,
+        remainingSeconds: 0,
+        manual: true,
+      });
+    }
+    for (const [id, untilMs] of this.endedPreferred) {
       const remainingMs = untilMs - now;
       if (remainingMs <= 0) {
         this.endedPreferred.delete(id);
         continue;
       }
+      if (this.manualStoppedIds.has(id)) continue;
       result.push({
         id,
         untilMs,
@@ -71,17 +122,23 @@ export class AutoSwitchController {
     isStreamerOnline: (id: string) => boolean | null,
     hasStreamer: (id: string) => boolean,
   ): void {
-    for (const [id, endedAt] of this.endedPreferred) {
-      if (!hasStreamer(id) || isStreamerOnline(id) === false || now - endedAt > 300_000) {
+    for (const id of this.manualStoppedIds) {
+      if (!hasStreamer(id) || isStreamerOnline(id) === false) {
+        this.manualStoppedIds.delete(id);
+      }
+    }
+    for (const [id, untilMs] of this.endedPreferred) {
+      if (!hasStreamer(id) || isStreamerOnline(id) === false || now >= untilMs) {
         this.endedPreferred.delete(id);
       }
     }
   }
 
   isSuppressed(id: string, now = Date.now()): boolean {
-    const endedAt = this.endedPreferred.get(id);
-    if (!endedAt) return false;
-    if (now - endedAt > 300_000) {
+    if (this.manualStoppedIds.has(id)) return true;
+    const untilMs = this.endedPreferred.get(id);
+    if (!untilMs) return false;
+    if (now >= untilMs) {
       this.endedPreferred.delete(id);
       return false;
     }
@@ -93,7 +150,12 @@ export class AutoSwitchController {
     streamers: StreamerConfig[],
     isOnline: (s: StreamerConfig) => boolean | null,
     resolveKey: (s: StreamerConfig) => string | null,
-    options?: { idleOnly?: boolean; preemptHigherPriority?: boolean },
+    options?: {
+      idleOnly?: boolean;
+      preemptHigherPriority?: boolean;
+      allowAnyPriority?: boolean;
+      excludeIds?: ReadonlySet<string>;
+    },
   ): StreamerConfig | null {
     const canPreemptAuto =
       options?.preemptHigherPriority !== false &&
@@ -101,13 +163,14 @@ export class AutoSwitchController {
       active.preferred &&
       active.id === this.autoActiveId;
 
-    if (options?.idleOnly && active && !canPreemptAuto) return null;
+    if (options?.idleOnly && active && !canPreemptAuto && !options?.allowAnyPriority) return null;
     const candidates = sortStreamersByPriority(
       streamers.filter(
         (streamer) =>
           streamer.enabled &&
           streamer.preferred &&
           streamer.id !== active?.id &&
+          !options?.excludeIds?.has(streamer.id) &&
           isOnline(streamer) === true &&
           Boolean(resolveKey(streamer)) &&
           !this.isSuppressed(streamer.id),
@@ -116,7 +179,7 @@ export class AutoSwitchController {
     if (candidates.length === 0) return null;
 
     const candidate = candidates[0]!;
-    if (active?.preferred) {
+    if (active?.preferred && !options?.allowAnyPriority) {
       // A manually selected preferred streamer is never replaced.
       // Auto-started preferred streams (takeover or idle_only) may only be
       // preempted by a strictly higher priority (smaller priority number).

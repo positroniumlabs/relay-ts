@@ -30,6 +30,8 @@ export interface SinkWatchdogDeps {
   scheduleReconnect: (delayMs?: number) => void;
   canStartOfflinePause?: () => boolean;
   startOfflinePauseNow?: () => Promise<void>;
+  isAutoLiveSession?: () => boolean;
+  onAutoLiveSessionEnded?: (reason: string) => Promise<void>;
   emitAll: () => void;
 }
 
@@ -133,6 +135,16 @@ export class SinkWatchdogCoordinator {
       this.deps.setLastError(`Quelle liefert seit ${ageSeconds}s keine Daten`);
       incMetric('watchdog_triggers_total');
       this.deps.logger.warn({ ageSeconds }, 'Quelle wird wegen Stall neu gestartet');
+      if (this.deps.isAutoLiveSession?.()) {
+        const graceSeconds = settings.online.autolive_disconnect_grace_seconds ?? 45;
+        const expiredNow = this.deps.pauseController.startAutoLiveDisconnectGrace(graceSeconds);
+        if (expiredNow && this.deps.onAutoLiveSessionEnded) {
+          await this.deps.sourceSession.stop();
+          await this.deps.onAutoLiveSessionEnded('autolive relay stall (0s grace)');
+          this.deps.emitAll();
+          return;
+        }
+      }
       if (this.deps.sinkController.running) {
         this.deps.pauseController.markDisconnectProtection(true);
       }

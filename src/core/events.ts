@@ -136,6 +136,17 @@ export interface StatusSnapshot {
     started_at: string | null;
   };
   countdown?: ShutdownCountdownSnapshot | null;
+  autolive?: {
+    configured_mode: 'off' | 'idle_only' | 'takeover' | 'assist';
+    effective_mode: 'off' | 'idle_only' | 'takeover' | 'assist';
+    active: boolean;
+    partial: boolean;
+    session_origin: 'manual' | 'autolive_idle' | 'autolive_takeover' | null;
+    disconnect_grace_remaining_seconds: number | null;
+    monitor_usable: boolean;
+    monitor_provider: 'external' | 'tiktok';
+    monitor_last_poll_at: string | null;
+  };
   version: string;
 }
 

@@ -427,6 +427,17 @@ export interface StatusPayload {
   } | null;
   replay_chat?: ReplayChatStatus | null;
   countdown?: ShutdownCountdownSnapshot | null;
+  autolive?: {
+    configured_mode: PreferredAutoMode;
+    effective_mode: PreferredAutoMode;
+    active: boolean;
+    partial: boolean;
+    session_origin: 'manual' | 'autolive_idle' | 'autolive_takeover' | null;
+    disconnect_grace_remaining_seconds: number | null;
+    monitor_usable: boolean;
+    monitor_provider: 'external' | 'tiktok';
+    monitor_last_poll_at: string | null;
+  };
   secondary_sink?: {
     enabled: boolean;
     provider: 'twitch' | 'kick' | 'custom';
@@ -888,6 +899,7 @@ export interface OnlineSettings {
   assist_fallback_mode?: AssistFallbackMode;
   assist_fallback_offline_minutes?: number;
   idle_allow_while_screen?: boolean;
+  autolive_disconnect_grace_seconds?: number;
   offline_fallback_target?: string;
 }
 
@@ -1512,6 +1524,7 @@ export interface SettingsUpdate {
     assist_fallback_mode?: AssistFallbackMode;
     assist_fallback_offline_minutes?: number;
     idle_allow_while_screen?: boolean;
+    autolive_disconnect_grace_seconds?: number;
     offline_fallback_target?: string;
     api_key?: string;
   };

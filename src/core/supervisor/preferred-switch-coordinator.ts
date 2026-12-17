@@ -11,7 +11,6 @@ import {
 } from '../config/schema.js';
 import {
   computeAutoStartWindowBounds,
-  isWithinAutoStartWindow,
 } from '../youtube/automation.js';
 import type {
   AutoLiveRuntimeContext,
@@ -46,6 +45,7 @@ export interface PreferredSwitchHost {
   getPauseController: () => PauseController;
   getSinkController: () => SinkController;
   setLastError: (message: string | null) => void;
+  clearSourceReconnectTimer?: () => void;
   resolvePlaylist: (id: string) => PlaylistConfig | null;
   emitStreamers: () => void;
   start: (id: string) => Promise<StatusSnapshot>;
@@ -55,7 +55,10 @@ export interface PreferredSwitchHost {
   ) => Promise<StatusSnapshot>;
   startFileLocked: (file: string, options: PlaylistStartOptions) => Promise<StatusSnapshot>;
   startPauseLocked: () => Promise<void>;
-  stopInternalLocked: () => Promise<StatusSnapshot>;
+  stopInternalLocked: (options?: {
+    immediateCompleteYouTube?: boolean;
+    stopReason?: string;
+  }) => Promise<StatusSnapshot>;
   playFallbackTarget?: (target: string) => Promise<void>;
 }
 
@@ -70,8 +73,8 @@ export class PreferredSwitchCoordinator {
   private readonly preferredOfflineSince = new Map<string, number>();
   private assistStartedAt: number | null = null;
   private delayRecheckTimer?: NodeJS.Timeout;
+  private windowBoundaryTimer?: NodeJS.Timeout;
   private assistFallbackActiveState = false;
-  private wasInsideStartWindow: boolean | null = null;
   private lastFallbackAttemptAt = 0;
 
   constructor(private readonly host: PreferredSwitchHost) {}
@@ -94,6 +97,40 @@ export class PreferredSwitchCoordinator {
       clearTimeout(this.delayRecheckTimer);
       this.delayRecheckTimer = undefined;
     }
+    if (this.windowBoundaryTimer) {
+      clearTimeout(this.windowBoundaryTimer);
+      this.windowBoundaryTimer = undefined;
+    }
+  }
+
+  deactivateAutoLive(): void {
+    if (this.delayRecheckTimer) {
+      clearTimeout(this.delayRecheckTimer);
+      this.delayRecheckTimer = undefined;
+    }
+    this.assistStartedAt = null;
+    this.assistFallbackActiveState = false;
+    this.host.autoSwitch.clearReturnTarget();
+    this.host.autoSwitch.markAutoActivePreferred(null);
+    if (this.host.autoSwitch.isAutoLiveSession) {
+      this.host.autoSwitch.setSessionOrigin(this.host.getActiveStreamer() ? 'manual' : null);
+    }
+    const pauseController = this.host.getPauseController();
+    pauseController.clearAutoLiveGrace?.();
+    pauseController.rearmPauseLimitIfPaused?.();
+  }
+
+  private scheduleWindowBoundaryCheck(delayMs: number): void {
+    if (this.host.isShuttingDown()) return;
+    if (this.windowBoundaryTimer) {
+      clearTimeout(this.windowBoundaryTimer);
+    }
+    const clamped = Math.max(100, Math.min(delayMs, 3_600_000));
+    this.windowBoundaryTimer = setTimeout(() => {
+      this.windowBoundaryTimer = undefined;
+      void this.maybeAutoSwitchPreferred();
+    }, clamped);
+    this.windowBoundaryTimer.unref?.();
   }
 
   private scheduleRecheck(delayMs: number): void {
@@ -360,7 +397,6 @@ export class PreferredSwitchCoordinator {
     const pauseController = this.host.getPauseController();
     if (
       this.host.isShuttingDown() ||
-      !settings.online.enabled ||
       this.host.playlistController.isAdvancePending ||
       this.host.getState() === 'stopping'
     ) {
@@ -368,31 +404,64 @@ export class PreferredSwitchCoordinator {
     }
 
     const now = Date.now();
-    this.syncPresence(settings, now);
+    const prefMode = resolvePreferredAutoMode(settings.online);
+    const autoLiveMode = resolveAutoLiveMode(settings);
     const windowObj = settings.youtube.auto_start_time_window;
-    const windowCurrentlyActive = windowObj?.enabled
-      ? isWithinAutoStartWindow(windowObj, now)
-      : true;
-    if (
-      this.wasInsideStartWindow === true &&
-      !windowCurrentlyActive &&
-      settings.youtube.auto_stop_on_window_end &&
-      isAutoLiveEnabled(settings) &&
-      this.host.getState() !== 'idle'
-    ) {
-      this.wasInsideStartWindow = false;
-      await this.host.lock.run(async () => {
-        if (this.host.isShuttingDown() || this.host.getState() === 'idle') return;
-        this.host.logger.info('Auto-Start-Zeitfenster beendet – AutoLive-Stream wird sauber gestoppt');
-        await this.host.stopInternalLocked();
-      });
+    const ytStartMode = resolveYouTubeAutoStartMode(settings.youtube.auto_start);
+    const windowEnforced =
+      prefMode !== 'assist' &&
+      settings.youtube.auto_transition !== false &&
+      (autoLiveMode !== 'off' ||
+        (settings.youtube.auto_stop_on_window_end && this.host.autoSwitch.isAutoLiveSession)) &&
+      (settings.youtube.auto_create_broadcast || settings.youtube.auto_stop_on_window_end) &&
+      (ytStartMode === 'window_only' ||
+        (ytStartMode === 'always' && Boolean(windowObj?.enabled)));
+
+    if (windowEnforced && windowObj?.enabled) {
+      const bounds = computeAutoStartWindowBounds(windowObj, now);
+      if (!bounds.active) {
+        if (bounds.nextOpenAtMs !== null) {
+          this.scheduleWindowBoundaryCheck(bounds.nextOpenAtMs - now + 150);
+        }
+        if (
+          settings.youtube.auto_stop_on_window_end &&
+          this.host.autoSwitch.isAutoLiveSession &&
+          this.host.getState() !== 'idle'
+        ) {
+          await this.host.lock.run(async () => {
+            if (this.host.isShuttingDown() || this.host.getState() === 'idle') return;
+            if (!this.host.autoSwitch.isAutoLiveSession) return;
+            const active = this.host.getActiveStreamer();
+            if (active?.preferred) {
+              this.host.autoSwitch.markEnded(active.id, 120_000);
+            }
+            this.host.logger.info(
+              'Auto-Start-Zeitfenster beendet – AutoLive-Stream wird sauber gestoppt',
+            );
+            await this.host.stopInternalLocked({
+              immediateCompleteYouTube: true,
+              stopReason: 'window_ended',
+            });
+          });
+          return;
+        }
+      } else if (bounds.nextCloseAtMs !== null && settings.youtube.auto_stop_on_window_end) {
+        this.scheduleWindowBoundaryCheck(bounds.nextCloseAtMs - now + 150);
+      }
+    }
+
+    if (!settings.online.enabled) {
       return;
     }
-    this.wasInsideStartWindow = windowObj?.enabled ? windowCurrentlyActive : null;
 
+    this.syncPresence(settings, now);
     const evaluation = this.evaluateMode(settings, now);
     if (evaluation.nextRecheckMs !== null) {
-      this.scheduleRecheck(evaluation.nextRecheckMs);
+      if (evaluation.switchMode === 'off' && windowEnforced) {
+        this.scheduleWindowBoundaryCheck(evaluation.nextRecheckMs);
+      } else {
+        this.scheduleRecheck(evaluation.nextRecheckMs);
+      }
     }
     const mode = evaluation.switchMode;
     if (mode === 'off') return;
@@ -550,9 +619,10 @@ export class PreferredSwitchCoordinator {
       try {
         await this.host.startStreamerLocked(candidate, {
           key,
-          allowOfflineWait: true,
+          allowOfflineWait: false,
           preservePreferredReturn: currentMode === 'takeover',
           autoPreferredSwitch: true,
+          autoSwitchMode: currentMode === 'takeover' ? 'takeover' : 'idle_only',
         });
       } catch (error) {
         if (
@@ -565,6 +635,10 @@ export class PreferredSwitchCoordinator {
         this.host.autoSwitch.markAutoActivePreferred(
           this.host.getActiveStreamer()?.id === previousAutoId ? previousAutoId : null,
         );
+        if (/offline/i.test(toErrorMessage(error))) {
+          this.host.autoSwitch.markEnded(candidate.id, 120_000);
+          this.scheduleRecheck(100);
+        }
         this.host.logger.warn(
           { streamer: candidate.id, err: toErrorMessage(error) },
           'Automatischer Start des bevorzugten Streamers fehlgeschlagen',
@@ -599,6 +673,116 @@ export class PreferredSwitchCoordinator {
   }
 
   /**
+   * Ends an AutoLive-managed session after stream exit / disconnect grace expiry:
+   * restores a takeover return target, switches to another live preferred
+   * streamer or fallback target, or stops cleanly into `idle`.
+   */
+  async handleAutoLiveSessionEndedLocked(reason: string): Promise<void> {
+    if (this.host.isShuttingDown()) return;
+    const pauseController = this.host.getPauseController();
+    pauseController.clearAutoLiveGrace?.();
+    pauseController.clearOfflinePauseTimer();
+    pauseController.clearPauseLimit();
+    pauseController.markDisconnectProtection(false);
+    this.host.clearSourceReconnectTimer?.();
+
+    const ended = this.host.getActiveStreamer();
+    const endedId = ended?.preferred ? ended.id : undefined;
+    if (endedId) {
+      this.host.autoSwitch.markEnded(endedId, 120_000);
+    }
+    this.host.autoSwitch.markAutoActivePreferred(null);
+
+    if (this.host.autoSwitch.returnTarget) {
+      await this.returnToPreferredOriginLocked(reason);
+      return;
+    }
+
+    const settings = this.host.getSettings();
+    const now = Date.now();
+    this.syncPresence(settings, now);
+    const evaluation = this.evaluateMode(settings, now);
+    const mode = evaluation.switchMode;
+
+    if (settings.online.enabled && mode !== 'off') {
+      const online = this.host.getOnline();
+      const startDelayMs = Math.max(0, settings.youtube.auto_start_delay_seconds ?? 0) * 1000;
+      const excludeIds = endedId ? new Set([endedId]) : undefined;
+      const nextCandidate = this.host.autoSwitch.findPreferredCandidate(
+        null,
+        this.host.store.list(),
+        (streamer) => {
+          if (online?.isOnline(streamer) !== true) return false;
+          if (startDelayMs <= 0) return true;
+          const firstSeen = this.onlineFirstSeenAt.get(streamer.id) ?? now;
+          return now - firstSeen >= startDelayMs;
+        },
+        (streamer) => resolveStreamKey(streamer).key,
+        {
+          idleOnly: false,
+          preemptHigherPriority: true,
+          allowAnyPriority: true,
+          excludeIds,
+        },
+      );
+      if (nextCandidate) {
+        const key = resolveStreamKey(nextCandidate).key;
+        if (key) {
+          this.host.logger.info(
+            { from: endedId ?? null, to: nextCandidate.id, reason },
+            'AutoLive wechselt nach Stream-Ende zum nächsten bevorzugten Streamer',
+          );
+          try {
+            await this.host.startStreamerLocked(nextCandidate, {
+              key,
+              allowOfflineWait: false,
+              preservePreferredReturn: false,
+              autoPreferredSwitch: true,
+              autoSwitchMode: mode === 'takeover' ? 'takeover' : 'idle_only',
+            });
+            return;
+          } catch (error) {
+            this.host.autoSwitch.markEnded(nextCandidate.id, 120_000);
+            this.host.logger.warn(
+              { streamer: nextCandidate.id, err: toErrorMessage(error) },
+              'Wechsel zum nächsten bevorzugten Streamer fehlgeschlagen',
+            );
+          }
+        }
+      }
+
+      const fallbackTarget = (settings.online.offline_fallback_target ?? '').trim();
+      if (
+        fallbackTarget &&
+        (mode === 'takeover' || evaluation.assistFallbackActive) &&
+        this.host.playFallbackTarget
+      ) {
+        this.host.logger.info(
+          { from: endedId ?? null, fallbackTarget, reason },
+          'AutoLive startet Offline-Fallback-Ziel',
+        );
+        await this.host.stopInternalLocked();
+        this.lastFallbackAttemptAt = now;
+        try {
+          await this.host.playFallbackTarget(fallbackTarget);
+        } catch (error) {
+          this.host.logger.warn(
+            { fallbackTarget, err: toErrorMessage(error) },
+            'AutoLive-Offline-Fallback konnte nicht gestartet werden',
+          );
+        }
+        return;
+      }
+    }
+
+    this.host.logger.info(
+      { streamer: endedId ?? null, reason },
+      'AutoLive-Stream beendet – wechsle sauber in Idle',
+    );
+    await this.host.stopInternalLocked();
+  }
+
+  /**
    * Restore the streamer/playlist that was active before the automatic
    * takeover. Returns false when there is nothing to restore.
    */
@@ -608,10 +792,12 @@ export class PreferredSwitchCoordinator {
     this.host.autoSwitch.clearReturnTarget();
     this.host.autoSwitch.markAutoActivePreferred(null);
     const pauseController = this.host.getPauseController();
+    pauseController.clearAutoLiveGrace?.();
     pauseController.clearOfflinePauseTimer();
+    pauseController.markDisconnectProtection(false);
     const ended = this.host.getActiveStreamer();
     const endedId = ended?.preferred ? ended.id : undefined;
-    if (endedId) this.host.autoSwitch.markEnded(endedId);
+    if (endedId) this.host.autoSwitch.markEnded(endedId, 120_000);
 
     this.host.logger.info(
       {
@@ -631,7 +817,7 @@ export class PreferredSwitchCoordinator {
                 this.host.resolvePlaylist(id),
               )
             : undefined,
-          allowOfflineWait: true,
+          allowOfflineWait: false,
           intro: false,
           preservePreferredReturn: true,
         });
@@ -650,14 +836,9 @@ export class PreferredSwitchCoordinator {
       this.host.setLastError(msg);
       this.host.logger.warn(
         { err: msg },
-        'Rückkehr zum vorherigen Streamer ist fehlgeschlagen',
+        'Rückkehr zum vorherigen Streamer ist fehlgeschlagen – wechsle in Idle',
       );
-      const settings = this.host.getSettings();
-      if (settings.pause.enabled && this.host.getSinkController().running) {
-        if (!pauseController.pauseRunning) await this.host.startPauseLocked();
-      } else {
-        await this.host.stopInternalLocked();
-      }
+      await this.host.stopInternalLocked();
       return true;
     }
   }

@@ -121,13 +121,18 @@ export class OnlineMonitor {
     this.options = options;
   }
 
+  get isUsable(): boolean {
+    const { enabled, provider, source_url } = this.options.settings.online;
+    return Boolean(
+      enabled &&
+        (provider === 'tiktok' ? Boolean(this.options.listStreamers) : Boolean(source_url.trim())),
+    );
+  }
+
   start(): void {
     this.stop();
-    const { enabled, provider, source_url, interval } = this.options.settings.online;
-    const usable =
-      enabled &&
-      (provider === 'tiktok' ? Boolean(this.options.listStreamers) : Boolean(source_url.trim()));
-    if (!usable) {
+    const { provider, interval } = this.options.settings.online;
+    if (!this.isUsable) {
       if (this.statuses.size > 0) {
         this.statuses.clear();
         this.options.onStatuses(new Map());

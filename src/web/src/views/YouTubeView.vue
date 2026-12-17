@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '@/src/api/client';
 import type {
@@ -24,7 +24,9 @@ type YouTubeViewTab = 'broadcasts' | 'autolive' | 'connection';
 const { pushToast } = useToast();
 const { store, refreshStreamers } = useStore();
 const {
+  settingsSnapshot: autoLiveSettingsSnapshot,
   automationState,
+  statusAutoLive,
   assistTransitioning,
   refreshAutoLive,
   refreshAutomationState,
@@ -72,6 +74,7 @@ const {
   assistFallbackMode,
   assistFallbackOfflineMinutes,
   idleAllowWhileScreen,
+  autoLiveDisconnectGraceSeconds,
   offlineFallbackTarget,
   preferredSaving,
   templateSaving,
@@ -94,6 +97,10 @@ const {
   refreshAutoLive,
   refreshStreamers,
   notify: (message, tone) => pushToast(message, tone),
+});
+
+watch(autoLiveSettingsSnapshot, (next) => {
+  if (next) hydrateFromSettings(next);
 });
 
 const CALLBACK_ERRORS: Record<string, string> = {
@@ -523,6 +530,7 @@ onMounted(async () => {
         v-model:assist-fallback-mode="assistFallbackMode"
         v-model:assist-fallback-offline-minutes="assistFallbackOfflineMinutes"
         v-model:idle-allow-while-screen="idleAllowWhileScreen"
+        v-model:auto-live-disconnect-grace-seconds="autoLiveDisconnectGraceSeconds"
         v-model:offline-fallback-target="offlineFallbackTarget"
         v-model:broadcast-template="broadcastTemplate"
         v-model:metadata-cooldown-seconds="metadataCooldownSeconds"
@@ -537,6 +545,7 @@ onMounted(async () => {
         :connected="connected"
         :automation="status.automation"
         :automation-state="automationState"
+        :status-auto-live="statusAutoLive"
         :assist-transitioning="assistTransitioning"
         :online-settings="onlineSettings"
         :preempt-higher-priority="preemptHigherPriority"

@@ -46,6 +46,7 @@ export interface SourceRecoveryDeps {
     input?: SinkOverlayInput,
   ) => void;
   returnToPreferredOrigin: (reason: string) => Promise<boolean>;
+  handleAutoLiveSessionEnded?: (reason: string) => Promise<void>;
   setLastError: (err: string | null) => void;
   setActiveTitle: (title: string) => void;
   isForceReencodeNext: () => boolean;
@@ -88,6 +89,7 @@ export class SourceRecoveryController {
       this.deps.emitStatus();
       try {
         const stream = await this.deps.sourceSession.resolve(streamer);
+        this.deps.pauseController.clearAutoLiveGrace();
         this.deps.pauseController.markDisconnectProtection(false);
         await this.deps.pauseController.stopPause();
         this.deps.applyConfiguredDelay();
@@ -135,8 +137,42 @@ export class SourceRecoveryController {
         }
         this.deps.logger.warn({ streamer: streamer.id, err: message }, 'Neuverbindung fehlgeschlagen');
         if (error instanceof StreamerOfflineError && this.deps.autoSwitch.returnTarget) {
+          this.deps.pauseController.clearAutoLiveGrace();
+          this.deps.pauseController.markDisconnectProtection(false);
           await this.deps.returnToPreferredOrigin('preferred streamer offline');
           this.deps.emitAll();
+          return;
+        }
+        if (error instanceof StreamerOfflineError && this.deps.autoSwitch.isAutoLiveSession) {
+          const confirmations = this.deps.pauseController.recordAutoLiveOfflineConfirmation();
+          const graceSeconds =
+            this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
+          if ((graceSeconds <= 0 || confirmations >= 2) && this.deps.handleAutoLiveSessionEnded) {
+            await this.deps.handleAutoLiveSessionEnded('preferred streamer offline');
+            this.deps.emitAll();
+            return;
+          }
+          const expiredNow = this.deps.pauseController.startAutoLiveDisconnectGrace(graceSeconds);
+          if (expiredNow && this.deps.handleAutoLiveSessionEnded) {
+            await this.deps.handleAutoLiveSessionEnded('preferred streamer offline');
+            this.deps.emitAll();
+            return;
+          }
+          this.deps.emitStatus();
+          this.scheduleReconnect(Math.min(4_000, Math.max(1_500, graceSeconds * 500)));
+          return;
+        }
+        if (this.deps.autoSwitch.isAutoLiveSession) {
+          const graceSeconds =
+            this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
+          const expiredNow = this.deps.pauseController.startAutoLiveDisconnectGrace(graceSeconds);
+          if (expiredNow && this.deps.handleAutoLiveSessionEnded) {
+            await this.deps.handleAutoLiveSessionEnded('autolive reconnect failed');
+            this.deps.emitAll();
+            return;
+          }
+          this.deps.emitStatus();
+          this.scheduleReconnect(Math.min(8_000, Math.max(2_000, graceSeconds * 250)));
           return;
         }
         const playlist = this.deps.playlistController.current;
@@ -198,6 +234,22 @@ export class SourceRecoveryController {
     incMetric('source_exits_total');
     this.deps.sourceSession.incrementReconnects();
     this.deps.setLastError('Stream-Quelle beendet');
+    if (this.deps.autoSwitch.isAutoLiveSession) {
+      const graceSeconds =
+        this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
+      if (
+        (graceSeconds <= 0 || !this.deps.getSettings().watchdog.auto_reconnect) &&
+        this.deps.handleAutoLiveSessionEnded
+      ) {
+        void this.deps.lock.run(async () => {
+          if (!this.deps.autoSwitch.isAutoLiveSession) return;
+          await this.deps.handleAutoLiveSessionEnded?.('autolive source exit');
+          this.deps.emitAll();
+        });
+        return;
+      }
+      this.deps.pauseController.startAutoLiveDisconnectGrace(graceSeconds);
+    }
     if (this.deps.sinkController.running) {
       this.deps.pauseController.markDisconnectProtection(true);
     }
@@ -217,7 +269,13 @@ export class SourceRecoveryController {
     this.deps.transitionTo('reconnecting');
     this.deps.emitStatus();
     this.deps.logger.warn({ streamer: streamer.id }, 'Quelle unerwartet beendet – Neuverbindung');
-    this.scheduleReconnect();
+    if (this.deps.autoSwitch.isAutoLiveSession) {
+      const graceSeconds =
+        this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
+      this.scheduleReconnect(Math.min(3_000, Math.max(1_000, graceSeconds * 250)));
+    } else {
+      this.scheduleReconnect();
+    }
   }
 
   async startPauseLocked(situation?: PauseSituation): Promise<void> {
@@ -274,6 +332,7 @@ export class SourceRecoveryController {
       this.deps.logger.info({ reason }, 'Quell-URL wird aktualisiert');
       try {
         const stream = await this.deps.sourceSession.resolve(streamer);
+        this.deps.pauseController.clearAutoLiveGrace();
         this.deps.pauseController.markDisconnectProtection(false);
         await this.deps.pauseController.stopPause();
         await this.deps.sourceSession.stop();

@@ -5,7 +5,9 @@ import { AppError, ValidationError } from '../../utils/errors.js';
 import {
   AutoStartTimeWindowSchema,
   BroadcastTemplateSchema,
+  buildAutoLiveSettingsPatch,
   resolveStreamKey,
+  resolveYouTubeAutoStartMode,
 } from '../../core/config/schema.js';
 import { buildBroadcastMetadata } from '../../core/youtube/metadata-builder.js';
 import { resolveRelayIngestKey } from '../../core/youtube/ingest.js';
@@ -143,6 +145,27 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
     return service.automationState();
   });
 
+  app.put('/api/youtube/automation/mode', writeLimit, async (request) => {
+    const body = z
+      .object({ mode: z.enum(['off', 'idle_only', 'takeover', 'assist']) })
+      .parse(request.body ?? {});
+    const current = ctx.settingsService.get();
+    const patch = buildAutoLiveSettingsPatch(current, body.mode);
+    const { previous, next } = ctx.settingsService.update({
+      online: patch.online,
+      youtube: patch.youtube,
+    });
+    await ctx.supervisor.applySettings?.(next, previous);
+    return {
+      ok: true,
+      mode: body.mode,
+      switched_monitor_provider: patch.switchedMonitorProvider,
+      settings: ctx.settingsService.sanitized(),
+      automation: service.automationStatus(),
+      state: service.automationState(),
+    };
+  });
+
   app.post('/api/youtube/automation/sync-metadata', writeLimit, async (request) => {
     const body = z
       .object({ upload_thumbnail: z.boolean().optional() })
@@ -176,11 +199,14 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         : body.auto_update_metadata;
     const nextAutoStart = body.auto_start_mode ?? body.auto_start;
     const nextAutoStop = body.auto_stop_mode ?? body.auto_stop;
+    const prevAutoStartMode = resolveYouTubeAutoStartMode(current.auto_start);
     const nextTimeWindow =
       body.auto_start_time_window ??
       (nextAutoStart === 'window_only'
         ? { ...current.auto_start_time_window, enabled: true }
-        : nextAutoStart === 'always' || nextAutoStart === 'off' || nextAutoStart === false
+        : nextAutoStart === 'off' ||
+            nextAutoStart === false ||
+            (nextAutoStart === 'always' && prevAutoStartMode === 'window_only')
           ? { ...current.auto_start_time_window, enabled: false }
           : undefined);
     const { previous, next } = ctx.settingsService.update({

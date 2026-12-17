@@ -4,6 +4,9 @@ import type { CompositorEngine } from '../relay/compositor.js';
 import type { LoadedConfig } from '../config/loader.js';
 import {
   OverlayLayerSchema,
+  buildAutoLiveSettingsPatch,
+  resolveAutoLiveMode,
+  resolvePreferredAutoMode,
   resolveStreamKey,
   type OverlayLayer,
   type PlaylistConfig,
@@ -342,13 +345,14 @@ export class Supervisor {
       setLastError: (message) => {
         this.lastError = message;
       },
+      clearSourceReconnectTimer: () => this.sourceSession.clearReconnectTimer(),
       resolvePlaylist: (id) => this.resolvePlaylist(id),
       emitStreamers: () => this.emitStreamers(),
       start: (id) => this.start(id),
       startStreamerLocked: (streamer, options) => this.startStreamerLocked(streamer, options),
       startFileLocked: (file, options) => this.startFileLocked(file, options),
       startPauseLocked: () => this.startPauseLocked(),
-      stopInternalLocked: () => this.stopInternalLocked(),
+      stopInternalLocked: (options) => this.stopInternalLocked(options),
       playFallbackTarget: async (target) => {
         if (target === 'queue') {
           await this.queuePlay(0);
@@ -558,6 +562,10 @@ export class Supervisor {
     return this.preferredSwitch.returnToPreferredOriginLocked(reason);
   }
 
+  private async handleAutoLiveSessionEndedLocked(reason: string): Promise<void> {
+    await this.preferredSwitch.handleAutoLiveSessionEndedLocked(reason);
+  }
+
   private async autoStart(): Promise<void> {
     await this.preferredSwitch.autoStart();
   }
@@ -642,6 +650,8 @@ export class Supervisor {
     if (this.shuttingDown) throw new AppError('shutting_down', 'Der Dienst wird beendet', 503);
     this.autoSwitch.clearReturnTarget();
     this.autoSwitch.markAutoActivePreferred(null);
+    this.autoSwitch.setSessionOrigin('manual');
+    this.autoSwitch.setSessionOrigin(null);
     const path = this.media.validateMediaFile(this.deps.config.paths.dataDir, file);
     const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
     this.sinkController.clearStartTimer();
@@ -771,9 +781,9 @@ export class Supervisor {
   async stop(): Promise<StatusSnapshot> {
     return this.lock.run(async () => {
       // A user-initiated stop should not resume the last video after a restart,
-      // and should prevent immediate re-auto-start of the stopped preferred streamer.
+      // and should keep a manually stopped preferred streamer suppressed until they go offline.
       if (this.activeStreamer?.preferred) {
-        this.autoSwitch.markEnded(this.activeStreamer.id);
+        this.autoSwitch.markManuallyStopped(this.activeStreamer.id);
       }
       this.queue.clearPlayback();
       return this.stopInternalLocked();
@@ -814,6 +824,8 @@ export class Supervisor {
     this.playlistController.detach();
     this.autoSwitch.clearReturnTarget();
     this.autoSwitch.markAutoActivePreferred(null);
+    this.autoSwitch.setSessionOrigin('manual');
+    this.autoSwitch.setSessionOrigin(null);
     this.sinkController.key = '';
     this.sinkController.filters = [];
     this.sinkController.overlayInput = undefined;
@@ -1163,6 +1175,11 @@ export class Supervisor {
     void this.preferredSwitch.maybeAutoSwitchPreferred();
   }
 
+  private onPreferredModeDeactivated(): void {
+    this.preferredSwitch.deactivateAutoLive();
+    this.emitStatus();
+  }
+
   private notifyActiveStreamAutoLive(): void {
     if (!this.sinkController.running || !this.sinkController.key || !this.activeStreamer) return;
     const key = this.sinkController.key;
@@ -1449,12 +1466,10 @@ export class Supervisor {
     );
     await this.lock.run(async () => {
       if (snap.disable_autolive) {
+        const patch = buildAutoLiveSettingsPatch(this.settings, 'off');
         const { previous, next } = this.deps.settingsService.update({
-          online: {
-            ...this.settings.online,
-            preferred_auto_mode: 'off',
-            auto_switch_preferred: false,
-          },
+          online: patch.online,
+          youtube: patch.youtube,
         });
         await this.applySettingsLocked(next, previous);
       }
@@ -1824,6 +1839,29 @@ export class Supervisor {
       recording: fanout.recording,
       disconnectProtection: this.pauseController.disconnectProtection,
       countdown: this.shutdownCountdown.snapshot(),
+      autolive: (() => {
+        const configuredMode = resolvePreferredAutoMode(this.settings.online);
+        const effectiveMode = resolveAutoLiveMode(this.settings);
+        const active = effectiveMode !== 'off';
+        const partial =
+          !active &&
+          Boolean(
+            this.settings.online.enabled &&
+              (configuredMode !== 'off' || this.settings.youtube.auto_create_broadcast),
+          );
+        return {
+          configured_mode: configuredMode,
+          effective_mode: effectiveMode,
+          active,
+          partial,
+          session_origin: this.autoSwitch.sessionOrigin,
+          disconnect_grace_remaining_seconds:
+            this.pauseController.autoLiveDisconnectRemainingSeconds ?? null,
+          monitor_usable: this.online?.isUsable ?? false,
+          monitor_provider: this.settings.online.provider,
+          monitor_last_poll_at: this.online?.lastPoll ? this.online.lastPoll.toISOString() : null,
+        };
+      })(),
       rtmpIngest: this.rtmpIngest?.stats()
         ? {
             enabled: this.settings.rtmp_ingest.enabled,

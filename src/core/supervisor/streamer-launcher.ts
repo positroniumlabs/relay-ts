@@ -36,6 +36,8 @@ export interface StartStreamerOptions {
   preservePreferredReturn?: boolean;
   /** True when initiated automatically by PreferredSwitchCoordinator (idle_only/takeover). */
   autoPreferredSwitch?: boolean;
+  /** Origin mode when initiated automatically by AutoLive. */
+  autoSwitchMode?: 'idle_only' | 'takeover';
 }
 
 export interface StreamerLauncherDeps {
@@ -179,7 +181,12 @@ export class StreamerLauncher {
     this.deps.applyConfiguredDelay();
 
     this.deps.setActiveStreamer(streamer);
-    this.deps.autoSwitch.markAutoActivePreferred(options.autoPreferredSwitch ? streamer.id : null);
+    if (options.autoPreferredSwitch) {
+      this.deps.autoSwitch.markAutoActivePreferred(streamer.id, options.autoSwitchMode);
+    } else {
+      this.deps.autoSwitch.markAutoActivePreferred(null);
+      this.deps.autoSwitch.setSessionOrigin('manual');
+    }
     this.deps.setStartingStreamerId(null);
     this.deps.media.stop();
     this.deps.queue.clearPlayback();
@@ -195,6 +202,8 @@ export class StreamerLauncher {
     this.deps.pauseController.pauseReason = null;
     this.deps.pauseController.manualScreen = null;
     this.deps.pauseController.clearPauseLimit();
+    this.deps.pauseController.clearAutoLiveGrace();
+    this.deps.pauseController.markDisconnectProtection(false);
     this.deps.sourceSession.resetReconnectAttempts();
     this.deps.setForceReencodeNext(options.forceReencode ?? false);
 
@@ -328,6 +337,8 @@ export class StreamerLauncher {
     }
 
     this.deps.setActiveStreamer(streamer);
+    this.deps.autoSwitch.markAutoActivePreferred(null);
+    this.deps.autoSwitch.setSessionOrigin('manual');
     this.deps.setStartingStreamerId(null);
     this.deps.sinkController.key = key;
     this.deps.sinkController.filters = filters;

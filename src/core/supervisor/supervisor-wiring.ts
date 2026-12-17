@@ -85,6 +85,7 @@ export interface SupervisorWiringHost {
   stopSourceAndChatLocked(options?: { keepChat?: boolean }): Promise<void>;
   stopSinkLocked(): Promise<void>;
   returnToPreferredOriginLocked(reason: string): Promise<boolean>;
+  handleAutoLiveSessionEndedLocked(reason: string): Promise<void>;
   scheduleReconnect(delayMs?: number): void;
   reencodeSource(reconnect: boolean): boolean;
   buildStatus(): StatusSnapshot;
@@ -361,6 +362,9 @@ export async function createSupervisorSubsystems(
       startOfflinePause: () => host.startPauseLocked(),
       onPauseLimit: async () => {
         incMetric('pause_limit_hits_total');
+        if (host.activeStreamer?.preferred) {
+          host.autoSwitch.markEnded(host.activeStreamer.id, 120_000);
+        }
         host.deps.webhooks?.notify(
           'pause_limit',
           'Pausen-Limit erreicht',
@@ -368,6 +372,9 @@ export async function createSupervisorSubsystems(
           { streamer: host.activeStreamer?.id ?? null },
         );
         await host.stopInternalLocked();
+      },
+      onAutoLiveDisconnectGraceExpired: async () => {
+        await host.handleAutoLiveSessionEndedLocked('autolive disconnect grace expired');
       },
     },
   });
@@ -557,6 +564,8 @@ export async function createSupervisorSubsystems(
     scheduleReconnect: (delayMs) => host.scheduleReconnect(delayMs),
     canStartOfflinePause: () => host.canStartOfflinePauseLocked(),
     startOfflinePauseNow: () => host.startPauseLocked(),
+    isAutoLiveSession: () => host.autoSwitch.isAutoLiveSession,
+    onAutoLiveSessionEnded: (reason) => host.handleAutoLiveSessionEndedLocked(reason),
     emitAll: () => host.emitAll(),
   });
   sinkWatchdogRef = sinkWatchdog;
@@ -612,6 +621,7 @@ export async function createSupervisorSubsystems(
     startSinkOrPrefill: (key, filters, sig, input) =>
       host.startSinkOrPrefillLocked(key, filters, sig, input),
     returnToPreferredOrigin: (reason) => host.returnToPreferredOriginLocked(reason),
+    handleAutoLiveSessionEnded: (reason) => host.handleAutoLiveSessionEndedLocked(reason),
     setLastError: (err) => {
       host.lastError = err;
     },

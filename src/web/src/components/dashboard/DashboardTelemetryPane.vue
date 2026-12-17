@@ -30,6 +30,7 @@ const {
   assistFallbackLabel,
   autoLiveModeBadge,
   automationState,
+  statusAutoLive,
   assistTransitioning,
   goLiveFromAssistHint,
 } = useAutoLive();
@@ -378,6 +379,15 @@ onBeforeUnmount(() => {
             <RouterLink to="/youtube?view=autolive" class="hw-link-btn">Konfig →</RouterLink>
           </div>
           <span v-if="assistFallbackLabel" class="t-s mono">{{ assistFallbackLabel }}</span>
+          <span
+            v-if="statusAutoLive?.disconnect_grace_remaining_seconds !== null && statusAutoLive?.disconnect_grace_remaining_seconds !== undefined"
+            class="t-s mono warn"
+          >
+            Abbruch-Kulanz: {{ statusAutoLive.disconnect_grace_remaining_seconds }} s → Idle
+          </span>
+          <span v-if="autoLiveActive && statusAutoLive && !statusAutoLive.monitor_usable" class="t-s mono warn">
+            Online-Monitor nicht bereit ({{ statusAutoLive.monitor_provider }})
+          </span>
           <span v-if="automationState?.last_transition" class="t-s mono">
             Letzte: {{ automationState.last_transition.kind }}
             <template v-if="automationState.last_transition.attempts > 1">

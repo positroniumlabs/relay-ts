@@ -6,6 +6,7 @@ import type {
   OnlineSettings,
   Playlist,
   PreferredAutoMode,
+  StatusPayload,
   Streamer,
   YouTubeAutomationRuntimeState,
   YouTubeAutoStartMode,
@@ -46,12 +47,14 @@ const props = defineProps<{
   connected: boolean;
   automation: YouTubeStatus['automation'];
   automationState: YouTubeAutomationRuntimeState | null;
+  statusAutoLive?: StatusPayload['autolive'] | null;
   assistTransitioning: boolean;
   onlineSettings: OnlineSettings | null;
   preferredAutoMode: PreferredAutoMode;
   assistFallbackMode: AssistFallbackMode;
   assistFallbackOfflineMinutes: number;
   idleAllowWhileScreen: boolean;
+  autoLiveDisconnectGraceSeconds: number;
   offlineFallbackTarget: string;
   preemptHigherPriority: boolean;
   preferredSaving: boolean;
@@ -76,6 +79,7 @@ const emit = defineEmits<{
   (e: 'update:assistFallbackMode', value: AssistFallbackMode): void;
   (e: 'update:assistFallbackOfflineMinutes', value: number): void;
   (e: 'update:idleAllowWhileScreen', value: boolean): void;
+  (e: 'update:autoLiveDisconnectGraceSeconds', value: number): void;
   (e: 'update:offlineFallbackTarget', value: string): void;
   (e: 'update:broadcastTemplate', value: BroadcastTemplateSettings): void;
   (e: 'update:metadataCooldownSeconds', value: number): void;
@@ -95,6 +99,7 @@ const emit = defineEmits<{
     fallbackMinutes?: number,
     idleAllowScreen?: boolean,
     fallbackTarget?: string,
+    disconnectGraceSeconds?: number,
   ): void;
   (e: 'saveAutomation', patch: YouTubeAutomationPatch): void;
   (e: 'saveBroadcastTemplate'): void;
@@ -671,6 +676,34 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         </div>
 
         <div class="field">
+          <label for="yt-autolive-disconnect-grace">Abbruch-Kulanz im AutoLive (Sekunden)</label>
+          <input
+            id="yt-autolive-disconnect-grace"
+            :value="autoLiveDisconnectGraceSeconds"
+            type="number"
+            min="0"
+            max="300"
+            :disabled="preferredSaving || !onlineSettings"
+            @input="emit('update:autoLiveDisconnectGraceSeconds', Number(($event.target as HTMLInputElement).value))"
+            @change="
+              emit(
+                'savePreferredAutoMode',
+                preferredAutoMode,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                autoLiveDisconnectGraceSeconds,
+              )
+            "
+          />
+          <p class="field-hint">
+            Maximale Reconnect-Wartezeit bei Abbruch eines AutoLive-Streams (0 = sofort in Idle/nächster Streamer; bei eindeutigem Offline-Signal nach 1–2 Checks).
+          </p>
+        </div>
+
+        <div class="field">
           <label for="yt-stop-delay-secs">Auto-Stop Cooldown (Sekunden)</label>
           <input
             id="yt-stop-delay-secs"
@@ -755,9 +788,27 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         </div>
       </div>
 
+      <div v-if="statusAutoLive?.active && !statusAutoLive.monitor_usable" class="alert alert-warning assist-hint-banner">
+        <div class="assist-hint-text">
+          <strong>Online-Monitor inaktiv:</strong> Quelle steht auf „{{ statusAutoLive.monitor_provider }}“, ist aber nicht nutzbar (z. B. fehlende Quell-URL).
+        </div>
+      </div>
+
       <div v-if="automationState" class="state-summary">
         <span class="badge tone-neutral">
           Modus: {{ automationState.effective_mode.toUpperCase() }}
+        </span>
+        <span
+          v-if="statusAutoLive?.session_origin && statusAutoLive.session_origin !== 'manual'"
+          class="badge tone-success"
+        >
+          Aktive AutoLive-Session
+        </span>
+        <span
+          v-if="statusAutoLive?.disconnect_grace_remaining_seconds !== null && statusAutoLive?.disconnect_grace_remaining_seconds !== undefined"
+          class="badge tone-warning"
+        >
+          Abbruch-Kulanz: {{ statusAutoLive.disconnect_grace_remaining_seconds }} s
         </span>
         <span
           v-if="automationState.assist_active"

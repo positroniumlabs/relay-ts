@@ -3,6 +3,7 @@ import { api, errorMessage } from '@/src/api/client';
 import type {
   PreferredAutoMode,
   Settings,
+  StatusPayload,
   YouTubeAutomationHistoryEntry,
   YouTubeAutomationRuntimeState,
 } from '@/src/api/types';
@@ -10,6 +11,7 @@ import { pushToast } from '@/src/composables/useToast';
 
 const settingsSnapshot = ref<Settings | null>(null);
 const automationState = ref<YouTubeAutomationRuntimeState | null>(null);
+const statusAutoLive = ref<NonNullable<StatusPayload['autolive']> | null>(null);
 const autoLiveSaving = ref(false);
 const autoLiveLoading = ref(false);
 const assistTransitioning = ref(false);
@@ -23,6 +25,23 @@ export function syncAutoLiveSnapshot(next: Settings): void {
 export function clearAutoLiveSnapshot(): void {
   settingsSnapshot.value = null;
   automationState.value = null;
+  statusAutoLive.value = null;
+}
+
+export function applyStatusAutoLivePush(next: StatusPayload['autolive']): void {
+  if (!next) return;
+  const prev = statusAutoLive.value;
+  statusAutoLive.value = next;
+  if (
+    prev &&
+    (prev.configured_mode !== next.configured_mode ||
+      prev.effective_mode !== next.effective_mode ||
+      prev.active !== next.active ||
+      prev.partial !== next.partial)
+  ) {
+    void refreshAutoLive(true);
+    void refreshAutomationState(true);
+  }
 }
 
 export function applyAutomationPush(payload: {
@@ -99,7 +118,7 @@ export async function refreshAutomationState(
 export function useAutoLive() {
   const preferredMode = computed<PreferredAutoMode>(() => {
     const s = settingsSnapshot.value;
-    if (!s) return 'off';
+    if (!s) return statusAutoLive.value?.configured_mode ?? 'off';
     if (s.online.preferred_auto_mode && s.online.preferred_auto_mode !== 'off') {
       return s.online.preferred_auto_mode;
     }
@@ -127,6 +146,7 @@ export function useAutoLive() {
   });
 
   const autoLiveActive = computed<boolean>(() => {
+    if (statusAutoLive.value) return statusAutoLive.value.active;
     const s = settingsSnapshot.value;
     if (!s) return false;
     if (preferredMode.value === 'assist') {
@@ -141,6 +161,7 @@ export function useAutoLive() {
   });
 
   const autoLivePartial = computed<boolean>(() => {
+    if (statusAutoLive.value) return statusAutoLive.value.partial;
     const s = settingsSnapshot.value;
     if (!s || autoLiveActive.value) return false;
     return Boolean(s.online.enabled && (preferredMode.value !== 'off' || s.youtube?.auto_create_broadcast));
@@ -157,57 +178,23 @@ export function useAutoLive() {
 
   async function setAutoLiveMode(nextPreferredMode: PreferredAutoMode): Promise<boolean> {
     if (autoLiveSaving.value) return false;
-    const current = settingsSnapshot.value ?? (await refreshAutoLive());
-    if (!current) return false;
     autoLiveSaving.value = true;
-    const enable = nextPreferredMode !== 'off';
     try {
-      const saved = await api.settings.update({
-        online: {
-          enabled: enable ? true : current.online.enabled,
-          provider: current.online.provider,
-          account_id: current.online.account_id,
-          source_url: current.online.source_url,
-          interval: current.online.interval,
-          preferred_auto_mode: nextPreferredMode,
-          auto_switch_preferred: nextPreferredMode === 'takeover',
-          preempt_higher_priority: current.online.preempt_higher_priority ?? true,
-          assist_fallback_mode: current.online.assist_fallback_mode ?? 'off',
-          assist_fallback_offline_minutes: current.online.assist_fallback_offline_minutes ?? 0,
-          idle_allow_while_screen: current.online.idle_allow_while_screen ?? false,
-          offline_fallback_target: current.online.offline_fallback_target ?? '',
-        },
-        youtube: {
-          ...(current.youtube ?? { rtmp_url: '' }),
-          auto_transition: enable ? true : (current.youtube?.auto_transition ?? true),
-          auto_mode: current.youtube?.auto_mode === 'all' ? 'all' : 'relay_only',
-          auto_start: enable
-            ? current.youtube?.auto_start === false || current.youtube?.auto_start === 'off'
-              ? true
-              : (current.youtube?.auto_start ?? true)
-            : (current.youtube?.auto_start ?? true),
-          auto_stop: enable
-            ? current.youtube?.auto_stop === false || current.youtube?.auto_stop === 'off'
-              ? true
-              : (current.youtube?.auto_stop ?? true)
-            : (current.youtube?.auto_stop ?? true),
-          auto_create_broadcast:
-            nextPreferredMode === 'assist'
-              ? Boolean(current.youtube?.auto_create_broadcast)
-              : enable,
-          auto_thumbnail: current.youtube?.auto_thumbnail ?? true,
-        },
-      });
-      settingsSnapshot.value = saved;
-      void refreshAutomationState(true);
-      pushToast(
+      const res = await api.youtube.setAutoLiveMode(nextPreferredMode);
+      settingsSnapshot.value = res.settings;
+      automationState.value = res.state;
+      const msg =
         nextPreferredMode === 'assist'
           ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Begleitet aktive Eigen-Streams ohne Auto-Start/Stop.'
           : nextPreferredMode === 'idle_only'
             ? 'AUTOLIVE (IDLE) eingeschaltet.'
             : nextPreferredMode === 'takeover'
               ? 'AUTOLIVE (TAKEOVER) eingeschaltet.'
-              : 'AUTOLIVE ausgeschaltet.',
+              : 'AUTOLIVE ausgeschaltet (laufender Stream läuft manuell weiter).';
+      pushToast(
+        res.switched_monitor_provider
+          ? `${msg} Online-Monitor wurde auf TikTok Live-API umgestellt.`
+          : msg,
         'success',
       );
       return true;
@@ -280,6 +267,7 @@ export function useAutoLive() {
   return {
     settingsSnapshot,
     automationState,
+    statusAutoLive,
     autoLiveReady,
     autoLiveSaving,
     autoLiveLoading,

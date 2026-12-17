@@ -1969,6 +1969,10 @@ export class YouTubeAuthService {
       this.assistHint = null;
       this.assistHintStreamKey = null;
     }
+    const inFlight = this.inFlightStarts.get(streamKey);
+    if (inFlight) {
+      await inFlight.catch(() => undefined);
+    }
     if (options?.immediateComplete) {
       this.cancelPendingStop(streamKey, options.reason ?? 'countdown_ended');
       await this.executeOnStreamStopped(streamKey, 0, options);

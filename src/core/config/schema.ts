@@ -627,6 +627,8 @@ export const OnlineSettingsSchema = z.object({
   assist_fallback_offline_minutes: z.number().int().min(0).max(1440).default(0),
   /** Allow `idle_only` AutoLive to start a preferred streamer even when only a manual screen/pause is showing. */
   idle_allow_while_screen: z.boolean().default(false),
+  /** Grace period (seconds) before an AutoLive stream returns to idle/next streamer after disconnect (0 = immediate). */
+  autolive_disconnect_grace_seconds: z.number().int().min(0).max(300).default(45),
   /** Optional fallback channel (`"queue"` or `"playlist:<id>"`) when preferred streamers are offline in AutoLive. */
   offline_fallback_target: z.string().max(120).default(''),
 });
@@ -1012,6 +1014,66 @@ export function resolveAutoLiveMode(
 
 export function isAutoLiveEnabled(settings: Pick<Settings, 'online' | 'youtube'>): boolean {
   return resolveAutoLiveMode(settings) !== 'off';
+}
+
+/**
+ * Builds a consistent settings patch for switching AutoLive to `mode` without
+ * leaving partial/split-brain flags between `online` and `youtube`.
+ */
+export function buildAutoLiveSettingsPatch(
+  current: Settings,
+  mode: PreferredAutoMode,
+): {
+  online: Settings['online'];
+  youtube: Settings['youtube'];
+  switchedMonitorProvider: boolean;
+} {
+  if (mode === 'off') {
+    return {
+      online: {
+        ...current.online,
+        preferred_auto_mode: 'off',
+        auto_switch_preferred: false,
+      },
+      youtube: {
+        ...current.youtube,
+        auto_create_broadcast: false,
+      },
+      switchedMonitorProvider: false,
+    };
+  }
+  const needsTikTokProvider =
+    current.online.provider === 'external' && !current.online.source_url.trim();
+  const nextAutoStart =
+    mode === 'assist'
+      ? current.youtube.auto_start
+      : current.youtube.auto_start === false || current.youtube.auto_start === 'off'
+        ? true
+        : current.youtube.auto_start;
+  const nextAutoStop =
+    mode === 'assist'
+      ? current.youtube.auto_stop
+      : current.youtube.auto_stop === false || current.youtube.auto_stop === 'off'
+        ? true
+        : current.youtube.auto_stop;
+  return {
+    online: {
+      ...current.online,
+      enabled: true,
+      provider: needsTikTokProvider ? 'tiktok' : current.online.provider,
+      preferred_auto_mode: mode,
+      auto_switch_preferred: mode === 'takeover',
+    },
+    youtube: {
+      ...current.youtube,
+      auto_transition: true,
+      auto_start: nextAutoStart,
+      auto_stop: nextAutoStop,
+      auto_create_broadcast:
+        mode === 'assist' ? current.youtube.auto_create_broadcast : true,
+    },
+    switchedMonitorProvider: needsTikTokProvider,
+  };
 }
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;
 export type RecordingSettings = z.infer<typeof RecordingSettingsSchema>;

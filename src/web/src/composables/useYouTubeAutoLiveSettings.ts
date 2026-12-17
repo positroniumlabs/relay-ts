@@ -44,6 +44,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
   const assistFallbackMode = ref<AssistFallbackMode>('off');
   const assistFallbackOfflineMinutes = ref(0);
   const idleAllowWhileScreen = ref(false);
+  const autoLiveDisconnectGraceSeconds = ref(45);
   const offlineFallbackTarget = ref('');
   const preferredSaving = ref(false);
   const templateSaving = ref(false);
@@ -130,6 +131,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
       assistFallbackMode.value = settings.online.assist_fallback_mode ?? 'off';
       assistFallbackOfflineMinutes.value = settings.online.assist_fallback_offline_minutes ?? 0;
       idleAllowWhileScreen.value = Boolean(settings.online.idle_allow_while_screen);
+      autoLiveDisconnectGraceSeconds.value = settings.online.autolive_disconnect_grace_seconds ?? 45;
       offlineFallbackTarget.value = settings.online.offline_fallback_target ?? '';
       preferredAutoMode.value =
         settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
@@ -254,18 +256,51 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
     fallbackMinutes?: number,
     idleAllowScreen?: boolean,
     fallbackTarget?: string,
+    disconnectGraceSeconds?: number,
   ): Promise<void> {
     if (!onlineSettings.value) return;
     preferredSaving.value = true;
-    const nextPreempt = preempt ?? preemptHigherPriority.value;
-    const nextFallback = fallbackMode ?? assistFallbackMode.value;
-    const nextFallbackMin = Math.max(
-      0,
-      Math.min(1440, Math.round(fallbackMinutes ?? assistFallbackOfflineMinutes.value ?? 0)),
-    );
-    const nextIdleAllowScreen = idleAllowScreen ?? idleAllowWhileScreen.value;
-    const nextFallbackTarget = fallbackTarget ?? offlineFallbackTarget.value;
+    const isPureModeSwitch =
+      preempt === undefined &&
+      fallbackMode === undefined &&
+      fallbackMinutes === undefined &&
+      idleAllowScreen === undefined &&
+      fallbackTarget === undefined &&
+      disconnectGraceSeconds === undefined;
     try {
+      if (isPureModeSwitch) {
+        const res = await api.youtube.setAutoLiveMode(mode);
+        hydrateFromSettings(res.settings);
+        void options.refreshAutomationState(true);
+        const msg =
+          mode === 'assist'
+            ? 'Assist-Modus aktiviert (begleitet aktive Streams ohne Auto-Start/Stop).'
+            : mode === 'idle_only'
+              ? 'AutoLive (Idle-Only) aktiviert.'
+              : mode === 'takeover'
+                ? 'AutoLive (Takeover) aktiviert.'
+                : 'AutoLive deaktiviert (laufender Stream läuft manuell weiter).';
+        options.notify(
+          res.switched_monitor_provider
+            ? `${msg} Online-Monitor wurde auf TikTok Live-API umgestellt.`
+            : msg,
+          'success',
+        );
+        return;
+      }
+
+      const nextPreempt = preempt ?? preemptHigherPriority.value;
+      const nextFallback = fallbackMode ?? assistFallbackMode.value;
+      const nextFallbackMin = Math.max(
+        0,
+        Math.min(1440, Math.round(fallbackMinutes ?? assistFallbackOfflineMinutes.value ?? 0)),
+      );
+      const nextIdleAllowScreen = idleAllowScreen ?? idleAllowWhileScreen.value;
+      const nextDisconnectGrace = Math.max(
+        0,
+        Math.min(300, Math.round(disconnectGraceSeconds ?? autoLiveDisconnectGraceSeconds.value ?? 45)),
+      );
+      const nextFallbackTarget = fallbackTarget ?? offlineFallbackTarget.value;
       const nextOnline = {
         enabled: mode !== 'off' ? true : onlineSettings.value.enabled,
         provider: onlineSettings.value.provider,
@@ -278,6 +313,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
         assist_fallback_mode: nextFallback,
         assist_fallback_offline_minutes: nextFallbackMin,
         idle_allow_while_screen: nextIdleAllowScreen,
+        autolive_disconnect_grace_seconds: nextDisconnectGrace,
         offline_fallback_target: nextFallbackTarget,
       };
       const saved = await api.settings.update({ online: nextOnline });
@@ -289,6 +325,8 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
       assistFallbackOfflineMinutes.value =
         saved.online.assist_fallback_offline_minutes ?? nextFallbackMin;
       idleAllowWhileScreen.value = Boolean(saved.online.idle_allow_while_screen);
+      autoLiveDisconnectGraceSeconds.value =
+        saved.online.autolive_disconnect_grace_seconds ?? nextDisconnectGrace;
       offlineFallbackTarget.value = saved.online.offline_fallback_target ?? nextFallbackTarget;
       void options.refreshAutomationState(true);
       options.notify(
@@ -296,13 +334,9 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
           ? `Prioritäts-Wechsel ${nextPreempt ? 'aktiviert' : 'deaktiviert'}.`
           : fallbackMode !== undefined || fallbackMinutes !== undefined
             ? 'Assist-Fallback gespeichert.'
-            : mode === 'assist'
-              ? 'Assist-Modus aktiviert (begleitet aktive Streams ohne Auto-Start/Stop).'
-              : mode === 'idle_only'
-                ? 'Auto-Start für bevorzugte Streamer (nur bei Idle) aktiviert.'
-                : mode === 'takeover'
-                  ? 'Auto-Übernahme für bevorzugte Streamer aktiviert.'
-                  : 'Bevorzugter Auto-Start deaktiviert.',
+            : disconnectGraceSeconds !== undefined
+              ? `Abbruch-Kulanz auf ${nextDisconnectGrace} s gespeichert.`
+              : 'AutoLive-Einstellungen gespeichert.',
         'success',
       );
     } catch (err) {
@@ -345,6 +379,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
     assistFallbackMode,
     assistFallbackOfflineMinutes,
     idleAllowWhileScreen,
+    autoLiveDisconnectGraceSeconds,
     offlineFallbackTarget,
     preferredSaving,
     templateSaving,

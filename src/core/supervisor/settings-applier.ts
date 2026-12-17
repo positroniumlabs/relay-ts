@@ -141,6 +141,7 @@ export interface SettingsApplyHost {
   emitAll: () => void;
   buildStatus: () => StatusSnapshot;
   onPreferredModeActivated?: (options?: { clearCooldowns?: boolean }) => void;
+  onPreferredModeDeactivated?: () => void;
   notifyActiveStreamAutoLive?: () => void;
 }
 
@@ -347,6 +348,10 @@ export async function applySupervisorSettings(
     nextMode === 'assist' &&
     next.youtube.auto_transition &&
     (!previous.online.enabled || prevMode !== 'assist' || !previous.youtube.auto_transition);
+
+  if (!nextAutoLive && (prevAutoLive || (prevMode !== 'off' && nextMode === 'off'))) {
+    host.onPreferredModeDeactivated?.();
+  }
 
   if (next.online.enabled && nextMode !== 'off' && (preferredModeActivated || youtubeAutoLiveChanged)) {
     host.onPreferredModeActivated?.({

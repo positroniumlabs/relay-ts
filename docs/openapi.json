@@ -12144,6 +12144,64 @@
         }
       }
     },
+    "/api/youtube/automation/mode": {
+      "put": {
+        "tags": [
+          "youtube"
+        ],
+        "summary": "AutoLive-Modus atomar setzen (off, idle_only, takeover, assist)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "idle_only",
+                      "takeover",
+                      "assist"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/youtube/automation/sync-metadata": {
       "post": {
         "tags": [
@@ -15453,6 +15511,7 @@
               "assist_fallback_mode": "off",
               "assist_fallback_offline_minutes": 0,
               "idle_allow_while_screen": false,
+              "autolive_disconnect_grace_seconds": 45,
               "offline_fallback_target": ""
             },
             "type": "object",
@@ -15524,6 +15583,12 @@
               "idle_allow_while_screen": {
                 "default": false,
                 "type": "boolean"
+              },
+              "autolive_disconnect_grace_seconds": {
+                "default": 45,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300
               },
               "offline_fallback_target": {
                 "default": "",
@@ -18314,6 +18379,7 @@
               "assist_fallback_mode": "off",
               "assist_fallback_offline_minutes": 0,
               "idle_allow_while_screen": false,
+              "autolive_disconnect_grace_seconds": 45,
               "offline_fallback_target": ""
             },
             "type": "object",
@@ -18385,6 +18451,12 @@
               "idle_allow_while_screen": {
                 "default": false,
                 "type": "boolean"
+              },
+              "autolive_disconnect_grace_seconds": {
+                "default": 45,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300
               },
               "offline_fallback_target": {
                 "default": "",
