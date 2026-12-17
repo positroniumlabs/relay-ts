@@ -1144,6 +1144,68 @@ describe('resolver', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('switches to Mobile Safari UA and sticks to it when Desktop UA receives SlardarWAF', async () => {
+    const seenUas: Array<{ url: string; ua: string }> = [];
+    const liveHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': {
+          statusCode: 0,
+          userInfo: { user: { uniqueId: 'mobile_ok', roomId: '7720300791751396135', nickname: 'MobileOk' } },
+        },
+      },
+    })}</script>`;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const target = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const ua = headers['user-agent'] ?? '';
+        seenUas.push({ url: target, ua });
+        if (target.includes('/api-live/user/room')) {
+          return { ok: false, status: 403, text: async () => '' };
+        }
+        if (ua.includes('iPhone')) {
+          return { ok: true, status: 200, text: async () => liveHtml };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '<html><script id="slardar-config">{"slardarClient":"SlardarWAF"}</script></html>',
+        };
+      }),
+    );
+
+    try {
+      const roomCache = new TikTokRoomCache();
+      const first = await fetchTikTokRoomPayload({
+        handle: 'mobile_ok',
+        statusOnly: true,
+        roomCache,
+      });
+      expect(first.ok).toBe(true);
+      expect(first.roomId).toBe('7720300791751396135');
+      expect(roomCache.prefersMobileUa()).toBe(true);
+      // Should retry with iPhone UA without hitting /live fallback.
+      expect(seenUas.some((c) => c.ua.includes('iPhone'))).toBe(true);
+      expect(seenUas.some((c) => c.url.endsWith('/@mobile_ok/live'))).toBe(false);
+
+      // Next uncached handle immediately uses iPhone UA from the first request.
+      seenUas.length = 0;
+      const second = await fetchTikTokRoomPayload({
+        handle: 'mobile_ok_2',
+        statusOnly: true,
+        skipApiLive: true,
+        roomCache,
+      });
+      expect(second.ok).toBe(true);
+      expect(seenUas).toHaveLength(1);
+      expect(seenUas[0]!.ua).toContain('iPhone');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('runCommand', () => {

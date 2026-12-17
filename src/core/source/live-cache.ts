@@ -48,6 +48,7 @@ export class TikTokRoomCache {
   private readonly rooms = new Map<string, CachedRoomEntry>();
   private readonly streams = new Map<string, CachedStreamEntry>();
   private wafCooldownUntil = 0;
+  private mobileUaUntil = 0;
 
   private streamCacheKey(handle: string, quality: string, sessionKey: string): string {
     return `${handle}|${quality}|${sessionKey}`;
@@ -156,9 +157,18 @@ export class TikTokRoomCache {
     return Math.max(0, this.wafCooldownUntil - now);
   }
 
+  preferMobileUa(durationMs = 15 * 60_000, now = Date.now()): void {
+    this.mobileUaUntil = Math.max(this.mobileUaUntil, now + Math.max(0, durationMs));
+  }
+
+  prefersMobileUa(now = Date.now()): boolean {
+    return now < this.mobileUaUntil;
+  }
+
   clear(): void {
     this.rooms.clear();
     this.streams.clear();
     this.wafCooldownUntil = 0;
+    this.mobileUaUntil = 0;
   }
 }

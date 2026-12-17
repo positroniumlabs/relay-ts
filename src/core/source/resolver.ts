@@ -162,6 +162,8 @@ function parseStreamData(
 
 const DEFAULT_TIKTOK_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const MOBILE_TIKTOK_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
 async function readResponseJson(response: Response): Promise<unknown> {
   const withText = response as Response & {
@@ -302,6 +304,10 @@ function hasSsrRoomState(html: string): boolean {
   return false;
 }
 
+function isSlardarWafHtml(html: string): boolean {
+  return /slardarClient|SlardarWAF|_wafchallengeid/i.test(html);
+}
+
 async function fetchHtmlProfileStatus(
   url: string,
   headers: Record<string, string>,
@@ -310,6 +316,7 @@ async function fetchHtmlProfileStatus(
   status: number;
   rateLimited: boolean;
   hasSsrState: boolean;
+  slardarWaf: boolean;
   profile: ProfileRoomStatus;
 }> {
   const response = await fetch(url, {
@@ -317,16 +324,30 @@ async function fetchHtmlProfileStatus(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (response.status === 429) {
-    return { status: 429, rateLimited: true, hasSsrState: false, profile: { state: 'unknown' } };
+    return {
+      status: 429,
+      rateLimited: true,
+      hasSsrState: false,
+      slardarWaf: false,
+      profile: { state: 'unknown' },
+    };
   }
   if (!response.ok || typeof response.text !== 'function') {
-    return { status: response.status, rateLimited: false, hasSsrState: false, profile: { state: 'unknown' } };
+    return {
+      status: response.status,
+      rateLimited: false,
+      hasSsrState: false,
+      slardarWaf: false,
+      profile: { state: 'unknown' },
+    };
   }
   const html = await response.text();
+  const hasSsrState = hasSsrRoomState(html);
   return {
     status: response.status,
     rateLimited: false,
-    hasSsrState: hasSsrRoomState(html),
+    hasSsrState,
+    slardarWaf: !hasSsrState && isSlardarWafHtml(html),
     profile: extractProfileRoomStatus(html),
   };
 }
@@ -346,6 +367,7 @@ export interface FetchTikTokRoomResult {
   ok: boolean;
   status: number;
   rateLimited?: boolean;
+  wafBlocked?: boolean;
   apiLiveEmpty?: boolean;
   roomId?: string;
   payload: unknown;
@@ -502,7 +524,8 @@ export async function fetchTikTokRoomPayload(
   const handle = normalizeHandle(options.handle);
   if (!handle) return { ok: false, status: 400, payload: null };
 
-  const ua = options.userAgent || DEFAULT_TIKTOK_UA;
+  const baseUa = options.userAgent || DEFAULT_TIKTOK_UA;
+  let effectiveUa = options.roomCache?.prefersMobileUa() ? MOBILE_TIKTOK_UA : baseUa;
   const timeoutMs = options.timeoutMs ?? 6_000;
   let apiLiveEmpty = false;
   let lastStatus = 0;
@@ -513,7 +536,7 @@ export async function fetchTikTokRoomPayload(
       handle,
       roomId: knownRoomId,
       cookie: options.cookie,
-      userAgent: ua,
+      userAgent: effectiveUa,
       timeoutMs,
       apiLiveEmpty: true,
     });
@@ -549,7 +572,7 @@ export async function fetchTikTokRoomPayload(
         headers: {
           accept: 'application/json',
           referer: `https://www.tiktok.com/@${handle}/live`,
-          'user-agent': ua,
+          'user-agent': effectiveUa,
           ...(options.cookie ? { cookie: options.cookie } : {}),
         },
         signal: AbortSignal.timeout(timeoutMs),
@@ -588,9 +611,9 @@ export async function fetchTikTokRoomPayload(
   // then query webcast/room/info. `/@handle` carries `webapp.user-detail` directly, while
   // `/@handle/live` may only render an empty `CurrentRoom` shell (without `LiveRoom`).
   try {
-    const htmlHeaders: Record<string, string> = {
+    let htmlHeaders: Record<string, string> = {
       accept: 'text/html,application/xhtml+xml',
-      'user-agent': ua,
+      'user-agent': effectiveUa,
       ...(options.cookie ? { cookie: options.cookie } : {}),
     };
     const encoded = encodeURIComponent(handle);
@@ -606,6 +629,33 @@ export async function fetchTikTokRoomPayload(
     if (htmlResult.status === 401 || htmlResult.status === 403) {
       if (htmlResult.status === 403) options.roomCache?.markWafBlocked();
       return { ok: false, status: htmlResult.status, apiLiveEmpty, payload: null };
+    }
+    // Desktop Chrome UA often hits TikTok's SlardarWAF JS challenge while Mobile Safari UA
+    // returns full SSR HTML directly. Stick to Mobile UA across subsequent requests.
+    if (htmlResult.slardarWaf && effectiveUa !== MOBILE_TIKTOK_UA) {
+      options.roomCache?.preferMobileUa();
+      effectiveUa = MOBILE_TIKTOK_UA;
+      htmlHeaders = {
+        accept: 'text/html,application/xhtml+xml',
+        'user-agent': MOBILE_TIKTOK_UA,
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+      };
+      const mobileResult = await fetchHtmlProfileStatus(
+        `https://www.tiktok.com/@${encoded}`,
+        htmlHeaders,
+        timeoutMs,
+      );
+      if (mobileResult.rateLimited) {
+        options.roomCache?.markWafBlocked();
+        return { ok: false, status: 429, rateLimited: true, apiLiveEmpty, payload: null };
+      }
+      if (mobileResult.status === 401 || mobileResult.status === 403) {
+        if (mobileResult.status === 403) options.roomCache?.markWafBlocked();
+        return { ok: false, status: mobileResult.status, apiLiveEmpty, payload: null };
+      }
+      if (mobileResult.profile.state !== 'unknown' || mobileResult.hasSsrState) {
+        htmlResult = mobileResult;
+      }
     }
     if (htmlResult.profile.state === 'unknown') {
       const liveFallback = await fetchHtmlProfileStatus(
@@ -645,7 +695,11 @@ export async function fetchTikTokRoomPayload(
         : htmlResult.status && htmlResult.status !== 200
           ? htmlResult.status
           : lastStatus || htmlResult.status || 200;
-      return { ok: false, status: failureStatus, apiLiveEmpty, payload: null };
+      const wafBlocked = !hasSsrState && htmlResult.slardarWaf;
+      if (wafBlocked) {
+        options.roomCache?.markWafBlocked();
+      }
+      return { ok: false, status: failureStatus, wafBlocked, apiLiveEmpty, payload: null };
     }
 
     options.roomCache?.rememberRoomId(handle, profile.roomId);
@@ -668,7 +722,7 @@ export async function fetchTikTokRoomPayload(
       handle,
       roomId: profile.roomId,
       cookie: options.cookie,
-      userAgent: ua,
+      userAgent: effectiveUa,
       timeoutMs,
       nickname: profile.nickname,
       apiLiveEmpty,

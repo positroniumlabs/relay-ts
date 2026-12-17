@@ -317,7 +317,7 @@ export class OnlineMonitor {
         } else if (result.ok) {
           consecutiveApiLiveEmpty = 0;
         }
-        if (result.rateLimited || result.status === 403 || result.status === 429) {
+        if (result.rateLimited || result.wafBlocked || result.status === 403 || result.status === 429) {
           consecutiveWafBlocks += 1;
           failures += 1;
           if (result.rateLimited || consecutiveWafBlocks >= 3) {
