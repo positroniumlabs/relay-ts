@@ -153,6 +153,7 @@ export class AutoSwitchController {
     options?: {
       idleOnly?: boolean;
       preemptHigherPriority?: boolean;
+      allowManualPreferredPreempt?: boolean;
       allowAnyPriority?: boolean;
       excludeIds?: ReadonlySet<string>;
     },
@@ -180,11 +181,17 @@ export class AutoSwitchController {
 
     const candidate = candidates[0]!;
     if (active?.preferred && !options?.allowAnyPriority) {
-      // A manually selected preferred streamer is never replaced.
-      // Auto-started preferred streams (takeover or idle_only) may only be
-      // preempted by a strictly higher priority (smaller priority number).
+      // A manually selected preferred streamer is only replaced when manual
+      // preemption is explicitly enabled (e.g. Assist mode with priority order).
+      // Auto-started preferred streams may only be preempted by strictly higher priority.
       if (options?.preemptHigherPriority === false) return null;
-      if (!this.preferredReturn && active.id !== this.autoActiveId) return null;
+      if (
+        !options?.allowManualPreferredPreempt &&
+        !this.preferredReturn &&
+        active.id !== this.autoActiveId
+      ) {
+        return null;
+      }
       if (candidate.priority >= active.priority) return null;
     }
     return candidate;

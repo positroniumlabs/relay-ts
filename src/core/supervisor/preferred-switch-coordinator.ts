@@ -207,6 +207,7 @@ export class PreferredSwitchCoordinator {
     const ytStartMode = resolveYouTubeAutoStartMode(settings.youtube.auto_start);
     const windowObj = settings.youtube.auto_start_time_window;
     const windowEnforced =
+      mode !== 'assist' &&
       isAutoLiveEnabled(settings) &&
       (settings.youtube.auto_create_broadcast || settings.youtube.auto_stop_on_window_end) &&
       (ytStartMode === 'window_only' ||
@@ -229,7 +230,7 @@ export class PreferredSwitchCoordinator {
       this.assistFallbackActiveState = false;
       return {
         switchMode: 'off',
-        assistActive: mode === 'assist',
+        assistActive: false,
         assistStreamerId: null,
         assistFallbackActive: false,
         nextRecheckMs: nextWindowBoundaryMs,
@@ -253,75 +254,60 @@ export class PreferredSwitchCoordinator {
       this.host.store.list().filter((s) => s.enabled && s.preferred),
     );
     const primary = preferred[0] ?? null;
-
-    if (active?.preferred && online?.isOnline(active) !== false) {
-      this.assistFallbackActiveState = false;
-      return {
-        switchMode: 'off',
-        assistActive: true,
-        assistStreamerId: active.id,
-        assistFallbackActive: false,
-        nextRecheckMs: null,
-      };
-    }
-
     const onlinePreferred = preferred.find((s) => online?.isOnline(s) === true) ?? null;
+    const assistTargetId =
+      active?.preferred && online?.isOnline(active) !== false
+        ? active.id
+        : onlinePreferred?.id ?? active?.id ?? primary?.id ?? null;
+
     const fallbackMode = settings.online.assist_fallback_mode ?? 'off';
-
-    if (primary && online?.isOnline(primary) === true) {
-      this.assistFallbackActiveState = false;
-      return {
-        switchMode: 'off',
-        assistActive: true,
-        assistStreamerId: primary.id,
-        assistFallbackActive: false,
-        nextRecheckMs: null,
-      };
+    if (fallbackMode !== 'off') {
+      if (!primary) {
+        this.assistFallbackActiveState = true;
+        return {
+          switchMode: fallbackMode,
+          assistActive: false,
+          assistStreamerId: null,
+          assistFallbackActive: true,
+          nextRecheckMs: null,
+        };
+      }
+      if (online?.isOnline(primary) !== true) {
+        const offlineDelayMs =
+          Math.max(0, settings.online.assist_fallback_offline_minutes ?? 0) * 60_000;
+        const offlineSince =
+          this.preferredOfflineSince.get(primary.id) ?? this.assistStartedAt ?? now;
+        const elapsedOffline = now - offlineSince;
+        if (offlineDelayMs > 0 && elapsedOffline < offlineDelayMs) {
+          this.assistFallbackActiveState = false;
+          return {
+            switchMode: 'takeover',
+            assistActive: true,
+            assistStreamerId: assistTargetId,
+            assistFallbackActive: false,
+            nextRecheckMs: offlineDelayMs - elapsedOffline + 50,
+          };
+        }
+        this.assistFallbackActiveState = true;
+        return {
+          switchMode: fallbackMode,
+          assistActive: false,
+          assistStreamerId: null,
+          assistFallbackActive: true,
+          nextRecheckMs: null,
+        };
+      }
     }
 
-    if (fallbackMode === 'off') {
-      this.assistFallbackActiveState = false;
-      return {
-        switchMode: 'off',
-        assistActive: true,
-        assistStreamerId: onlinePreferred?.id ?? active?.id ?? primary?.id ?? null,
-        assistFallbackActive: false,
-        nextRecheckMs: null,
-      };
-    }
-
-    if (!primary) {
-      this.assistFallbackActiveState = false;
-      return {
-        switchMode: 'off',
-        assistActive: true,
-        assistStreamerId: null,
-        assistFallbackActive: false,
-        nextRecheckMs: null,
-      };
-    }
-
-    const offlineDelayMs = Math.max(0, settings.online.assist_fallback_offline_minutes ?? 0) * 60_000;
-    const offlineSince = this.preferredOfflineSince.get(primary.id) ?? this.assistStartedAt ?? now;
-    const elapsedOffline = now - offlineSince;
-    if (offlineDelayMs > 0 && elapsedOffline < offlineDelayMs) {
-      this.assistFallbackActiveState = false;
-      return {
-        switchMode: 'off',
-        assistActive: true,
-        assistStreamerId: onlinePreferred?.id ?? primary.id,
-        assistFallbackActive: false,
-        nextRecheckMs: offlineDelayMs - elapsedOffline + 50,
-      };
-    }
-
-    this.assistFallbackActiveState = true;
+    // Assist manages YouTube manually (metadata + hint only) while still
+    // automatically switching TikTok to preferred streamers ordered by priority.
+    this.assistFallbackActiveState = false;
     return {
-      switchMode: fallbackMode,
-      assistActive: false,
-      assistStreamerId: null,
-      assistFallbackActive: true,
-      nextRecheckMs: nextWindowBoundaryMs,
+      switchMode: 'takeover',
+      assistActive: true,
+      assistStreamerId: assistTargetId,
+      assistFallbackActive: false,
+      nextRecheckMs: null,
     };
   }
 
@@ -518,6 +504,7 @@ export class PreferredSwitchCoordinator {
       {
         idleOnly: mode === 'idle_only',
         preemptHigherPriority: settings.online.preempt_higher_priority !== false,
+        allowManualPreferredPreempt: prefMode === 'assist',
       },
     );
     if (!candidate) {
@@ -601,7 +588,7 @@ export class PreferredSwitchCoordinator {
 
       const previousTarget = this.host.autoSwitch.returnTarget;
       const previousAutoId = this.host.autoSwitch.autoActivePreferredId;
-      if (currentMode === 'takeover' && !previousTarget) {
+      if (currentMode === 'takeover' && !previousTarget && !currentActive?.preferred) {
         this.host.autoSwitch.setReturnTarget(this.capturePreferredReturnTarget());
       }
       this.host.logger.info(
@@ -702,6 +689,9 @@ export class PreferredSwitchCoordinator {
     const now = Date.now();
     this.syncPresence(settings, now);
     const evaluation = this.evaluateMode(settings, now);
+    if (evaluation.nextRecheckMs !== null) {
+      this.scheduleRecheck(evaluation.nextRecheckMs);
+    }
     const mode = evaluation.switchMode;
 
     if (settings.online.enabled && mode !== 'off') {

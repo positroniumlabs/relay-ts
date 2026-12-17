@@ -22,7 +22,7 @@ const MODES = [
   { id: 'off' as const, label: 'AUS', title: 'AutoLive deaktivieren' },
   { id: 'idle_only' as const, label: 'IDLE', title: 'Bevorzugte Streamer nur im Leerlauf starten' },
   { id: 'takeover' as const, label: 'TAKE', title: 'Laufenden Stream/Playlist automatisch übernehmen' },
-  { id: 'assist' as const, label: 'ASSIST', title: 'Eigen-Stream begleiten (Metadaten & Status, kein Auto-Start/Stop)' },
+  { id: 'assist' as const, label: 'ASSIST', title: 'Bevorzugte Streamer nach Priorität umschalten; YouTube bleibt manuell (Metadaten & Status)' },
 ];
 </script>
 

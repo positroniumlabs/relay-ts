@@ -185,7 +185,7 @@ export function useAutoLive() {
       automationState.value = res.state;
       const msg =
         nextPreferredMode === 'assist'
-          ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Begleitet aktive Eigen-Streams ohne Auto-Start/Stop.'
+          ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Schaltet automatisch auf bevorzugte Streamer nach Priorität; YouTube bleibt im Assist-Modus.'
           : nextPreferredMode === 'idle_only'
             ? 'AUTOLIVE (IDLE) eingeschaltet.'
             : nextPreferredMode === 'takeover'

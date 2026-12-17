@@ -238,12 +238,12 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
             <option value="off">Aus – nur manuell starten</option>
             <option value="idle_only">AutoLive (Idle-Only) – nur bei Leerlauf starten</option>
             <option value="takeover">AutoLive (Takeover) – laufenden Stream übernehmen</option>
-            <option value="assist">Assist – begleiten bei Eigen-Stream (kein Auto-Start/Stop)</option>
+            <option value="assist">Assist – Preferred-Wechsel nach Prio (YouTube manuell)</option>
           </select>
           <p class="field-hint">
             <template v-if="preferredAutoMode === 'assist'">
-              <strong>Assist:</strong> Hält Titel, Beschreibung &amp; Thumbnail aktuell und warnt bei
-              „testing“-Broadcasts, startet/stoppt aber nichts automatisch.
+              <strong>Assist:</strong> Schaltet automatisch nach Priorität auf bevorzugte Streamer um;
+              auf YouTube bleiben Titel, Beschreibung &amp; Thumbnail synchron ohne Auto-Start/Stop.
             </template>
             <template v-else>
               „Idle-Only“ überwacht bevorzugte Streamer und startet sie nur bei reinem Idle.
@@ -412,8 +412,8 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         <ToggleField
           :model-value="preemptHigherPriority"
           label="Höhere Priorität übernimmt"
-          description="Laufenden Auto-Live wechseln, wenn ein bevorzugter Streamer mit kleinerer Prio-Zahl online geht."
-          :disabled="preferredSaving || !onlineSettings || preferredAutoMode === 'off' || preferredAutoMode === 'assist'"
+          description="Laufenden Stream wechseln, wenn ein bevorzugter Streamer mit kleinerer Prio-Zahl online geht."
+          :disabled="preferredSaving || !onlineSettings || preferredAutoMode === 'off'"
           @update:model-value="emit('savePreferredAutoMode', preferredAutoMode, $event)"
         />
 
