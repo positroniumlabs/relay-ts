@@ -463,6 +463,11 @@ export class AutomationEngine {
         const text = String(params.text ?? 'Relay Automation Alert');
         if (this.telegramBot) {
           this.logger.info({ text }, 'Triggered Telegram automation action');
+          await this.telegramBot.sendAutomationMessage({
+            text,
+            silent: Boolean(params.silent),
+            withPreview: Boolean(params.with_preview),
+          });
         }
         return { outputPort: 'out' };
       }

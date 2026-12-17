@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AppHeader from '@/src/components/AppHeader.vue';
 import AppBottomNav from '@/src/components/AppBottomNav.vue';
 import SectionTabs from '@/src/components/SectionTabs.vue';
@@ -14,10 +14,13 @@ import DiscoveryPanel from '@/src/components/discovery/DiscoveryPanel.vue';
 import { desktopNavSide } from '@/src/navigation';
 import { checkServerVersion } from '@/src/composables/usePwa';
 import { bootstrap, stopEvents, useStore } from '@/src/composables/useStore';
+import { useTelegramWebApp } from '@/src/composables/useTelegramWebApp';
 import { prefetchPrimaryRoutes } from '@/src/router/prefetch';
 
 const route = useRoute();
+const router = useRouter();
 const { store } = useStore();
+const { initTelegramWebApp, syncBackButton } = useTelegramWebApp();
 const mainContent = ref<HTMLElement | null>(null);
 
 const isAuthLayout = computed(() => route.meta.layout === 'auth');
@@ -30,10 +33,26 @@ function focusMain(event: MouseEvent): void {
 }
 
 onMounted(() => {
+  initTelegramWebApp();
   if (store.authenticated) void bootstrap();
   // Warm the primary view chunks once the shell has painted (#88).
   prefetchPrimaryRoutes();
 });
+
+watch(
+  () => route.fullPath,
+  () => {
+    const showBack = route.path !== '/' && route.meta.layout !== 'auth';
+    syncBackButton(showBack, () => {
+      if (window.history.length > 1) {
+        router.back();
+      } else {
+        void router.push('/');
+      }
+    });
+  },
+  { immediate: true },
+);
 
 watch(
   () => store.authenticated,
@@ -50,6 +69,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  syncBackButton(false);
   stopEvents();
 });
 </script>

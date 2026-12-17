@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError, api, errorMessage } from '@/src/api/client';
 import type { AuthMethods } from '@/src/api/types';
 import { loadAuth, loginWithPassword } from '@/src/composables/useStore';
+import { getTelegramInitData } from '@/src/composables/useTelegramWebApp';
 import { useToast } from '@/src/composables/useToast';
 
 const router = useRouter();
@@ -141,32 +142,6 @@ function onVisibilityChange(): void {
   if (!document.hidden && telegram.value.token) {
     void pollTelegram();
   }
-}
-
-function getTelegramInitData(): string | null {
-  const tg = (
-    window as unknown as {
-      Telegram?: {
-        WebApp?: {
-          initData?: string;
-          ready?: () => void;
-          expand?: () => void;
-        };
-      };
-    }
-  ).Telegram;
-
-  if (tg?.WebApp?.initData) {
-    tg.WebApp.ready?.();
-    tg.WebApp.expand?.();
-    return tg.WebApp.initData;
-  }
-  const hash = window.location.hash ? window.location.hash.slice(1) : '';
-  const hashParams = new URLSearchParams(hash);
-  const tgWebAppData = hashParams.get('tgWebAppData');
-  if (tgWebAppData) return tgWebAppData;
-  const searchParams = new URLSearchParams(window.location.search);
-  return searchParams.get('tgWebAppData');
 }
 
 onMounted(async () => {

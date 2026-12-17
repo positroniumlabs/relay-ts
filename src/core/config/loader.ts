@@ -52,7 +52,10 @@ export interface TelegramConfig {
   botToken: string;
   allowedUserIds: number[];
   notifyChatId: number | null;
+  notifyThreadId?: number | null;
   notifications: boolean;
+  webhookUrl?: string;
+  webhookSecret?: string;
 }
 
 export interface YouTubeConfig {
@@ -328,7 +331,10 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
     botToken: env.TELEGRAM_BOT_TOKEN?.trim() ?? '',
     allowedUserIds: parseIdList(env.TELEGRAM_ALLOWED_USER_IDS),
     notifyChatId: parseOptionalInt(env.TELEGRAM_NOTIFY_CHAT_ID),
+    notifyThreadId: parseOptionalInt(env.TELEGRAM_NOTIFY_THREAD_ID),
     notifications: parseBoolean(env.TELEGRAM_NOTIFICATIONS) ?? true,
+    webhookUrl: env.TELEGRAM_WEBHOOK_URL?.trim() ?? '',
+    webhookSecret: env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? '',
   };
   const telegramAuth = Boolean(telegram.botToken && telegram.allowedUserIds.length > 0);
 

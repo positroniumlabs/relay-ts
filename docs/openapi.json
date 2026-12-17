@@ -261,6 +261,28 @@
         }
       }
     },
+    "/api/telegram/webhook": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Telegram Bot API Webhook-Empfänger (mit X-Telegram-Bot-Api-Secret-Token)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/logout": {
       "post": {
         "tags": [

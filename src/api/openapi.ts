@@ -281,6 +281,14 @@ const routes: RouteDoc[] = [
     public: true,
     body: schemaOf(TelegramWebAppBody),
   },
+  {
+    method: 'post',
+    path: '/api/telegram/webhook',
+    tag: 'auth',
+    summary: 'Telegram Bot API Webhook-Empfänger (mit X-Telegram-Bot-Api-Secret-Token)',
+    public: true,
+    response: 'Ok',
+  },
   { method: 'post', path: '/api/auth/logout', tag: 'auth', summary: 'Sitzung abmelden', response: 'Ok' },
   { method: 'get', path: '/api/auth/sessions', tag: 'auth', summary: 'Aktive Sitzungen auflisten' },
   {

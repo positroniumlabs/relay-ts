@@ -245,6 +245,25 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext):
     },
   );
 
+  app.post('/api/telegram/webhook', async (request, reply) => {
+    const bot = ctx.telegramBot;
+    if (!bot || !bot.webhookMode) {
+      return reply.code(404).send({ error: { code: 'not_found', message: 'Webhook nicht aktiv' } });
+    }
+    const secretHeader = request.headers['x-telegram-bot-api-secret-token'];
+    const token = typeof secretHeader === 'string' ? secretHeader : undefined;
+    if (!bot.verifyWebhookSecret(token)) {
+      return reply.code(401).send({ error: { code: 'unauthorized', message: 'Ungültiger Webhook-Secret-Token' } });
+    }
+    const body = request.body as Record<string, unknown> | undefined;
+    if (body && typeof body.update_id === 'number') {
+      void bot.handleWebhookUpdate(body as unknown as Parameters<typeof bot.handleWebhookUpdate>[0]).catch((err) => {
+        ctx.logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Telegram Webhook-Update fehlgeschlagen');
+      });
+    }
+    return { ok: true };
+  });
+
   app.post('/api/auth/logout', async (request, reply) => {
     clearSessionCookie(reply, request, ctx.authSessions);
     return { ok: true };

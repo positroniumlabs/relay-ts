@@ -80,6 +80,7 @@ describe('OpenAPI specification', () => {
       'POST /api/auth/telegram/request',
       'POST /api/auth/telegram/check',
       'POST /api/auth/telegram/webapp',
+      'POST /api/telegram/webhook',
       'GET /api/auth/me',
       'GET /api/youtube/oauth/callback',
     ]);

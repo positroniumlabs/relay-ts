@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { loadConfig } from './core/config/loader.js';
 import { resolveStreamKey } from './core/config/schema.js';
 import { EventBus } from './core/events.js';
@@ -11,6 +11,7 @@ import { AuthSessionStore } from './api/session-store.js';
 import { TotpStore } from './api/totp-store.js';
 import { AuditLogStore } from './core/audit-log.js';
 import { SceneStore } from './core/overlays/scene-store.js';
+import { inspectPauseAsset, safePauseAssetName } from './core/overlays/pause-assets.js';
 import { StreamScheduler } from './core/scheduler/scheduler.js';
 import { AutomationEngine } from './core/automations/automation-engine.js';
 import { WebhookDispatcher } from './core/notifications/webhooks.js';
@@ -20,8 +21,17 @@ import { ApiKeyStore } from './api/api-key-store.js';
 import { TelegramAuthStore } from './core/telegram/auth-store.js';
 import { TelegramBot } from './core/telegram/bot.js';
 import { TelegramNotifyStore } from './core/telegram/notify-store.js';
-import { existsSync, unlinkSync } from 'node:fs';
-import { listMediaFiles, mediaFilePath } from './core/media/media-files.js';
+import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  listMediaFiles,
+  mediaDirectory,
+  mediaFilePath,
+  safeMediaNameFromOriginal,
+} from './core/media/media-files.js';
+import { listRecordingsAsync, remuxRecordingClip } from './core/recording/recording-controller.js';
+import { collectDiagnostics } from './core/diagnostics.js';
+import { createBackupArchive } from './core/system/backup-service.js';
+import { ensureDir } from './utils/fs.js';
 import { ValidationError } from './utils/errors.js';
 import { YouTubeAuthStore } from './core/youtube/auth-store.js';
 import { YouTubeAuthService } from './core/youtube/service.js';
@@ -235,6 +245,9 @@ async function main(): Promise<void> {
     }
   };
 
+  let discoveryRef: DiscoveryService | null = null;
+  let automationsRef: AutomationEngine | null = null;
+
   const telegramBot = config.server.telegramAuth
     ? new TelegramBot({
         token: config.telegram.botToken,
@@ -243,6 +256,15 @@ async function main(): Promise<void> {
         auth: telegramAuth,
         logger,
         bus,
+        stateFile: join(config.paths.dataDir, 'telegram-state.json'),
+        ...(config.telegram.webhookUrl && config.telegram.webhookSecret
+          ? {
+              webhook: {
+                url: config.telegram.webhookUrl,
+                secretToken: config.telegram.webhookSecret,
+              },
+            }
+          : {}),
         control: {
           status: () => supervisor.buildStatus(),
           streamers: () => supervisor.streamersView(),
@@ -462,9 +484,167 @@ async function main(): Promise<void> {
                 ? supervisor.resumePlayback()
                 : supervisor.holdPlayback(),
             ),
+          studioPreviewFrame: () =>
+            supervisor.studioPreviewPng(settingsService.get().overlays, true),
+          restartSink: () =>
+            auditTelegram('sink.restart', null, () => supervisor.restartSink()),
+          queueAdd: (channel: string) =>
+            auditTelegram('queue.add', channel, () => supervisor.queueAdd(channel)),
+          queueClear: () =>
+            auditTelegram('queue.clear', null, () => supervisor.queueClear()),
+          soundboardState: () => {
+            const sb = supervisor.getSoundboardState();
+            return {
+              enabled: sb.enabled,
+              sounds: sb.sounds.map((s) => ({ id: s.id, name: s.name, kind: s.kind })),
+              playingMusicId: sb.music?.id ?? null,
+              musicPaused: sb.music?.paused ?? false,
+              gains: {
+                masterDb: sb.master_gain_db,
+                sfxDb: sb.sfx_gain_db,
+                musicDb: sb.music_gain_db,
+              },
+            };
+          },
+          soundboardNextMusic: () =>
+            auditTelegram('soundboard.next', null, () => supervisor.soundboard.engine.nextMusic()),
+          soundboardTogglePause: async () =>
+            auditTelegram('soundboard.pause', null, () => supervisor.soundboard.engine.toggleMusicPause()),
+          discoveryTrending: async () => {
+            if (!discoveryRef) return [];
+            const res = await discoveryRef.trending({ limit: 8 });
+            return res.hits.map((item) => ({
+              handle: item.handle,
+              title: item.title || undefined,
+              viewers: item.viewers,
+              online: item.live,
+            }));
+          },
+          discoverySearch: async (query: string) => {
+            if (!discoveryRef) return [];
+            const res = await discoveryRef.search(query, { limit: 8 });
+            return res.hits.map((item) => ({
+              handle: item.handle,
+              title: item.title || undefined,
+              viewers: item.viewers,
+              online: item.live,
+            }));
+          },
+          discoverySwitch: (handle: string) =>
+            auditTelegram('discovery.switch', handle, async () => {
+              if (!discoveryRef) throw new Error('Discovery nicht verfügbar');
+              return discoveryRef.switchToStreamer(handle);
+            }),
+          discoveryQueue: (handle: string) =>
+            auditTelegram('discovery.queue', handle, async () => {
+              if (!discoveryRef) throw new Error('Discovery nicht verfügbar');
+              return discoveryRef.queueNow(handle, 'end');
+            }),
+          recordings: async () => {
+            const active = supervisor.recordingFilename?.() ?? null;
+            return listRecordingsAsync(config.paths.dataDir, active);
+          },
+          createClip: (filename: string, startSeconds: number, endSeconds: number, toMedia = true) =>
+            auditTelegram('recording.clip', filename, () =>
+              remuxRecordingClip({
+                ffmpegBin: config.media.ffmpegBin,
+                dataDir: config.paths.dataDir,
+                sourceFilename: filename,
+                startSeconds,
+                endSeconds,
+                toMedia,
+                logger,
+              }),
+            ),
+          saveUploadedMedia: async (filename: string, buffer: Buffer) =>
+            auditTelegram('media.upload', filename, async () => {
+              const safe = safeMediaNameFromOriginal(filename) ?? `telegram-${Date.now()}.mp4`;
+              const dir = mediaDirectory(config.paths.dataDir);
+              ensureDir(dir);
+              const targetPath = join(dir, safe);
+              writeFileSync(targetPath, buffer, { mode: 0o600 });
+              return { filename: safe, size: buffer.byteLength };
+            }),
+          saveUploadedPauseAsset: async (filename: string, buffer: Buffer) =>
+            auditTelegram('pause.asset.upload', filename, async () => {
+              const info = inspectPauseAsset(buffer, filename);
+              const safe = safePauseAssetName(info.extension);
+              const dir = join(config.paths.dataDir, 'pause');
+              ensureDir(dir);
+              writeFileSync(join(dir, safe), buffer, { mode: 0o600 });
+              return { filename: safe, kind: info.kind };
+            }),
+          schedules: () =>
+            scheduler.list().map((s) => ({
+              id: s.id,
+              name: s.name,
+              enabled: s.enabled,
+              time: s.time,
+              days: s.days,
+              action: s.action,
+            })),
+          toggleSchedule: (id: string) =>
+            auditTelegram('schedule.toggle', id, () => {
+              const item = scheduler.list().find((s) => s.id === id);
+              if (!item) throw new Error('Zeitplan nicht gefunden');
+              return scheduler.update(id, { enabled: !item.enabled });
+            }),
+          runSchedule: (id: string) =>
+            auditTelegram('schedule.run', id, () => scheduler.runNow(id)),
+          automations: () =>
+            automationsRef
+              ? automationsRef.listWorkflows().map((w) => ({
+                  id: w.id,
+                  name: w.name,
+                  enabled: w.enabled,
+                }))
+              : [],
+          toggleAutomation: (id: string) =>
+            auditTelegram('automation.toggle', id, async () => {
+              if (!automationsRef) throw new Error('Automationen nicht verfügbar');
+              const wf = automationsRef.getWorkflow(id);
+              return automationsRef.updateWorkflow(id, { ...wf, enabled: !wf.enabled });
+            }),
+          runAutomation: (id: string) =>
+            auditTelegram('automation.run', id, async () => {
+              if (!automationsRef) throw new Error('Automationen nicht verfügbar');
+              return automationsRef.executeWorkflow(id);
+            }),
+          diagnostics: async () =>
+            collectDiagnostics({
+              config,
+              version: VERSION,
+              ring,
+              forceProbe: false,
+            }) as unknown as Promise<Record<string, unknown>>,
+          createBackup: () =>
+            auditTelegram('system.backup', null, () =>
+              createBackupArchive({
+                rootDir: config.paths.root,
+                dataDir: config.paths.dataDir,
+                configDir: dirname(config.paths.settingsFile),
+                logger,
+              }),
+            ),
+          exportLogsText: (filter) => {
+            const page = ring.query(
+              {
+                limit: filter?.limit ?? 500,
+                level: filter?.level,
+                q: filter?.q,
+              },
+              config.paths.logFile,
+            );
+            const filename = `relay-logs-${new Date().toISOString().slice(0, 10)}.log`;
+            const content = page.lines
+              .map((entry) => `${entry.time} [${entry.level.toUpperCase()}] ${entry.msg}`)
+              .join('\n');
+            return { filename, content };
+          },
         },
         notify: {
           chatId: config.telegram.notifyChatId,
+          threadId: config.telegram.notifyThreadId,
           store: new TelegramNotifyStore(
             join(config.paths.dataDir, 'telegram-notify.json'),
             {
@@ -498,6 +678,7 @@ async function main(): Promise<void> {
     cookiesFile: config.paths.cookiesFile,
     accountStore: tiktokAccounts,
   });
+  discoveryRef = discovery;
 
   const apiKeys = new ApiKeyStore(join(config.paths.dataDir, 'api-keys.json'), logger);
 
@@ -513,6 +694,7 @@ async function main(): Promise<void> {
     youtube: youtubeAuth,
     streamers: store,
   });
+  automationsRef = automations;
 
   const app = await buildServer({
     config,

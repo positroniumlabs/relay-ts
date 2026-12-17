@@ -111,6 +111,8 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
       path === '/api/auth/methods' ||
       path === '/api/auth/telegram/request' ||
       path === '/api/auth/telegram/check' ||
+      path === '/api/auth/telegram/webapp' ||
+      path === '/api/telegram/webhook' ||
       path === '/api/youtube/oauth/callback' ||
       (path.startsWith('/api/mcp') && !ctx.settingsService.get().mcp.require_auth)
     ) {

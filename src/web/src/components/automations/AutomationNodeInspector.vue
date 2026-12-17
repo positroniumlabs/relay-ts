@@ -389,6 +389,28 @@ const { store } = useStore();
                 @blur="emit('save')"
               ></textarea>
             </div>
+            <label class="checkbox-field">
+              <input
+                type="checkbox"
+                :checked="Boolean(node.parameters.silent)"
+                @change="
+                  node.parameters.silent = ($event.target as HTMLInputElement).checked;
+                  emit('save');
+                "
+              />
+              <span>Stille Benachrichtigung (ohne Ton)</span>
+            </label>
+            <label class="checkbox-field">
+              <input
+                type="checkbox"
+                :checked="Boolean(node.parameters.with_preview)"
+                @change="
+                  node.parameters.with_preview = ($event.target as HTMLInputElement).checked;
+                  emit('save');
+                "
+              />
+              <span>Live-Vorschau-Foto anhängen</span>
+            </label>
           </template>
 
           <template v-else-if="node.type === 'action_webhook'">

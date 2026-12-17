@@ -10,7 +10,8 @@ export type PendingAction =
   | { type: 'playlist-remove-channel'; id: string; index: number }
   | { type: 'media-delete'; filename: string }
   | { type: 'streamer-delete'; id: string }
-  | { type: 'playlist-delete'; id: string };
+  | { type: 'playlist-delete'; id: string }
+  | { type: 'queue-clear' };
 
 interface Entry {
   action: PendingAction;

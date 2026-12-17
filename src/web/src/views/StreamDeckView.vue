@@ -10,6 +10,7 @@ import {
   refreshStreamers,
   useStore,
 } from '@/src/composables/useStore';
+import { useTelegramWebApp } from '@/src/composables/useTelegramWebApp';
 import { useToast } from '@/src/composables/useToast';
 import { useWakeLock } from '@/src/composables/useWakeLock';
 import { formatUptime, stateLabel, stateTone } from '@/src/utils/format';
@@ -26,6 +27,7 @@ import {
 
 const router = useRouter();
 const { store } = useStore();
+const { hapticImpact, hapticNotification } = useTelegramWebApp();
 const { pushToast } = useToast();
 const { active: wakeLockActive, requestWakeLock } = useWakeLock();
 
@@ -132,6 +134,7 @@ const activePlaylist = computed(() => status.value?.active_playlist ?? null);
 
 async function run(key: string, action: () => Promise<unknown>, message: string): Promise<void> {
   busy.value = key;
+  hapticImpact('medium');
   try {
     await action();
     await Promise.allSettled([
@@ -140,8 +143,10 @@ async function run(key: string, action: () => Promise<unknown>, message: string)
       refreshPlayback(),
       refreshQueue(),
     ]);
+    hapticNotification('success');
     pushToast(message, 'success');
   } catch (error) {
+    hapticNotification('error');
     pushToast(errorMessage(error), 'error');
     await Promise.allSettled([
       refreshStatus(),

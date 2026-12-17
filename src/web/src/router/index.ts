@@ -2,6 +2,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import type { RouteRecordRaw } from 'vue-router';
 import { ApiError, api } from '@/src/api/client';
 import { store } from '@/src/composables/useStore';
+import { authenticateTelegramWebApp } from '@/src/composables/useTelegramWebApp';
 import { registerPrefetchRoutes } from '@/src/router/prefetch';
 import type { SectionId } from '@/src/navigation';
 
@@ -157,11 +158,25 @@ router.beforeEach(async (to) => {
     store.authChecked = true;
     return true;
   } catch (error) {
-    store.authChecked = true;
-    store.authenticated = false;
     if (error instanceof ApiError && error.status === 401) {
+      const authed = await authenticateTelegramWebApp();
+      if (authed) {
+        try {
+          const me = await api.auth.me();
+          store.authenticated = me.authenticated;
+          store.authRequired = me.auth_required;
+          store.authChecked = true;
+          return true;
+        } catch {
+          /* fall through to login */
+        }
+      }
+      store.authChecked = true;
+      store.authenticated = false;
       return { name: 'login', query: { redirect: to.fullPath } };
     }
+    store.authChecked = true;
+    store.authenticated = false;
     // Backend unreachable: render the shell with an offline state instead of a hard redirect.
     return true;
   }

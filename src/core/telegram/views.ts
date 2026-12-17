@@ -7,6 +7,14 @@ export function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+export function escapeAttr(text: string): string {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
+export function truncate(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, Math.max(1, max - 1))}…`;
+}
+
 /**
  * Renders a crisp Unicode progress bar.
  * Example: formatProgressBar(65, 100, 10) => "[██████░░░░] 65%"
@@ -48,6 +56,12 @@ export function formatDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+export function formatUptime(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
@@ -55,6 +69,32 @@ export function formatBytes(bytes: number): string {
   const val = bytes / Math.pow(1024, i);
   return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
+
+export function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}. ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatNumber(value: number | null, digits = 0): string {
+  if (value === null || !Number.isFinite(value)) return '–';
+  return value.toLocaleString('de-DE', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+const STATE_BADGES: Record<string, string> = {
+  idle: '⚪️ <b>IDLE</b>',
+  starting: '🟡 <b>STARTET</b>',
+  live: '🔴 <b>LIVE</b>',
+  reconnecting: '🔄 <b>RECONNECT</b>',
+  paused: '⏸ <b>PAUSE</b>',
+  stopping: '🟠 <b>STOPPT</b>',
+  error: '❗️ <b>FEHLER</b>',
+};
 
 /**
  * Builds a modern live status text card with Unicode badges,
@@ -65,19 +105,15 @@ export function renderLiveStatusCard(
   options?: {
     dashboardUrl?: string;
     streamerName?: string;
+    compact?: boolean;
   },
 ): string {
-  const isLive = snap.state === 'live';
   const isPaused = snap.state === 'paused' || snap.manual_screen === 'pause';
   const isStarting = snap.state === 'starting' || snap.manual_screen === 'startup';
 
-  const stateBadge = isLive
-    ? '🔴 <b>LIVE</b>'
-    : isPaused
-      ? '⏸ <b>PAUSE</b>'
-      : isStarting
-        ? '🟡 <b>STARTET</b>'
-        : '⚪️ <b>IDLE</b>';
+  const stateBadge =
+    STATE_BADGES[snap.state] ??
+    (isPaused ? STATE_BADGES.paused : isStarting ? STATE_BADGES.starting : `⚪️ <b>${escapeHtml(snap.state.toUpperCase())}</b>`);
 
   const streamer = escapeHtml(
     options?.streamerName ?? snap.active_streamer_name ?? snap.active_streamer_id ?? 'Keiner',
@@ -89,8 +125,18 @@ export function renderLiveStatusCard(
     `👤 <b>Sender:</b> ${streamer} · ⏱ <code>${uptime}</code>`,
   ];
 
+  if (snap.active_playlist) {
+    lines.push(
+      `📋 <b>Playlist:</b> ${escapeHtml(snap.active_playlist.name)} (${snap.active_playlist.index + 1}/${snap.active_playlist.total})`,
+    );
+  }
+
   if (snap.active_scene_name) {
     lines.push(`🎨 <b>Szene:</b> ${escapeHtml(snap.active_scene_name)}`);
+  }
+
+  if (snap.chat?.viewers !== null && snap.chat?.viewers !== undefined) {
+    lines.push(`👁 <b>Zuschauer:</b> <code>${formatNumber(snap.chat.viewers)}</code>`);
   }
 
   // Source info
@@ -112,14 +158,22 @@ export function renderLiveStatusCard(
 
   // Sink info
   if (snap.sink?.running) {
-    const sinkFps = snap.sink.fps ? `${snap.sink.fps} fps` : '–';
+    const sinkFps = snap.sink.fps ? `${Math.round(snap.sink.fps)} fps` : '–';
     const sinkSpeed = snap.sink.speed ?? '1x';
     const sinkBitrate = formatBitrate(snap.sink.bitrate_kbps);
     lines.push(`🚀 <b>YouTube-Sink:</b> ${sinkBitrate} · ${sinkFps} · <code>${sinkSpeed}</code>`);
   }
 
-  if (options?.dashboardUrl) {
-    lines.push(`\n🔗 <a href="${escapeHtml(options.dashboardUrl)}">Web-Cockpit öffnen</a>`);
+  if (snap.recording?.active && snap.recording.filename) {
+    lines.push(`⏺ <b>Aufnahme:</b> <code>${escapeHtml(snap.recording.filename)}</code>`);
+  }
+
+  if (snap.watchdog?.last_error) {
+    lines.push('', formatExpandableQuote(`Watchdog: ${snap.watchdog.last_error}`));
+  }
+
+  if (!options?.compact && options?.dashboardUrl) {
+    lines.push(`\n🔗 <a href="${escapeAttr(options.dashboardUrl)}">Web-Cockpit öffnen</a>`);
   }
 
   return lines.join('\n');

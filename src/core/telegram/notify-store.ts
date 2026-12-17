@@ -11,6 +11,10 @@ export interface TelegramNotifySettings {
 
 export type NotifyCategory = Exclude<keyof TelegramNotifySettings, 'enabled'>;
 
+export function isNotifyCategory(value: string): value is NotifyCategory {
+  return value === 'live' || value === 'reconnect' || value === 'error';
+}
+
 export const DEFAULT_NOTIFY_SETTINGS: TelegramNotifySettings = {
   enabled: true,
   live: true,

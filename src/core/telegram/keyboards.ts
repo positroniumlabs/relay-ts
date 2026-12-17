@@ -1,4 +1,6 @@
+import type { StatusSnapshot } from '../events.js';
 import type {
+  TelegramForceReply,
   TelegramInlineKeyboardButton,
   TelegramInlineKeyboardMarkup,
 } from './types.js';
@@ -24,10 +26,32 @@ export function makeWebAppButton(
   return { text, web_app: { url } };
 }
 
+export function makeCopyTextButton(
+  text: string,
+  copyText: string,
+): TelegramInlineKeyboardButton {
+  return { text, copy_text: { text: copyText } };
+}
+
+export function makeInlineQueryButton(
+  text: string,
+  query = '',
+): TelegramInlineKeyboardButton {
+  return { text, switch_inline_query_current_chat: query };
+}
+
 export function makeInlineKeyboard(
   rows: TelegramInlineKeyboardButton[][],
 ): TelegramInlineKeyboardMarkup {
   return { inline_keyboard: rows };
+}
+
+export function makeForceReply(placeholder: string): TelegramForceReply {
+  return {
+    force_reply: true,
+    input_field_placeholder: placeholder.slice(0, 64),
+    selective: true,
+  };
 }
 
 export function chunkButtons<T>(items: T[], size: number): T[][] {
@@ -38,14 +62,52 @@ export function chunkButtons<T>(items: T[], size: number): T[][] {
   return result;
 }
 
+export function buildBackRow(
+  label = '◀️ Menü',
+  target = 'nav:main',
+): TelegramInlineKeyboardButton[] {
+  return [makeCallbackButton(label, target)];
+}
+
+export function buildPaginationRow(
+  prefix: string,
+  page: number,
+  totalPages: number,
+): TelegramInlineKeyboardButton[] {
+  if (totalPages <= 1) return [];
+  const row: TelegramInlineKeyboardButton[] = [];
+  if (page > 0) {
+    row.push(makeCallbackButton('◀️ Zurück', `${prefix}:${page - 1}`));
+  }
+  row.push(makeCallbackButton(`${page + 1}/${totalPages}`, 'noop'));
+  if (page + 1 < totalPages) {
+    row.push(makeCallbackButton('Weiter ▶️', `${prefix}:${page + 1}`));
+  }
+  return row;
+}
+
 /**
  * Builds the top-level main menu keyboard with quick navigation,
- * including a Telegram Web App button if a dashboard URL is available.
+ * including Telegram Web App buttons if a dashboard URL is available.
  */
 export function buildMainMenuKeyboard(
   dashboardUrl?: string,
+  snap?: StatusSnapshot | null,
 ): TelegramInlineKeyboardMarkup {
-  const rows: TelegramInlineKeyboardButton[][] = [
+  const isPaused = snap?.state === 'paused' || snap?.manual_screen === 'pause';
+  const isActive = Boolean(snap && snap.state !== 'idle');
+
+  const rows: TelegramInlineKeyboardButton[][] = [];
+
+  if (isActive) {
+    rows.push([
+      makeCallbackButton(isPaused ? '▶️ Weiter' : '⏸ Pause', 'cmd:pause'),
+      makeCallbackButton('⏭ Nächster', 'cmd:next'),
+      makeCallbackButton('⏹ Stopp', 'cmd:stop'),
+    ]);
+  }
+
+  rows.push(
     [
       makeCallbackButton('📡 Status', 'menu:status'),
       makeCallbackButton('📸 Vorschau', 'menu:preview'),
@@ -59,18 +121,73 @@ export function buildMainMenuKeyboard(
       makeCallbackButton('🎨 Szenen', 'menu:scenes'),
     ],
     [
-      makeCallbackButton('💰 Einnahmen', 'menu:earnings'),
-      makeCallbackButton('⚙️ Settings', 'menu:settings'),
+      makeCallbackButton('🔊 Soundboard', 'menu:soundboard'),
+      makeCallbackButton('🧭 Discovery', 'menu:discovery'),
     ],
-  ];
+    [
+      makeCallbackButton('🖥 Screens', 'menu:screens'),
+      makeCallbackButton('🎚 Overlays', 'menu:overlays'),
+    ],
+    [
+      makeCallbackButton('⏺ Aufnahmen', 'menu:recordings'),
+      makeCallbackButton('🗓 Programm', 'menu:schedules'),
+    ],
+    [
+      makeCallbackButton('💰 Einnahmen', 'menu:earnings'),
+      makeCallbackButton('📺 YouTube', 'menu:youtube'),
+    ],
+    [
+      makeCallbackButton('🎬 Medien', 'menu:media'),
+      makeCallbackButton('🩺 Diagnose & Logs', 'menu:diagnostics'),
+    ],
+    [
+      makeCallbackButton('⚙️ Einstellungen', 'menu:settings'),
+      makeCallbackButton('🔔 Alerts', 'menu:notify'),
+    ],
+    [
+      makeInlineQueryButton('🔎 Schnellsuche (@Bot)', ''),
+    ],
+  );
 
   if (dashboardUrl) {
+    const clean = dashboardUrl.replace(/\/+$/, '');
     rows.push([
-      makeWebAppButton('🚀 Web Cockpit öffnen', dashboardUrl),
-      makeUrlButton('🌐 Im Browser', dashboardUrl),
+      makeWebAppButton('🚀 Web Cockpit öffnen', clean),
+      makeWebAppButton('🎛 Stream-Deck', `${clean}/#/deck`),
     ]);
   }
 
+  return makeInlineKeyboard(rows);
+}
+
+/**
+ * Builds direct inline controls attached to the pinned live dashboard message.
+ */
+export function buildPinnedStatusKeyboard(
+  snap: StatusSnapshot,
+  dashboardUrl?: string,
+): TelegramInlineKeyboardMarkup {
+  const isPaused = snap.state === 'paused' || snap.manual_screen === 'pause';
+  const rows: TelegramInlineKeyboardButton[][] = [
+    [
+      makeCallbackButton('🔄 Refresh', 'pin:refresh'),
+      makeCallbackButton('📸 Vorschau', 'nav:preview'),
+    ],
+    [
+      makeCallbackButton(isPaused ? '▶️ Weiter' : '⏸ Pause', 'cmd:pause'),
+      makeCallbackButton('⏭ Nächster', 'cmd:next'),
+      makeCallbackButton('⏹ Stopp', 'cmd:stop'),
+    ],
+  ];
+  if (dashboardUrl) {
+    const clean = dashboardUrl.replace(/\/+$/, '');
+    rows.push([
+      makeWebAppButton('🚀 Web Cockpit', clean),
+      makeCallbackButton('🎛 Menü', 'nav:main'),
+    ]);
+  } else {
+    rows.push([makeCallbackButton('🎛 Menü', 'nav:main')]);
+  }
   return makeInlineKeyboard(rows);
 }
 
@@ -119,4 +236,10 @@ export function buildConfirmationKeyboard(
       makeCallbackButton(cancelLabel, cancelRef),
     ],
   ]);
+}
+
+export function buildCancelFlowKeyboard(
+  cancelCallback = 'flow:cancel',
+): TelegramInlineKeyboardMarkup {
+  return makeInlineKeyboard([[makeCallbackButton('❌ Eingabe abbrechen', cancelCallback)]]);
 }
