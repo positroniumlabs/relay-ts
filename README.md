@@ -457,14 +457,16 @@ Under **YouTube**, you can connect a Google account via OAuth (tokens stored in
 `data/youtube-auth.json` with mode `0600`). See [`docs/YOUTUBE.md`](docs/YOUTUBE.md)
 for full setup, quota, and automation details.
 
-- **Auto-Live (`idle_only` + `auto_create_broadcast`):** Toggle **Auto-Live**
-  directly from the Dashboard Monitor header (or under **YouTube → Automatik &
-  Auto-Live**). When RELAY is completely `idle` (no active stream, playlist,
-  queue, or manual screen), it automatically starts the highest-priority online
-  `preferred` streamer, creates and binds a new YouTube broadcast if none
-  exists at the ingest, and transitions it to `live`. On offline loss, it waits
-  through `pause.max_minutes` before stopping and completing the RELAY-managed
-  broadcast.
+- **Auto-Live (`idle_only`, `takeover`, `assist`):** Toggle **AUTOLIVE**
+  directly from the header, Dashboard, or **YouTube → Auto-Live & Baukasten**
+  (`PUT /api/youtube/automation/mode`). Depending on the mode, RELAY starts
+  `preferred` streamers only when `idle`, takes over running streams with return
+  restore, or assists self-managed broadcasts without auto-start/stop. On
+  disconnects, AutoLive enforces a short configurable grace window
+  (`online.autolive_disconnect_grace_seconds`, default `45s`, fast offline
+  confirmation) before switching to the next preferred streamer, fallback
+  target, or returning cleanly to `idle` and completing the YouTube broadcast.
+  See [`docs/AUTOLIVE.md`](docs/AUTOLIVE.md) for the full specification.
 - **Modular Title & Description Builder:** Configure ordered, toggleable title
   modules (`title_modules` + separator) and description blocks
   (`description_modules`) with placeholders (`{streamer}`, `{handle}`,

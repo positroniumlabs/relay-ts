@@ -152,34 +152,16 @@ eine lokale Ausnahme-Datei ergänzen, ohne die Automatik umzubauen.
   modular zusammen. Änderungen am laufenden Broadcast laufen über
   `PUT /api/youtube/broadcasts/:id`.
 
-## Auto-Live-Modus (`idle_only`)
+## Auto-Live-Modus (`idle_only`, `takeover`, `assist`)
 
-Der **Auto-Live-Modus** kombiniert den Online-Monitor mit der YouTube-Automatik
-für einen vollautomatischen Standby-Betrieb ohne Unterbrechung laufender Shows:
+Die vollständige Dokumentation zu allen AutoLive-Modi, der Abbruch-Kulanz (`autolive_disconnect_grace_seconds`), dem automatischen Beenden in `idle`, Zeitfenstern und API-Endpunkten findest du in **[`docs/AUTOLIVE.md`](./AUTOLIVE.md)**.
 
-1. **Aktivierung:** Über den 1-Klick-Schalter **Auto-Live** im Cockpit-Monitor-Header
-   (`DashboardView.vue`), in **YouTube → Automatik & Auto-Live** oder über
-   **Einstellungen → Online-Monitor**. Dabei werden `online.enabled = true`,
-   `online.preferred_auto_mode = 'idle_only'` und `youtube.auto_create_broadcast = true`
-   gesetzt.
-2. **Startbedingung (strikt nur bei reinem Idle):** Der `PreferredSwitchCoordinator`
-   startet den höchstpriorisierten Streamer mit `preferred: true` (kleinste
-   `priority`) **ausschließlich**, wenn `state === 'idle'` gilt – es läuft also
-   weder ein anderer Streamer noch eine Playlist, die Regie-Queue oder ein
-   manueller Pausen-/Startbildschirm. Im Unterschied zu `takeover`
-   (`auto_switch_preferred: true`) wird kein laufendes Programm unterbrochen.
-3. **YouTube-Live anlegen & starten:** Sobald der YouTube-Sink läuft, erkennt
-   `onStreamStarted` den aktiven Streamer sowie dessen aktuellen TikTok-Titel,
-   legt bei Bedarf den YouTube-Broadcast mit den modularen Bausteinen an und
-   schaltet ihn auf `live`.
-4. **Offline-Pause & Abschluss:** Bricht der TikTok-Stream ab, wartet RELAY
-   zunächst wie gewohnt mit Pausenscreen und Reconnect-Versuchen bis zum Ablauf
-   von `pause.max_minutes`. Erst wenn das Pause-Limit erreicht ist (oder
-   manuell gestoppt wird), beendet RELAY den Stream und setzt den von RELAY
-   erstellten YouTube-Broadcast auf `complete` und kehrt in `idle` zurück.
-   Ein manueller Stopp sperrt den gestoppten bevorzugten Streamer für 5 Minuten
-   (`endedPreferred`), damit er nicht sofort wieder neu startet, solange er auf
-   TikTok noch als online gelistet ist.
+Kurzüberblick:
+
+1. **Aktivierung (`PUT /api/youtube/automation/mode`):** Über den Modus-Schalter **AUTOLIVE** (`AUS | IDLE | TAKE | ASSIST`) im Header, im Dashboard oder unter **YouTube → Auto-Live & Baukasten**. Steht der `OnlineMonitor` noch auf `external` ohne `source_url`, stellt RELAY automatisch auf `tiktok` um.
+2. **Start ohne Offline-Warteschleife:** AutoLive startet bevorzugte Streamer mit `allowOfflineWait: false` – offline gemeldete Streamer öffnen keinen Pausenscreen und keinen YouTube-Broadcast.
+3. **Abbruch-Kulanz & sauberes Ausschalten:** Bei Verbindungsabbruch im AutoLive-Betrieb wartet RELAY maximal `online.autolive_disconnect_grace_seconds` (Standard `45` s; bei 2× eindeutigem `StreamerOfflineError` bereits nach ~5–8 s). Danach kehrt RELAY zum `returnTarget` zurück, wechselt auf den nächsten verfügbaren `preferred`-Streamer / das `offline_fallback_target` oder geht sauber in `idle` und beendet den YouTube-Broadcast über `onStreamStopped()`.
+4. **Manueller Stopp vs. AUS:** Ein manueller Stream-Stopp sperrt den laufenden `preferred`-Streamer, bis er auf TikTok tatsächlich offline war (oder die Sperre im Dashboard aufgehoben wird). Ein Klick auf **AUTOLIVE → AUS** beendet nur die Automatik und lässt einen laufenden Stream manuell weiterlaufen.
 
 ## Modularer Titel- & Beschreibungs-Baukasten
 
@@ -262,7 +244,12 @@ Die Broadcast-Liste wird 20 s gecacht.
 | Methode | Endpunkt | Beschreibung |
 | --- | --- | --- |
 | `GET` | `/api/youtube/status` | Verbindungsstatus ohne Tokens |
+| `PUT` | `/api/youtube/automation/mode` | AutoLive-Modus atomar setzen (`off`, `idle_only`, `takeover`, `assist`) |
 | `PUT` | `/api/youtube/automation` | Automatik, `auto_create_broadcast` & Baukasten speichern |
+| `GET` | `/api/youtube/automation/state` | AutoLive-Laufzeitstatus, Timer, Sperren & Historie |
+| `POST` | `/api/youtube/automation/recheck` | AutoLive-Prüfung & Übernahme sofort anstoßen |
+| `POST` | `/api/youtube/automation/clear-cooldown` | Cooldown- & manuelle Stopp-Sperren aufheben |
+| `POST` | `/api/youtube/automation/sync-metadata` | Metadaten & optionales Slate sofort an YouTube senden |
 | `POST` | `/api/youtube/metadata/preview` | Vorschau für modularen Titel & Beschreibung rendern |
 | `GET` | `/api/youtube/broadcasts` | Broadcasts inkl. Status und Ingest-Health |
 | `GET` | `/api/youtube/chat` | Live-Chat-Nachrichten eines Broadcasts abrufen |
