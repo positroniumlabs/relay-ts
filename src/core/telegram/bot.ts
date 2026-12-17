@@ -114,7 +114,7 @@ export class TelegramBot {
     );
     this.notifier = new StatusNotifier(this.ctx);
     this.subscription = this.options.bus?.observe().subscribe((event) => {
-      if (event.type === 'status') this.handleStatusEvent(event.data);
+      this.notifier.handleSystemEvent(event);
     });
     if (this.options.webhook?.url) {
       this.loopPromise = this.initWebhook();

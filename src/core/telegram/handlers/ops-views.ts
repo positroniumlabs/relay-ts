@@ -2,12 +2,18 @@ import { readFile } from 'node:fs/promises';
 import {
   buildBackRow,
   buildPaginationRow,
+  chunkButtons,
   makeCallbackButton,
   makeCopyTextButton,
   makeInlineKeyboard,
   makeWebAppButton,
 } from '../keyboards.js';
-import { isNotifyCategory, type NotifyCategory, type TelegramNotifySettings } from '../notify-store.js';
+import {
+  isNotifyCategory,
+  NOTIFY_CATEGORIES,
+  type NotifyPreset,
+  type TelegramNotifySettings,
+} from '../notify-store.js';
 import type {
   TelegramCallbackQuery,
   TelegramInlineKeyboardButton,
@@ -660,11 +666,22 @@ export async function handleNotifyCommand(
   const value = (args[1] ?? '').toLowerCase();
   if (verb === 'on' || verb === 'off') {
     store.update({ enabled: verb === 'on' });
+  } else if (verb === 'silent' && (value === 'on' || value === 'off')) {
+    store.update({ silent_all: value === 'on' });
+  } else if (verb === 'cooldown' && value) {
+    const secs = Number(value);
+    if (Number.isFinite(secs) && secs >= 0) {
+      store.update({ cooldown_seconds: secs });
+    }
+  } else if (verb === 'preset' && (value === 'default' || value === 'alerts' || value === 'all')) {
+    store.applyPreset(value);
   } else if (isNotifyCategory(verb) && (value === 'on' || value === 'off')) {
     store.update({ [verb]: value === 'on' } as Partial<TelegramNotifySettings>);
   }
   await sendNotifyMenu(ctx, chatId);
 }
+
+const COOLDOWN_STEPS = [5, 10, 30, 60, 0] as const;
 
 export async function handleNotifyToggle(
   ctx: BotHandlerContext,
@@ -678,6 +695,15 @@ export async function handleNotifyToggle(
   const enabled = value === 'on';
   if (category === 'enabled') {
     store.update({ enabled });
+  } else if (category === 'silent_all') {
+    store.update({ silent_all: enabled });
+  } else if (category === 'cooldown') {
+    const current = store.get().cooldown_seconds;
+    const idx = COOLDOWN_STEPS.indexOf(current as (typeof COOLDOWN_STEPS)[number]);
+    const next = COOLDOWN_STEPS[(idx + 1) % COOLDOWN_STEPS.length] ?? 10;
+    store.update({ cooldown_seconds: next });
+  } else if (category === 'preset' && (value === 'default' || value === 'alerts' || value === 'all')) {
+    store.applyPreset(value as NotifyPreset);
   } else if (isNotifyCategory(category)) {
     store.update({ [category]: enabled } as Partial<TelegramNotifySettings>);
   }
@@ -695,20 +721,30 @@ export async function sendNotifyMenu(
     return;
   }
   const settings = store.get();
-  const line = (label: string, key: NotifyCategory): string =>
-    `${settings[key] ? '✅' : '⛔'} ${label}`;
+  const categoryLines = NOTIFY_CATEGORIES.map(
+    (meta) => `${settings[meta.key] ? '✅' : '⛔'} <b>${escapeHtml(meta.label)}</b> — <i>${escapeHtml(meta.description)}</i>`,
+  );
+  const categoryButtons = chunkButtons(
+    NOTIFY_CATEGORIES.map((meta) =>
+      makeCallbackButton(
+        `${settings[meta.key] ? '✅' : '⛔'} ${meta.shortLabel}`,
+        `notify:${meta.key}:${settings[meta.key] ? 'off' : 'on'}`,
+      ),
+    ),
+    3,
+  );
+
   await ctx.showView(
     chatId,
     query,
     [
       '🔔 <b>BENACHRICHTIGUNGEN</b>',
       '',
-      `Gesamt: <b>${settings.enabled ? 'AN' : 'AUS'}</b>`,
-      line('LIVE / Offline (still)', 'live'),
-      line('Reconnect / Pause', 'reconnect'),
-      line('Fehler (Alarm)', 'error'),
+      `Gesamt: <b>${settings.enabled ? 'AN' : 'AUS'}</b> · Ton: <b>${settings.silent_all ? 'Stumm' : 'Normal'}</b> · Cooldown: <b>${settings.cooldown_seconds}s</b>`,
       '',
-      'Tippe zum Umschalten oder nutze <code>/notify live on|off</code>.',
+      ...categoryLines,
+      '',
+      'Tippe zum Umschalten oder nutze <code>/notify &lt;kategorie&gt; on|off</code>.',
     ].join('\n'),
     makeInlineKeyboard([
       [
@@ -716,14 +752,17 @@ export async function sendNotifyMenu(
           settings.enabled ? '🔕 Alle aus' : '🔔 Alle an',
           `notify:enabled:${settings.enabled ? 'off' : 'on'}`,
         ),
-      ],
-      [
-        makeCallbackButton(line('LIVE', 'live'), `notify:live:${settings.live ? 'off' : 'on'}`),
         makeCallbackButton(
-          line('Reconnect', 'reconnect'),
-          `notify:reconnect:${settings.reconnect ? 'off' : 'on'}`,
+          settings.silent_all ? '🔈 Ton: Stumm' : '🔊 Ton: Normal',
+          `notify:silent_all:${settings.silent_all ? 'off' : 'on'}`,
         ),
-        makeCallbackButton(line('Fehler', 'error'), `notify:error:${settings.error ? 'off' : 'on'}`),
+        makeCallbackButton(`⏱ ${settings.cooldown_seconds}s`, 'notify:cooldown:cycle'),
+      ],
+      ...categoryButtons,
+      [
+        makeCallbackButton('🎛 Standard', 'notify:preset:default'),
+        makeCallbackButton('🚨 Nur Alarme', 'notify:preset:alerts'),
+        makeCallbackButton('🔔 Alles an', 'notify:preset:all'),
       ],
       buildBackRow(),
     ]),

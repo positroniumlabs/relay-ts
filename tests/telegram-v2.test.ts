@@ -496,4 +496,207 @@ describe('Telegram Bot v2 (Issue #122)', () => {
       calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('Auto-Alarm')),
     ).toBe(true);
   });
+
+  it('supports fine-grained notification categories, presets, silent mode and EventBus alerts', async () => {
+    const notifyStore = new TelegramNotifyStore(null, {}, logger);
+    const bus = new EventBus();
+    const calls: RecordedCall[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const method = String(input).split('/').pop() ?? '';
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        calls.push({ method, body });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: calls.length } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const bot = new TelegramBot({
+      token: '123:abc',
+      allowedUserIds: [42],
+      auth: new TelegramAuthStore(),
+      logger,
+      bus,
+      control: {
+        status: () => makeStatus(),
+        streamers: () => [],
+        playlists: () => [],
+        start: async () => {},
+        stop: async () => {},
+        playlistNext: async () => {},
+        playlistPrevious: async () => {},
+        pause: async () => {},
+        resume: async () => {},
+        logs: () => [],
+      },
+      notify: { chatId: 42, store: notifyStore },
+    });
+
+    const update = (bot as unknown as { handleUpdate: (u: unknown) => Promise<void> }).handleUpdate.bind(bot);
+    const onEvent = (
+      bot as unknown as { notifier: { handleSystemEvent: (e: unknown) => void } }
+    ).notifier.handleSystemEvent.bind(
+      (bot as unknown as { notifier: { handleSystemEvent: (e: unknown) => void } }).notifier,
+    );
+
+    // /notify menu renders all 9 categories and controls
+    await update({
+      update_id: 60,
+      message: {
+        message_id: 60,
+        chat: { id: 42, type: 'private' },
+        from: { id: 42, first_name: 'Admin' },
+        text: '/notify',
+      },
+    });
+    const menuText = String(calls.find((c) => c.method === 'sendMessage')?.body.text);
+    expect(menuText).toContain('TikTok Online-Radar');
+    expect(menuText).toContain('YouTube AutoLive');
+    expect(menuText).toContain('Audio-Stille');
+    expect(menuText).toContain('Szenen &amp; Playlists');
+    expect(menuText).toContain('Gifts &amp; Alerts');
+
+    // Toggle preset "alerts", then "all", silent & cooldown via CLI and callbacks
+    await update({
+      update_id: 61,
+      message: {
+        message_id: 61,
+        chat: { id: 42, type: 'private' },
+        from: { id: 42, first_name: 'Admin' },
+        text: '/notify preset alerts',
+      },
+    });
+    expect(notifyStore.get().live).toBe(false);
+    expect(notifyStore.get().silence).toBe(true);
+    expect(notifyStore.get().error).toBe(true);
+
+    await update({
+      update_id: 62,
+      callback_query: {
+        id: 'cb-all',
+        from: { id: 42, first_name: 'Admin' },
+        message: { message_id: 1, chat: { id: 42, type: 'private' } },
+        data: 'notify:preset:all',
+      },
+    });
+    expect(notifyStore.get().scene_playlist).toBe(true);
+    expect(notifyStore.get().gifts_earnings).toBe(true);
+
+    await update({
+      update_id: 63,
+      message: {
+        message_id: 63,
+        chat: { id: 42, type: 'private' },
+        from: { id: 42, first_name: 'Admin' },
+        text: '/notify cooldown 0',
+      },
+    });
+    expect(notifyStore.get().cooldown_seconds).toBe(0);
+
+    await update({
+      update_id: 64,
+      message: {
+        message_id: 64,
+        chat: { id: 42, type: 'private' },
+        from: { id: 42, first_name: 'Admin' },
+        text: '/notify silent on',
+      },
+    });
+    expect(notifyStore.get().silent_all).toBe(true);
+
+    // Emit granular events
+    calls.length = 0;
+
+    // 1) Streamers baseline + transition online
+    onEvent({
+      type: 'streamers',
+      data: [{ id: 's1', name: 'Star', tiktok: 'star', enabled: true, preferred: true, status: { online: false, active: false } }],
+    });
+    expect(calls).toHaveLength(0);
+
+    onEvent({
+      type: 'streamers',
+      data: [{ id: 's1', name: 'Star', tiktok: 'star', enabled: true, preferred: true, status: { online: true, active: false } }],
+    });
+    expect(
+      calls.some(
+        (c) =>
+          c.method === 'sendMessage' &&
+          String(c.body.text).includes('TIKTOK LIVE') &&
+          c.body.disable_notification === true,
+      ),
+    ).toBe(true);
+
+    // 2) Silence & recording transitions
+    const baseSnap = makeStatus();
+    onEvent({ type: 'status', data: baseSnap });
+    onEvent({
+      type: 'status',
+      data: makeStatus({
+        sink: { ...baseSnap.sink, silence_active: true },
+        recording: {
+          enabled: true,
+          active: true,
+          filename: 'rec-01.mkv',
+          started_at: '2026-12-17T10:00:00Z',
+          bytes: 1024,
+          disk_warning: null,
+          last_error: null,
+        },
+      }),
+    });
+    expect(calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('AUDIO-STILLE'))).toBe(true);
+    expect(calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('AUFNAHME GESTARTET'))).toBe(true);
+
+    // 3) YouTube automation, scene & gift events
+    onEvent({
+      type: 'youtube_automation',
+      data: {
+        event: {
+          id: 'yt1',
+          timestamp: '2026-12-17T10:00:00Z',
+          kind: 'auto_live',
+          broadcast_id: 'b1',
+          broadcast_title: 'Abendstream',
+          streamer_id: 's1',
+          reason: 'live',
+          message: 'Broadcast live geschaltet',
+          delay_seconds: 0,
+          attempts: 1,
+          status: 'ok',
+        },
+        state: {},
+      },
+    });
+    expect(calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('YOUTUBE AUTOLIVE'))).toBe(true);
+
+    onEvent({ type: 'scene', data: { active_scene_id: 'sc1', active_scene_name: 'Chill' } });
+    onEvent({ type: 'scene', data: { active_scene_id: 'sc2', active_scene_name: 'Action' } });
+    expect(calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('Action'))).toBe(true);
+
+    onEvent({
+      type: 'gift_alert',
+      data: {
+        id: 'g1',
+        streamer_username: 'star',
+        streamer_display_name: 'Star',
+        user: 'fan99',
+        display_name: 'Fan 99',
+        gift: 'Galaxy',
+        gift_id: 1,
+        gift_icon_url: null,
+        count: 1,
+        combo_count: 1,
+        diamond_count: 1000,
+        coins: 1000,
+        group_id: null,
+        created_at: '2026-12-17T10:00:00Z',
+      },
+    });
+    expect(calls.some((c) => c.method === 'sendMessage' && String(c.body.text).includes('Galaxy'))).toBe(true);
+  });
 });
