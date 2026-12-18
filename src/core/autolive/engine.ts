@@ -17,7 +17,7 @@ import type {
   YouTubeSuppressedStreamerView,
 } from '../youtube/service.js';
 import type { AsyncLock } from '../../utils/process.js';
-import { toErrorMessage } from '../../utils/errors.js';
+import { StreamerOfflineError, toErrorMessage } from '../../utils/errors.js';
 import type { MediaPlaybackController } from '../supervisor/media-playback-controller.js';
 import type { PauseController } from '../supervisor/pause-controller.js';
 import type { PlaylistController, PlaylistStartOptions } from '../supervisor/playlist-controller.js';
@@ -647,7 +647,11 @@ export class AutoLiveEngine {
       }
       this.autoActiveId =
         this.host.getActiveStreamer()?.id === previousAutoId ? previousAutoId : null;
-      if (/offline/i.test(toErrorMessage(error))) {
+      if (error instanceof StreamerOfflineError || /offline|nicht live/i.test(toErrorMessage(error))) {
+        const online = this.host.getOnline();
+        if (online && typeof online.markOffline === 'function') {
+          online.markOffline(candidate);
+        }
         this.markEnded(candidate.id, DEFAULT_COOLDOWN_MS);
         this.scheduleRecheck(100);
       }

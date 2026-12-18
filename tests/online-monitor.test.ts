@@ -306,4 +306,27 @@ describe('OnlineMonitor', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('marks a streamer offline immediately and clears its cached roomId', async () => {
+    const roomCache = new TikTokRoomCache();
+    roomCache.rememberRoomId('oliverlueckertonline.de', '7720668780690426663');
+    const updates: Array<Map<string, boolean>> = [];
+    const target = streamer('oliverlueckertonline.de');
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok' }),
+      logger,
+      onStatuses: (map) => updates.push(new Map(map)),
+      listStreamers: () => [target],
+      cookiesFile: '/nonexistent/cookies.txt',
+      roomCache,
+      requestDelayMs: 0,
+    });
+
+    monitor.markOffline(target);
+    expect(monitor.isOnline(target)).toBe(false);
+    expect(roomCache.getRoomId('oliverlueckertonline.de')).toBeNull();
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.get('oliverlueckertonline.de')).toBe(false);
+    monitor.stop();
+  });
 });

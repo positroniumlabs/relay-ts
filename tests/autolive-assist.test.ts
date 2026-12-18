@@ -19,6 +19,7 @@ import type { PauseController } from '../src/core/supervisor/pause-controller.js
 import type { PlaylistController } from '../src/core/supervisor/playlist-controller.js';
 import type { SinkController } from '../src/core/supervisor/sink-controller.js';
 import type { MediaPlaybackController } from '../src/core/supervisor/media-playback-controller.js';
+import { StreamerOfflineError } from '../src/utils/errors.js';
 import { AsyncLock } from '../src/utils/process.js';
 import {
   automationPolicy,
@@ -683,6 +684,97 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
     expect(startedIds).toEqual(['backup', 'primary', 'primary']);
     expect(syncedIds).toEqual(['backup']);
 
+    engine.dispose();
+  });
+
+  it('marks streamer offline and applies cooldown on StreamerOfflineError with German "nicht live" message', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-autolive-offline-'));
+    const logger = pino({ level: 'silent' });
+    const luecker = StreamerSchema.parse({
+      id: 'luecker',
+      name: 'Luecker',
+      tiktok: 'oliverlueckertonline.de',
+      youtube_key: 'key-l',
+      enabled: true,
+      preferred: true,
+      priority: 0,
+    });
+    const guest = StreamerSchema.parse({
+      id: 'guest',
+      name: 'Guest',
+      tiktok: 'guest_live',
+      youtube_key: 'key-g',
+      enabled: true,
+      preferred: false,
+      priority: 5,
+    });
+    const store = new StreamerStore(
+      join(dir, 'streamers.yml'),
+      { streamers: [luecker, guest], playlists: [] },
+      logger,
+    );
+    const settings: Settings = structuredClone(DEFAULT_SETTINGS);
+    settings.online.enabled = true;
+    settings.online.preferred_auto_mode = 'assist';
+    const onlineMap = new Map<string, boolean>([
+      [luecker.id, true],
+      [guest.id, true],
+    ]);
+    const markedOffline: string[] = [];
+    let attempts = 0;
+
+    const engine = new AutoLiveEngine({
+      lock: new AsyncLock(),
+      store,
+      logger,
+      media: { file: null, currentPosition: () => 0 } as unknown as MediaPlaybackController,
+      playlistController: { isAdvancePending: false, current: null } as unknown as PlaylistController,
+      isShuttingDown: () => false,
+      getState: () => 'live',
+      getSettings: () => settings,
+      getActiveStreamer: () => guest,
+      getActiveTitle: () => 'Guest Live',
+      getOnline: () =>
+        ({
+          isOnline: (s: StreamerConfig) => onlineMap.get(s.id) ?? null,
+          markOffline: (s: StreamerConfig) => {
+            markedOffline.push(s.id);
+            onlineMap.set(s.id, false);
+          },
+        }) as never,
+      getPauseController: () =>
+        ({
+          pauseReason: null,
+          manualScreen: null,
+          pauseRunning: false,
+          clearOfflinePauseTimer: () => undefined,
+          clearAutoLiveGrace: () => undefined,
+          clearPauseLimit: () => undefined,
+          markDisconnectProtection: () => undefined,
+        }) as unknown as PauseController,
+      getSinkController: () => ({ key: 'key-0', running: false }) as unknown as SinkController,
+      setLastError: () => undefined,
+      resolvePlaylist: () => null,
+      emitStreamers: () => undefined,
+      emitStatus: () => undefined,
+      start: async () => ({}) as never,
+      startStreamerLocked: async (s) => {
+        attempts += 1;
+        throw new StreamerOfflineError(`@${s.tiktok} ist aktuell nicht live`);
+      },
+      startFileLocked: async () => ({}) as never,
+      stopInternalLocked: async () => ({}) as never,
+    });
+
+    await engine.evaluate();
+    expect(attempts).toBe(1);
+    expect(markedOffline).toEqual(['luecker']);
+    expect(onlineMap.get('luecker')).toBe(false);
+
+    // Even if online flips back to true immediately, cooldown prevents thrashing.
+    onlineMap.set('luecker', true);
+    await engine.evaluate();
+    expect(attempts).toBe(1);
     engine.dispose();
   });
 });

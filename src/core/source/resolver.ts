@@ -538,7 +538,6 @@ export async function fetchTikTokRoomPayload(
       cookie: options.cookie,
       userAgent: effectiveUa,
       timeoutMs,
-      apiLiveEmpty: true,
     });
     if (direct.ok && direct.payload) {
       if (direct.liveStatus === 2) {
@@ -553,11 +552,12 @@ export async function fetchTikTokRoomPayload(
         return {
           ok: true,
           status: 200,
-          apiLiveEmpty: true,
           payload: buildOfflineRoomPayload(handle),
         };
       }
-    } else if (direct.status === 404) {
+    } else if (direct.status === 404 || direct.status === 200) {
+      // HTTP 200 without id/status (e.g. "user is in blocklist" or "Request params error")
+      // means the cached roomId is invalid or restricted and must not stay pinned.
       options.roomCache?.clearRoomId(handle);
     }
   }

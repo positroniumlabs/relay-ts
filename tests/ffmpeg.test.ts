@@ -1393,4 +1393,64 @@ describe('buildAudioFilter', () => {
     });
     expect(codecFallback.join(' ')).toContain('-c:v libx264');
   });
+
+  it('clears cached roomId on invalid HTTP 200 webcast payload and does not flag apiLiveEmpty on cache fast-path', async () => {
+    const roomCache = new TikTokRoomCache();
+    roomCache.rememberRoomId('oliverlueckertonline.de', '7720668780690426663');
+    roomCache.rememberRoomId('cached_live', '7719999999999999999');
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const target = String(input);
+      if (target.includes('room_id=7719999999999999999')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ data: { id_str: '7719999999999999999', status: 2 } }),
+        };
+      }
+      if (target.includes('room_id=7720668780690426663')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ data: { message: 'user is in blocklist' } }),
+        };
+      }
+      if (target.includes('/api-live/user/room')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              data: {
+                user: { uniqueId: 'oliverlueckertonline.de', status: 4, roomId: '', secret: true },
+                liveRoom: { status: 4 },
+              },
+            }),
+        };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const cachedLive = await fetchTikTokRoomPayload({
+        handle: 'cached_live',
+        statusOnly: true,
+        roomCache,
+      });
+      expect(cachedLive.ok).toBe(true);
+      expect(cachedLive.apiLiveEmpty).toBeUndefined();
+
+      const blocked = await fetchTikTokRoomPayload({
+        handle: 'oliverlueckertonline.de',
+        statusOnly: true,
+        roomCache,
+      });
+      expect(blocked.ok).toBe(true);
+      expect(blocked.apiLiveEmpty).toBeFalsy();
+      expect(roomCache.getRoomId('oliverlueckertonline.de')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

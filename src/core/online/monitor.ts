@@ -180,6 +180,26 @@ export class OnlineMonitor {
     return null;
   }
 
+  /**
+   * Immediately marks a streamer offline after an authoritative resolver check
+   * (e.g. `StreamerOfflineError`), clearing any stale cached roomId so the
+   * cockpit updates without waiting for the next poll cycle.
+   */
+  markOffline(streamer: StreamerConfig): void {
+    const handle = normalizeHandle(streamer.tiktok);
+    if (!handle) return;
+    this.options.roomCache?.invalidateHandle(handle);
+    const idKey = streamer.id.toLowerCase();
+    const changed =
+      this.statuses.get(handle) !== false ||
+      (this.statuses.has(idKey) && this.statuses.get(idKey) !== false);
+    this.statuses.set(handle, false);
+    if (this.statuses.has(idKey)) this.statuses.set(idKey, false);
+    if (changed) {
+      this.options.onStatuses(new Map(this.statuses));
+    }
+  }
+
   get lastPoll(): Date | null {
     return this.lastPollAt;
   }
