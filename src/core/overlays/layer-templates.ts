@@ -92,7 +92,7 @@ export interface LayerStreamTelemetry {
   delaySeconds?: number;
   recordingActive?: boolean;
   autoLiveEnabled?: boolean;
-  autoLiveMode?: 'off' | 'idle_only' | 'takeover' | 'assist';
+  autoLiveMode?: 'off' | 'assist' | 'semi' | 'full';
   assistActive?: boolean;
   assistFallbackActive?: boolean;
   autoLiveTimerSeconds?: number | null;
@@ -715,13 +715,13 @@ export function resolveLayerTemplates(
     : Boolean(ctx.sample || ctx.forceVisibleInStudio);
   const resolvedAutoLiveMode =
     ctx.telemetry?.autoLiveMode && ctx.telemetry.autoLiveMode !== 'off'
-      ? ctx.telemetry.autoLiveMode === 'takeover'
-        ? 'TAKEOVER'
+      ? ctx.telemetry.autoLiveMode === 'full'
+        ? 'VOLL'
         : ctx.telemetry.autoLiveMode === 'assist'
           ? 'ASSIST'
-          : 'IDLE'
+          : 'HALB'
       : autoLiveOn
-        ? 'IDLE'
+        ? 'HALB'
         : 'AUS';
   const assistActive =
     ctx.telemetry?.assistActive !== undefined

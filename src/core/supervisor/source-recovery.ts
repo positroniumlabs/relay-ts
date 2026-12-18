@@ -12,7 +12,7 @@ import type { SinkController } from './sink-controller.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { AutoRefresh } from './auto-refresh.js';
 import type { PlaylistController } from './playlist-controller.js';
-import type { AutoSwitchController } from './auto-switch-controller.js';
+import type { AutoLiveEngine } from '../autolive/engine.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { Watchdog } from './watchdog.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
@@ -24,7 +24,7 @@ export interface SourceRecoveryDeps {
   overlayRuntime: OverlayRuntime;
   autoRefresh: AutoRefresh;
   playlistController: PlaylistController;
-  autoSwitch: AutoSwitchController;
+  autoSwitch: AutoLiveEngine;
   media: MediaPlaybackController;
   watchdog: Watchdog;
   lock: AsyncLock;
@@ -46,7 +46,8 @@ export interface SourceRecoveryDeps {
     input?: SinkOverlayInput,
   ) => void;
   returnToPreferredOrigin: (reason: string) => Promise<boolean>;
-  handleAutoLiveSessionEnded?: (reason: string) => Promise<void>;
+  isFullAutoLive?: () => boolean;
+  handleAutoLiveSessionEnded?: (reason: string) => Promise<boolean>;
   setLastError: (err: string | null) => void;
   setActiveTitle: (title: string) => void;
   isForceReencodeNext: () => boolean;
@@ -143,7 +144,7 @@ export class SourceRecoveryController {
           this.deps.emitAll();
           return;
         }
-        if (error instanceof StreamerOfflineError && this.deps.autoSwitch.isAutoLiveSession) {
+        if (error instanceof StreamerOfflineError && this.deps.isFullAutoLive?.()) {
           const confirmations = this.deps.pauseController.recordAutoLiveOfflineConfirmation();
           const graceSeconds =
             this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
@@ -162,7 +163,18 @@ export class SourceRecoveryController {
           this.scheduleReconnect(Math.min(4_000, Math.max(1_500, graceSeconds * 500)));
           return;
         }
-        if (this.deps.autoSwitch.isAutoLiveSession) {
+        if (
+          error instanceof StreamerOfflineError &&
+          streamer.preferred &&
+          this.deps.handleAutoLiveSessionEnded
+        ) {
+          const handled = await this.deps.handleAutoLiveSessionEnded('preferred streamer offline');
+          if (handled) {
+            this.deps.emitAll();
+            return;
+          }
+        }
+        if (this.deps.isFullAutoLive?.()) {
           const graceSeconds =
             this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
           const expiredNow = this.deps.pauseController.startAutoLiveDisconnectGrace(graceSeconds);
@@ -235,7 +247,7 @@ export class SourceRecoveryController {
     this.deps.sourceSession.invalidateCache?.(streamer, 'stream');
     this.deps.sourceSession.incrementReconnects();
     this.deps.setLastError('Stream-Quelle beendet');
-    if (this.deps.autoSwitch.isAutoLiveSession) {
+    if (this.deps.isFullAutoLive?.()) {
       const graceSeconds =
         this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
       if (
@@ -243,7 +255,7 @@ export class SourceRecoveryController {
         this.deps.handleAutoLiveSessionEnded
       ) {
         void this.deps.lock.run(async () => {
-          if (!this.deps.autoSwitch.isAutoLiveSession) return;
+          if (!this.deps.isFullAutoLive?.()) return;
           await this.deps.handleAutoLiveSessionEnded?.('autolive source exit');
           this.deps.emitAll();
         });
@@ -270,7 +282,7 @@ export class SourceRecoveryController {
     this.deps.transitionTo('reconnecting');
     this.deps.emitStatus();
     this.deps.logger.warn({ streamer: streamer.id }, 'Quelle unerwartet beendet – Neuverbindung');
-    if (this.deps.autoSwitch.isAutoLiveSession) {
+    if (this.deps.isFullAutoLive?.()) {
       const graceSeconds =
         this.deps.getSettings().online.autolive_disconnect_grace_seconds ?? 45;
       this.scheduleReconnect(Math.min(3_000, Math.max(1_000, graceSeconds * 250)));

@@ -6,6 +6,7 @@ import {
   StreamerSchema,
   resolveYouTubeAutoStartMode,
   resolveYouTubeAutoStopMode,
+  type AssistFallbackMode,
   type AutoStartTimeWindow,
   type PreferredAutoMode,
   type StreamerConfig,
@@ -174,7 +175,7 @@ export interface AutoLiveRuntimeContext {
   assistActive: boolean;
   assistStreamerId: string | null;
   assistFallbackActive: boolean;
-  assistFallbackMode?: 'off' | 'idle_only' | 'takeover';
+  assistFallbackMode?: AssistFallbackMode;
   pendingStartDelays: YouTubePendingStartDelayView[];
   suppressedStreamers?: YouTubeSuppressedStreamerView[];
   windowActive?: boolean;
@@ -188,7 +189,7 @@ export interface YouTubeAutomationRuntimeState {
   assist_active: boolean;
   assist_streamer_id: string | null;
   assist_fallback_active: boolean;
-  assist_fallback_mode: 'off' | 'idle_only' | 'takeover';
+  assist_fallback_mode: AssistFallbackMode;
   within_start_window: boolean;
   window_opens_at: string | null;
   window_closes_at: string | null;
@@ -535,12 +536,8 @@ export class YouTubeAuthService {
       ) ?? null;
     const configuredMode: PreferredAutoMode =
       ctx?.autoLiveMode ?? (this.options.isAssistMode?.() ? 'assist' : 'off');
-    const fallbackMode = ctx?.assistFallbackMode ?? 'off';
-    const effectiveMode: PreferredAutoMode = ctx?.assistFallbackActive
-      ? fallbackMode === 'idle_only'
-        ? 'idle_only'
-        : 'takeover'
-      : configuredMode;
+    const fallbackMode: AssistFallbackMode = ctx?.assistFallbackMode ?? 'off';
+    const effectiveMode: PreferredAutoMode = configuredMode;
     return {
       auto_live_mode: configuredMode,
       effective_mode: effectiveMode,
@@ -1244,15 +1241,10 @@ export class YouTubeAuthService {
         const metaMode = this.effectiveMetadataMode(settings);
         const preserveLive = settings?.metadata_preserve_live_on_reconnect ?? true;
         if (context?.streamer && metaMode !== 'off') {
-          const prevStreamerId = session.lastStreamerId;
-          if (!prevStreamerId) {
-            session.lastStreamerId = context.streamer.id;
-            this.options.broadcasts?.updateMetadataTracking(target.id, {
-              streamer_id: context.streamer.id,
-              actual_start: target.snippet?.actualStartTime ?? undefined,
-            });
-          }
-          const streamerChanged = prevStreamerId !== null && prevStreamerId !== context.streamer.id;
+          const trackedStreamerId = this.options.broadcasts?.get(target.id)?.streamer_id ?? null;
+          const prevStreamerId = session.lastStreamerId ?? trackedStreamerId;
+          const streamerChanged =
+            prevStreamerId === null || prevStreamerId !== context.streamer.id;
           const isAlreadyLive = targetStatus === 'live';
           const allowMeta =
             metaMode === 'always_on_start'
@@ -1267,6 +1259,8 @@ export class YouTubeAuthService {
               uploadThumbnail: allowThumb,
               bypassCooldown: false,
             });
+          } else if (!session.lastStreamerId) {
+            session.lastStreamerId = context.streamer.id;
           }
         }
         if (targetStatus === 'testing' || targetStatus === 'ready') {
@@ -1310,7 +1304,8 @@ export class YouTubeAuthService {
         const metaMode = this.effectiveMetadataMode(settings);
         const preserveLive = settings?.metadata_preserve_live_on_reconnect ?? true;
         if (context?.streamer) {
-          const prevStreamerId = session.lastStreamerId;
+          const trackedStreamerId = this.options.broadcasts?.get(active.id)?.streamer_id ?? null;
+          const prevStreamerId = session.lastStreamerId ?? trackedStreamerId;
           if (!prevStreamerId) {
             // Hydrate ownership of an already-live broadcast so future reconnects know its owner.
             session.lastStreamerId = context.streamer.id;

@@ -2028,12 +2028,12 @@ const routes: RouteDoc[] = [
     method: 'put',
     path: '/api/youtube/automation/mode',
     tag: 'youtube',
-    summary: 'AutoLive-Modus atomar setzen (off, idle_only, takeover, assist)',
+    summary: 'AutoLive-Modus atomar setzen (off, assist, semi, full)',
     body: {
       type: 'object',
       required: ['mode'],
       properties: {
-        mode: { type: 'string', enum: ['off', 'idle_only', 'takeover', 'assist'] },
+        mode: { type: 'string', enum: ['off', 'assist', 'semi', 'full'] },
       },
     },
   },

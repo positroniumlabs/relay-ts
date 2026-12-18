@@ -621,16 +621,21 @@ export const OnlineSettingsSchema = z.object({
   api_key: z.string().default(''),
   interval: z.number().int().min(10).max(3600).default(60),
   auto_switch_preferred: z.boolean().default(false),
-  preferred_auto_mode: z.enum(['off', 'idle_only', 'takeover', 'assist']).default('off'),
-  /** Allow higher-priority preferred streamers to preempt an active auto-started preferred stream. */
+  preferred_auto_mode: z
+    .preprocess(
+      (val) => (val === 'idle_only' ? 'semi' : val === 'takeover' ? 'full' : val),
+      z.enum(['off', 'assist', 'semi', 'full']),
+    )
+    .default('off'),
+  /** Allow higher-priority preferred streamers to preempt an active preferred stream. */
   preempt_higher_priority: z.boolean().default(true),
-  /** Fallback AutoLive mode when `preferred_auto_mode` is `assist` and the assisted streamer is offline. */
-  assist_fallback_mode: z.enum(['off', 'idle_only', 'takeover']).default('off'),
-  /** Minutes the preferred streamer must be offline before assist fallback activates (0 = immediate). */
+  /** Legacy field kept optional for backwards-compatible YAML/API parsing. */
+  assist_fallback_mode: z.enum(['off', 'idle_only', 'takeover', 'semi', 'full']).default('off'),
+  /** Legacy field kept optional for backwards-compatible YAML/API parsing. */
   assist_fallback_offline_minutes: z.number().int().min(0).max(1440).default(0),
-  /** Allow `idle_only` AutoLive to start a preferred streamer even when only a manual screen/pause is showing. */
+  /** Allow `semi`/`full` AutoLive to start a preferred streamer even when only a manual screen/pause is showing. */
   idle_allow_while_screen: z.boolean().default(false),
-  /** Grace period (seconds) before an AutoLive stream returns to idle/next streamer after disconnect (0 = immediate). */
+  /** Grace period (seconds) before a `full` AutoLive stream switches/stops after disconnect (0 = immediate). */
   autolive_disconnect_grace_seconds: z.number().int().min(0).max(300).default(45),
   /** Optional fallback channel (`"queue"` or `"playlist:<id>"`) when preferred streamers are offline in AutoLive. */
   offline_fallback_target: z.string().max(120).default(''),
@@ -966,11 +971,19 @@ export type YouTubeAutomationSettings = z.infer<typeof YouTubeAutomationSettings
 export type BroadcastTemplateSettings = z.infer<typeof BroadcastTemplateSchema>;
 export type TitleModuleConfig = z.infer<typeof TitleModuleSchema>;
 export type DescriptionModuleConfig = z.infer<typeof DescriptionModuleSchema>;
-export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover' | 'assist';
-export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover';
+export type AutoLiveMode = 'off' | 'assist' | 'semi' | 'full';
+export type PreferredAutoMode = AutoLiveMode;
+export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover' | 'semi' | 'full';
 export type YouTubeAutoStartMode = 'off' | 'always' | 'window_only';
 export type YouTubeAutoStopMode = 'off' | 'always' | 'idle_only';
 export type AutoStartTimeWindow = z.infer<typeof AutoStartTimeWindowSchema>;
+
+export function normalizeAutoLiveMode(value: unknown): AutoLiveMode {
+  if (value === 'assist' || value === 'semi' || value === 'full') return value;
+  if (value === 'idle_only') return 'semi';
+  if (value === 'takeover') return 'full';
+  return 'off';
+}
 
 export function resolveYouTubeAutoStartMode(
   value: boolean | YouTubeAutoStartMode | undefined,
@@ -994,25 +1007,19 @@ export function resolveYouTubeAutoStopMode(
  */
 export function resolvePreferredAutoMode(
   online: Pick<Settings['online'], 'auto_switch_preferred' | 'preferred_auto_mode'>,
-): PreferredAutoMode {
-  if (online.preferred_auto_mode && online.preferred_auto_mode !== 'off') {
-    return online.preferred_auto_mode;
+): AutoLiveMode {
+  const normalized = normalizeAutoLiveMode(online.preferred_auto_mode);
+  if (normalized !== 'off') {
+    return normalized;
   }
-  return online.auto_switch_preferred ? 'takeover' : 'off';
+  return online.auto_switch_preferred ? 'semi' : 'off';
 }
 
 export function resolveAutoLiveMode(
   settings: Pick<Settings, 'online' | 'youtube'>,
-): PreferredAutoMode {
+): AutoLiveMode {
   if (!settings.online.enabled) return 'off';
-  const pref = resolvePreferredAutoMode(settings.online);
-  if (pref === 'off') return 'off';
-  if (settings.youtube.auto_transition === false) return 'off';
-  if (pref === 'assist') return 'assist';
-  if (!settings.youtube.auto_create_broadcast) {
-    return 'off';
-  }
-  return pref;
+  return resolvePreferredAutoMode(settings.online);
 }
 
 export function isAutoLiveEnabled(settings: Pick<Settings, 'online' | 'youtube'>): boolean {
@@ -1025,12 +1032,13 @@ export function isAutoLiveEnabled(settings: Pick<Settings, 'online' | 'youtube'>
  */
 export function buildAutoLiveSettingsPatch(
   current: Settings,
-  mode: PreferredAutoMode,
+  rawMode: AutoLiveMode | 'idle_only' | 'takeover',
 ): {
   online: Settings['online'];
   youtube: Settings['youtube'];
   switchedMonitorProvider: boolean;
 } {
+  const mode = normalizeAutoLiveMode(rawMode);
   if (mode === 'off') {
     return {
       online: {
@@ -1054,18 +1062,18 @@ export function buildAutoLiveSettingsPatch(
         ? true
         : current.youtube.auto_start;
   const nextAutoStop =
-    mode === 'assist'
-      ? current.youtube.auto_stop
-      : current.youtube.auto_stop === false || current.youtube.auto_stop === 'off'
+    mode === 'full'
+      ? current.youtube.auto_stop === false || current.youtube.auto_stop === 'off'
         ? true
-        : current.youtube.auto_stop;
+        : current.youtube.auto_stop
+      : current.youtube.auto_stop;
   return {
     online: {
       ...current.online,
       enabled: true,
       provider: needsTikTokProvider ? 'tiktok' : current.online.provider,
       preferred_auto_mode: mode,
-      auto_switch_preferred: mode === 'takeover',
+      auto_switch_preferred: mode === 'semi' || mode === 'full',
     },
     youtube: {
       ...current.youtube,

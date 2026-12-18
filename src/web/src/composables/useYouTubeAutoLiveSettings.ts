@@ -133,12 +133,17 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
       idleAllowWhileScreen.value = Boolean(settings.online.idle_allow_while_screen);
       autoLiveDisconnectGraceSeconds.value = settings.online.autolive_disconnect_grace_seconds ?? 45;
       offlineFallbackTarget.value = settings.online.offline_fallback_target ?? '';
+      const rawMode = settings.online.preferred_auto_mode as string | undefined;
       preferredAutoMode.value =
-        settings.online.preferred_auto_mode && settings.online.preferred_auto_mode !== 'off'
-          ? settings.online.preferred_auto_mode
-          : settings.online.auto_switch_preferred
-            ? 'takeover'
-            : 'off';
+        rawMode === 'assist' || rawMode === 'semi' || rawMode === 'full'
+          ? rawMode
+          : rawMode === 'idle_only'
+            ? 'semi'
+            : rawMode === 'takeover'
+              ? 'full'
+              : settings.online.auto_switch_preferred
+                ? 'semi'
+                : 'off';
     }
     if (settings.youtube?.broadcast_template) {
       broadcastTemplate.value = settings.youtube.broadcast_template;
@@ -274,11 +279,11 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
         void options.refreshAutomationState(true);
         const msg =
           mode === 'assist'
-            ? 'Assist-Modus aktiviert (begleitet aktive Streams ohne Auto-Start/Stop).'
-            : mode === 'idle_only'
-              ? 'AutoLive (Idle-Only) aktiviert.'
-              : mode === 'takeover'
-                ? 'AutoLive (Takeover) aktiviert.'
+            ? 'Assist-Modus aktiviert (Streamer-Wechsel & YT-Metadaten ohne Auto-Start/Stop).'
+            : mode === 'semi'
+              ? 'Halbautomatisch aktiviert (Auto-Start bei Idle + Assist, kein Auto-Stop).'
+              : mode === 'full'
+                ? 'Vollautomatisch aktiviert (Auto-Start, Wechsel, YT & Auto-Stop).'
                 : 'AutoLive deaktiviert (laufender Stream läuft manuell weiter).';
         options.notify(
           res.switched_monitor_provider
@@ -307,7 +312,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
         account_id: onlineSettings.value.account_id,
         source_url: onlineSettings.value.source_url,
         interval: onlineSettings.value.interval,
-        auto_switch_preferred: mode === 'takeover',
+        auto_switch_preferred: mode === 'semi' || mode === 'full',
         preferred_auto_mode: mode,
         preempt_higher_priority: nextPreempt,
         assist_fallback_mode: nextFallback,

@@ -7,9 +7,9 @@ interface OnlineModel {
   enabled: boolean;
   provider: 'external' | 'tiktok';
   account_id: string;
-  preferred_auto_mode?: 'off' | 'idle_only' | 'takeover' | 'assist';
+  preferred_auto_mode?: 'off' | 'assist' | 'semi' | 'full';
   preempt_higher_priority?: boolean;
-  assist_fallback_mode?: 'off' | 'idle_only' | 'takeover';
+  assist_fallback_mode?: string;
   assist_fallback_offline_minutes?: number;
   source_url: string;
   interval: number;

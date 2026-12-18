@@ -195,11 +195,11 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
               automation.mode === 'off'
                 ? 'Aus'
                 : preferredAutoMode === 'assist'
-                  ? 'Assist-Modus'
-                  : preferredAutoMode === 'idle_only' && automation.auto_create_broadcast
-                    ? 'Auto-Live (Idle)'
-                    : preferredAutoMode === 'takeover' && automation.auto_create_broadcast
-                      ? 'Auto-Live (Takeover)'
+                  ? 'Assist'
+                  : preferredAutoMode === 'semi'
+                    ? 'Halbautomatisch'
+                    : preferredAutoMode === 'full'
+                      ? 'Vollautomatisch'
                       : automation.mode === 'all'
                         ? 'Alle'
                         : 'Nur RELAY'
@@ -236,74 +236,31 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
             "
           >
             <option value="off">Aus – nur manuell starten</option>
-            <option value="idle_only">AutoLive (Idle-Only) – nur bei Leerlauf starten</option>
-            <option value="takeover">AutoLive (Takeover) – laufenden Stream übernehmen</option>
-            <option value="assist">Assist – Preferred-Wechsel nach Prio (YouTube manuell)</option>
+            <option value="assist">Assist – Nur wechseln &amp; YT-Metadaten aktualisieren</option>
+            <option value="semi">Halbautomatisch – Auto-Start bei Idle + Assist (kein Auto-Stop)</option>
+            <option value="full">Vollautomatisch – Auto-Start, Wechsel, YT &amp; Auto-Stop bei Leerlauf</option>
           </select>
           <p class="field-hint">
             <template v-if="preferredAutoMode === 'assist'">
-              <strong>Assist:</strong> Schaltet automatisch nach Priorität auf bevorzugte Streamer um;
-              auf YouTube bleiben Titel, Beschreibung &amp; Thumbnail synchron ohne Auto-Start/Stop.
+              <strong>Assist:</strong> Startet nie aus Idle und stoppt nie automatisch. Schaltet bei laufendem Stream automatisch auf bevorzugte Streamer um und synchronisiert YouTube-Metadaten.
+            </template>
+            <template v-else-if="preferredAutoMode === 'semi'">
+              <strong>Halbautomatisch:</strong> Startet automatisch, wenn kein Stream läuft, schaltet nach Priorität um und pflegt YouTube-Broadcasts – beendet den Stream aber nicht automatisch.
+            </template>
+            <template v-else-if="preferredAutoMode === 'full'">
+              <strong>Vollautomatisch:</strong> Startet sofort/bei Leerlauf, wechselt nach Priorität, pflegt YouTube und beendet den Stream sauber in Idle, sobald keine bevorzugten Streamer mehr laufen.
             </template>
             <template v-else>
-              „Idle-Only“ überwacht bevorzugte Streamer und startet sie nur bei reinem Idle.
+              Wähle Assist, Halbautomatisch oder Vollautomatisch für automatisches Stream-Management.
             </template>
           </p>
         </div>
 
-        <template v-if="preferredAutoMode === 'assist'">
-          <div class="field">
-            <label for="yt-assist-fallback">Assist-Fallback (wenn Streamer offline)</label>
-            <select
-              id="yt-assist-fallback"
-              :value="assistFallbackMode"
-              :disabled="preferredSaving || !onlineSettings"
-              @change="
-                const fb = ($event.target as HTMLSelectElement).value as AssistFallbackMode;
-                emit('update:assistFallbackMode', fb);
-                emit('savePreferredAutoMode', preferredAutoMode, undefined, fb);
-              "
-            >
-              <option value="off">Kein Fallback (rein Assist)</option>
-              <option value="idle_only">Fallback auf AutoLive (Idle-Only)</option>
-              <option value="takeover">Fallback auf AutoLive (Takeover)</option>
-            </select>
-            <p class="field-hint">
-              Greift, wenn der primäre bevorzugte Streamer offline ist (z. B. Ersatz-Streamer übernehmen).
-            </p>
-          </div>
-
-          <div class="field">
-            <label for="yt-assist-fallback-mins">Fallback nach Offline-Zeit (Minuten)</label>
-            <input
-              id="yt-assist-fallback-mins"
-              :value="assistFallbackOfflineMinutes"
-              type="number"
-              min="0"
-              max="1440"
-              :disabled="preferredSaving || !onlineSettings || assistFallbackMode === 'off'"
-              @input="emit('update:assistFallbackOfflineMinutes', Number(($event.target as HTMLInputElement).value))"
-              @change="
-                emit(
-                  'savePreferredAutoMode',
-                  preferredAutoMode,
-                  undefined,
-                  assistFallbackMode,
-                  assistFallbackOfflineMinutes,
-                )
-              "
-            />
-            <p class="field-hint">
-              Wartezeit in Minuten offline, bevor der AutoLive-Fallback übernimmt (0 = sofort).
-            </p>
-          </div>
-        </template>
-
         <ToggleField
-          v-if="preferredAutoMode === 'idle_only'"
+          v-if="preferredAutoMode === 'semi' || preferredAutoMode === 'full'"
           :model-value="idleAllowWhileScreen"
-          label="Im IDLE-Modus auch über Pausenscreen übernehmen"
-          description="Erlaubt automatisches Übernehmen bevorzugter Streamer, wenn gerade ein manueller Pause-/Startbildschirm läuft (ohne aktive Quelle)."
+          label="Auch über manuellen Pausenscreen starten"
+          description="Erlaubt automatisches Starten bevorzugter Streamer, wenn gerade ein manueller Pause-/Startbildschirm läuft (ohne aktive Quelle)."
           :disabled="preferredSaving || !onlineSettings"
           @update:model-value="
             emit('update:idleAllowWhileScreen', $event);

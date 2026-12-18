@@ -115,63 +115,50 @@ export async function refreshAutomationState(
   return inflightStateLoad;
 }
 
+function normalizeMode(raw: unknown): PreferredAutoMode {
+  if (raw === 'assist' || raw === 'semi' || raw === 'full') return raw;
+  if (raw === 'idle_only') return 'semi';
+  if (raw === 'takeover') return 'full';
+  return 'off';
+}
+
 export function useAutoLive() {
   const preferredMode = computed<PreferredAutoMode>(() => {
     const s = settingsSnapshot.value;
-    if (!s) return statusAutoLive.value?.configured_mode ?? 'off';
-    if (s.online.preferred_auto_mode && s.online.preferred_auto_mode !== 'off') {
-      return s.online.preferred_auto_mode;
-    }
-    return s.online.auto_switch_preferred ? 'takeover' : 'off';
+    if (!s) return normalizeMode(statusAutoLive.value?.configured_mode);
+    const normalized = normalizeMode(s.online.preferred_auto_mode);
+    if (normalized !== 'off') return normalized;
+    return s.online.auto_switch_preferred ? 'semi' : 'off';
   });
 
   const isAssistMode = computed<boolean>(() => {
     const s = settingsSnapshot.value;
     if (!s) return false;
-    return Boolean(
-      s.online.enabled &&
-        preferredMode.value === 'assist' &&
-        s.youtube?.auto_transition !== false,
-    );
+    return Boolean(s.online.enabled && preferredMode.value === 'assist');
   });
 
-  const assistFallbackLabel = computed<string | null>(() => {
-    const s = settingsSnapshot.value;
-    if (!s || preferredMode.value !== 'assist') return null;
-    const fb = s.online.assist_fallback_mode ?? 'off';
-    if (fb === 'off') return null;
-    const mins = s.online.assist_fallback_offline_minutes ?? 0;
-    const modeName = fb === 'takeover' ? 'TAKEOVER' : 'IDLE';
-    return mins > 0 ? `Fallback ${modeName} (${mins}m Offline)` : `Fallback ${modeName}`;
-  });
+  const assistFallbackLabel = computed<string | null>(() => null);
 
   const autoLiveActive = computed<boolean>(() => {
     if (statusAutoLive.value) return statusAutoLive.value.active;
     const s = settingsSnapshot.value;
     if (!s) return false;
-    if (preferredMode.value === 'assist') {
-      return Boolean(s.online.enabled && s.youtube?.auto_transition !== false);
-    }
-    return Boolean(
-      s.online.enabled &&
-        preferredMode.value !== 'off' &&
-        s.youtube?.auto_transition !== false &&
-        s.youtube?.auto_create_broadcast,
-    );
+    return Boolean(s.online.enabled && preferredMode.value !== 'off');
   });
 
   const autoLivePartial = computed<boolean>(() => {
     if (statusAutoLive.value) return statusAutoLive.value.partial;
     const s = settingsSnapshot.value;
     if (!s || autoLiveActive.value) return false;
-    return Boolean(s.online.enabled && (preferredMode.value !== 'off' || s.youtube?.auto_create_broadcast));
+    return Boolean(!s.online.enabled && preferredMode.value !== 'off');
   });
 
   const autoLiveModeBadge = computed<string>(() => {
     if (!settingsSnapshot.value) return '…';
     if (!autoLiveActive.value) return autoLivePartial.value ? 'TEILWEISE' : 'AUS';
     if (preferredMode.value === 'assist') return 'ASSIST';
-    return preferredMode.value === 'takeover' ? 'TAKEOVER' : 'IDLE';
+    if (preferredMode.value === 'semi') return 'HALB';
+    return 'VOLL';
   });
 
   const autoLiveReady = computed(() => settingsSnapshot.value !== null);
@@ -185,11 +172,11 @@ export function useAutoLive() {
       automationState.value = res.state;
       const msg =
         nextPreferredMode === 'assist'
-          ? 'AUTOLIVE (Assist-Modus) eingeschaltet: Schaltet automatisch auf bevorzugte Streamer nach Priorität; YouTube bleibt im Assist-Modus.'
-          : nextPreferredMode === 'idle_only'
-            ? 'AUTOLIVE (IDLE) eingeschaltet.'
-            : nextPreferredMode === 'takeover'
-              ? 'AUTOLIVE (TAKEOVER) eingeschaltet.'
+          ? 'AUTOLIVE (Assist) aktiviert: Wechselt automatisch & aktualisiert YouTube-Metadaten (kein Auto-Start/Stop).'
+          : nextPreferredMode === 'semi'
+            ? 'AUTOLIVE (Halbautomatisch) aktiviert: Startet bei Leerlauf, wechselt nach Prio & pflegt YouTube-Metadaten.'
+            : nextPreferredMode === 'full'
+              ? 'AUTOLIVE (Vollautomatisch) aktiviert: Startet, wechselt, pflegt YouTube & beendet bei Offline-Ende.'
               : 'AUTOLIVE ausgeschaltet (laufender Stream läuft manuell weiter).';
       pushToast(
         res.switched_monitor_provider
@@ -208,9 +195,9 @@ export function useAutoLive() {
 
   async function setAutoLiveEnabled(enable: boolean): Promise<boolean> {
     const nextPreferredMode: PreferredAutoMode = enable
-      ? preferredMode.value === 'takeover' || preferredMode.value === 'assist'
+      ? preferredMode.value !== 'off'
         ? preferredMode.value
-        : 'idle_only'
+        : 'semi'
       : 'off';
     return setAutoLiveMode(nextPreferredMode);
   }

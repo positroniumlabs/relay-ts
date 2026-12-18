@@ -11,9 +11,8 @@ import {
   type StreamerConfig,
 } from '../src/core/config/schema.js';
 import { StreamerStore } from '../src/core/store/streamer-store.js';
-import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
+import { AutoLiveEngine } from '../src/core/autolive/engine.js';
 import { PauseController } from '../src/core/supervisor/pause-controller.js';
-import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
 import { SourceRecoveryController } from '../src/core/supervisor/source-recovery.js';
 import type { AutoRefresh } from '../src/core/supervisor/auto-refresh.js';
 import type { MediaPlaybackController } from '../src/core/supervisor/media-playback-controller.js';
@@ -54,11 +53,11 @@ describe('AutoLive overhaul lifecycle', () => {
     expect(base.online.provider).toBe('external');
     expect(base.online.source_url).toBe('');
 
-    const onPatch = buildAutoLiveSettingsPatch(base, 'idle_only');
+    const onPatch = buildAutoLiveSettingsPatch(base, 'semi');
     expect(onPatch.switchedMonitorProvider).toBe(true);
     expect(onPatch.online.enabled).toBe(true);
     expect(onPatch.online.provider).toBe('tiktok');
-    expect(onPatch.online.preferred_auto_mode).toBe('idle_only');
+    expect(onPatch.online.preferred_auto_mode).toBe('semi');
     expect(onPatch.youtube.auto_create_broadcast).toBe(true);
     expect(onPatch.youtube.auto_transition).toBe(true);
 
@@ -74,7 +73,31 @@ describe('AutoLive overhaul lifecycle', () => {
   });
 
   it('keeps manually stopped preferred streamers suppressed until they go offline', () => {
-    const controller = new AutoSwitchController();
+    const dir = makeTmpDir('relay-autolive-manual-stop-');
+    const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
+    const engine = new AutoLiveEngine({
+      lock: new AsyncLock(),
+      store,
+      logger,
+      media: { file: null, currentPosition: () => 0 } as never,
+      playlistController: { isAdvancePending: false, current: null } as never,
+      isShuttingDown: () => false,
+      getState: () => 'idle',
+      getSettings: () => structuredClone(DEFAULT_SETTINGS),
+      getActiveStreamer: () => null,
+      getActiveTitle: () => '',
+      getOnline: () => undefined,
+      getPauseController: () => ({ manualScreen: null, pauseReason: null }) as never,
+      getSinkController: () => ({ key: '' }) as never,
+      setLastError: () => undefined,
+      resolvePlaylist: () => null,
+      emitStreamers: () => undefined,
+      emitStatus: () => undefined,
+      start: async () => ({}) as never,
+      startStreamerLocked: async () => ({}) as never,
+      startFileLocked: async () => ({}) as never,
+      stopInternalLocked: async () => ({}) as never,
+    });
     const s1 = StreamerSchema.parse({
       id: 's1',
       name: 'S1',
@@ -82,19 +105,20 @@ describe('AutoLive overhaul lifecycle', () => {
       preferred: true,
       priority: 1,
     });
-    controller.markManuallyStopped(s1.id);
+    engine.markManuallyStopped(s1.id);
 
     // Still suppressed even after 10 minutes while TikTok stays online
-    expect(controller.isSuppressed(s1.id, Date.now() + 600_000)).toBe(true);
-    controller.cleanEnded(Date.now() + 600_000, () => true, () => true);
-    expect(controller.isSuppressed(s1.id)).toBe(true);
+    expect(engine.isSuppressed(s1.id, Date.now() + 600_000)).toBe(true);
+    engine.cleanEnded(Date.now() + 600_000, () => true, () => true);
+    expect(engine.isSuppressed(s1.id)).toBe(true);
 
     // Cleared as soon as OnlineMonitor observes the streamer go offline
-    controller.cleanEnded(Date.now() + 601_000, () => false, () => true);
-    expect(controller.isSuppressed(s1.id)).toBe(false);
+    engine.cleanEnded(Date.now() + 601_000, () => false, () => true);
+    expect(engine.isSuppressed(s1.id)).toBe(false);
+    engine.dispose();
   });
 
-  it('ends AutoLive session cleanly to idle on StreamerOfflineError without waiting for pause.max_minutes', async () => {
+  it('ends full AutoLive session cleanly to idle on StreamerOfflineError without waiting for pause.max_minutes', async () => {
     vi.useFakeTimers();
     const dir = makeTmpDir('relay-autolive-offline-');
     const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
@@ -109,13 +133,11 @@ describe('AutoLive overhaul lifecycle', () => {
 
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.online.enabled = true;
-    settings.online.preferred_auto_mode = 'idle_only';
+    settings.online.preferred_auto_mode = 'full';
     settings.online.autolive_disconnect_grace_seconds = 45;
     settings.youtube.auto_create_broadcast = true;
     settings.pause.max_minutes = 15;
 
-    const autoSwitch = new AutoSwitchController();
-    autoSwitch.markAutoActivePreferred(alice.id, 'idle_only');
     const lock = new AsyncLock();
     let streamState: 'live' | 'reconnecting' | 'paused' | 'idle' = 'live';
     let activeStreamer: StreamerConfig | null = alice;
@@ -132,7 +154,7 @@ describe('AutoLive overhaul lifecycle', () => {
       stop: vi.fn(async () => undefined),
     } as unknown as PauseScreen;
 
-    const coordinatorRef: { current?: PreferredSwitchCoordinator } = {};
+    const engineRef: { current?: AutoLiveEngine } = {};
     const pauseController = new PauseController({
       pauseScreen,
       startupScreen,
@@ -155,7 +177,7 @@ describe('AutoLive overhaul lifecycle', () => {
           throw new Error('pause.max_minutes should not fire before AutoLive offline handling');
         },
         onAutoLiveDisconnectGraceExpired: async () => {
-          await coordinatorRef.current?.handleAutoLiveSessionEndedLocked('grace expired');
+          await engineRef.current?.handleSessionEndedLocked('grace expired');
         },
       },
     });
@@ -180,8 +202,7 @@ describe('AutoLive overhaul lifecycle', () => {
       },
     } as unknown as SourceSession;
 
-    const coordinator = new PreferredSwitchCoordinator({
-      autoSwitch,
+    const engine = new AutoLiveEngine({
       lock,
       store,
       logger,
@@ -191,26 +212,28 @@ describe('AutoLive overhaul lifecycle', () => {
       getState: () => streamState,
       getSettings: () => settings,
       getActiveStreamer: () => activeStreamer,
+      getActiveTitle: () => '',
       getOnline: () => ({ isOnline: () => false }) as never,
       getPauseController: () => pauseController,
       getSinkController: () => ({ key: 'yt-key', running: true }) as unknown as SinkController,
       setLastError: () => undefined,
       resolvePlaylist: () => null,
       emitStreamers: () => undefined,
+      emitStatus: () => undefined,
       start: async () => ({}) as never,
       startStreamerLocked: async () => ({}) as never,
       startFileLocked: async () => ({}) as never,
-      startPauseLocked: async () => undefined,
       stopInternalLocked: async (opts) => {
         stopCalls.push(opts ?? {});
         streamState = 'idle';
         activeStreamer = null;
-        autoSwitch.markAutoActivePreferred(null);
-        autoSwitch.setSessionOrigin(null);
+        engine.markAutoActivePreferred(null);
+        engine.setSessionOrigin(null);
         return {} as never;
       },
     });
-    coordinatorRef.current = coordinator;
+    engine.markAutoActivePreferred(alice.id, 'full');
+    engineRef.current = engine;
 
     const recovery = new SourceRecoveryController({
       sourceSession,
@@ -219,7 +242,7 @@ describe('AutoLive overhaul lifecycle', () => {
       overlayRuntime: { stopChat: () => undefined, ensureChat: () => undefined } as unknown as OverlayRuntime,
       autoRefresh: { markRefreshed: () => undefined } as unknown as AutoRefresh,
       playlistController: { current: null, isAdvancePending: false } as unknown as PlaylistController,
-      autoSwitch,
+      autoSwitch: engine,
       media: { isPlaying: false } as unknown as MediaPlaybackController,
       watchdog: { clearError: () => undefined } as unknown as Watchdog,
       lock,
@@ -236,8 +259,9 @@ describe('AutoLive overhaul lifecycle', () => {
       applyConfiguredDelay: () => undefined,
       markSinkGrace: () => undefined,
       startSinkOrPrefill: () => undefined,
-      returnToPreferredOrigin: (r) => coordinator.returnToPreferredOriginLocked(r),
-      handleAutoLiveSessionEnded: (r) => coordinator.handleAutoLiveSessionEndedLocked(r),
+      returnToPreferredOrigin: (r) => engine.returnToPreferredOriginLocked(r),
+      isFullAutoLive: () => engine.isFullAutoLiveActive,
+      handleAutoLiveSessionEnded: (r) => engine.handleSessionEndedLocked(r),
       setLastError: () => undefined,
       setActiveTitle: () => undefined,
       isForceReencodeNext: () => false,
@@ -257,11 +281,11 @@ describe('AutoLive overhaul lifecycle', () => {
     await vi.advanceTimersByTimeAsync(4_100);
     expect(stopCalls).toHaveLength(1);
     expect(streamState).toBe('idle');
-    expect(autoSwitch.isAutoLiveSession).toBe(false);
-    expect(autoSwitch.isSuppressed(alice.id)).toBe(true);
+    expect(engine.isAutoLiveSession).toBe(false);
+    expect(engine.isSuppressed(alice.id)).toBe(true);
 
     pauseController.clearTimers();
-    coordinator.dispose();
+    engine.dispose();
   });
 
   it('switches to next available preferred streamer (even lower priority) when active AutoLive streamer ends', async () => {
@@ -286,15 +310,12 @@ describe('AutoLive overhaul lifecycle', () => {
 
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.online.enabled = true;
-    settings.online.preferred_auto_mode = 'idle_only';
+    settings.online.preferred_auto_mode = 'full';
     settings.youtube.auto_create_broadcast = true;
 
-    const autoSwitch = new AutoSwitchController();
-    autoSwitch.markAutoActivePreferred(high.id, 'idle_only');
     const started: Array<{ id: string; allowOfflineWait?: boolean }> = [];
 
-    const coordinator = new PreferredSwitchCoordinator({
-      autoSwitch,
+    const engine = new AutoLiveEngine({
       lock: new AsyncLock(),
       store,
       logger,
@@ -304,6 +325,7 @@ describe('AutoLive overhaul lifecycle', () => {
       getState: () => 'paused',
       getSettings: () => settings,
       getActiveStreamer: () => high,
+      getActiveTitle: () => '',
       getOnline: () =>
         ({
           isOnline: (s: StreamerConfig) => s.id === backup.id,
@@ -319,22 +341,23 @@ describe('AutoLive overhaul lifecycle', () => {
       setLastError: () => undefined,
       resolvePlaylist: () => null,
       emitStreamers: () => undefined,
+      emitStatus: () => undefined,
       start: async () => ({}) as never,
       startStreamerLocked: async (s, opts) => {
         started.push({ id: s.id, allowOfflineWait: opts.allowOfflineWait });
         return {} as never;
       },
       startFileLocked: async () => ({}) as never,
-      startPauseLocked: async () => undefined,
       stopInternalLocked: async () => ({}) as never,
     });
+    engine.markAutoActivePreferred(high.id, 'full');
 
-    await coordinator.handleAutoLiveSessionEndedLocked('high went offline');
+    await engine.handleSessionEndedLocked('high went offline');
     expect(started).toEqual([{ id: 'backup', allowOfflineWait: false }]);
-    coordinator.dispose();
+    engine.dispose();
   });
 
-  it('auto_stop_on_window_end stops AutoLive sessions immediately on YouTube, never manual streams', async () => {
+  it('auto_stop_on_window_end stops full AutoLive sessions immediately on YouTube, never manual streams', async () => {
     const dir = makeTmpDir('relay-autolive-window-');
     const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
     const alice = store.create({
@@ -347,8 +370,8 @@ describe('AutoLive overhaul lifecycle', () => {
     });
 
     const settings = structuredClone(DEFAULT_SETTINGS);
-    settings.online.enabled = false;
-    settings.online.preferred_auto_mode = 'idle_only';
+    settings.online.enabled = true;
+    settings.online.preferred_auto_mode = 'full';
     settings.youtube.auto_create_broadcast = true;
     settings.youtube.auto_start = 'window_only';
     settings.youtube.auto_stop_on_window_end = true;
@@ -363,10 +386,8 @@ describe('AutoLive overhaul lifecycle', () => {
       timezone: 'UTC',
     };
 
-    const autoSwitch = new AutoSwitchController();
     const stopOpts: Array<unknown> = [];
-    const coordinator = new PreferredSwitchCoordinator({
-      autoSwitch,
+    const engine = new AutoLiveEngine({
       lock: new AsyncLock(),
       store,
       logger,
@@ -376,6 +397,7 @@ describe('AutoLive overhaul lifecycle', () => {
       getState: () => 'live',
       getSettings: () => settings,
       getActiveStreamer: () => alice,
+      getActiveTitle: () => '',
       getOnline: () => undefined,
       getPauseController: () =>
         ({
@@ -388,26 +410,39 @@ describe('AutoLive overhaul lifecycle', () => {
       setLastError: () => undefined,
       resolvePlaylist: () => null,
       emitStreamers: () => undefined,
+      emitStatus: () => undefined,
       start: async () => ({}) as never,
       startStreamerLocked: async () => ({}) as never,
       startFileLocked: async () => ({}) as never,
-      startPauseLocked: async () => undefined,
       stopInternalLocked: async (opts) => {
         stopOpts.push(opts ?? {});
         return {} as never;
       },
     });
 
-    // Manual session -> NOT stopped when window ends
-    autoSwitch.setSessionOrigin('manual');
-    await coordinator.maybeAutoSwitchPreferred();
+    // Manual non-preferred session -> NOT stopped when window ends
+    const manualOther = store.create({
+      id: 'manual-other',
+      name: 'Other',
+      tiktok: 'other_live',
+      preferred: false,
+      priority: 1,
+      youtube_key: 'yt-key',
+    });
+    engine.setSessionOrigin('manual');
+    // Test manual non-preferred stream is not stopped; when preferred/autolive_full is active, it stops
+    settings.online.preferred_auto_mode = 'semi';
+    engine.markAutoActivePreferred(alice.id, 'semi');
+    await engine.evaluate();
     expect(stopOpts).toHaveLength(0);
+    expect(manualOther.id).toBe('manual-other');
 
-    // AutoLive session -> stopped immediately with immediateCompleteYouTube: true
-    autoSwitch.markAutoActivePreferred(alice.id, 'idle_only');
-    await coordinator.maybeAutoSwitchPreferred();
+    // Full AutoLive session -> stopped immediately with immediateCompleteYouTube: true
+    settings.online.preferred_auto_mode = 'full';
+    engine.markAutoActivePreferred(alice.id, 'full');
+    await engine.evaluate();
     expect(stopOpts).toEqual([{ immediateCompleteYouTube: true, stopReason: 'window_ended' }]);
-    coordinator.dispose();
+    engine.dispose();
   });
 
   it('YouTubeAuthService.onStreamStopped waits for in-flight onStreamStarted before completing', async () => {

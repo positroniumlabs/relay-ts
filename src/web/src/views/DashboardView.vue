@@ -633,7 +633,7 @@ onMounted(() => {
                       : automationState?.pending_start_delays.length ||
                           automationState?.pending_stop_timers.length
                         ? 'AUTOLIVE TIMER'
-                        : `AUTOLIVE · ${(automationState?.effective_mode ?? 'idle_only').toUpperCase()}`
+                        : `AUTOLIVE · ${(automationState?.effective_mode ?? 'semi').toUpperCase()}`
                 }}
               </span>
               <span class="wb-assist-copy">

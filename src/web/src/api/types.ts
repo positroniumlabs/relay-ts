@@ -432,11 +432,13 @@ export interface StatusPayload {
     effective_mode: PreferredAutoMode;
     active: boolean;
     partial: boolean;
-    session_origin: 'manual' | 'autolive_idle' | 'autolive_takeover' | null;
+    session_origin: 'manual' | 'autolive_assist' | 'autolive_semi' | 'autolive_full' | null;
     disconnect_grace_remaining_seconds: number | null;
     monitor_usable: boolean;
     monitor_provider: 'external' | 'tiktok';
     monitor_last_poll_at: string | null;
+    last_decision?: string | null;
+    last_decision_at?: string | null;
   };
   secondary_sink?: {
     enabled: boolean;
@@ -873,8 +875,8 @@ export interface PauseAsset {
   warning: string | null;
 }
 
-export type PreferredAutoMode = 'off' | 'idle_only' | 'takeover' | 'assist';
-export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover';
+export type PreferredAutoMode = 'off' | 'assist' | 'semi' | 'full';
+export type AssistFallbackMode = 'off' | 'idle_only' | 'takeover' | 'semi' | 'full';
 export type YouTubeAutoStartMode = 'off' | 'always' | 'window_only';
 export type YouTubeAutoStopMode = 'off' | 'always' | 'idle_only';
 
@@ -1372,7 +1374,7 @@ export interface YouTubeAutomationRuntimeState {
   assist_active: boolean;
   assist_streamer_id: string | null;
   assist_fallback_active: boolean;
-  assist_fallback_mode?: 'off' | 'idle_only' | 'takeover';
+  assist_fallback_mode?: AssistFallbackMode;
   within_start_window: boolean;
   window_opens_at?: string | null;
   window_closes_at?: string | null;

@@ -102,7 +102,7 @@ describe('AutoLive immediate startup when preferred streamers are already live/r
 
     const next = structuredClone(prev);
     next.online.enabled = true;
-    next.online.preferred_auto_mode = 'idle_only';
+    next.online.preferred_auto_mode = 'semi';
     next.youtube.auto_transition = true;
     next.youtube.auto_create_broadcast = true;
     next.youtube.auto_start = true;

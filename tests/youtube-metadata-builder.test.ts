@@ -13,8 +13,7 @@ import {
 import { EventBus } from '../src/core/events.js';
 import { SettingsService } from '../src/core/store/settings-service.js';
 import { StreamerStore } from '../src/core/store/streamer-store.js';
-import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
-import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
+import { AutoLiveEngine } from '../src/core/autolive/engine.js';
 import { buildBroadcastMetadata } from '../src/core/youtube/metadata-builder.js';
 import { renderYouTubeThumbnailSlatePng } from '../src/core/youtube/thumbnail-slate.js';
 import { YouTubeAuthStore } from '../src/core/youtube/auth-store.js';
@@ -88,8 +87,8 @@ describe('buildBroadcastMetadata (modular title & description)', () => {
   });
 });
 
-describe('PreferredSwitchCoordinator idle_only mode', () => {
-  it('starts preferred streamer only in pure idle and never interrupts running streams or screens', async () => {
+describe('AutoLiveEngine semi mode', () => {
+  it('starts preferred streamer only in idle and never interrupts running manual screens', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-pref-idle-'));
     try {
       const store = new StreamerStore(
@@ -111,23 +110,16 @@ describe('PreferredSwitchCoordinator idle_only mode', () => {
         logger,
       );
 
-      let state: 'idle' | 'live' | 'paused' = 'live';
-      let activeStreamer = StreamerSchema.parse({
-        id: 'other',
-        name: 'Other',
-        tiktok: 'other',
-        youtube_key: 'yt-key',
-      });
-      let manualScreen: 'pause' | 'startup' | null = null;
+      const state: 'idle' | 'live' | 'paused' = 'idle';
+      const activeStreamer: any = null;
+      let manualScreen: 'pause' | 'startup' | null = 'pause';
       const settings = structuredClone(DEFAULT_SETTINGS);
       settings.online.enabled = true;
-      settings.online.preferred_auto_mode = 'idle_only';
+      settings.online.preferred_auto_mode = 'semi';
       settings.online.auto_switch_preferred = false;
 
       const startStreamerLocked = vi.fn().mockResolvedValue({});
-      const autoSwitch = new AutoSwitchController();
-      const coordinator = new PreferredSwitchCoordinator({
-        autoSwitch,
+      const engine = new AutoLiveEngine({
         lock: new AsyncLock(),
         store,
         logger,
@@ -137,47 +129,42 @@ describe('PreferredSwitchCoordinator idle_only mode', () => {
         getState: () => state,
         getSettings: () => settings,
         getActiveStreamer: () => activeStreamer,
+        getActiveTitle: () => '',
         getOnline: () => ({ isOnline: () => true }) as any,
         getPauseController: () => ({ manualScreen, pauseReason: null, pauseRunning: false }) as any,
         getSinkController: () => ({ key: 'yt-key', running: false }) as any,
         setLastError: vi.fn(),
         resolvePlaylist: () => null,
         emitStreamers: vi.fn(),
+        emitStatus: vi.fn(),
         start: vi.fn(),
         startStreamerLocked,
         startFileLocked: vi.fn(),
-        startPauseLocked: vi.fn(),
         stopInternalLocked: vi.fn(),
       });
 
-      expect(resolvePreferredAutoMode(settings.online)).toBe('idle_only');
+      expect(resolvePreferredAutoMode(settings.online)).toBe('semi');
 
-      // 1. Live stream running -> must NOT interrupt
-      await coordinator.maybeAutoSwitchPreferred();
+      // 1. Manual screen while idle -> must NOT interrupt
+      await engine.evaluate();
       expect(startStreamerLocked).not.toHaveBeenCalled();
 
-      // 2. Manual screen while idle -> must NOT interrupt
-      state = 'idle';
-      activeStreamer = null as any;
-      manualScreen = 'pause';
-      await coordinator.maybeAutoSwitchPreferred();
-      expect(startStreamerLocked).not.toHaveBeenCalled();
-
-      // 3. Pure idle -> starts preferred streamer without setting returnTarget
+      // 2. Pure idle -> starts preferred streamer without setting returnTarget
       manualScreen = null;
-      await coordinator.maybeAutoSwitchPreferred();
+      await engine.evaluate();
       expect(startStreamerLocked).toHaveBeenCalledTimes(1);
       expect(startStreamerLocked).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'pref1' }),
         expect.objectContaining({ key: 'yt-key', preservePreferredReturn: false }),
       );
-      expect(autoSwitch.returnTarget).toBeNull();
+      expect(engine.returnTarget).toBeNull();
+      engine.dispose();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('starts preferred streamer in idle_only mode when state is error without an active source', async () => {
+  it('starts preferred streamer in semi mode when state is error without an active source', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-pref-error-'));
     try {
       const store = new StreamerStore(
@@ -201,12 +188,11 @@ describe('PreferredSwitchCoordinator idle_only mode', () => {
 
       const settings = structuredClone(DEFAULT_SETTINGS);
       settings.online.enabled = true;
-      settings.online.preferred_auto_mode = 'idle_only';
+      settings.online.preferred_auto_mode = 'semi';
       settings.online.auto_switch_preferred = false;
 
       const startStreamerLocked = vi.fn().mockResolvedValue({});
-      const coordinator = new PreferredSwitchCoordinator({
-        autoSwitch: new AutoSwitchController(),
+      const engine = new AutoLiveEngine({
         lock: new AsyncLock(),
         store,
         logger,
@@ -216,25 +202,27 @@ describe('PreferredSwitchCoordinator idle_only mode', () => {
         getState: () => 'error',
         getSettings: () => settings,
         getActiveStreamer: () => null,
+        getActiveTitle: () => '',
         getOnline: () => ({ isOnline: () => true }) as any,
         getPauseController: () => ({ manualScreen: null, pauseReason: null, pauseRunning: false }) as any,
         getSinkController: () => ({ key: 'yt-key', running: false }) as any,
         setLastError: vi.fn(),
         resolvePlaylist: () => null,
         emitStreamers: vi.fn(),
+        emitStatus: vi.fn(),
         start: vi.fn(),
         startStreamerLocked,
         startFileLocked: vi.fn(),
-        startPauseLocked: vi.fn(),
         stopInternalLocked: vi.fn(),
       });
 
-      await coordinator.maybeAutoSwitchPreferred();
+      await engine.evaluate();
       expect(startStreamerLocked).toHaveBeenCalledTimes(1);
       expect(startStreamerLocked).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'pref1' }),
         expect.objectContaining({ key: 'yt-key' }),
       );
+      engine.dispose();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

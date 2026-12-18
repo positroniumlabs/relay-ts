@@ -12149,7 +12149,7 @@
         "tags": [
           "youtube"
         ],
-        "summary": "AutoLive-Modus atomar setzen (off, idle_only, takeover, assist)",
+        "summary": "AutoLive-Modus atomar setzen (off, assist, semi, full)",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -12165,9 +12165,9 @@
                     "type": "string",
                     "enum": [
                       "off",
-                      "idle_only",
-                      "takeover",
-                      "assist"
+                      "assist",
+                      "semi",
+                      "full"
                     ]
                   }
                 }
@@ -15505,22 +15505,6 @@
             }
           },
           "online": {
-            "default": {
-              "enabled": false,
-              "provider": "external",
-              "account_id": "",
-              "source_url": "",
-              "api_key": "",
-              "interval": 60,
-              "auto_switch_preferred": false,
-              "preferred_auto_mode": "off",
-              "preempt_higher_priority": true,
-              "assist_fallback_mode": "off",
-              "assist_fallback_offline_minutes": 0,
-              "idle_allow_while_screen": false,
-              "autolive_disconnect_grace_seconds": 45,
-              "offline_fallback_target": ""
-            },
             "type": "object",
             "properties": {
               "enabled": {
@@ -15559,13 +15543,12 @@
                 "type": "boolean"
               },
               "preferred_auto_mode": {
-                "default": "off",
                 "type": "string",
                 "enum": [
                   "off",
-                  "idle_only",
-                  "takeover",
-                  "assist"
+                  "assist",
+                  "semi",
+                  "full"
                 ]
               },
               "preempt_higher_priority": {
@@ -15578,7 +15561,9 @@
                 "enum": [
                   "off",
                   "idle_only",
-                  "takeover"
+                  "takeover",
+                  "semi",
+                  "full"
                 ]
               },
               "assist_fallback_offline_minutes": {
@@ -18380,22 +18365,6 @@
             }
           },
           "online": {
-            "default": {
-              "enabled": false,
-              "provider": "external",
-              "account_id": "",
-              "source_url": "",
-              "api_key": "",
-              "interval": 60,
-              "auto_switch_preferred": false,
-              "preferred_auto_mode": "off",
-              "preempt_higher_priority": true,
-              "assist_fallback_mode": "off",
-              "assist_fallback_offline_minutes": 0,
-              "idle_allow_while_screen": false,
-              "autolive_disconnect_grace_seconds": 45,
-              "offline_fallback_target": ""
-            },
             "type": "object",
             "properties": {
               "enabled": {
@@ -18434,13 +18403,12 @@
                 "type": "boolean"
               },
               "preferred_auto_mode": {
-                "default": "off",
                 "type": "string",
                 "enum": [
                   "off",
-                  "idle_only",
-                  "takeover",
-                  "assist"
+                  "assist",
+                  "semi",
+                  "full"
                 ]
               },
               "preempt_higher_priority": {
@@ -18453,7 +18421,9 @@
                 "enum": [
                   "off",
                   "idle_only",
-                  "takeover"
+                  "takeover",
+                  "semi",
+                  "full"
                 ]
               },
               "assist_fallback_offline_minutes": {

@@ -958,19 +958,19 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(isAutoLiveEnabled(autoOff)).toBe(false);
     expect(resolveAutoLiveMode(autoOff)).toBe('off');
 
-    const autoIdle = structuredClone(DEFAULT_SETTINGS);
-    autoIdle.online.enabled = true;
-    autoIdle.online.preferred_auto_mode = 'idle_only';
-    autoIdle.youtube.auto_create_broadcast = true;
-    autoIdle.youtube.auto_transition = true;
-    expect(isAutoLiveEnabled(autoIdle)).toBe(true);
-    expect(resolveAutoLiveMode(autoIdle)).toBe('idle_only');
+    const autoSemi = structuredClone(DEFAULT_SETTINGS);
+    autoSemi.online.enabled = true;
+    autoSemi.online.preferred_auto_mode = 'semi';
+    autoSemi.youtube.auto_create_broadcast = true;
+    autoSemi.youtube.auto_transition = true;
+    expect(isAutoLiveEnabled(autoSemi)).toBe(true);
+    expect(resolveAutoLiveMode(autoSemi)).toBe('semi');
 
-    const autoTakeover = structuredClone(autoIdle);
-    autoTakeover.online.preferred_auto_mode = 'takeover';
-    expect(resolveAutoLiveMode(autoTakeover)).toBe('takeover');
+    const autoFull = structuredClone(autoSemi);
+    autoFull.online.preferred_auto_mode = 'full';
+    expect(resolveAutoLiveMode(autoFull)).toBe('full');
 
-    const autoAssist = structuredClone(autoIdle);
+    const autoAssist = structuredClone(autoSemi);
     autoAssist.online.preferred_auto_mode = 'assist';
     autoAssist.youtube.auto_create_broadcast = false;
     expect(resolveAutoLiveMode(autoAssist)).toBe('assist');
@@ -999,7 +999,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
       width: 1280,
       height: 720,
       nowMs: Date.now(),
-      telemetry: { autoLiveEnabled: true, autoLiveMode: 'idle_only' },
+      telemetry: { autoLiveEnabled: true, autoLiveMode: 'semi' },
     };
     const assistCtx: LayerRenderContext = {
       width: 1280,
@@ -1012,7 +1012,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(isLayerVisible(indicator, onCtx)).toBe(true);
     expect(isLayerVisible(indicator, assistCtx)).toBe(true);
     expect(resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}}', indicator, onCtx)).toBe(
-      'EIN · IDLE',
+      'EIN · HALB',
     );
     expect(
       resolveLayerTemplates('{{auto_live}} · {{auto_live_mode}} · {{assist_active}}', indicator, assistCtx),
@@ -1049,14 +1049,14 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(assistHud.outerBorderColor).toContain('59, 130, 246');
     expect(assistHud.sub).toBe('Alice');
 
-    const takeoverHud = resolveAutoLiveHudData(
+    const fullHud = resolveAutoLiveHudData(
       defaultStyledIndicator,
-      { ...onCtx, telemetry: { autoLiveEnabled: true, autoLiveMode: 'takeover' } },
+      { ...onCtx, telemetry: { autoLiveEnabled: true, autoLiveMode: 'full' } },
       '',
     );
-    expect(takeoverHud.modeLabel).toBe('TAKEOVER');
-    expect(takeoverHud.dotColor).toBe('#f59e0b');
-    expect(takeoverHud.outerBorderColor).toContain('245, 158, 11');
+    expect(fullHud.modeLabel).toBe('VOLL');
+    expect(fullHud.dotColor).toBe('#f59e0b');
+    expect(fullHud.outerBorderColor).toContain('245, 158, 11');
 
     const assistStats = renderer.render(lctx, [defaultStyledIndicator], {
       ...assistCtx,
@@ -1067,10 +1067,10 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
 
     // Works in Studio preview regardless of live condition
     const png = renderStudioPreview({
-      settings: autoIdle,
-      overlays: { ...autoIdle.overlays, layers: [indicator] },
+      settings: autoSemi,
+      overlays: { ...autoSemi.overlays, layers: [indicator] },
       logger,
-      telemetry: { autoLiveEnabled: true, autoLiveMode: 'idle_only' },
+      telemetry: { autoLiveEnabled: true, autoLiveMode: 'semi' },
     });
     expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });

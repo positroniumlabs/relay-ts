@@ -40,7 +40,7 @@ import { RtmpIngestServer } from '../ingest/rtmp-server.js';
 import type { SupervisorDeps } from './supervisor.js';
 import type { AsyncLock } from '../../utils/process.js';
 import type { PlaylistController } from './playlist-controller.js';
-import type { AutoSwitchController } from './auto-switch-controller.js';
+import type { AutoLiveEngine } from '../autolive/engine.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { QueueController } from './queue-controller.js';
 import type { MediaAlertStore } from '../overlays/alert-store.js';
@@ -60,7 +60,7 @@ export interface SupervisorWiringHost {
   forceReencodeNext: boolean;
   shuttingDown: boolean;
   playlistController: PlaylistController;
-  autoSwitch: AutoSwitchController;
+  autoSwitch: AutoLiveEngine;
   media: MediaPlaybackController;
   queue: QueueController;
   overlayMediaStore: OverlayMediaStore;
@@ -86,7 +86,7 @@ export interface SupervisorWiringHost {
   stopSourceAndChatLocked(options?: { keepChat?: boolean }): Promise<void>;
   stopSinkLocked(): Promise<void>;
   returnToPreferredOriginLocked(reason: string): Promise<boolean>;
-  handleAutoLiveSessionEndedLocked(reason: string): Promise<void>;
+  handleAutoLiveSessionEndedLocked(reason: string): Promise<boolean>;
   scheduleReconnect(delayMs?: number): void;
   reencodeSource(reconnect: boolean): boolean;
   buildStatus(): StatusSnapshot;
@@ -570,7 +570,7 @@ export async function createSupervisorSubsystems(
     scheduleReconnect: (delayMs) => host.scheduleReconnect(delayMs),
     canStartOfflinePause: () => host.canStartOfflinePauseLocked(),
     startOfflinePauseNow: () => host.startPauseLocked(),
-    isAutoLiveSession: () => host.autoSwitch.isAutoLiveSession,
+    isAutoLiveSession: () => host.autoSwitch.isFullAutoLiveActive,
     onAutoLiveSessionEnded: (reason) => host.handleAutoLiveSessionEndedLocked(reason),
     emitAll: () => host.emitAll(),
   });
@@ -627,6 +627,7 @@ export async function createSupervisorSubsystems(
     startSinkOrPrefill: (key, filters, sig, input) =>
       host.startSinkOrPrefillLocked(key, filters, sig, input),
     returnToPreferredOrigin: (reason) => host.returnToPreferredOriginLocked(reason),
+    isFullAutoLive: () => host.autoSwitch.isFullAutoLiveActive,
     handleAutoLiveSessionEnded: (reason) => host.handleAutoLiveSessionEndedLocked(reason),
     setLastError: (err) => {
       host.lastError = err;

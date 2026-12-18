@@ -1,8 +1,7 @@
 import type { Logger } from 'pino';
 import type { LoadedConfig } from '../config/loader.js';
 import {
-  isAutoLiveEnabled,
-  resolvePreferredAutoMode,
+  resolveAutoLiveMode,
   resolveStreamKey,
   resolveYouTubeAutoStartMode,
   setGlobalStreamKeyOverride,
@@ -326,43 +325,31 @@ export async function applySupervisorSettings(
     host.autoRefresh.stop();
   }
   host.emitAll();
-  const prevMode = resolvePreferredAutoMode(previous.online);
-  const nextMode = resolvePreferredAutoMode(next.online);
-  const prevAutoLive = isAutoLiveEnabled(previous);
-  const nextAutoLive = isAutoLiveEnabled(next);
+  const prevMode = resolveAutoLiveMode(previous);
+  const nextMode = resolveAutoLiveMode(next);
   const prevYtStart = resolveYouTubeAutoStartMode(previous.youtube.auto_start);
   const nextYtStart = resolveYouTubeAutoStartMode(next.youtube.auto_start);
-  const preferredModeActivated =
-    next.online.enabled &&
-    nextMode !== 'off' &&
-    (!previous.online.enabled || prevMode !== nextMode);
+  const modeChanged = prevMode !== nextMode;
   const youtubeAutoLiveChanged =
-    nextAutoLive &&
-    (!prevAutoLive ||
-      (next.youtube.auto_create_broadcast && !previous.youtube.auto_create_broadcast) ||
+    nextMode !== 'off' &&
+    ((next.youtube.auto_create_broadcast && !previous.youtube.auto_create_broadcast) ||
       prevYtStart !== nextYtStart ||
       JSON.stringify(previous.youtube.auto_start_time_window) !==
         JSON.stringify(next.youtube.auto_start_time_window));
-  const assistActivated =
-    next.online.enabled &&
-    nextMode === 'assist' &&
-    next.youtube.auto_transition &&
-    (!previous.online.enabled || prevMode !== 'assist' || !previous.youtube.auto_transition);
 
-  if (!nextAutoLive && (prevAutoLive || (prevMode !== 'off' && nextMode === 'off'))) {
+  if (nextMode === 'off' && prevMode !== 'off') {
     host.onPreferredModeDeactivated?.();
   }
 
-  if (next.online.enabled && nextMode !== 'off' && (preferredModeActivated || youtubeAutoLiveChanged)) {
+  if (nextMode !== 'off' && (modeChanged || youtubeAutoLiveChanged)) {
     host.onPreferredModeActivated?.({
-      clearCooldowns: preferredModeActivated || !prevAutoLive,
+      clearCooldowns: modeChanged,
     });
     if (host.online.isPolling) {
       void host.online.whenIdle().then(() => {
         if (
           !host.shuttingDown &&
-          host.settings.online.enabled &&
-          resolvePreferredAutoMode(host.settings.online) !== 'off'
+          resolveAutoLiveMode(host.settings) !== 'off'
         ) {
           host.onPreferredModeActivated?.({ clearCooldowns: false });
         }
@@ -374,10 +361,8 @@ export async function applySupervisorSettings(
     host.sinkController.running &&
     host.sinkController.key &&
     host.activeStreamer &&
-    (nextMode !== 'takeover' || host.activeStreamer.preferred) &&
-    (youtubeAutoLiveChanged ||
-      assistActivated ||
-      (preferredModeActivated && (nextAutoLive || nextMode === 'assist')))
+    nextMode !== 'off' &&
+    (modeChanged || youtubeAutoLiveChanged)
   ) {
     host.notifyActiveStreamAutoLive?.();
   }

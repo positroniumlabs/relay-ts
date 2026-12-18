@@ -31,7 +31,7 @@ export interface SinkWatchdogDeps {
   canStartOfflinePause?: () => boolean;
   startOfflinePauseNow?: () => Promise<void>;
   isAutoLiveSession?: () => boolean;
-  onAutoLiveSessionEnded?: (reason: string) => Promise<void>;
+  onAutoLiveSessionEnded?: (reason: string) => Promise<boolean | void>;
   emitAll: () => void;
 }
 

@@ -21,7 +21,8 @@ import type { AutoRefresh } from './auto-refresh.js';
 import type { Watchdog } from './watchdog.js';
 import type { EarningsMonitor } from '../earnings/monitor.js';
 import type { PlaylistController, PlaylistRunState } from './playlist-controller.js';
-import type { AutoSwitchController } from './auto-switch-controller.js';
+import type { AutoLiveEngine } from '../autolive/engine.js';
+import type { AutoLiveMode } from '../autolive/types.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import { QUEUE_PLAYLIST_ID, type QueueController } from './queue-controller.js';
 import type { ResolvedStream } from '../source/tiktok.js';
@@ -34,10 +35,10 @@ export interface StartStreamerOptions {
   intro?: boolean;
   forceReencode?: boolean;
   preservePreferredReturn?: boolean;
-  /** True when initiated automatically by PreferredSwitchCoordinator (idle_only/takeover). */
+  /** True when initiated automatically by AutoLiveEngine. */
   autoPreferredSwitch?: boolean;
   /** Origin mode when initiated automatically by AutoLive. */
-  autoSwitchMode?: 'idle_only' | 'takeover';
+  autoSwitchMode?: AutoLiveMode;
 }
 
 export interface StreamerLauncherDeps {
@@ -51,7 +52,7 @@ export interface StreamerLauncherDeps {
   watchdog: Watchdog;
   earnings: EarningsMonitor;
   playlistController: PlaylistController;
-  autoSwitch: AutoSwitchController;
+  autoSwitch: AutoLiveEngine;
   media: MediaPlaybackController;
   queue: QueueController;
   lock: AsyncLock;

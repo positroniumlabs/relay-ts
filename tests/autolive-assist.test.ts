@@ -14,8 +14,7 @@ import {
 } from '../src/core/config/schema.js';
 import { SettingsService } from '../src/core/store/settings-service.js';
 import { StreamerStore } from '../src/core/store/streamer-store.js';
-import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
-import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
+import { AutoLiveEngine } from '../src/core/autolive/engine.js';
 import type { PauseController } from '../src/core/supervisor/pause-controller.js';
 import type { PlaylistController } from '../src/core/supervisor/playlist-controller.js';
 import type { SinkController } from '../src/core/supervisor/sink-controller.js';
@@ -123,7 +122,7 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
     // Assist mode is active even when auto_create_broadcast is disabled
     expect(resolveAutoLiveMode(settings)).toBe('assist');
 
-    settings.youtube.auto_transition = false;
+    settings.online.enabled = false;
     expect(resolveAutoLiveMode(settings)).toBe('off');
   });
 
@@ -455,7 +454,7 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
     expect(service.automationState().assist_hint).toBeNull();
   });
 
-  it('delays preferred auto-start and triggers Assist fallback after offline threshold', async () => {
+  it('delays preferred auto-start in semi mode and does not start from idle in assist mode', async () => {
     vi.useFakeTimers();
     const dir = mkdtempSync(join(tmpdir(), 'relay-coord-116-'));
     const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
@@ -478,7 +477,7 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
 
     const settings: Settings = structuredClone(DEFAULT_SETTINGS);
     settings.online.enabled = true;
-    settings.online.preferred_auto_mode = 'idle_only';
+    settings.online.preferred_auto_mode = 'semi';
     settings.youtube.auto_create_broadcast = true;
     settings.youtube.auto_start_delay_seconds = 10;
 
@@ -489,23 +488,25 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
     const startedIds: string[] = [];
     let activeStreamer: StreamerConfig | null = null;
 
-    const coordinator = new PreferredSwitchCoordinator({
-      autoSwitch: new AutoSwitchController(),
+    const engine = new AutoLiveEngine({
       lock: new AsyncLock(),
       store,
       logger,
       media: { file: null, currentPosition: () => 0 } as unknown as MediaPlaybackController,
       playlistController: { isAdvancePending: false, current: null } as unknown as PlaylistController,
       isShuttingDown: () => false,
-      getState: () => 'idle',
+      getState: () => (activeStreamer ? 'live' : 'idle'),
       getSettings: () => settings,
       getActiveStreamer: () => activeStreamer,
+      getActiveTitle: () => '',
       getOnline: () => ({ isOnline: (s: StreamerConfig) => onlineMap.get(s.id) ?? null }) as never,
       getPauseController: () =>
         ({
           pauseReason: null,
           manualScreen: null,
           pauseRunning: false,
+          clearAutoLiveGrace: () => undefined,
+          rearmPauseLimitIfPaused: () => undefined,
           clearOfflinePauseTimer: () => undefined,
           clearPauseLimit: () => undefined,
           markDisconnectProtection: () => undefined,
@@ -514,54 +515,51 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
       setLastError: () => undefined,
       resolvePlaylist: () => null,
       emitStreamers: () => undefined,
+      emitStatus: () => undefined,
       start: async () => ({}) as never,
-      startStreamerLocked: async (s) => {
+      startStreamerLocked: async (s, opts) => {
         startedIds.push(s.id);
         activeStreamer = s;
+        if (opts.autoPreferredSwitch) {
+          engine.markAutoActivePreferred(s.id, opts.autoSwitchMode);
+        }
         return {} as never;
       },
       startFileLocked: async () => ({}) as never,
-      startPauseLocked: async () => undefined,
       stopInternalLocked: async () => ({}) as never,
     });
 
-    // 1. auto_start_delay_seconds prevents immediate start
-    await coordinator.maybeAutoSwitchPreferred();
+    // 1. auto_start_delay_seconds prevents immediate start in semi mode
+    await engine.evaluate();
     expect(startedIds).toEqual([]);
-    expect(coordinator.getRuntimeContext().pendingStartDelays).toHaveLength(1);
+    expect(engine.getRuntimeContext().pendingStartDelays).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(10_200);
     expect(startedIds).toEqual(['primary']);
 
-    // 2. Switch to Assist + Takeover fallback after 5 min offline
+    // 2. Assist mode NEVER starts from idle
     activeStreamer = null;
     startedIds.length = 0;
     settings.youtube.auto_start_delay_seconds = 0;
     settings.online.preferred_auto_mode = 'assist';
-    settings.online.assist_fallback_mode = 'takeover';
-    settings.online.assist_fallback_offline_minutes = 5;
-
-    // Primary + backup online -> Assist stays active on YouTube and starts highest-priority preferred (primary)
     onlineMap.set(primary.id, true);
     onlineMap.set(backup.id, true);
-    await coordinator.maybeAutoSwitchPreferred();
-    expect(coordinator.isAssistModeActive()).toBe(true);
-    expect(startedIds).toEqual(['primary']);
+    await engine.evaluate();
+    expect(engine.isAssistModeActive()).toBe(true);
+    expect(startedIds).toEqual([]);
 
-    // Primary goes offline -> switches to backup by priority while YouTube Assist stays active for 5 min
+    // 3. When a stream is running in Assist mode, switching/session-end moves to next preferred without stopping
+    activeStreamer = primary;
     onlineMap.set(primary.id, false);
-    await coordinator.handleAutoLiveSessionEndedLocked('primary offline');
-    expect(coordinator.isAssistModeActive()).toBe(true);
-    expect(startedIds).toEqual(['primary', 'backup']);
+    const handled = await engine.handleSessionEndedLocked('primary offline');
+    expect(handled).toBe(true);
+    expect(engine.isAssistModeActive()).toBe(true);
+    expect(startedIds).toEqual(['backup']);
 
-    // After 5 minutes primary offline -> fallback takeover hands over full AutoLive control
-    await vi.advanceTimersByTimeAsync(5 * 60_000 + 200);
-    expect(coordinator.isAssistModeActive()).toBe(false);
-
-    coordinator.dispose();
+    engine.dispose();
   });
 
-  it('always switches to preferred streamers by priority in Assist mode (incl. manual preemption)', async () => {
+  it('always switches to preferred streamers by priority in Assist mode (incl. metadata sync)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-coord-assist-prio-'));
     const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
     const primary = store.create({
@@ -592,22 +590,20 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
     const settings: Settings = structuredClone(DEFAULT_SETTINGS);
     settings.online.enabled = true;
     settings.online.preferred_auto_mode = 'assist';
-    settings.online.assist_fallback_mode = 'off';
     settings.online.preempt_higher_priority = true;
     settings.youtube.auto_create_broadcast = false;
     settings.youtube.auto_transition = true;
 
-    const autoSwitch = new AutoSwitchController();
     const onlineMap = new Map<string, boolean>([
       [primary.id, false],
       [backup.id, true],
       [guest.id, true],
     ]);
     const startedIds: string[] = [];
+    const syncedIds: string[] = [];
     let activeStreamer: StreamerConfig | null = guest;
 
-    const coordinator = new PreferredSwitchCoordinator({
-      autoSwitch,
+    const engine = new AutoLiveEngine({
       lock: new AsyncLock(),
       store,
       logger,
@@ -617,6 +613,7 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
       getState: () => (activeStreamer ? 'live' : 'idle'),
       getSettings: () => settings,
       getActiveStreamer: () => activeStreamer,
+      getActiveTitle: () => 'Live Title',
       getOnline: () => ({ isOnline: (s: StreamerConfig) => onlineMap.get(s.id) ?? null }) as never,
       getPauseController: () =>
         ({
@@ -632,57 +629,60 @@ describe('AutoLive configurability & Assist mode (#116)', () => {
       setLastError: () => undefined,
       resolvePlaylist: () => null,
       emitStreamers: () => undefined,
+      emitStatus: () => undefined,
       start: async () => ({}) as never,
       startStreamerLocked: async (s, opts) => {
         startedIds.push(s.id);
         activeStreamer = s;
         if (opts.autoPreferredSwitch) {
-          autoSwitch.markAutoActivePreferred(s.id, opts.autoSwitchMode);
+          engine.markAutoActivePreferred(s.id, opts.autoSwitchMode);
         } else {
-          autoSwitch.markAutoActivePreferred(null);
+          engine.markAutoActivePreferred(null);
         }
         return {} as never;
       },
       startFileLocked: async () => ({}) as never,
-      startPauseLocked: async () => undefined,
       stopInternalLocked: async () => {
         activeStreamer = null;
         return {} as never;
       },
+      syncActiveYouTubeMetadata: (_key, ctx) => {
+        syncedIds.push(ctx.streamer.id);
+      },
     });
 
     // 1. Non-preferred guest is running -> Assist takes over to live preferred backup (prio 2)
-    await coordinator.maybeAutoSwitchPreferred();
-    expect(coordinator.isAssistModeActive()).toBe(true);
+    await engine.evaluate();
+    expect(engine.isAssistModeActive()).toBe(true);
     expect(startedIds).toEqual(['backup']);
-    expect(autoSwitch.returnTarget?.streamer?.id).toBe('guest');
+    expect(engine.returnTarget).toBeNull();
 
-    // 2. Primary (prio 1) comes live -> preempts backup (prio 2) without overwriting guest returnTarget
+    // 2. Primary (prio 1) comes live -> preempts backup (prio 2)
     onlineMap.set(primary.id, true);
-    await coordinator.maybeAutoSwitchPreferred();
+    await engine.evaluate();
     expect(startedIds).toEqual(['backup', 'primary']);
-    expect(autoSwitch.returnTarget?.streamer?.id).toBe('guest');
 
     // 3. Manually started lower-priority preferred (backup, prio 2) is also preempted when primary (prio 1) is live
-    autoSwitch.clearReturnTarget();
-    autoSwitch.markAutoActivePreferred(null);
+    engine.markAutoActivePreferred(null);
+    engine.setSessionOrigin('manual');
     activeStreamer = backup;
-    await coordinator.maybeAutoSwitchPreferred();
+    await engine.evaluate();
     expect(startedIds).toEqual(['backup', 'primary', 'primary']);
 
     // 4. Lower-priority backup never preempts primary
     onlineMap.set(primary.id, true);
     onlineMap.set(backup.id, true);
-    await coordinator.maybeAutoSwitchPreferred();
+    await engine.evaluate();
     expect(startedIds).toEqual(['backup', 'primary', 'primary']);
 
-    // 5. Respects preempt_higher_priority = false
+    // 5. Respects preempt_higher_priority = false and triggers sync_metadata on manual preferred stream
     settings.online.preempt_higher_priority = false;
     activeStreamer = backup;
-    autoSwitch.markAutoActivePreferred(backup.id, 'takeover');
-    await coordinator.maybeAutoSwitchPreferred();
+    engine.setSessionOrigin('manual');
+    await engine.evaluate();
     expect(startedIds).toEqual(['backup', 'primary', 'primary']);
+    expect(syncedIds).toEqual(['backup']);
 
-    coordinator.dispose();
+    engine.dispose();
   });
 });

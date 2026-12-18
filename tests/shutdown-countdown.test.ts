@@ -18,8 +18,7 @@ import {
 } from '../src/core/overlays/layer-templates.js';
 import { SettingsService } from '../src/core/store/settings-service.js';
 import { StreamerStore } from '../src/core/store/streamer-store.js';
-import { AutoSwitchController } from '../src/core/supervisor/auto-switch-controller.js';
-import { PreferredSwitchCoordinator } from '../src/core/supervisor/preferred-switch-coordinator.js';
+import { AutoLiveEngine } from '../src/core/autolive/engine.js';
 import {
   ShutdownCountdownService,
   parseCountdownTargetMs,
@@ -232,7 +231,7 @@ describe('AutoLive improvements (window bounds, idle screen override, cooldown u
     expect(new Date(inside.nextCloseAtMs!).toISOString()).toBe('2026-12-13T22:00:00.000Z');
   });
 
-  it('tracks suppressed cooldowns and allows clearing them via PreferredSwitchCoordinator', () => {
+  it('tracks suppressed cooldowns and allows clearing them via AutoLiveEngine', () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-coord-'));
     try {
       const store = new StreamerStore(join(dir, 'streamers.yml'), { streamers: [], playlists: [] }, logger);
@@ -243,16 +242,13 @@ describe('AutoLive improvements (window bounds, idle screen override, cooldown u
         youtube_key: 'yt-key',
         preferred: true,
       });
-      const autoSwitch = new AutoSwitchController();
-      autoSwitch.markEnded('pref-1');
 
       const settings = structuredClone(DEFAULT_SETTINGS);
       settings.online.enabled = true;
-      settings.online.preferred_auto_mode = 'idle_only';
+      settings.online.preferred_auto_mode = 'semi';
       settings.online.idle_allow_while_screen = true;
 
-      const coord = new PreferredSwitchCoordinator({
-        autoSwitch,
+      const engine = new AutoLiveEngine({
         lock: { run: async <T>(fn: () => Promise<T>) => fn() } as never,
         store,
         logger,
@@ -262,27 +258,29 @@ describe('AutoLive improvements (window bounds, idle screen override, cooldown u
         getState: () => 'idle',
         getSettings: () => settings,
         getActiveStreamer: () => null,
+        getActiveTitle: () => '',
         getOnline: () => undefined,
         getPauseController: () => ({ manualScreen: null, pauseReason: null }) as never,
         getSinkController: () => ({ key: '' }) as never,
         setLastError: () => undefined,
         resolvePlaylist: () => null,
         emitStreamers: () => undefined,
+        emitStatus: () => undefined,
         start: async () => ({}) as StatusSnapshot,
         startStreamerLocked: async () => ({}) as StatusSnapshot,
         startFileLocked: async () => ({}) as StatusSnapshot,
-        startPauseLocked: async () => undefined,
         stopInternalLocked: async () => ({}) as StatusSnapshot,
       });
+      engine.markEnded('pref-1');
 
-      const ctx1 = coord.getRuntimeContext();
+      const ctx1 = engine.getRuntimeContext();
       expect(ctx1.suppressedStreamers).toHaveLength(1);
       expect(ctx1.suppressedStreamers?.[0]?.streamer_id).toBe('pref-1');
 
-      coord.clearCooldowns('pref-1');
-      const ctx2 = coord.getRuntimeContext();
+      engine.clearCooldowns('pref-1');
+      const ctx2 = engine.getRuntimeContext();
       expect(ctx2.suppressedStreamers).toHaveLength(0);
-      coord.dispose();
+      engine.dispose();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

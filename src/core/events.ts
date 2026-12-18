@@ -137,15 +137,17 @@ export interface StatusSnapshot {
   };
   countdown?: ShutdownCountdownSnapshot | null;
   autolive?: {
-    configured_mode: 'off' | 'idle_only' | 'takeover' | 'assist';
-    effective_mode: 'off' | 'idle_only' | 'takeover' | 'assist';
+    configured_mode: 'off' | 'assist' | 'semi' | 'full';
+    effective_mode: 'off' | 'assist' | 'semi' | 'full';
     active: boolean;
     partial: boolean;
-    session_origin: 'manual' | 'autolive_idle' | 'autolive_takeover' | null;
+    session_origin: 'manual' | 'autolive_assist' | 'autolive_semi' | 'autolive_full' | null;
     disconnect_grace_remaining_seconds: number | null;
     monitor_usable: boolean;
     monitor_provider: 'external' | 'tiktok';
     monitor_last_poll_at: string | null;
+    last_decision?: string | null;
+    last_decision_at?: string | null;
   };
   version: string;
 }

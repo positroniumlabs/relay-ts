@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import {
   SettingsSchema,
   formatZodError,
+  normalizeAutoLiveMode,
   setGlobalStreamKeyOverride,
   type Settings,
 } from '../config/schema.js';
@@ -155,9 +156,11 @@ export class SettingsService {
     if (raw.online) {
       if (!('api_key' in raw.online)) merged.online.api_key = this.current.online.api_key;
       if ('preferred_auto_mode' in raw.online && !('auto_switch_preferred' in raw.online)) {
-        merged.online.auto_switch_preferred = raw.online.preferred_auto_mode === 'takeover';
+        const normalized = normalizeAutoLiveMode(raw.online.preferred_auto_mode);
+        merged.online.preferred_auto_mode = normalized;
+        merged.online.auto_switch_preferred = normalized === 'semi' || normalized === 'full';
       } else if ('auto_switch_preferred' in raw.online && !('preferred_auto_mode' in raw.online)) {
-        merged.online.preferred_auto_mode = raw.online.auto_switch_preferred ? 'takeover' : 'off';
+        merged.online.preferred_auto_mode = raw.online.auto_switch_preferred ? 'semi' : 'off';
       }
     }
     if (raw.chat && !('api_key' in raw.chat)) merged.chat.api_key = this.current.chat.api_key;

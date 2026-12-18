@@ -173,17 +173,17 @@ export interface AutoLiveHudPalette {
 }
 
 const AUTOLIVE_PALETTES: Record<
-  'IDLE' | 'TAKEOVER' | 'ASSIST' | 'FALLBACK' | 'AUS',
+  'HALB' | 'VOLL' | 'ASSIST' | 'AUS',
   AutoLiveHudPalette
 > = {
-  IDLE: {
+  HALB: {
     dot: '#22c55e',
     pillBg: 'rgba(34, 197, 94, 0.22)',
     pillBorder: 'rgba(34, 197, 94, 0.55)',
     pillText: '#86efac',
     outerBorder: 'rgba(34, 197, 94, 0.55)',
   },
-  TAKEOVER: {
+  VOLL: {
     dot: '#f59e0b',
     pillBg: 'rgba(245, 158, 11, 0.22)',
     pillBorder: 'rgba(245, 158, 11, 0.58)',
@@ -196,13 +196,6 @@ const AUTOLIVE_PALETTES: Record<
     pillBorder: 'rgba(59, 130, 246, 0.6)',
     pillText: '#93c5fd',
     outerBorder: 'rgba(59, 130, 246, 0.58)',
-  },
-  FALLBACK: {
-    dot: '#f59e0b',
-    pillBg: 'rgba(245, 158, 11, 0.24)',
-    pillBorder: 'rgba(59, 130, 246, 0.65)',
-    pillText: '#fde68a',
-    outerBorder: 'rgba(245, 158, 11, 0.6)',
   },
   AUS: {
     dot: '#64748b',
@@ -224,14 +217,12 @@ export function resolveAutoLiveHudData(
     ? Boolean(ctx.telemetry?.autoLiveEnabled)
     : Boolean(ctx.sample || ctx.forceVisibleInStudio);
   const rawMode = ctx.telemetry?.autoLiveMode;
-  const modeLabel: 'IDLE' | 'TAKEOVER' | 'ASSIST' | 'FALLBACK' | 'AUS' = active
-    ? rawMode === 'takeover'
-      ? 'TAKEOVER'
+  const modeLabel: 'HALB' | 'VOLL' | 'ASSIST' | 'AUS' = active
+    ? rawMode === 'full'
+      ? 'VOLL'
       : rawMode === 'assist'
-        ? ctx.telemetry?.assistFallbackActive
-          ? 'FALLBACK'
-          : 'ASSIST'
-        : 'IDLE'
+        ? 'ASSIST'
+        : 'HALB'
     : 'AUS';
   const palette = AUTOLIVE_PALETTES[modeLabel];
   const isAssist = modeLabel === 'ASSIST';

@@ -39,9 +39,9 @@ import { OutputFanout } from './output-fanout.js';
 import type { ClipOptions, ClipResult } from '../recording/recording-controller.js';
 import type { MarkerSource, RecordingMarker } from '../recording/recording-markers.js';
 import { MediaPlaybackController } from './media-playback-controller.js';
-import { AutoSwitchController, type PreferredReturnTarget } from './auto-switch-controller.js';
+import { AutoLiveEngine } from '../autolive/engine.js';
+import type { PreferredReturnTarget } from '../autolive/types.js';
 import { OverlayLayerController } from './overlay-layer-controller.js';
-import { PreferredSwitchCoordinator } from './preferred-switch-coordinator.js';
 import {
   ScreenPlaybackController,
   resolveScreenTarget,
@@ -168,7 +168,7 @@ export class Supervisor {
   private activeStreamer: StreamerConfig | null = null;
   startingStreamerId: string | null = null;
   private readonly media = new MediaPlaybackController();
-  private readonly autoSwitch = new AutoSwitchController();
+  private readonly autoSwitch: AutoLiveEngine;
   private statusTicks = 0;
   private readonly playlistController: PlaylistController;
   private readonly queue: QueueController;
@@ -193,7 +193,6 @@ export class Supervisor {
   private readonly chatReplayStore: ChatReplayStore;
   private readonly shutdownCountdown: ShutdownCountdownService;
   private readonly overlayLayers: OverlayLayerController;
-  private readonly preferredSwitch: PreferredSwitchCoordinator;
 
   constructor(deps: SupervisorDeps) {
     this.deps = deps;
@@ -328,8 +327,7 @@ export class Supervisor {
       applySettingsLocked: (next, previous) => this.applySettingsLocked(next, previous),
       buildStatus: () => this.buildStatus(),
     });
-    this.preferredSwitch = new PreferredSwitchCoordinator({
-      autoSwitch: this.autoSwitch,
+    this.autoSwitch = new AutoLiveEngine({
       lock: this.lock,
       store: deps.store,
       logger: deps.logger,
@@ -339,6 +337,7 @@ export class Supervisor {
       getState: () => this.state,
       getSettings: () => this.settings,
       getActiveStreamer: () => this.activeStreamer,
+      getActiveTitle: () => this.activeTitle,
       getOnline: () => this.online,
       getPauseController: () => this.pauseController,
       getSinkController: () => this.sinkController,
@@ -348,17 +347,22 @@ export class Supervisor {
       clearSourceReconnectTimer: () => this.sourceSession.clearReconnectTimer(),
       resolvePlaylist: (id) => this.resolvePlaylist(id),
       emitStreamers: () => this.emitStreamers(),
+      emitStatus: () => this.emitStatus(),
       start: (id) => this.start(id),
       startStreamerLocked: (streamer, options) => this.startStreamerLocked(streamer, options),
       startFileLocked: (file, options) => this.startFileLocked(file, options),
-      startPauseLocked: () => this.startPauseLocked(),
       stopInternalLocked: (options) => this.stopInternalLocked(options),
-      playFallbackTarget: async (target) => {
-        if (target === 'queue') {
-          await this.queuePlay(0);
-        } else if (target.startsWith('playlist:')) {
-          await this.playPlaylist(target.slice('playlist:'.length));
-        }
+      syncActiveYouTubeMetadata: (streamKey, context) => {
+        const hook = this.deps.youtube?.streamContextChanged;
+        if (!hook) return;
+        void Promise.resolve()
+          .then(() => hook(streamKey, context))
+          .catch((error: unknown) => {
+            this.deps.logger.warn(
+              { err: toErrorMessage(error) },
+              'YouTube-Metadaten-Update fehlgeschlagen',
+            );
+          });
       },
     });
   }
@@ -547,44 +551,44 @@ export class Supervisor {
    * so it can be restored once the preferred stream ends.
    */
   private async maybeAutoSwitchPreferred(): Promise<void> {
-    await this.preferredSwitch.maybeAutoSwitchPreferred();
+    await this.autoSwitch.evaluate();
   }
 
   private handleOnlineStatuses(): void {
-    this.preferredSwitch.handleOnlineStatuses();
+    this.autoSwitch.handleOnlineStatuses();
   }
 
   private capturePreferredReturnTarget(): PreferredReturnTarget | null {
-    return this.preferredSwitch.capturePreferredReturnTarget();
+    return this.autoSwitch.capturePreferredReturnTarget();
   }
 
   private async returnToPreferredOriginLocked(reason: string): Promise<boolean> {
-    return this.preferredSwitch.returnToPreferredOriginLocked(reason);
+    return this.autoSwitch.returnToPreferredOriginLocked(reason);
   }
 
-  private async handleAutoLiveSessionEndedLocked(reason: string): Promise<void> {
-    await this.preferredSwitch.handleAutoLiveSessionEndedLocked(reason);
+  private async handleAutoLiveSessionEndedLocked(reason: string): Promise<boolean> {
+    return this.autoSwitch.handleSessionEndedLocked(reason);
   }
 
   private async autoStart(): Promise<void> {
-    await this.preferredSwitch.autoStart();
+    await this.autoSwitch.autoStart();
   }
 
   isAssistModeActive(): boolean {
-    return this.preferredSwitch.isAssistModeActive();
+    return this.autoSwitch.isAssistModeActive();
   }
 
   getAutoLiveRuntimeContext() {
-    return this.preferredSwitch.getRuntimeContext();
+    return this.autoSwitch.getRuntimeContext();
   }
 
   triggerAutoLiveRecheck(): void {
-    this.preferredSwitch.triggerRecheck();
+    this.autoSwitch.triggerRecheck();
     this.emitStatus();
   }
 
   clearAutoLiveCooldowns(streamerId?: string): void {
-    this.preferredSwitch.clearCooldowns(streamerId);
+    this.autoSwitch.clearCooldowns(streamerId);
     this.emitStreamers(true);
     this.emitStatus(true);
   }
@@ -1172,11 +1176,11 @@ export class Supervisor {
     if (options?.clearCooldowns) {
       this.autoSwitch.clearAllEnded();
     }
-    void this.preferredSwitch.maybeAutoSwitchPreferred();
+    void this.autoSwitch.evaluate();
   }
 
   private onPreferredModeDeactivated(): void {
-    this.preferredSwitch.deactivateAutoLive();
+    this.autoSwitch.deactivateAutoLive();
     this.emitStatus();
   }
 
@@ -1187,8 +1191,12 @@ export class Supervisor {
       streamer: this.activeStreamer,
       tiktokTitle: this.activeTitle,
     };
+    const mode = resolveAutoLiveMode(this.settings);
+    this.autoSwitch.markMetadataSynced(this.activeStreamer.id);
+    const hook =
+      mode === 'assist' ? this.deps.youtube?.streamContextChanged : this.deps.youtube?.streamStarted;
     void Promise.resolve()
-      .then(() => this.deps.youtube?.streamStarted?.(key, context))
+      .then(() => hook?.(key, context))
       .catch((error: unknown) => {
         this.deps.logger.warn(
           { err: toErrorMessage(error) },
@@ -1220,7 +1228,7 @@ export class Supervisor {
     this.shuttingDown = true;
     this.shutdownCountdown.dispose();
     this.persistMediaProgress();
-    this.preferredSwitch.dispose();
+    this.autoSwitch.dispose();
     this.online.stop();
     this.earnings?.stop();
     this.blizzard?.stop();
@@ -1691,7 +1699,7 @@ export class Supervisor {
 
   notifyStreamersChanged(): void {
     this.emitStreamers();
-    void this.preferredSwitch.maybeAutoSwitchPreferred();
+    void this.autoSwitch.evaluate();
   }
 
   titleFor(id: string): { streamer_id: string; template: string; title: string } {
@@ -1843,12 +1851,8 @@ export class Supervisor {
         const configuredMode = resolvePreferredAutoMode(this.settings.online);
         const effectiveMode = resolveAutoLiveMode(this.settings);
         const active = effectiveMode !== 'off';
-        const partial =
-          !active &&
-          Boolean(
-            this.settings.online.enabled &&
-              (configuredMode !== 'off' || this.settings.youtube.auto_create_broadcast),
-          );
+        const partial = !active && Boolean(this.settings.online.enabled && configuredMode !== 'off');
+        const lastDecision = this.autoSwitch.lastDecision;
         return {
           configured_mode: configuredMode,
           effective_mode: effectiveMode,
@@ -1860,6 +1864,8 @@ export class Supervisor {
           monitor_usable: this.online?.isUsable ?? false,
           monitor_provider: this.settings.online.provider,
           monitor_last_poll_at: this.online?.lastPoll ? this.online.lastPoll.toISOString() : null,
+          last_decision: lastDecision ? `${lastDecision.action}:${lastDecision.reason}` : null,
+          last_decision_at: this.autoSwitch.lastDecisionAt,
         };
       })(),
       rtmpIngest: this.rtmpIngest?.stats()

@@ -20,9 +20,21 @@ const {
 
 const MODES = [
   { id: 'off' as const, label: 'AUS', title: 'AutoLive deaktivieren' },
-  { id: 'idle_only' as const, label: 'IDLE', title: 'Bevorzugte Streamer nur im Leerlauf starten' },
-  { id: 'takeover' as const, label: 'TAKE', title: 'Laufenden Stream/Playlist automatisch übernehmen' },
-  { id: 'assist' as const, label: 'ASSIST', title: 'Bevorzugte Streamer nach Priorität umschalten; YouTube bleibt manuell (Metadaten & Status)' },
+  {
+    id: 'assist' as const,
+    label: 'ASSIST',
+    title: 'Assist: Nur automatisch wechseln & YouTube-Metadaten aktualisieren (kein Auto-Start/Stop)',
+  },
+  {
+    id: 'semi' as const,
+    label: 'HALB',
+    title: 'Halbautomatisch: Startet bei Leerlauf automatisch, wechselt nach Prio & pflegt YouTube-Metadaten',
+  },
+  {
+    id: 'full' as const,
+    label: 'VOLL',
+    title: 'Vollautomatisch: Startet automatisch, wechselt nach Prio, pflegt YouTube & beendet bei Leerlauf',
+  },
 ];
 </script>
 
@@ -40,12 +52,12 @@ const MODES = [
     aria-label="AUTOLIVE-Modus Steuerung"
     :title="
       isAssistMode
-        ? 'AUTOLIVE ASSIST – begleitet aktive Streams (Metadaten & Status) ohne Start/Stop'
+        ? 'AUTOLIVE ASSIST – automatischer Streamer-Wechsel & YouTube-Metadaten ohne Auto-Start/Stop'
         : autoLiveActive
-          ? `AUTOLIVE ist EIN (${autoLiveModeBadge}) – bevorzugte Streamer + YT Auto-Create/Start aktiv`
+          ? `AUTOLIVE ist EIN (${autoLiveModeBadge}) – automatische Steuerung aktiv`
           : autoLivePartial
-            ? 'AUTOLIVE ist nur teilweise aktiv (z. B. Auto-Create oder Idle-Start einzeln ausgeschaltet)'
-            : 'AUTOLIVE ist AUS – kein automatischer Start bevorzugter Streamer mit YT-Live'
+            ? 'AUTOLIVE ist nur teilweise aktiv (Online-Monitor deaktiviert)'
+            : 'AUTOLIVE ist AUS – nur manuelle Steuerung'
     "
   >
     <span class="autolive-indicator" role="status" aria-live="polite">

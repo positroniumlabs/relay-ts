@@ -6,6 +6,7 @@ import {
   AutoStartTimeWindowSchema,
   BroadcastTemplateSchema,
   buildAutoLiveSettingsPatch,
+  normalizeAutoLiveMode,
   resolveStreamKey,
   resolveYouTubeAutoStartMode,
 } from '../../core/config/schema.js';
@@ -147,10 +148,13 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
 
   app.put('/api/youtube/automation/mode', writeLimit, async (request) => {
     const body = z
-      .object({ mode: z.enum(['off', 'idle_only', 'takeover', 'assist']) })
+      .object({
+        mode: z.enum(['off', 'assist', 'semi', 'full', 'idle_only', 'takeover']),
+      })
       .parse(request.body ?? {});
+    const normalizedMode = normalizeAutoLiveMode(body.mode);
     const current = ctx.settingsService.get();
-    const patch = buildAutoLiveSettingsPatch(current, body.mode);
+    const patch = buildAutoLiveSettingsPatch(current, normalizedMode);
     const { previous, next } = ctx.settingsService.update({
       online: patch.online,
       youtube: patch.youtube,
@@ -158,7 +162,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
     await ctx.supervisor.applySettings?.(next, previous);
     return {
       ok: true,
-      mode: body.mode,
+      mode: normalizedMode,
       switched_monitor_provider: patch.switchedMonitorProvider,
       settings: ctx.settingsService.sanitized(),
       automation: service.automationStatus(),
