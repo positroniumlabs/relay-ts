@@ -17,6 +17,7 @@ import { findStandby, selectPreviewTarget } from '@/src/utils/dashboard-preview'
 import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import ShutdownCountdownControl from '@/src/components/cockpit/ShutdownCountdownControl.vue';
 import DashboardMonitorPair from '@/src/components/dashboard/DashboardMonitorPair.vue';
+import MultiViewControls from '@/src/components/dashboard/MultiViewControls.vue';
 import DashboardQuickDeck from '@/src/components/dashboard/DashboardQuickDeck.vue';
 import DashboardSourcesPane from '@/src/components/dashboard/DashboardSourcesPane.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
@@ -327,6 +328,12 @@ onMounted(() => {
             @open-queue="queueOpen = true"
             @open-discovery="openDiscoveryPanel()"
             @toggle-expanded="toggleMonitorExpanded"
+          />
+
+          <MultiViewControls
+            v-if="!isMobile || mobileTab === 'monitor'"
+            :streamers="streamers"
+            :server-state="status?.multiview ?? null"
           />
 
           <DashboardQuickDeck

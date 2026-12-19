@@ -95,6 +95,7 @@ import type { QueueSnapshot } from '../events.js';
 import { SceneStore, type OverlayScene } from '../overlays/scene-store.js';
 import { MultiViewController } from '../multiview/controller.js';
 import { MultiSourceCoordinator } from './multi-source-coordinator.js';
+import { MultiViewChatAggregator } from './multiview-chat.js';
 import { TikTokSource } from '../source/tiktok-source.js';
 import type { WebhookDispatcher } from '../notifications/webhooks.js';
 import {
@@ -189,6 +190,7 @@ export class Supervisor {
   private readonly overlayLayers: OverlayLayerController;
   readonly multiviewController: MultiViewController;
   multiview!: MultiSourceCoordinator;
+  private multiviewChat!: MultiViewChatAggregator;
 
   constructor(deps: SupervisorDeps) {
     this.deps = deps;
@@ -530,8 +532,17 @@ export class Supervisor {
           this.transitionTo('live', 'multiview_slot_started');
         });
       },
-      onChange: () => {
+      onChange: (mvState) => {
+        this.overlayRuntime?.setMultiView(mvState);
+        this.multiviewChat?.sync(mvState, this.activeStreamer?.id ?? null);
         this.emitStatus();
+      },
+    });
+    this.multiviewChat = new MultiViewChatAggregator({
+      logger: this.deps.logger,
+      resolveStreamer: (id) => this.deps.store.get(id),
+      onMessage: (slotLabel, username, text, id) => {
+        this.overlayRuntime?.injectAggregatedMessage(slotLabel, username, text, id);
       },
     });
 
@@ -916,6 +927,7 @@ export class Supervisor {
     this.autoRefresh.stop();
     this.watchdog.reset();
     await this.multiview?.stopAll();
+    this.multiviewChat?.stopAll();
     await this.stopSourceAndChatLocked();
     await this.outputFanout.stop();
     await this.stopSinkLocked();

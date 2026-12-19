@@ -27,6 +27,7 @@ import type {
   OverlayMediaTriggerState,
 } from './media-types.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
+import type { MultiViewState } from '../multiview/schema.js';
 import type { MatchSnapshot } from '../earnings/match.js';
 import {
   BUILTIN_LOGO_MEDIA_ID,
@@ -131,6 +132,7 @@ export class UnifiedOverlayEngine {
   private mediaCountdownEndMs: number | null = null;
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private match: MatchSnapshot | null = null;
+  private multiview: MultiViewState | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
   private mediaPlaying = false;
@@ -440,6 +442,7 @@ export class UnifiedOverlayEngine {
       telemetry: this.getTelemetry?.() ?? null,
       shutdownCountdown: this.shutdownCountdown,
       match: this.match,
+      multiview: this.multiview,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       chatMessages: this.messages,
       activeGiftAlert: this.giftAlerts.getActive(),
@@ -510,6 +513,12 @@ export class UnifiedOverlayEngine {
     this.match = snapshot ? { ...snapshot } : null;
     this.dirty = true;
     this.postWorker({ type: 'setMatch', snapshot: this.match });
+  }
+
+  setMultiView(state: MultiViewState | null): void {
+    this.multiview = state ? { ...state, slots: state.slots.map((s) => ({ ...s, audio: { ...s.audio } })) } : null;
+    this.dirty = true;
+    this.postWorker({ type: 'setMultiView', state: this.multiview });
   }
 
   invalidateMedia(assetId?: string): void {
@@ -997,6 +1006,7 @@ export class UnifiedOverlayEngine {
           mediaCountdownEndMs: this.mediaCountdownEndMs,
           shutdownCountdown: this.shutdownCountdown,
       match: this.match,
+      multiview: this.multiview,
               streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,

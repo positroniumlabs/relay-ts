@@ -10,6 +10,7 @@ import {
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type { ShutdownCountdownSnapshot } from './shutdown-countdown.js';
+import type { MultiViewState } from '../multiview/schema.js';
 import {
   computeMatchOutcome,
   isMatchOverlayEnabled,
@@ -134,6 +135,7 @@ export class OverlayRuntime {
   private activeTitle = '';
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private match: MatchSnapshot | null = null;
+  private multiview: MultiViewState | null = null;
   private readonly matchTracker: MatchStateTracker;
   private readonly analytics = new ChatAnalytics();
   private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
@@ -250,6 +252,34 @@ export class OverlayRuntime {
   setMatch(snapshot: MatchSnapshot | null): void {
     this.match = snapshot ? { ...snapshot } : null;
     this.chatEngine?.setMatch(this.match);
+  }
+
+  setMultiView(state: MultiViewState | null): void {
+    this.multiview = state
+      ? { ...state, slots: state.slots.map((s) => ({ ...s, audio: { ...s.audio } })) }
+      : null;
+    this.chatEngine?.setMultiView(this.multiview);
+  }
+
+  injectAggregatedMessage(slotLabel: string, username: string, text: string, id?: string): ChatMessage | null {
+    const taggedUser = slotLabel ? `[${slotLabel}] ${username}` : username;
+    const msgId = id ?? `mv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    if (this.seenChatMessageIds.has(msgId)) return null;
+    const msg: ChatMessage = {
+      id: msgId,
+      username: taggedUser,
+      text,
+      timestamp: new Date(),
+      receivedAt: new Date(),
+    };
+    const next = [...this.currentMessages.slice(-49), msg];
+    this.currentMessages = next;
+    this.recordSeenMessages([msg]);
+    this.analytics.record([msg]);
+    this.lastMessageAt = new Date();
+    this.chatEngine?.setMessages(next);
+    this.chatEngine?.setChatMetrics(this.buildChatMetrics());
+    return msg;
   }
 
   getMatchSnapshot(): MatchSnapshot {
@@ -409,6 +439,7 @@ export class OverlayRuntime {
     engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
     engine.setShutdownCountdown(this.shutdownCountdown);
     engine.setMatch(this.match);
+    engine.setMultiView(this.multiview);
     engine.setStreamContext({
       streamState: this.streamState,
       pauseSituation: this.pauseSituation,

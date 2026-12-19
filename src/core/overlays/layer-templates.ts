@@ -7,6 +7,7 @@ import type { ChatMessage } from './chat-service.js';
 import type { ActiveGiftAlert } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
+import type { MultiViewState } from '../multiview/schema.js';
 import {
   computeMatchRemainingSeconds,
   isMatchVisible,
@@ -128,6 +129,7 @@ export interface LayerRenderContext {
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
+  multiview?: MultiViewState | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
   /** Fallback video layout configuration when no live compositor rect is present. */
@@ -763,6 +765,15 @@ export function resolveLayerTemplates(
           ? '05:00'
           : '–',
     music: ctx.music ? (ctx.music.paused ? `${ctx.music.name} (Pause)` : ctx.music.name) : ctx.sample ? 'Synthwave Mix' : '–',
+    multiview_layout: ctx.multiview?.layout ?? (ctx.sample ? 'split_h' : 'single'),
+    slot_1_name: ctx.multiview?.slots[0]?.label || (ctx.sample ? 'Slot 1' : ''),
+    slot_1_status: ctx.multiview?.slots[0]?.status ?? (ctx.sample ? 'live' : 'empty'),
+    slot_2_name: ctx.multiview?.slots[1]?.label || (ctx.sample ? 'Slot 2' : ''),
+    slot_2_status: ctx.multiview?.slots[1]?.status ?? (ctx.sample ? 'live' : 'empty'),
+    slot_3_name: ctx.multiview?.slots[2]?.label || '',
+    slot_3_status: ctx.multiview?.slots[2]?.status ?? 'empty',
+    slot_4_name: ctx.multiview?.slots[3]?.label || '',
+    slot_4_status: ctx.multiview?.slots[3]?.status ?? 'empty',
     soundboard_sfx: ctx.soundboardSfx?.trim() ? ctx.soundboardSfx : ctx.sample ? 'Airhorn' : '–',
     time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`,
     time_short: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,

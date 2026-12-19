@@ -440,6 +440,7 @@ export interface StatusPayload {
     last_decision?: string | null;
     last_decision_at?: string | null;
   };
+  multiview?: MultiViewState;
   secondary_sink?: {
     enabled: boolean;
     provider: 'twitch' | 'kick' | 'custom';
@@ -2224,4 +2225,30 @@ export interface MediaAlertLiveState {
   alerts: MediaAlertEntry[];
   active_trigger: OverlayMediaTriggerState | null;
   queued_count: number;
+}
+
+export type MultiViewLayout = 'single' | 'split_h' | 'split_v' | 'pip' | 'grid_4';
+export type PipCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+
+export interface MultiViewSlotAudio {
+  muted: boolean;
+  gain: number;
+  solo: boolean;
+}
+
+export interface MultiViewSlotState {
+  index: number;
+  streamerId: string | null;
+  label: string;
+  status: 'empty' | 'connecting' | 'live' | 'reconnecting';
+  audio: MultiViewSlotAudio;
+  bitrateKbps: number | null;
+}
+
+export interface MultiViewState {
+  layout: MultiViewLayout;
+  pipCorner: PipCorner;
+  maxSlots: number;
+  slots: MultiViewSlotState[];
+  chatSource: 'primary' | 'all';
 }

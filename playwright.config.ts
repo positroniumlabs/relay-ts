@@ -61,7 +61,7 @@ export default defineConfig({
     },
     {
       name: 'desktop',
-      testMatch: ['**/a11y.spec.ts', '**/discovery-panel.spec.ts'],
+      testMatch: ['**/a11y.spec.ts', '**/discovery-panel.spec.ts', '**/multiview.spec.ts'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } },
     },
   ],
