@@ -29,7 +29,7 @@ const streamUrlCache = new Map<string, { url: string; expiresAt: number }>();
 export function isAllowedTikTokStreamUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     return ALLOWED_STREAM_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
   } catch {

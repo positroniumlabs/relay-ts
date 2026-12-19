@@ -7,6 +7,7 @@ config/streamers.yml
 config/settings.yml
 config/cookies.txt
 .env
+docker-compose.override.yml
 *.log
 coverage/
 .DS_Store
