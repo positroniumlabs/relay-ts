@@ -64,13 +64,7 @@ import { applySupervisorSettings, type SettingsApplyHost } from './settings-appl
 import { createSupervisorSubsystems, type SupervisorWiringHost } from './supervisor-wiring.js';
 import { OverlayManager } from '../overlays/overlay-manager.js';
 import type { ChatMessage } from '../overlays/chat-service.js';
-import {
-  ChatReplayStore,
-  computeBindingShiftMs,
-  type ChatlogAnchorMode,
-  type MediaChatlogBinding,
-  type MediaChatlogSampleMessage,
-} from '../chat-replay/store.js';
+import { ChatReplayController } from './chat-replay-controller.js';
 import { OnlineMonitor } from '../online/monitor.js';
 import type { TikTokAccountStore } from '../account/tiktok-account-store.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
@@ -190,7 +184,7 @@ export class Supervisor {
   private readonly soundboardEngine: SoundboardEngine;
   readonly overlayMediaStore: OverlayMediaStore;
   readonly mediaAlertStore: MediaAlertStore;
-  private readonly chatReplayStore: ChatReplayStore;
+  private readonly chatReplay: ChatReplayController;
   private readonly shutdownCountdown: ShutdownCountdownService;
   private readonly overlayLayers: OverlayLayerController;
 
@@ -207,7 +201,14 @@ export class Supervisor {
       deps.logger,
     );
     this.upgradeLegacyOverlayMedia();
-    this.chatReplayStore = new ChatReplayStore(deps.config.paths.dataDir, deps.logger);
+    this.chatReplay = new ChatReplayController(
+      deps.config.paths.dataDir,
+      deps.logger,
+      this.media,
+      () => this.settings,
+      () => this.overlayRuntime,
+      () => this.emitStatus(true),
+    );
     this.shutdownCountdown = new ShutdownCountdownService({
       path: join(deps.config.paths.dataDir, 'countdown.json'),
       logger: deps.logger,
@@ -401,9 +402,65 @@ export class Supervisor {
     return structuredClone(this.settings);
   }
 
+  private static wiringHost(host: Supervisor): SupervisorWiringHost {
+    return {
+      deps: host.deps,
+      lock: host.lock,
+      playlistController: host.playlistController,
+      autoSwitch: host.autoSwitch,
+      media: host.media,
+      queue: host.queue,
+      overlayMediaStore: host.overlayMediaStore,
+      mediaAlertStore: host.mediaAlertStore,
+      get settings() { return host.settings; },
+      get state() { return host.state; },
+      get activeStreamer() { return host.activeStreamer; },
+      set activeStreamer(value) { host.activeStreamer = value; },
+      get startingStreamerId() { return host.startingStreamerId; },
+      set startingStreamerId(value) { host.startingStreamerId = value; },
+      get activeTitle() { return host.activeTitle; },
+      set activeTitle(value) { host.activeTitle = value; },
+      get startedAt() { return host.startedAt; },
+      set startedAt(value) { host.startedAt = value; },
+      get lastError() { return host.lastError; },
+      set lastError(value) { host.lastError = value; },
+      get forceReencodeNext() { return host.forceReencodeNext; },
+      set forceReencodeNext(value) { host.forceReencodeNext = value; },
+      get shuttingDown() { return host.shuttingDown; },
+      bufferMaxBytes: host.bufferMaxBytes.bind(host),
+      handleSourceExit: host.handleSourceExit.bind(host),
+      handleCodecProblem: host.handleCodecProblem.bind(host),
+      refreshSource: host.refreshSource.bind(host),
+      handleOnlineStatuses: host.handleOnlineStatuses.bind(host),
+      startPauseLocked: host.startPauseLocked.bind(host),
+      canStartOfflinePauseLocked: host.canStartOfflinePauseLocked.bind(host),
+      markSinkGrace: host.markSinkGrace.bind(host),
+      applyConfiguredDelay: host.applyConfiguredDelay.bind(host),
+      startSinkOrPrefillLocked: host.startSinkOrPrefillLocked.bind(host),
+      stopSourceAndChatLocked: host.stopSourceAndChatLocked.bind(host),
+      stopSinkLocked: host.stopSinkLocked.bind(host),
+      returnToPreferredOriginLocked: host.returnToPreferredOriginLocked.bind(host),
+      handleAutoLiveSessionEndedLocked: host.handleAutoLiveSessionEndedLocked.bind(host),
+      scheduleReconnect: host.scheduleReconnect.bind(host),
+      reencodeSource: host.reencodeSource.bind(host),
+      buildStatus: host.buildStatus.bind(host),
+      buildQueueSnapshot: host.buildQueueSnapshot.bind(host),
+      activeSceneName: host.activeSceneName.bind(host),
+      isAssistModeActive: host.isAssistModeActive.bind(host),
+      getAutoLiveRuntimeContext: host.getAutoLiveRuntimeContext.bind(host),
+      triggerGiftAlert: host.triggerGiftAlert.bind(host),
+      transitionTo: host.transitionTo.bind(host),
+      emitStatus: host.emitStatus.bind(host),
+      emitAll: host.emitAll.bind(host),
+      attachSoundboard: host.attachSoundboard.bind(host),
+      detachSoundboard: host.detachSoundboard.bind(host),
+      stopInternalLocked: async () => { await host.stopInternalLocked(); },
+    };
+  }
+
   async init(): Promise<void> {
     const { config, logger } = this.deps;
-    const subsystems = await createSupervisorSubsystems(this as unknown as SupervisorWiringHost);
+    const subsystems = await createSupervisorSubsystems(Supervisor.wiringHost(this));
     this.compositor = subsystems.compositor;
     this.buffer = subsystems.buffer;
     this.relay = subsystems.relay;
@@ -724,7 +781,7 @@ export class Supervisor {
     this.playlistController.activate(options.playlist);
     this.transitionTo('live');
     this.media.persistProgress(this.queue, options.playlist.playlist.id);
-    this.startChatReplayForFile(file);
+    this.chatReplay.start(file);
     this.emitAll();
     this.deps.logger.info(
       { file, playlist: options.playlist.playlist.id, reusedSink: reusable },
@@ -1168,8 +1225,49 @@ export class Supervisor {
     return this.overlayLayers.activateScene(id);
   }
 
+  private static settingsHost(host: Supervisor): SettingsApplyHost {
+    return {
+      deps: host.deps,
+      buffer: host.buffer,
+      compositor: host.compositor,
+      sourceSession: host.sourceSession,
+      sinkController: host.sinkController,
+      outputFanout: host.outputFanout,
+      overlays: host.overlays,
+      overlayMediaStore: host.overlayMediaStore,
+      overlayRuntime: host.overlayRuntime,
+      pauseController: host.pauseController,
+      watchdog: host.watchdog,
+      autoRefresh: host.autoRefresh,
+      online: host.online,
+      earnings: host.earnings,
+      blizzard: host.blizzard,
+      scenes: host.scenes,
+      media: host.media,
+      rtmpIngest: host.rtmpIngest,
+      soundboardEngine: host.soundboardEngine,
+      get settings() { return host.settings; },
+      set settings(value) { host.settings = value; },
+      get state() { return host.state; },
+      get activeStreamer() { return host.activeStreamer; },
+      get shuttingDown() { return host.shuttingDown; },
+      get applyingScene() { return host.applyingScene; },
+      bufferMaxBytes: host.bufferMaxBytes.bind(host),
+      applyConfiguredDelay: host.applyConfiguredDelay.bind(host),
+      markSinkGrace: host.markSinkGrace.bind(host),
+      rebuildChatEngineLocked: host.rebuildChatEngineLocked.bind(host),
+      restartSinkLocked: host.restartSinkLocked.bind(host),
+      screenFallbackStreamer: host.screenFallbackStreamer.bind(host),
+      emitAll: host.emitAll.bind(host),
+      buildStatus: host.buildStatus.bind(host),
+      onPreferredModeActivated: host.onPreferredModeActivated.bind(host),
+      onPreferredModeDeactivated: host.onPreferredModeDeactivated.bind(host),
+      notifyActiveStreamAutoLive: host.notifyActiveStreamAutoLive.bind(host),
+    };
+  }
+
   private async applySettingsLocked(next: Settings, previous: Settings): Promise<StatusSnapshot> {
-    return applySupervisorSettings(this as unknown as SettingsApplyHost, next, previous);
+    return applySupervisorSettings(Supervisor.settingsHost(this), next, previous);
   }
 
   private onPreferredModeActivated(options?: { clearCooldowns?: boolean }): void {
@@ -1324,121 +1422,24 @@ export class Supervisor {
     return this.overlayRuntime.chatStatus();
   }
 
-  private startChatReplayForFile(file: string): void {
-    const binding = this.chatReplayStore.getBinding(file);
-    if (!binding || !binding.enabled) return;
-    const entries = this.chatReplayStore.loadEntries(binding.chatlog_id);
-    if (entries.length === 0) return;
-    this.overlayRuntime.startChatReplay({
-      file,
-      sessionId: binding.session_id,
-      streamerUsername: binding.streamer_username,
-      entries,
-      getVideoPositionMs: () => {
-        const status = this.media.status();
-        return status ? status.position_seconds * 1000 : null;
-      },
-      getDelayMs: () => {
-        if (this.settings.overlays.chat.delay > 0) {
-          return this.settings.overlays.chat.delay * 1000;
-        }
-        return this.settings.delay_buffer.enabled
-          ? Math.max(0, this.settings.delay_buffer.size) * 1000
-          : 0;
-      },
-      getShiftMs: () => {
-        const latest = this.chatReplayStore.getBinding(file);
-        return latest ? computeBindingShiftMs(latest) : computeBindingShiftMs(binding);
-      },
-    });
+  listMediaChatlogs(...args: Parameters<ChatReplayController['listMediaChatlogs']>) {
+    return this.chatReplay.listMediaChatlogs(...args);
   }
 
-  private replayChatStatus(): StatusSnapshot['replay_chat'] {
-    const active = this.overlayRuntime.replayChatActive;
-    if (!active || !this.media.isPlaying) return null;
-    const binding = this.chatReplayStore.getBinding(active.file);
-    return {
-      active: true,
-      file: active.file,
-      session_id: binding?.session_id ?? active.sessionId,
-      streamer_username: binding?.streamer_username ?? active.streamerUsername,
-      message_count: binding?.message_count ?? active.messageCount,
-      time_offset_seconds: binding?.time_offset_seconds ?? 0,
-      anchor_mode: binding?.anchor_mode ?? 'first_message',
-    };
+  getMediaChatlog(...args: Parameters<ChatReplayController['getMediaChatlog']>) {
+    return this.chatReplay.getMediaChatlog(...args);
   }
 
-  listMediaChatlogs(): Record<string, MediaChatlogBinding> {
-    return this.chatReplayStore.listBindings();
+  importMediaChatlog(...args: Parameters<ChatReplayController['importMediaChatlog']>) {
+    return this.chatReplay.importMediaChatlog(...args);
   }
 
-  getMediaChatlog(filename: string): {
-    binding: MediaChatlogBinding | null;
-    sample_messages: MediaChatlogSampleMessage[];
-  } {
-    const binding = this.chatReplayStore.getBinding(filename);
-    return {
-      binding,
-      sample_messages: binding ? this.chatReplayStore.sampleMessages(filename, 5) : [],
-    };
+  updateMediaChatlog(...args: Parameters<ChatReplayController['updateMediaChatlog']>) {
+    return this.chatReplay.updateMediaChatlog(...args);
   }
 
-  importMediaChatlog(
-    filename: string,
-    rawPayload: unknown,
-    options?: {
-      enabled?: boolean;
-      anchor_mode?: ChatlogAnchorMode;
-      anchor_time?: string;
-      time_offset_seconds?: number;
-    },
-  ): { binding: MediaChatlogBinding; sample_messages: MediaChatlogSampleMessage[] } {
-    this.media.validateMediaFile(this.deps.config.paths.dataDir, filename);
-    const result = this.chatReplayStore.importForMedia(filename, rawPayload, options);
-    if (this.media.isPlaying && this.media.file === filename) {
-      if (result.binding.enabled) {
-        this.startChatReplayForFile(filename);
-      } else {
-        this.overlayRuntime.stopChat();
-      }
-      this.emitStatus(true);
-    }
-    return result;
-  }
-
-  updateMediaChatlog(
-    filename: string,
-    patch: {
-      enabled?: boolean;
-      time_offset_seconds?: number;
-      anchor_mode?: ChatlogAnchorMode;
-      anchor_time?: string;
-    },
-  ): { binding: MediaChatlogBinding; sample_messages: MediaChatlogSampleMessage[] } {
-    const updated = this.chatReplayStore.updateBinding(filename, patch);
-    if (this.media.isPlaying && this.media.file === filename) {
-      if (!updated.enabled) {
-        this.overlayRuntime.stopChat();
-      } else if (!this.overlayRuntime.replayChatActive) {
-        this.startChatReplayForFile(filename);
-      } else {
-        this.overlayRuntime.refreshChatReplay();
-      }
-      this.emitStatus(true);
-    }
-    return {
-      binding: updated,
-      sample_messages: this.chatReplayStore.sampleMessages(filename, 5),
-    };
-  }
-
-  deleteMediaChatlog(filename: string): boolean {
-    const removed = this.chatReplayStore.removeBinding(filename);
-    if (removed && this.media.isPlaying && this.media.file === filename) {
-      this.overlayRuntime.stopChat();
-      this.emitStatus(true);
-    }
-    return removed;
+  deleteMediaChatlog(...args: Parameters<ChatReplayController['deleteMediaChatlog']>) {
+    return this.chatReplay.deleteMediaChatlog(...args);
   }
 
   countdownSnapshot(): ShutdownCountdownSnapshot {
@@ -1841,7 +1842,7 @@ export class Supervisor {
       autoRefresh: this.autoRefresh?.stats(),
       chat: this.chatStatus(),
       media: this.media.status(),
-      replayChat: this.replayChatStatus(),
+      replayChat: this.chatReplay.status(),
       secondarySink: fanout.secondarySink,
       recording: fanout.recording,
       disconnectProtection: this.pauseController.disconnectProtection,
