@@ -163,9 +163,15 @@ export class MultiSourceCoordinator {
   }
 
   updateSettings(settings: Settings): void {
+    const nextMax = Math.max(1, Math.min(4, Math.floor(settings.multiview?.max_slots ?? 4)));
+    this.controller.setMaxSlots(nextMax);
     for (const slot of this.secondary.values()) {
       slot.source?.updateSettings(settings);
+      if (slot.physicalIndex >= nextMax && slot.streamer) {
+        void this.stopSecondarySlot(slot.physicalIndex);
+      }
     }
+    this.emitChange();
   }
 
   setPrimarySlotState(

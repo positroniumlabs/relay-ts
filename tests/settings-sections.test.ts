@@ -182,7 +182,7 @@ describe('settings sections partial updates', () => {
     expect(Object.keys(watchdogPayload).sort()).toEqual(['sink', 'watchdog']);
 
     const videoPayload = buildSectionPayload('video', settings, emptySecrets);
-    expect(Object.keys(videoPayload).sort()).toEqual(['source', 'video']);
+    expect(Object.keys(videoPayload).sort()).toEqual(['multiview', 'source', 'video']);
     expect(videoPayload.video?.tune).toBe('zerolatency');
     expect(videoPayload.source).toEqual({
       reencode: 'on_reconnect',
@@ -376,6 +376,7 @@ describe('settings sections partial updates', () => {
       'delay_buffer',
       'earnings',
       'mcp',
+      'multiview',
       'online',
       'pause',
       'sink',

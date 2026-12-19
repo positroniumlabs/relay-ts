@@ -254,6 +254,10 @@ export class OverlayRuntime {
     this.chatEngine?.setMatch(this.match);
   }
 
+  resolveCookiesFile(streamer: StreamerConfig): string | undefined {
+    return this.sessionFor?.(streamer).cookieFile ?? this.cookiesFile;
+  }
+
   setMultiView(state: MultiViewState | null): void {
     this.multiview = state
       ? { ...state, slots: state.slots.map((s) => ({ ...s, audio: { ...s.audio } })) }
@@ -796,6 +800,7 @@ export class OverlayRuntime {
       pauseSituation: this.pauseSituation,
       mediaPlaying: this.mediaPlaying,
       sessionStartedAtMs: this.sessionStartedAtMs,
+      multiview: this.multiview,
       earningsText: this.studioEarningsText(settings, sample),
       earningsCard: this.currentEarningsCard(),
       earnings: sample ? null : this.earnings.get(),

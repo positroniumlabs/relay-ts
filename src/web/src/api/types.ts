@@ -1236,6 +1236,7 @@ export interface Settings {
   discovery?: DiscoverySettings;
   mcp: McpSettings;
   rtmp_ingest?: RtmpIngestSettings;
+  multiview?: { max_slots: number };
 }
 
 export interface RtmpIngestSettings {
@@ -1619,6 +1620,7 @@ export interface SettingsUpdate {
   logging?: Partial<LoggingSettings>;
   mcp?: Partial<McpSettings>;
   rtmp_ingest?: Partial<RtmpIngestSettings>;
+  multiview?: Partial<{ max_slots: number }>;
 }
 
 export type ChatlogAnchorMode = 'first_message' | 'custom';

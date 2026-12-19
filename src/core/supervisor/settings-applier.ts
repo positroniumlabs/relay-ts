@@ -32,6 +32,7 @@ import type { SceneStore } from '../overlays/scene-store.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { RtmpIngestServer } from '../ingest/rtmp-server.js';
 import type { SoundboardEngine } from '../soundboard/engine.js';
+import type { MultiSourceCoordinator } from './multi-source-coordinator.js';
 
 export interface SettingsDiff {
   videoEncoderChanged: boolean;
@@ -125,6 +126,7 @@ export interface SettingsApplyHost {
   media: MediaPlaybackController;
   rtmpIngest: RtmpIngestServer;
   soundboardEngine?: SoundboardEngine;
+  multiview?: MultiSourceCoordinator;
   state: StreamState;
   activeStreamer: StreamerConfig | null;
   shuttingDown?: boolean;
@@ -172,6 +174,7 @@ export async function applySupervisorSettings(
   host.earnings.updateSettings(next);
   host.rtmpIngest?.updateSettings(next.rtmp_ingest);
   host.soundboardEngine?.updateSettings(next.soundboard);
+  host.multiview?.updateSettings(next);
   host.sinkController.soundboardInput = next.soundboard.enabled
     ? { fd: 5, ducking: next.soundboard.ducking, duckDb: next.soundboard.duck_db }
     : undefined;

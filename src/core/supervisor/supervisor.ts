@@ -541,6 +541,7 @@ export class Supervisor {
     this.multiviewChat = new MultiViewChatAggregator({
       logger: this.deps.logger,
       resolveStreamer: (id) => this.deps.store.get(id),
+      resolveCookiesFile: (streamer) => this.overlayRuntime?.resolveCookiesFile(streamer),
       onMessage: (slotLabel, username, text, id) => {
         this.overlayRuntime?.injectAggregatedMessage(slotLabel, username, text, id);
       },
@@ -1330,6 +1331,7 @@ export class Supervisor {
       deps: host.deps,
       buffer: host.buffer,
       compositor: host.compositor,
+      multiview: host.multiview,
       sourceSession: host.sourceSession,
       sinkController: host.sinkController,
       outputFanout: host.outputFanout,

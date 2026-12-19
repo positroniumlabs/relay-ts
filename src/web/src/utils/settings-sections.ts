@@ -181,6 +181,9 @@ export function buildSectionPayload(
           uri_cache_minutes: toNumber(current.source.uri_cache_minutes, 3),
           cookie_mode: current.source.cookie_mode ?? 'fallback',
         },
+        multiview: {
+          max_slots: Math.max(1, Math.min(4, Math.round(toNumber(current.multiview?.max_slots, 4)))),
+        },
       };
     case 'audio': {
       const audio = current.audio ?? {
@@ -419,7 +422,9 @@ export function isSectionDirty(
     case 'video':
       return (
         JSON.stringify(current.video) !== JSON.stringify(baseline.video) ||
-        JSON.stringify(current.source) !== JSON.stringify(baseline.source)
+        JSON.stringify(current.source) !== JSON.stringify(baseline.source) ||
+        JSON.stringify(current.multiview ?? { max_slots: 4 }) !==
+          JSON.stringify(baseline.multiview ?? { max_slots: 4 })
       );
     case 'audio':
       return JSON.stringify(current.audio ?? null) !== JSON.stringify(baseline.audio ?? null);
@@ -482,6 +487,7 @@ export function applySavedSection(
     case 'video':
       target.video = clone(saved.video);
       target.source = clone(saved.source);
+      if (saved.multiview) target.multiview = clone(saved.multiview);
       return;
     case 'audio':
       if (saved.audio) target.audio = clone(saved.audio);

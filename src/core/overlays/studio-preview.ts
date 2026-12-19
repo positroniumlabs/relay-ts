@@ -24,6 +24,7 @@ import { computeVideoLayerRect } from './video-layer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MatchSnapshot } from '../earnings/match.js';
+import type { MultiViewState } from '../multiview/schema.js';
 import type { StreamState } from '../events.js';
 
 export type PreviewAspect = '9:16' | '16:9' | '1:1';
@@ -47,6 +48,7 @@ export interface StudioPreviewOptions {
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
+  multiview?: MultiViewState | null;
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
   streamState?: StreamState;
@@ -191,6 +193,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         telemetry: options.telemetry,
         shutdownCountdown: options.shutdownCountdown,
         match: options.match,
+        multiview: options.multiview,
         videoRect,
         videoAspect: previewAspect,
         chatMessages:

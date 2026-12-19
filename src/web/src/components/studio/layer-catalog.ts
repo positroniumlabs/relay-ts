@@ -1541,6 +1541,15 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{media_duration}}', label: 'Video-Dauer', category: 'regie', sample: '05:00', hint: 'Gesamtdauer des laufenden Videos' },
   { token: '{{music}}', label: 'Musik', category: 'regie', sample: 'Synthwave Mix', hint: 'Aktiver Soundboard-Musiktrack' },
   { token: '{{soundboard_sfx}}', label: 'Aktives SFX', category: 'regie', sample: 'Airhorn', hint: 'Gerade abgespieltes SFX-Pad' },
+  { token: '{{multiview_layout}}', label: 'MultiView-Layout', category: 'regie', sample: 'split_h', hint: 'Aktives MultiView-Layout (single, split_h, split_v, pip, grid_4)' },
+  { token: '{{slot_1_name}}', label: 'Slot 1 Name', category: 'regie', sample: 'Alice', hint: 'Angezeigter Streamer-Name in MultiView-Slot 1' },
+  { token: '{{slot_1_status}}', label: 'Slot 1 Status', category: 'regie', sample: 'live', hint: 'Zustand von MultiView-Slot 1 (empty, connecting, live, reconnecting)' },
+  { token: '{{slot_2_name}}', label: 'Slot 2 Name', category: 'regie', sample: 'Bob', hint: 'Angezeigter Streamer-Name in MultiView-Slot 2' },
+  { token: '{{slot_2_status}}', label: 'Slot 2 Status', category: 'regie', sample: 'live', hint: 'Zustand von MultiView-Slot 2 (empty, connecting, live, reconnecting)' },
+  { token: '{{slot_3_name}}', label: 'Slot 3 Name', category: 'regie', sample: 'Cara', hint: 'Angezeigter Streamer-Name in MultiView-Slot 3' },
+  { token: '{{slot_3_status}}', label: 'Slot 3 Status', category: 'regie', sample: 'empty', hint: 'Zustand von MultiView-Slot 3 (empty, connecting, live, reconnecting)' },
+  { token: '{{slot_4_name}}', label: 'Slot 4 Name', category: 'regie', sample: 'Dan', hint: 'Angezeigter Streamer-Name in MultiView-Slot 4' },
+  { token: '{{slot_4_status}}', label: 'Slot 4 Status', category: 'regie', sample: 'empty', hint: 'Zustand von MultiView-Slot 4 (empty, connecting, live, reconnecting)' },
 
 
   // Technik & Goal

@@ -18,6 +18,9 @@ import AutoLiveControl from '@/src/components/AutoLiveControl.vue';
 import ShutdownCountdownControl from '@/src/components/cockpit/ShutdownCountdownControl.vue';
 import DashboardMonitorPair from '@/src/components/dashboard/DashboardMonitorPair.vue';
 import MultiViewControls from '@/src/components/dashboard/MultiViewControls.vue';
+import { multiview as multiviewApi } from '@/src/api/multiview';
+import { errorMessage } from '@/src/api/client';
+import { useToast } from '@/src/composables/useToast';
 import DashboardQuickDeck from '@/src/components/dashboard/DashboardQuickDeck.vue';
 import DashboardSourcesPane from '@/src/components/dashboard/DashboardSourcesPane.vue';
 import DashboardTelemetryPane from '@/src/components/dashboard/DashboardTelemetryPane.vue';
@@ -31,6 +34,7 @@ import { formatUptime } from '@/src/utils/format';
 import { sortStreamersByLive } from '@/src/utils/sort-streamers';
 
 const { store, refreshStatus, refreshStreamers, refreshPlaylists } = useStore();
+const { pushToast } = useToast();
 const { busyId, isEnabled, actions, runAction } = useActions();
 const { open: discoveryOpen, openDiscoveryPanel } = useDiscoveryPanel();
 const discoveryFeed = useDiscoveryFeed();
@@ -125,6 +129,18 @@ const switchActionEnabled = computed(() => {
 });
 
 const firstLiveStandby = computed(() => findStandby(streamers.value));
+async function assignMultiViewSlot(slotIndex: number, streamer: Streamer): Promise<void> {
+  busy.value = `mv-slot-${slotIndex}`;
+  try {
+    await multiviewApi.assignSlot(slotIndex, streamer.id, streamer.name);
+    pushToast(`${streamer.name} → MultiView-Slot ${slotIndex + 1}`, 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    busy.value = null;
+  }
+}
+
 const busStreamers = computed(() => streamers.value.slice(0, 2));
 const {
   busy,
@@ -222,11 +238,13 @@ onMounted(() => {
         :busy="busy"
         :discovery-live-hits="discoveryLiveHits"
         :discovery-total-live="discoveryFeed.totalLive.value"
+        :multiview="status?.multiview ?? null"
         @update:selected-pvw-id="selectedPvwId = $event"
         @play-streamer-now="playStreamerNow"
         @queue-streamer="queueStreamer($event, 'end')"
         @open-discovery="openDiscoveryPanel($event)"
         @queue-discovery="discoveryFeed.handleQueue($event, 'end')"
+        @assign-slot="assignMultiViewSlot"
       />
 
       <!-- ==================== CENTER PANE: DIRECTOR MONITOR BUS ==================== -->

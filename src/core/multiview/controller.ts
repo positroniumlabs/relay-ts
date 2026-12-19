@@ -23,7 +23,7 @@ export class MultiViewController {
   private layout: MultiViewLayout = 'single';
   private pipCorner: PipCorner = 'bottom_right';
   private chatSource: 'primary' | 'all' = 'primary';
-  private readonly maxSlots: number;
+  private maxSlots: number;
   private readonly width: number;
   private readonly height: number;
   private readonly slots: MultiViewSlotState[];
@@ -50,6 +50,28 @@ export class MultiViewController {
       slots: this.slots.map((s) => ({ ...s, audio: { ...s.audio } })),
       chatSource: this.chatSource,
     };
+  }
+
+  setMaxSlots(maxSlots: number): MultiViewState {
+    const next = Math.max(1, Math.min(4, Math.floor(maxSlots)));
+    this.maxSlots = next;
+    while (this.slots.length < next) {
+      this.slots.push({
+        index: this.slots.length,
+        streamerId: null,
+        label: '',
+        status: 'empty',
+        audio: { muted: false, gain: 100, solo: false },
+        bitrateKbps: null,
+      });
+    }
+    if (this.slots.length > next) {
+      this.slots.length = next;
+    }
+    if (next === 1 && this.layout !== 'single') {
+      this.layout = 'single';
+    }
+    return this.getState();
   }
 
   setLayout(layout: MultiViewLayout, pipCorner?: PipCorner): MultiViewState {

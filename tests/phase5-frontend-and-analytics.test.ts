@@ -203,6 +203,6 @@ describe('Frontend & Studio preview regression helpers (#43)', () => {
       },
       { onlineApiKey: '', chatApiKey: '', earningsApiKey: '' },
     );
-    expect(Object.keys(payload)).toEqual(['video', 'source']);
+    expect(Object.keys(payload)).toEqual(['video', 'source', 'multiview']);
   });
 });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { DiscoveryHit, Streamer } from '@/src/api/types';
+import type { MultiViewState } from '@/src/api/types';
 import { formatNumber } from '@/src/utils/format';
 
 const props = defineProps<{
@@ -12,6 +13,7 @@ const props = defineProps<{
   busy: string | null;
   discoveryLiveHits: DiscoveryHit[];
   discoveryTotalLive: number;
+  multiview?: MultiViewState | null;
 }>();
 
 const emit = defineEmits<{
@@ -20,7 +22,14 @@ const emit = defineEmits<{
   (e: 'queueStreamer', streamer: Streamer): void;
   (e: 'openDiscovery', options?: { query?: string }): void;
   (e: 'queueDiscovery', hit: DiscoveryHit): void;
+  (e: 'assignSlot', slotIndex: number, streamer: Streamer): void;
 }>();
+
+const multiviewSlotCount = computed(() => {
+  const mv = props.multiview;
+  if (!mv || mv.layout === 'single') return 0;
+  return mv.layout === 'grid_4' ? Math.min(4, mv.maxSlots) : Math.min(2, mv.maxSlots);
+});
 
 const streamerFilter = ref<'live' | 'all'>('live');
 const streamerSearch = ref('');
@@ -123,6 +132,20 @@ const filteredStreamers = computed(() => {
                   @click="emit('queueStreamer', s)"
                 >
                   + Q
+                </button>
+              </template>
+              <template v-if="multiviewSlotCount > 0">
+                <button
+                  v-for="idx in multiviewSlotCount"
+                  :key="idx"
+                  type="button"
+                  class="hw-btn sm"
+                  :class="{ 'is-active': multiview?.slots[idx - 1]?.streamerId === s.id }"
+                  :disabled="busy !== null || !s.enabled"
+                  :title="`${s.name} in MultiView-Slot ${idx} legen`"
+                  @click="emit('assignSlot', idx - 1, s)"
+                >
+                  S{{ idx }}
                 </button>
               </template>
             </div>
@@ -275,9 +298,11 @@ const filteredStreamers = computed(() => {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 3px;
   align-items: center;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .hw-pgm-pill {

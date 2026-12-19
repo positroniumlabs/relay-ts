@@ -17,9 +17,14 @@ interface SourceModel {
   cookie_mode?: SourceCookieMode;
 }
 
+interface MultiViewModel {
+  max_slots: number;
+}
+
 defineProps<{
   video: VideoModel;
   source: SourceModel;
+  multiview: MultiViewModel;
   resolutions: string[];
   presets: { value: VideoPreset; label: string }[];
   tunes: { value: VideoTuneSetting; label: string }[];
@@ -143,6 +148,19 @@ defineEmits<{
           <p class="field-hint">
             Bei „Anonym-First“ erscheint dein TikTok-Konto bei öffentlichen Lives nicht im Raum.
             Die Session wird erst genutzt, wenn ein Stream 18+ oder Login-geschützt ist.
+          </p>
+        </div>
+        <div class="field">
+          <label for="multiview-max-slots">MultiView: Max. parallele Slots</label>
+          <select id="multiview-max-slots" v-model.number="multiview.max_slots">
+            <option :value="1">1 Slot (nur Einzelbild)</option>
+            <option :value="2">2 Slots (Splitscreen / PiP)</option>
+            <option :value="3">3 Slots</option>
+            <option :value="4">4 Slots (2×2-Grid, Standard)</option>
+          </select>
+          <p class="field-hint">
+            Begrenzt die gleichzeitigen TikTok-Live-Decoder im Compositor zum Schutz von CPU und RAM.
+            Im Einzelbild-Modus (1×1) entsteht kein Zusatz-Overhead. Wirkt sofort ohne Sink-Neustart.
           </p>
         </div>
       </div>
