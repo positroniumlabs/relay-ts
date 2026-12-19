@@ -325,6 +325,15 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
   Worker in `compositor-worker.ts`. Die Delay-Kapazität für Rohvideo und PCM
   wird in `src/shared/compositor-budget.ts` berechnet und gegen
   `delay_buffer.compositor_max_mib` (Standard 3072 MiB) geprüft.
+- **MultiView / Splitscreen (#111):** `MultiSourceCoordinator` (`src/core/supervisor/multi-source-coordinator.ts`)
+  verwaltet bis zu `multiview.max_slots` (Default 4) parallele TikTok-Streams über
+  `CompositorEngine` (`FrameMixer` + lazy `SecondarySlotBuffer` auf `127.0.0.1:0`-Ports).
+  Im `single`-Modus läuft Slot 0 ohne Zusatz-Overhead; Sekundär-Slots (1–3) nutzen
+  `compositorOnly: true` (kein MPEG-TS-Relay-Ingest) und skalieren beim Start/Reconnect
+  auf die Tile-Größe (Option A: Live-Layout-Wechsel starten laufende Decoder nicht neu).
+  `swap` tauscht das logische Slot-Mapping ohne Socket- oder Sink-Neustart; `Solo` + `Mute`
+  liefert Broadcast-Stille. `chatSource: 'all'` aktiviert `MultiViewChatAggregator`
+  mit `[Label]`-Tags; Ebenen Pro erhält `{{multiview_layout}}` und `{{slot_1_name}}`..`{{slot_4_status}}`.
 - **Watchdog & Reconnect-Stabilisierung:** Neu gestartete Quellen ohne Media-Fortschritt
   (`sourceOutputSeconds <= 0` nach `min(stall_timeout, max(10s, disconnect_stall_seconds * 2))`)
   werden als Anlauf-Stall beendet; `resetReconnectAttempts()` greift bei Reconnects erst
