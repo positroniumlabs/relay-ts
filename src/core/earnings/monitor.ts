@@ -4,6 +4,7 @@ import type { QueueSnapshot } from '../events.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { incMetric } from '../metrics.js';
 import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from './gift-feed.js';
+import type { MatchEpochToken } from './match.js';
 import {
   EarningsHistoryStore,
   type EarningsDelta,
@@ -118,6 +119,10 @@ export interface EarningsMonitorOptions {
   logger: Logger;
   getActive: () => StreamerConfig | null;
   onUpdate: (snapshot: EarningsSnapshot, overlayText: string) => void;
+  /** Optional zero-overhead hook for #119 match/battle parsing from the existing poll. */
+  isMatchEnabled?: () => boolean;
+  beginMatchRequest?: () => MatchEpochToken;
+  onMatchPayload?: (payload: unknown, streamer: StreamerConfig, token: MatchEpochToken) => void;
   history?: EarningsHistoryStore;
   /** Current regie queue for the `{queue}` overlay placeholder (#95). */
   queue?: () => QueueSnapshot;
@@ -1087,6 +1092,8 @@ export class EarningsMonitor {
       this.emit();
       return;
     }
+    const matchEnabled = Boolean(this.options.isMatchEnabled?.() && this.options.onMatchPayload);
+    const matchToken = matchEnabled ? this.options.beginMatchRequest?.() : undefined;
     try {
       const headers: Record<string, string> = { accept: 'application/json' };
       if (settings.api_key) headers['x-api-key'] = settings.api_key;
@@ -1096,6 +1103,9 @@ export class EarningsMonitor {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = (await response.json()) as unknown;
+      if (matchEnabled && matchToken && this.options.onMatchPayload) {
+        this.options.onMatchPayload(payload, streamer, matchToken);
+      }
       const parsed = parseEarningsPayload(payload, streamer);
       if (!parsed) {
         this.snapshot = {

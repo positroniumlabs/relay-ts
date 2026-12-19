@@ -87,30 +87,6 @@ export const ChatOverlaySchema = z.object({
   delay: z.number().min(0).max(300).default(0),
 });
 
-/** @deprecated Migrated to Ebenen Pro (`legacy-gift-alerts`, `kind: 'gift_alerts'`). */
-export const GiftAlertOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  min_coins: z.number().int().min(1).max(1_000_000).default(1),
-  duration_ms: z.number().int().min(1000).max(30_000).default(4500),
-  combo_window_ms: z.number().int().min(0).max(15_000).default(3000),
-  position: PositionSchema.default('top-right'),
-  offset_x: z.number().int().min(-1920).max(1920).default(0),
-  offset_y: z.number().int().min(-1080).max(1080).default(80),
-  width: z.number().int().min(200).max(1400).default(440),
-  font_size: z.number().int().min(10).max(72).default(22),
-  margin: z.number().int().min(0).max(200).default(32),
-  bg_color: z.string().max(64).default('rgba(15,23,42,0.92)'),
-  border_color: z.string().max(64).default('rgba(59,130,246,0.7)'),
-  accent_color: z.string().max(64).default('#f59e0b'),
-  text_color: z.string().max(64).default('#ffffff'),
-  glow_color: z.string().max(64).default('#3b82f6@0.55'),
-  show_icon: z.boolean().default(true),
-  match_all_streamers: z.boolean().default(false),
-  animation: z.enum(['fade', 'slide_up', 'scale']).default('slide_up'),
-  template: z.string().max(300).default('{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'),
-  soundboard_sound_id: z.string().max(64).default(''),
-});
-
 export const OverlayLayerKindSchema = z.enum([
   'video',
   'card',
@@ -128,6 +104,7 @@ export const OverlayLayerKindSchema = z.enum([
   'wow_model',
   'music_hud',
   'queue_hud',
+  'match_hud',
   'chat',
   'gift_alerts',
 ]);
@@ -170,6 +147,7 @@ export const OverlayLayerVisibilitySchema = z.enum([
   'streamer_selected',
   'auto_live_enabled',
   'shutdown_countdown_active',
+  'in_match',
 ]);
 
 export const OverlayLayerAlignSchema = z.enum(['left', 'center', 'right']);
@@ -286,6 +264,7 @@ export const OverlayLayerSchema = z.object({
   wow_flip_x: z.boolean().default(false),
   wow_show_portrait: z.boolean().default(true),
   wow_show_extra: z.boolean().default(true),
+  match_source_mode: z.enum(['auto', 'toktracker', 'webcast']).default('auto'),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });

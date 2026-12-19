@@ -13,6 +13,137 @@ export interface WebcastLiveRoomStats {
   title: string | null;
 }
 
+export type WebcastMatchEventKind = 'battle' | 'armies' | 'punish_finish';
+
+export interface WebcastMatchEvent {
+  kind: WebcastMatchEventKind;
+  battleId: string | null;
+  status: 'active' | 'punish' | 'finished';
+  durationSeconds: number | null;
+  startedAtMs: number | null;
+  updatedAtMs: number;
+  self: { username: string; displayName: string | null; score: number } | null;
+  opponents: Array<{ username: string; displayName: string | null; score: number }>;
+}
+
+function asRec(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function extractBattleParticipants(
+  raw: Record<string, unknown>,
+  selfHandle: string,
+): {
+  self: { username: string; displayName: string | null; score: number } | null;
+  opponents: Array<{ username: string; displayName: string | null; score: number }>;
+} {
+  const normSelf = selfHandle.trim().replace(/^@/, '').toLowerCase();
+  const scoresByKey = new Map<string, number>();
+
+  const armiesRaw = raw.armies ?? raw.battleArmies ?? raw.teamArmies;
+  if (Array.isArray(armiesRaw)) {
+    for (const entry of armiesRaw) {
+      const a = asRec(entry);
+      if (!a) continue;
+      const id = String(a.userId ?? a.hostUserId ?? a.anchorId ?? a.teamId ?? '').trim();
+      const score = Number(a.score ?? a.totalDiamondCount ?? a.battleScore ?? 0);
+      if (id && Number.isFinite(score) && score >= 0) {
+        scoresByKey.set(id, Math.round(score));
+      }
+    }
+  } else if (armiesRaw && typeof armiesRaw === 'object') {
+    for (const [key, entry] of Object.entries(armiesRaw as Record<string, unknown>)) {
+      const a = asRec(entry);
+      const score = Number(a?.score ?? a?.totalDiamondCount ?? a?.battleScore ?? 0);
+      if (Number.isFinite(score) && score >= 0) {
+        scoresByKey.set(key, Math.round(score));
+      }
+    }
+  }
+
+  const parsed: Array<{ id: string; username: string; displayName: string | null; score: number }> = [];
+  const anchorsRaw = raw.anchorsInfo ?? raw.anchorInfo ?? raw.battleUsers;
+  if (Array.isArray(anchorsRaw)) {
+    for (const entry of anchorsRaw) {
+      const info = asRec(entry);
+      const user = asRec(info?.user) ?? info;
+      if (!user) continue;
+      const id = String(info?.userId ?? user.userId ?? user.id ?? '').trim();
+      const username = String(user.uniqueId ?? user.displayId ?? user.username ?? id).trim();
+      if (!username) continue;
+      const displayName =
+        typeof user.nickname === 'string' && user.nickname.trim() ? user.nickname.trim() : null;
+      const score = scoresByKey.get(id) ?? scoresByKey.get(username) ?? 0;
+      parsed.push({ id, username, displayName, score });
+    }
+  }
+
+  if (parsed.length === 0 && scoresByKey.size > 0) {
+    for (const [id, score] of scoresByKey.entries()) {
+      parsed.push({ id, username: id, displayName: null, score });
+    }
+  }
+
+  const self =
+    parsed.find((p) => p.username.replace(/^@/, '').toLowerCase() === normSelf) ??
+    parsed[0] ??
+    null;
+  const opponents = parsed
+    .filter((p) => p !== self)
+    .map(({ username, displayName, score }) => ({ username, displayName, score }));
+  const selfOut = self
+    ? { username: self.username, displayName: self.displayName, score: self.score }
+    : null;
+  return { self: selfOut, opponents };
+}
+
+export function parseWebcastMatchEvent(
+  kind: WebcastMatchEventKind,
+  raw: unknown,
+  selfHandle: string,
+  nowMs = Date.now(),
+): WebcastMatchEvent | null {
+  const data = asRec(raw);
+  if (!data) return null;
+  const battleIdRaw = data.battleId ?? data.battle_id ?? asRec(data.battleSettings)?.battleId;
+  const battleId = battleIdRaw !== undefined && battleIdRaw !== null && String(battleIdRaw).trim()
+    ? String(battleIdRaw).trim()
+    : null;
+  const settings = asRec(data.battleSettings);
+  const durationRaw = Number(settings?.duration ?? data.duration ?? 0);
+  const durationSeconds = Number.isFinite(durationRaw) && durationRaw > 0 ? Math.round(durationRaw) : null;
+  const startRaw = Number(settings?.startTimeMs ?? data.startTimeMs ?? data.startTime ?? 0);
+  const startedAtMs = Number.isFinite(startRaw) && startRaw > 0
+    ? (startRaw < 1_000_000_000_000 ? Math.round(startRaw * 1000) : Math.round(startRaw))
+    : null;
+  const updateRaw = Number(data.updateBattleScoreTime ?? data.timestamp ?? 0);
+  const updatedAtMs = Number.isFinite(updateRaw) && updateRaw > 0
+    ? (updateRaw < 1_000_000_000_000 ? Math.round(updateRaw * 1000) : Math.round(updateRaw))
+    : nowMs;
+
+  const action = Number(data.action ?? 0);
+  let status: 'active' | 'punish' | 'finished' = 'active';
+  if (kind === 'punish_finish' || action === 4 || action === 5) {
+    status = 'finished';
+  } else if (action === 2) {
+    status = 'punish';
+  }
+
+  const { self, opponents } = extractBattleParticipants(data, selfHandle);
+  return {
+    kind,
+    battleId,
+    status,
+    durationSeconds,
+    startedAtMs,
+    updatedAtMs,
+    self,
+    opponents,
+  };
+}
+
 export interface WebcastLiveRoomOptions {
   handle: string;
   logger: Logger;
@@ -23,6 +154,9 @@ export interface WebcastLiveRoomOptions {
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   onViewerUpdate?: (viewers: number) => void;
   onRoomStats?: (stats: WebcastLiveRoomStats) => void;
+  /** Zero-overhead opt-in for #119 battle/match WebSocket events. */
+  enableMatchEvents?: boolean;
+  onMatchEvent?: (event: WebcastMatchEvent) => void;
 }
 
 type LiveConnectionInstance = InstanceType<typeof TikTokLiveConnection> & {
@@ -81,6 +215,8 @@ export class WebcastLiveRoomClient {
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   private onViewerUpdate?: (viewers: number) => void;
   private onRoomStats?: (stats: WebcastLiveRoomStats) => void;
+  private readonly enableMatchEvents: boolean;
+  private readonly onMatchEvent?: (event: WebcastMatchEvent) => void;
 
   constructor(options: WebcastLiveRoomOptions) {
     this.handle = options.handle.replace(/^@+/, '');
@@ -92,6 +228,8 @@ export class WebcastLiveRoomClient {
     this.onGift = options.onGift;
     this.onViewerUpdate = options.onViewerUpdate;
     this.onRoomStats = options.onRoomStats;
+    this.enableMatchEvents = Boolean(options.enableMatchEvents && options.onMatchEvent);
+    this.onMatchEvent = options.onMatchEvent;
   }
 
   start(): void {
@@ -574,6 +712,18 @@ export class WebcastLiveRoomClient {
         const count = Number(data.repeatCount || data.comboCount || 1);
         this.onGift({ username, giftName, coins, count });
       });
+
+      if (this.enableMatchEvents && this.onMatchEvent) {
+        const emitMatch = (kind: WebcastMatchEventKind, raw: unknown) => {
+          if (!this.running || !this.onMatchEvent) return;
+          this.lastWebcastEventAt = Date.now();
+          const parsed = parseWebcastMatchEvent(kind, raw, this.handle);
+          if (parsed) this.onMatchEvent(parsed);
+        };
+        conn.on('linkMicBattle', (raw: unknown) => emitMatch('battle', raw));
+        conn.on('linkMicArmies', (raw: unknown) => emitMatch('armies', raw));
+        conn.on('linkMicBattlePunishFinish', (raw: unknown) => emitMatch('punish_finish', raw));
+      }
 
       conn.on('streamEnd', () => {
         this.handleStreamEnded();

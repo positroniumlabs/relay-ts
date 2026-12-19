@@ -23,6 +23,7 @@ import {
 import { computeVideoLayerRect } from './video-layer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
+import type { MatchSnapshot } from '../earnings/match.js';
 import type { BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import type { StreamState } from '../events.js';
 
@@ -46,6 +47,7 @@ export interface StudioPreviewOptions {
   mediaInfo?: LayerMediaPlaybackInfo | null;
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
+  match?: MatchSnapshot | null;
   blizzard?: BlizzardCharacterSnapshot | null;
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
@@ -190,6 +192,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         mediaInfo: options.mediaInfo,
         telemetry: options.telemetry,
         shutdownCountdown: options.shutdownCountdown,
+        match: options.match,
         blizzard: options.blizzard,
         videoRect,
         videoAspect: previewAspect,

@@ -7,6 +7,12 @@ import type { ChatMessage } from './chat-service.js';
 import type { ActiveGiftAlert } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
+import {
+  computeMatchRemainingSeconds,
+  isMatchVisible,
+  sampleMatchSnapshot,
+  type MatchSnapshot,
+} from '../earnings/match.js';
 import type { BlizzardCharacterData, BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import type { VideoRect } from './layer-bounds.js';
 import { formatUptime } from './canvas-utils.js';
@@ -122,6 +128,7 @@ export interface LayerRenderContext {
   mediaInfo?: LayerMediaPlaybackInfo | null;
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
+  match?: MatchSnapshot | null;
   blizzard?: BlizzardCharacterSnapshot | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
@@ -358,6 +365,8 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return Boolean(ctx.telemetry?.autoLiveEnabled);
     case 'shutdown_countdown_active':
       return Boolean(ctx.shutdownCountdown?.active);
+    case 'in_match':
+      return isMatchVisible(ctx.match, ctx.nowMs) || Boolean(ctx.sample);
     case 'wow_available':
       return (
         Boolean(ctx.blizzard?.character && ctx.blizzard.status !== 'disabled') ||
@@ -738,6 +747,25 @@ export function resolveLayerTemplates(
       ? `${val.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
       : '–';
 
+  const matchSnap = ctx.match ?? (ctx.sample ? sampleMatchSnapshot(ctx.nowMs) : null);
+  const matchRemainingSec = computeMatchRemainingSeconds(matchSnap, ctx.nowMs);
+  const matchSelfScore = matchSnap?.self?.score ?? null;
+  const matchOppScore = matchSnap?.challenger?.score ?? null;
+  const matchDiff =
+    matchSelfScore !== null && matchOppScore !== null ? matchSelfScore - matchOppScore : null;
+  const matchStatusLabel =
+    !matchSnap || matchSnap.status === 'idle'
+      ? 'Kein Match'
+      : matchSnap.status === 'punish'
+        ? 'Strafzeit'
+        : matchSnap.status === 'finished'
+          ? matchSnap.outcome === 'won'
+            ? 'Sieg'
+            : matchSnap.outcome === 'lost'
+              ? 'Niederlage'
+              : 'Unentschieden'
+          : 'Match läuft';
+
   const values: Record<string, string> = {
     streamer: ctx.streamer?.name || (ctx.sample ? 'Beispiel-Streamer' : '–'),
     tiktok: ctx.streamer?.tiktok ? `@${ctx.streamer.tiktok.replace(/^@/, '')}` : ctx.sample ? '@beispiel' : '–',
@@ -896,6 +924,16 @@ export function resolveLayerTemplates(
     wow_gear_summary: wow?.gear_summary || '–',
     wow_avatar_url: wow?.avatar_url || '',
     wow_render_url: wow?.render_url || '',
+    match_status: matchStatusLabel,
+    match_self_score: matchSelfScore !== null ? formatNumberDe(matchSelfScore) : '–',
+    match_opponent:
+      matchSnap?.challenger?.display_name || matchSnap?.challenger?.username || '–',
+    match_opponent_score: matchOppScore !== null ? formatNumberDe(matchOppScore) : '–',
+    match_remaining: matchRemainingSec !== null ? formatRemainingShort(matchRemainingSec) : '–',
+    match_diff:
+      matchDiff !== null
+        ? `${matchDiff > 0 ? '+' : ''}${formatNumberDe(matchDiff)}`
+        : '–',
   };
 
   return template.replace(TOKEN_RE, (_full, key: string) => values[key.toLowerCase()] ?? '');

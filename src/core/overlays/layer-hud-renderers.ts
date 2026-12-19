@@ -1,5 +1,10 @@
 import type { Canvas, Image, SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
+import {
+  computeMatchRemainingSeconds,
+  computeMatchSplitPct,
+  sampleMatchSnapshot,
+} from '../earnings/match.js';
 import type { BlizzardCharacterData } from '../integrations/blizzard/service.js';
 import {
   buildQueueWindow,
@@ -367,6 +372,171 @@ export function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderCont
   const goal = showGoal ? resolveGoalMetrics(layer, ctx) : null;
   const key = `${coinsLabel}|${netLabel}|${showGoal ? `${goal?.value}:${goal?.target}:${goal?.unavailable ?? false}` : '0'}`;
   return { coinsLabel, netLabel, showGoal, goal, key };
+}
+
+export interface MatchHudData {
+  active: boolean;
+  status: 'idle' | 'active' | 'punish' | 'finished';
+  statusBadge: string;
+  selfName: string;
+  selfScore: number;
+  oppName: string;
+  oppScore: number;
+  selfPct: number;
+  oppPct: number;
+  remainingText: string;
+  outcome: 'winning' | 'losing' | 'tie' | 'won' | 'lost' | null;
+  key: string;
+}
+
+export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContext): MatchHudData {
+  const useSample = Boolean(ctx.sample || ctx.forceVisibleInStudio);
+  const snap = ctx.match?.battle_id || ctx.match?.active
+    ? ctx.match
+    : useSample
+      ? sampleMatchSnapshot(ctx.nowMs)
+      : null;
+
+  if (!snap || snap.status === 'idle') {
+    return {
+      active: false,
+      status: 'idle',
+      statusBadge: 'IDLE',
+      selfName: ctx.streamer?.name || 'Streamer',
+      selfScore: 0,
+      oppName: '–',
+      oppScore: 0,
+      selfPct: 50,
+      oppPct: 50,
+      remainingText: '–',
+      outcome: null,
+      key: 'idle',
+    };
+  }
+
+  const remainingSec = computeMatchRemainingSeconds(snap, ctx.nowMs);
+  const remainingText =
+    remainingSec !== null
+      ? `${String(Math.floor(remainingSec / 60)).padStart(2, '0')}:${String(remainingSec % 60).padStart(2, '0')}`
+      : '–';
+  const { selfPct, oppPct } = computeMatchSplitPct(snap);
+  const selfName = snap.self?.display_name || snap.self?.username || ctx.streamer?.name || 'Du';
+  const oppName = snap.challenger?.display_name || snap.challenger?.username || 'Gegner';
+  const selfScore = snap.self?.score ?? 0;
+  const oppScore = snap.challenger?.score ?? 0;
+  const statusBadge =
+    snap.status === 'punish'
+      ? 'STRAFZEIT'
+      : snap.status === 'finished'
+        ? snap.outcome === 'won'
+          ? 'SIEG'
+          : snap.outcome === 'lost'
+            ? 'NIEDERLAGE'
+            : 'REMIS'
+        : 'LIVE MATCH';
+  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.outcome ?? ''}|${selfName}|${selfScore}|${oppName}|${oppScore}|${remainingText}`;
+  return {
+    active: true,
+    status: snap.status,
+    statusBadge,
+    selfName,
+    selfScore,
+    oppName,
+    oppScore,
+    selfPct,
+    oppPct,
+    remainingText,
+    outcome: snap.outcome,
+    key,
+  };
+}
+
+export function drawMatchHud(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: MatchHudData,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.max(10, Math.min(style.padding, Math.floor(w / 8)));
+  const padY = Math.max(6, Math.min(12, Math.floor(h / 8)));
+  const mainColor = rgba(parseColor(style.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const subColor = rgba(parseColor(style.subtext_color, { r: 226, g: 232, b: 240, a: 0.78 }));
+  const selfColor = rgba(parseColor(style.accent_color, { r: 59, g: 130, b: 246, a: 1 }));
+  const oppColor = '#ef4444';
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2)));
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  // Top row: badge left, timer right
+  const topH = Math.max(16, Math.round(h * 0.28));
+  const badgeSize = Math.max(9, Math.min(13, Math.round(topH * 0.62)));
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${badgeSize}px ${font}`;
+  ctx.textAlign = 'left';
+  ctx.fillStyle =
+    data.status === 'punish'
+      ? '#f59e0b'
+      : data.outcome === 'won'
+        ? '#22c55e'
+        : data.outcome === 'lost'
+          ? '#ef4444'
+          : selfColor;
+  ctx.fillText(data.statusBadge, padX, padY + badgeSize * 0.55);
+
+  if (data.remainingText !== '–') {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = mainColor;
+    ctx.font = `700 ${Math.max(10, Math.min(15, badgeSize + 1))}px ${font}`;
+    ctx.fillText(data.remainingText, w - padX, padY + badgeSize * 0.55);
+  }
+
+  // Names & scores row
+  const midY = Math.round(h * 0.53);
+  const scoreSize = Math.max(12, Math.min(style.font_size, Math.round(h * 0.26)));
+  const nameSize = Math.max(10, Math.min(style.subtext_size, Math.round(scoreSize * 0.68)));
+  const halfW = Math.max(40, (w - padX * 2) / 2 - 8);
+
+  ctx.textAlign = 'left';
+  ctx.font = `600 ${nameSize}px ${font}`;
+  ctx.fillStyle = subColor;
+  ctx.fillText(truncateHudText(ctx, data.selfName, halfW), padX, midY - scoreSize * 0.55);
+  ctx.font = `700 ${scoreSize}px ${font}`;
+  ctx.fillStyle = mainColor;
+  ctx.fillText(formatNumberDe(data.selfScore), padX, midY + scoreSize * 0.35);
+
+  ctx.textAlign = 'right';
+  ctx.font = `600 ${nameSize}px ${font}`;
+  ctx.fillStyle = subColor;
+  ctx.fillText(truncateHudText(ctx, data.oppName, halfW), w - padX, midY - scoreSize * 0.55);
+  ctx.font = `700 ${scoreSize}px ${font}`;
+  ctx.fillStyle = mainColor;
+  ctx.fillText(formatNumberDe(data.oppScore), w - padX, midY + scoreSize * 0.35);
+
+  // Split progress bar along bottom
+  const barH = Math.max(6, Math.min(12, Math.round(h * 0.14)));
+  const barY = h - padY - barH;
+  const barW = Math.max(24, w - padX * 2);
+  const selfW = Math.max(0, Math.min(barW, Math.round((barW * data.selfPct) / 100)));
+
+  ctx.fillStyle = oppColor;
+  roundedRect(ctx, padX, barY, barW, barH, barH / 2);
+  ctx.fill();
+
+  if (selfW > 0) {
+    ctx.save();
+    roundedRect(ctx, padX, barY, barW, barH, barH / 2);
+    ctx.clip();
+    ctx.fillStyle = selfColor;
+    ctx.fillRect(padX, barY, selfW, barH);
+    ctx.restore();
+  }
+
+  ctx.restore();
 }
 
 export function drawEarningsHud(

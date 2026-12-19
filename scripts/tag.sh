@@ -122,8 +122,9 @@ if grep -qE 'badge/version-.+-[^-)]+\)' README.md; then
   sed -i -E "s|(badge/version-).+(-[^-)]+\))|\1${BADGE_VERSION}\2|" README.md
 fi
 
-log "OpenAPI-Spezifikation aktualisieren"
+log "OpenAPI-Spezifikation und API-Typen aktualisieren"
 npm run openapi:generate >/dev/null
+npm run api:types >/dev/null
 
 if [[ "$RUN_CHECK" -eq 1 ]]; then
   log "Prüfungen & Build ausführen (npm run check && npm run build)"
@@ -138,7 +139,7 @@ if ! git config user.name >/dev/null 2>&1 || ! git config user.email >/dev/null 
   git_identity_args=(-c user.name="Restreamer TS" -c user.email="restreamer-ts@localhost")
 fi
 
-git add package.json package-lock.json src/version.ts docs/openapi.json AGENTS.md README.md
+git add package.json package-lock.json src/version.ts docs/openapi.json src/web/src/api/generated.ts AGENTS.md README.md
 git "${git_identity_args[@]}" commit -m "chore: release $TAG"
 git "${git_identity_args[@]}" tag -a "$TAG" -m "Release $TAG"
 

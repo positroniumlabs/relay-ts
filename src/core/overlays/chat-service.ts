@@ -4,7 +4,11 @@ import { normalizeHandle } from '../../utils/format.js';
 import { parseChatTimestampMs } from '../chat-replay/parser.js';
 import { incMetric } from '../metrics.js';
 import type { TikTokRoomCache } from '../source/live-cache.js';
-import { WebcastLiveRoomClient } from '../source/webcast/live-room-client.js';
+import {
+  WebcastLiveRoomClient,
+  type WebcastMatchEvent,
+} from '../source/webcast/live-room-client.js';
+import { isMatchOverlayEnabled, resolveMatchSourceMode } from '../earnings/match.js';
 
 export interface ChatMessage {
   id: string;
@@ -28,6 +32,7 @@ export interface ChatServiceOptions {
   onMessages: (messages: ChatMessage[]) => void;
   onViewerUpdate?: (viewers: number) => void;
   onRoomStats?: (stats: { roomId: string | null; isLive: boolean; viewers: number | null; title: string | null }) => void;
+  onMatchEvent?: (event: WebcastMatchEvent) => void;
 }
 
 interface ParsedMessage {
@@ -79,17 +84,21 @@ export class ChatService {
   }
 
   start(): void {
-    const hasProChat = (this.options.settings.overlays.layers ?? []).some(
-      (layer) => layer.enabled && layer.kind === 'chat',
-    );
-    if (!this.config.enabled && !hasProChat) return;
+    const layers = this.options.settings.overlays.layers ?? [];
+    const hasProChat = layers.some((layer) => layer.enabled && layer.kind === 'chat');
+    const matchMode = resolveMatchSourceMode(layers);
+    const wantsMatchWebcast =
+      Boolean(this.options.onMatchEvent) &&
+      isMatchOverlayEnabled(layers) &&
+      matchMode !== 'toktracker';
+    if (!this.config.enabled && !hasProChat && !wantsMatchWebcast) return;
 
     this.stopped = false;
     this.pollInFlight = false;
     this.consecutivePollFailures = 0;
     this.nextPollAllowedAt = 0;
 
-    // Start direct Webcast client for real-time messages and viewer stats
+    // Start direct Webcast client for real-time messages, viewer stats and optional match events
     this.webcastClient = new WebcastLiveRoomClient({
       handle: this.options.streamer.tiktok,
       logger: this.options.logger,
@@ -107,8 +116,17 @@ export class ChatService {
         if (stats.viewers !== null) this.currentViewers = stats.viewers;
         this.options.onRoomStats?.(stats);
       },
+      enableMatchEvents: wantsMatchWebcast,
+      onMatchEvent: wantsMatchWebcast ? this.options.onMatchEvent : undefined,
     });
     this.webcastClient.start();
+    if (!this.config.enabled && !hasProChat) {
+      this.options.logger.info(
+        { streamer: this.options.streamer.id },
+        'Webcast-Client für Match-Overlay aktiv (Chat-Panel deaktiviert)',
+      );
+      return;
+    }
     this.pump = setInterval(() => this.publish(), 1000);
 
     if (!this.apiUrl && !this.config.api_url) {

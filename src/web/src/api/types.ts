@@ -147,6 +147,7 @@ export type OverlayLayerKind =
   | 'wow_model'
   | 'music_hud'
   | 'queue_hud'
+  | 'match_hud'
   | 'chat'
   | 'gift_alerts';
 export type OverlayLayerVideoSource = 'primary' | 'pip';
@@ -178,7 +179,8 @@ export type OverlayLayerVisibility =
   | 'wow_available'
   | 'streamer_selected'
   | 'auto_live_enabled'
-  | 'shutdown_countdown_active';
+  | 'shutdown_countdown_active'
+  | 'in_match';
 export type OverlayLayerAlign = 'left' | 'center' | 'right';
 export type OverlayLayerEnter =
   | 'none'
@@ -287,6 +289,7 @@ export interface OverlayLayer {
   wow_flip_x?: boolean;
   wow_show_portrait?: boolean;
   wow_show_extra?: boolean;
+  match_source_mode?: 'auto' | 'toktracker' | 'webcast';
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

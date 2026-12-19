@@ -10,6 +10,16 @@ import {
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type { ShutdownCountdownSnapshot } from './shutdown-countdown.js';
+import {
+  computeMatchOutcome,
+  isMatchOverlayEnabled,
+  MatchStateTracker,
+  parseTokTrackerMatch,
+  resolveMatchSourceMode,
+  type MatchEpochToken,
+  type MatchSnapshot,
+} from '../earnings/match.js';
+import type { WebcastMatchEvent } from '../source/webcast/live-room-client.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
 import { ChatReplayService } from '../chat-replay/replay-service.js';
@@ -126,6 +136,8 @@ export class OverlayRuntime {
   private sessionStartedAtMs: number | null = null;
   private activeTitle = '';
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
+  private match: MatchSnapshot | null = null;
+  private readonly matchTracker: MatchStateTracker;
   private readonly analytics = new ChatAnalytics();
   private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
   private readonly studioRemoteCache = new Map<string, Image>();
@@ -136,6 +148,13 @@ export class OverlayRuntime {
     this.overlays = deps.overlays;
     this.earnings = deps.earnings;
     this.blizzard = deps.blizzard;
+    this.matchTracker = new MatchStateTracker({
+      sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
+      onChange: (snapshot) => {
+        this.match = snapshot;
+        this.chatEngine?.setMatch(snapshot);
+      },
+    });
     this.logger = deps.logger;
     this.logoPath = deps.logoPath;
     this.cookiesFile = deps.cookiesFile;
@@ -260,6 +279,82 @@ export class OverlayRuntime {
     this.chatEngine?.setShutdownCountdown(this.shutdownCountdown);
   }
 
+  setMatch(snapshot: MatchSnapshot | null): void {
+    this.match = snapshot ? { ...snapshot } : null;
+    this.chatEngine?.setMatch(this.match);
+  }
+
+  getMatchSnapshot(): MatchSnapshot {
+    return this.matchTracker.getSnapshot();
+  }
+
+  isMatchEnabled(): boolean {
+    return isMatchOverlayEnabled(this.settings.overlays.layers);
+  }
+
+  beginMatchRequest(): MatchEpochToken {
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    return this.matchTracker.beginRequest();
+  }
+
+  applyTokTrackerMatchPayload(
+    payload: unknown,
+    streamer: StreamerConfig,
+    token: MatchEpochToken,
+  ): void {
+    if (!this.isMatchEnabled()) return;
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    const parsed = parseTokTrackerMatch(payload, {
+      streamerId: streamer.id,
+      selfUsername: streamer.tiktok,
+    });
+    if (!parsed) return;
+    this.matchTracker.applyUpdate(parsed, token);
+  }
+
+  applyWebcastMatchEvent(streamer: StreamerConfig, event: WebcastMatchEvent): void {
+    if (!this.isMatchEnabled()) return;
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    const self = event.self
+      ? {
+          username: event.self.username,
+          display_name: event.self.displayName,
+          score: event.self.score,
+        }
+      : {
+          username: streamer.tiktok,
+          display_name: streamer.name,
+          score: 0,
+        };
+    const opponents = event.opponents.map((o) => ({
+      username: o.username,
+      display_name: o.displayName,
+      score: o.score,
+    }));
+    const totalOppScore = opponents.reduce((sum, p) => sum + p.score, 0);
+    const endsAtMs =
+      event.startedAtMs !== null && event.durationSeconds !== null
+        ? event.startedAtMs + event.durationSeconds * 1000
+        : null;
+    this.matchTracker.applyUpdate({
+      active: event.status === 'active' || event.status === 'punish',
+      source: 'webcast',
+      streamer_id: streamer.id,
+      battle_id: event.battleId,
+      status: event.status,
+      mode: opponents.length > 1 ? 'team' : opponents.length === 1 ? '1v1' : 'unknown',
+      started_at: event.startedAtMs !== null ? new Date(event.startedAtMs).toISOString() : null,
+      ends_at: endsAtMs !== null ? new Date(endsAtMs).toISOString() : null,
+      duration_seconds: event.durationSeconds,
+      updated_at: new Date(event.updatedAtMs).toISOString(),
+      updated_at_ms: event.updatedAtMs,
+      self,
+      challenger: opponents[0] ?? null,
+      opponents,
+      outcome: computeMatchOutcome(event.status, self.score, totalOppScore),
+    });
+  }
+
   invalidateMedia(id?: string): void {
     if (id) this.studioMediaCache.delete(id);
     else this.studioMediaCache.clear();
@@ -345,6 +440,7 @@ export class OverlayRuntime {
     engine.setLastGift(this.lastGift);
     engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
     engine.setShutdownCountdown(this.shutdownCountdown);
+    engine.setMatch(this.match);
     engine.setBlizzard(this.blizzard?.get() ?? null);
     engine.setStreamContext({
       streamState: this.streamState,
@@ -504,6 +600,7 @@ export class OverlayRuntime {
       this.lastMessageAt = null;
       this.chatEngine?.setMessages([]);
       this.chatEngine?.setChatMetrics(this.buildChatMetrics());
+      this.matchTracker.reset(streamer.id);
     }
     this.chat = new ChatService({
       streamer,
@@ -512,6 +609,9 @@ export class OverlayRuntime {
       logger: this.logger,
       cookiesFile: this.sessionFor?.(streamer).cookieFile ?? this.cookiesFile,
       roomCache: this.roomCache,
+      onMatchEvent: (event) => {
+        this.applyWebcastMatchEvent(streamer, event);
+      },
       onMessages: (messages) => {
         this.currentMessages = messages;
         this.recordSeenMessages(messages);
@@ -598,6 +698,7 @@ export class OverlayRuntime {
       this.currentStreamer = null;
       this.chatEngine?.setStreamer(null);
       this.chatEngine?.setViewers(null);
+      this.matchTracker.reset(null);
     }
   }
 
@@ -705,6 +806,7 @@ export class OverlayRuntime {
       soundboardSfx: sample ? null : this.currentSoundboardSfx,
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
       shutdownCountdown: sample ? null : this.shutdownCountdown,
+      match: sample ? null : this.match,
       blizzard: (() => {
         const snap = this.blizzard?.get() ?? null;
         if (!sample) return snap;

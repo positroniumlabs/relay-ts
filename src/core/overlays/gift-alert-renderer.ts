@@ -1,10 +1,30 @@
 import type { Image, SKRSContext2D } from '@napi-rs/canvas';
-import type { z } from 'zod';
-import type { GiftAlertOverlaySchema, OverlayLayer, Settings } from '../config/schema.js';
+import type { OverlayLayer, Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { overlayFontFamily, parseColor, rgba, roundedRect } from './canvas-utils.js';
 
-export type GiftAlertConfig = z.infer<typeof GiftAlertOverlaySchema>;
+export interface GiftAlertConfig {
+  enabled: boolean;
+  min_coins: number;
+  duration_ms: number;
+  combo_window_ms: number;
+  position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  offset_x: number;
+  offset_y: number;
+  width: number;
+  font_size: number;
+  margin: number;
+  bg_color: string;
+  border_color: string;
+  accent_color: string;
+  text_color: string;
+  glow_color: string;
+  show_icon: boolean;
+  match_all_streamers: boolean;
+  animation: 'fade' | 'slide_up' | 'scale';
+  template: string;
+  soundboard_sound_id: string;
+}
 export const DEFAULT_GIFT_ALERT_TEMPLATE = '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)';
 
 export function findActiveGiftAlertLayer(overlays: Settings['overlays']): OverlayLayer | undefined {

@@ -29,6 +29,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     wow_model: 'WoW Charakter-Modell',
     music_hud: 'Musik-HUD',
     queue_hud: 'Regie-Queue',
+    match_hud: 'Match-HUD',
     chat: 'Live-Chat',
     gift_alerts: 'Gift-Alerts',
   };
@@ -43,6 +44,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     kind === 'autolive_hud' ||
     kind === 'shutdown_countdown' ||
     kind === 'earnings_hud' ||
+    kind === 'match_hud' ||
     kind === 'wow_hud' ||
     kind === 'music_hud' ||
     kind === 'queue_hud';
@@ -243,6 +245,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? 0
           : isVideoFrame ||
               kind === 'earnings_hud' ||
+    kind === 'match_hud' ||
               kind === 'wow_hud' ||
               kind === 'queue_hud' ||
               kind === 'shutdown_countdown'

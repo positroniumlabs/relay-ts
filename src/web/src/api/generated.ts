@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Auto-generated from docs/openapi.json (v0.71.2) via npm run api:types.
+// Auto-generated from docs/openapi.json (v0.71.3) via npm run api:types.
 // Do not edit manually.
 
 export type ApiSchema_Error = {
@@ -436,10 +436,10 @@ export type ApiSchema_Settings = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "chat" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
-      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active";
+      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
       z_index?: number;
       x?: number;
       y?: number;
@@ -493,6 +493,7 @@ export type ApiSchema_Settings = {
       wow_flip_x?: boolean;
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
+      match_source_mode?: "auto" | "toktracker" | "webcast";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;
@@ -845,10 +846,10 @@ export type ApiSchema_SettingsUpdate = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "chat" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
-      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active";
+      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
       z_index?: number;
       x?: number;
       y?: number;
@@ -902,6 +903,7 @@ export type ApiSchema_SettingsUpdate = {
       wow_flip_x?: boolean;
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
+      match_source_mode?: "auto" | "toktracker" | "webcast";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;

@@ -27,6 +27,7 @@ import {
   drawChatLayer,
   drawEarningsHud,
   drawGiftAlertLayer,
+  drawMatchHud,
   drawMusicHud,
   drawQueueHud,
   drawShutdownCountdownHud,
@@ -36,6 +37,7 @@ import {
   resolveAutoLiveHudData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
+  resolveMatchHudData,
   resolveMusicHudData,
   resolveQueueHudData,
   resolveShutdownCountdownHudData,
@@ -742,7 +744,8 @@ export class MultiLayerRenderer {
         layer.enabled &&
         (layer.visible_when === 'recording' ||
           layer.visible_when === 'auto_live_enabled' ||
-          layer.visible_when === 'shutdown_countdown_active')
+          layer.visible_when === 'shutdown_countdown_active' ||
+          layer.visible_when === 'in_match')
       ) {
         return true;
       }
@@ -854,6 +857,8 @@ export class MultiLayerRenderer {
           : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
+      const matchHudData =
+        layer.kind === 'match_hud' ? resolveMatchHudData(layer, ctx) : null;
       const wowHudData =
         layer.kind === 'wow_hud' ? resolveWowHudData(layer, ctx) : null;
       const wowModelData =
@@ -889,6 +894,7 @@ export class MultiLayerRenderer {
         statusData?.key ??
         autoLiveHudData?.key ??
         shutdownCountdownData?.key ??
+        matchHudData?.key ??
         earningsHudData?.key ??
         wowHudData?.key ??
         wowModelData?.key ??
@@ -1033,6 +1039,8 @@ export class MultiLayerRenderer {
             drawShutdownCountdownHud(lctx, w, h, layer, shutdownCountdownData);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
+          } else if (layer.kind === 'match_hud' && matchHudData) {
+            drawMatchHud(lctx, w, h, layer, matchHudData);
           } else if (layer.kind === 'wow_hud' && wowHudData) {
             drawWowHud(lctx, w, h, layer, wowHudData);
           } else if (layer.kind === 'wow_model' && wowModelData) {

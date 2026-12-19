@@ -1737,6 +1737,7 @@ export const VISIBILITY_GROUPS: {
       { value: 'gift_received', label: 'Nur wenn Gifts vorhanden' },
       { value: 'earnings_available', label: 'Nur wenn TokTracker-Daten vorhanden' },
       { value: 'wow_available', label: 'Nur wenn WoW-Forever-Daten vorhanden' },
+      { value: 'in_match', label: 'Nur während aktivem Match' },
     ],
   },
 ];
@@ -1758,6 +1759,7 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   wow_model: 'WoW Charakter-Modell (Render / Portrait)',
   music_hud: 'Musik-HUD (Now Playing)',
   queue_hud: 'Queue-HUD (Regie-Leiste)',
+  match_hud: 'Match-HUD (TikTok PK-Battle)',
   chat: 'Live-Chat Panel',
   gift_alerts: 'Gift-Alerts (TokTracker)',
 };

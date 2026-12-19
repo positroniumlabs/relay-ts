@@ -3804,6 +3804,7 @@
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
                             "wow_show_extra": true,
+                            "match_source_mode": "auto",
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -3871,6 +3872,7 @@
                                 "wow_model",
                                 "music_hud",
                                 "queue_hud",
+                                "match_hud",
                                 "chat",
                                 "gift_alerts"
                               ]
@@ -3905,7 +3907,8 @@
                                 "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
-                                "shutdown_countdown_active"
+                                "shutdown_countdown_active",
+                                "in_match"
                               ]
                             },
                             "z_index": {
@@ -4223,6 +4226,15 @@
                             "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "match_source_mode": {
+                              "default": "auto",
+                              "type": "string",
+                              "enum": [
+                                "auto",
+                                "toktracker",
+                                "webcast"
+                              ]
                             },
                             "style": {
                               "default": {
@@ -6379,6 +6391,7 @@
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
                             "wow_show_extra": true,
+                            "match_source_mode": "auto",
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -6446,6 +6459,7 @@
                                 "wow_model",
                                 "music_hud",
                                 "queue_hud",
+                                "match_hud",
                                 "chat",
                                 "gift_alerts"
                               ]
@@ -6480,7 +6494,8 @@
                                 "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
-                                "shutdown_countdown_active"
+                                "shutdown_countdown_active",
+                                "in_match"
                               ]
                             },
                             "z_index": {
@@ -6798,6 +6813,15 @@
                             "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "match_source_mode": {
+                              "default": "auto",
+                              "type": "string",
+                              "enum": [
+                                "auto",
+                                "toktracker",
+                                "webcast"
+                              ]
                             },
                             "style": {
                               "default": {
@@ -7472,6 +7496,7 @@
                             "wow_flip_x": false,
                             "wow_show_portrait": true,
                             "wow_show_extra": true,
+                            "match_source_mode": "auto",
                             "style": {
                               "bg_color": "rgba(0,0,0,0)",
                               "bg_gradient_end": "",
@@ -7539,6 +7564,7 @@
                                 "wow_model",
                                 "music_hud",
                                 "queue_hud",
+                                "match_hud",
                                 "chat",
                                 "gift_alerts"
                               ]
@@ -7573,7 +7599,8 @@
                                 "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
-                                "shutdown_countdown_active"
+                                "shutdown_countdown_active",
+                                "in_match"
                               ]
                             },
                             "z_index": {
@@ -7891,6 +7918,15 @@
                             "wow_show_extra": {
                               "default": true,
                               "type": "boolean"
+                            },
+                            "match_source_mode": {
+                              "default": "auto",
+                              "type": "string",
+                              "enum": [
+                                "auto",
+                                "toktracker",
+                                "webcast"
+                              ]
                             },
                             "style": {
                               "default": {
@@ -16781,6 +16817,7 @@
                     "wow_flip_x": false,
                     "wow_show_portrait": true,
                     "wow_show_extra": true,
+                    "match_source_mode": "auto",
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -16848,6 +16885,7 @@
                         "wow_model",
                         "music_hud",
                         "queue_hud",
+                        "match_hud",
                         "chat",
                         "gift_alerts"
                       ]
@@ -16882,7 +16920,8 @@
                         "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
-                        "shutdown_countdown_active"
+                        "shutdown_countdown_active",
+                        "in_match"
                       ]
                     },
                     "z_index": {
@@ -17200,6 +17239,15 @@
                     "wow_show_extra": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "match_source_mode": {
+                      "default": "auto",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "toktracker",
+                        "webcast"
+                      ]
                     },
                     "style": {
                       "default": {
@@ -19651,6 +19699,7 @@
                     "wow_flip_x": false,
                     "wow_show_portrait": true,
                     "wow_show_extra": true,
+                    "match_source_mode": "auto",
                     "style": {
                       "bg_color": "rgba(0,0,0,0)",
                       "bg_gradient_end": "",
@@ -19718,6 +19767,7 @@
                         "wow_model",
                         "music_hud",
                         "queue_hud",
+                        "match_hud",
                         "chat",
                         "gift_alerts"
                       ]
@@ -19752,7 +19802,8 @@
                         "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
-                        "shutdown_countdown_active"
+                        "shutdown_countdown_active",
+                        "in_match"
                       ]
                     },
                     "z_index": {
@@ -20070,6 +20121,15 @@
                     "wow_show_extra": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "match_source_mode": {
+                      "default": "auto",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "toktracker",
+                        "webcast"
+                      ]
                     },
                     "style": {
                       "default": {

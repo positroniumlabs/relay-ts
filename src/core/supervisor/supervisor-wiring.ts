@@ -454,6 +454,12 @@ export async function createSupervisorSubsystems(
     history: earningsHistory,
     getActive: () => host.activeStreamer,
     queue: () => host.buildQueueSnapshot(),
+    isMatchEnabled: () => overlayRuntimeRef?.isMatchEnabled() ?? false,
+    beginMatchRequest: () =>
+      overlayRuntimeRef?.beginMatchRequest() ?? { streamerId: null, epoch: 0 },
+    onMatchPayload: (payload, streamer, token) => {
+      overlayRuntimeRef?.applyTokTrackerMatchPayload(payload, streamer, token);
+    },
     onUpdate: (snapshot, overlayText) => {
       overlays.updateEarnings(overlayText);
       overlayRuntimeRef?.updateEarnings(snapshot);

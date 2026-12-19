@@ -26,6 +26,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   wow_model: 'WoW Modell',
   music_hud: 'Musik',
   queue_hud: 'Queue',
+  match_hud: 'Match',
   chat: 'Chat',
   gift_alerts: 'Gift-Alerts',
 };
@@ -50,6 +51,7 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
   gift_received: 'Gifts',
   earnings_available: 'TokTracker',
   wow_available: 'WoW Forever',
+  in_match: 'Match aktiv',
 };
 
 const props = defineProps<{
@@ -137,6 +139,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'queue_hud'); $emit('selectSection', 'layers')">
           + Queue
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'match_hud'); $emit('selectSection', 'layers')">
+          + Match
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'chat'); $emit('selectSection', 'layers')">
           + Chat

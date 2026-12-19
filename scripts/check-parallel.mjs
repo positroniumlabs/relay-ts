@@ -10,6 +10,7 @@ const tasks = [
   { name: 'typecheck:web', script: 'typecheck:web' },
   { name: 'lint', script: 'lint' },
   { name: 'openapi:check', script: 'openapi:check' },
+  { name: 'api:types:check', script: 'api:types:check' },
   { name: 'test', script: 'test' },
 ];
 

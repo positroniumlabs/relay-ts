@@ -93,6 +93,7 @@ export function createPrimaryVideoLayer(overrides: Partial<OverlayLayer> = {}): 
     video_aspect_lock: true,
     avoid_video: false,
     wow_media_variant: 'render',
+    match_source_mode: 'auto',
     wow_flip_x: false,
     wow_show_portrait: true,
     wow_show_extra: true,

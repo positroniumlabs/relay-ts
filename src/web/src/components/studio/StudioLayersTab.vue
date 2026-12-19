@@ -429,6 +429,7 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'countdown' ||
           selectedLayer.kind === 'video_frame' ||
           selectedLayer.kind === 'earnings_hud' ||
+          selectedLayer.kind === 'match_hud' ||
           selectedLayer.kind === 'wow_hud' ||
           selectedLayer.kind === 'wow_model' ||
           selectedLayer.kind === 'queue_hud' ||
@@ -617,6 +618,22 @@ function onPackFile(event: Event): void {
               label="Gesamtbildrand automatisch umrahmen"
               @update:model-value="selectedLayer.frame_follow_video = $event"
             />
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'match_hud'" class="studio-grid">
+          <div class="field">
+            <label for="layer-match-source">Match-Datenquelle</label>
+            <select id="layer-match-source" v-model="selectedLayer.match_source_mode">
+              <option value="auto">Auto (Webcast bevorzugt, Fallback TokTracker)</option>
+              <option value="toktracker">Nur TokTracker (bestehender Poll)</option>
+              <option value="webcast">Nur TikTok Live-Room Webcast</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <p class="field-hint">
+              Zeigt aktives PK-Battle mit Punktestand, Split-Balken und Restzeit. Bei deaktivierter Ebene entstehen 0 % Overhead.
+            </p>
           </div>
         </div>
 
