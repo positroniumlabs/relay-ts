@@ -150,9 +150,9 @@ function makeSettings(): Settings {
       layers: [],
     },
     mcp: {
-      enabled: true,
-      allow_destructive: true,
-      require_auth: false,
+      enabled: false,
+      allow_destructive: false,
+      require_auth: true,
       server_name: 'relay-mcp-server',
     },
   };
