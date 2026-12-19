@@ -318,4 +318,21 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
   cursor: pointer;
   font: inherit;
 }
+
+/* Keep the selectable name visible when the toolbar fills a narrow inspector. */
+@media (max-width: 720px) {
+  .studio-overview-row {
+    flex-wrap: wrap;
+  }
+
+  .studio-overview-name {
+    order: -1;
+    flex: 0 0 100%;
+    padding-block: 4px;
+  }
+
+  .studio-overview-actions {
+    flex-wrap: wrap;
+  }
+}
 </style>
