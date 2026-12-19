@@ -1,6 +1,6 @@
 {
   "name": "restreamer-ts",
-  "version": "0.71.0",
+  "version": "0.71.1",
   "private": true,
   "description": "TikTok to YouTube restreaming service with delay buffer, watchdog and web dashboard",
   "license": "MIT",
@@ -20,6 +20,8 @@
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
+    "api:types": "tsx scripts/generate-api-types.ts",
+    "api:types:check": "tsx scripts/generate-api-types.ts --check",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",

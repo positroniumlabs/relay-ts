@@ -87,47 +87,6 @@ export const ChatOverlaySchema = z.object({
   delay: z.number().min(0).max(300).default(0),
 });
 
-/** @deprecated Migrated to Ebenen Pro (`legacy-clock`, `kind: 'text'`). */
-export const ClockOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  position: PositionSchema.default('top-right'),
-  format: z.string().min(1).max(64).default('%H:%M:%S'),
-  font_size: z.number().int().min(8).max(96).default(28),
-  font_color: ColorSchema.default('white'),
-  box_color: ColorSchema.default('black@0.45'),
-  show_box: z.boolean().default(true),
-  margin: z.number().int().min(0).max(200).default(32),
-  offset_x: z.number().int().min(-1920).max(1920).default(0),
-  offset_y: z.number().int().min(-1080).max(1080).default(0),
-});
-
-/** @deprecated Migrated to Ebenen Pro (`legacy-text`, `kind: 'text' | 'ticker'`). */
-export const TextOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  position: PositionSchema.default('top-left'),
-  text: z.string().max(500).default(''),
-  font_size: z.number().int().min(8).max(96).default(28),
-  font_color: ColorSchema.default('white'),
-  box_color: ColorSchema.default('black@0.45'),
-  marquee: z.boolean().default(false),
-  speed: z.number().min(10).max(1000).default(120),
-  show_box: z.boolean().default(true),
-  margin: z.number().int().min(0).max(200).default(32),
-  offset_x: z.number().int().min(-1920).max(1920).default(0),
-  offset_y: z.number().int().min(-1080).max(1080).default(0),
-});
-
-/** @deprecated Migrated to Ebenen Pro (`legacy-logo`, `kind: 'media'`). */
-export const LogoOverlaySchema = z.object({
-  enabled: z.boolean().default(false),
-  position: PositionSchema.default('top-left'),
-  width: z.number().int().min(32).max(1024).default(160),
-  opacity: z.number().min(0).max(1).default(1),
-  margin: z.number().int().min(0).max(200).default(32),
-  offset_x: z.number().int().min(-1920).max(1920).default(0),
-  offset_y: z.number().int().min(-1080).max(1080).default(0),
-});
-
 /** @deprecated Migrated to Ebenen Pro (`legacy-gift-alerts`, `kind: 'gift_alerts'`). */
 export const GiftAlertOverlaySchema = z.object({
   enabled: z.boolean().default(false),
