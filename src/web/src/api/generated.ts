@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Auto-generated from docs/openapi.json (v0.75.1) via npm run api:types.
+// Auto-generated from docs/openapi.json (v0.76.0) via npm run api:types.
 // Do not edit manually.
 
 export type ApiSchema_Error = {
