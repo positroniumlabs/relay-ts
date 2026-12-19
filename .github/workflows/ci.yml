@@ -34,6 +34,9 @@ jobs:
       - name: OpenAPI spec
         run: npm run openapi:check
 
+      - name: Generated API types
+        run: npm run api:types:check
+
       - name: Test
         run: npm test
 

@@ -21,5 +21,5 @@
     "tsBuildInfoFile": ".tsbuildinfo/typecheck.tsbuildinfo"
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
-  "exclude": ["node_modules", "dist", "src/web", "web", "tests/e2e"]
+  "exclude": ["node_modules", "dist", "src/web", "web", "tests/e2e", "tests/web"]
 }
