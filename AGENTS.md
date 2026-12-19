@@ -34,6 +34,9 @@ Deployment (nativ/systemd):
 git fetch --tags
 sudo scripts/deploy.sh 0.8.0         # Release bauen, Symlink wechseln, Health-Check
 sudo scripts/deploy.sh --rollback    # zurück auf die vorherige Version
+scripts/update-node.sh --check       # installierte vs. neueste Node-22.x prüfen
+sudo scripts/update-node.sh --latest --restart  # Node unter /opt/node22 sicher aktualisieren (SHA-256 + Symlink + Auto-Rollback)
+sudo scripts/update-node.sh --rollback --restart # zurück auf die vorherige Node-Version
 sudo systemctl restart caddy         # nur bei Änderungen an der Caddyfile
 curl -fsS https://relay.positronium.dev/health
 journalctl -u relay -n 50 --no-pager
