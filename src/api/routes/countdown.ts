@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../context.js';
-import { isValidTimeZone } from '../../core/scheduler/scheduler.js';
+import { isValidTimeZone } from '../../utils/timezone.js';
 
 const StartCountdownBody = z.object({
   mode: z.enum(['relative', 'datetime']),

@@ -24,7 +24,6 @@ import type {
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MatchSnapshot } from '../earnings/match.js';
-import type { BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import { UnifiedOverlayEngine } from './unified-overlay-engine.js';
 
 export interface OverlayWorkerInitData {
@@ -58,7 +57,6 @@ export interface OverlayWorkerStateSnapshot {
   mediaCountdownEndMs: number | null;
   shutdownCountdown: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
-  blizzard?: BlizzardCharacterSnapshot | null;
   streamContext: {
     streamState: StreamState;
     pauseSituation: PauseSituation | null;
@@ -90,7 +88,6 @@ export type OverlayWorkerInboundMessage =
   | { type: 'setMediaCountdown'; endMs: number | null }
   | { type: 'setShutdownCountdown'; snapshot: ShutdownCountdownSnapshot | null }
   | { type: 'setMatch'; snapshot: MatchSnapshot | null }
-  | { type: 'setBlizzard'; snapshot: BlizzardCharacterSnapshot | null }
   | {
       type: 'setStreamContext';
       next: {
@@ -204,7 +201,6 @@ if (parentPort && workerData) {
     engine.setMediaCountdownEndMs(st.mediaCountdownEndMs);
     engine.setShutdownCountdown(st.shutdownCountdown ?? null);
     engine.setMatch(st.match ?? null);
-    engine.setBlizzard(st.blizzard ?? null);
     engine.setStreamContext(st.streamContext);
   }
 
@@ -324,9 +320,6 @@ if (parentPort && workerData) {
         break;
       case 'setMatch':
         engine.setMatch(msg.snapshot);
-        break;
-      case 'setBlizzard':
-        engine.setBlizzard(msg.snapshot);
         break;
       case 'setStreamContext':
         engine.setStreamContext(msg.next);

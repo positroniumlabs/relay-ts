@@ -25,8 +25,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     autolive_hud: 'AutoLive-Indikator',
     shutdown_countdown: 'Stream-Ende Countdown',
     earnings_hud: 'Einnahmen-HUD',
-    wow_hud: 'WoW Forever-HUD',
-    wow_model: 'WoW Charakter-Modell',
     music_hud: 'Musik-HUD',
     queue_hud: 'Regie-Queue',
     match_hud: 'Match-HUD',
@@ -36,7 +34,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
   const isVideo = kind === 'video';
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
-  const isWowModel = kind === 'wow_model';
   const isChat = kind === 'chat';
   const isGiftAlert = kind === 'gift_alerts';
   const isHud =
@@ -44,9 +41,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     kind === 'autolive_hud' ||
     kind === 'shutdown_countdown' ||
     kind === 'earnings_hud' ||
-    kind === 'match_hud' ||
-    kind === 'wow_hud' ||
-    kind === 'music_hud' ||
+    kind === 'match_hud' ||kind === 'music_hud' ||
     kind === 'queue_hud';
   return {
     name: names[kind],
@@ -64,9 +59,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 'queue_active'
               : kind === 'earnings_hud'
                 ? 'earnings_available'
-                : kind === 'wow_hud' || kind === 'wow_model'
-                  ? 'wow_available'
-                  : 'always',
+                : 'always',
     x:
       isVideo || isMedia || kind === 'ticker'
         ? 0
@@ -80,10 +73,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 ? 2
                 : kind === 'earnings_hud' || kind === 'music_hud'
                   ? 74
-                  : kind === 'wow_hud'
-                    ? 70
-                    : kind === 'wow_model'
-                      ? 72
                       : kind === 'queue_hud'
                     ? 72
                     : 6,
@@ -106,10 +95,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       ? 15
                       : kind === 'music_hud'
                         ? 10
-                        : kind === 'wow_hud'
-                          ? 16
-                          : kind === 'wow_model'
-                            ? 28
                             : kind === 'queue_hud'
                           ? 88
                           : 10,
@@ -122,10 +107,8 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 42
             : isChat || isGiftAlert
               ? 34
-              : kind === 'shutdown_countdown' || kind === 'wow_hud'
+              : kind === 'shutdown_countdown'
                 ? 28
-                : kind === 'wow_model'
-                  ? 24
                   : kind === 'status_hud' || kind === 'queue_hud'
                   ? 26
                   : kind === 'earnings_hud' || kind === 'music_hud'
@@ -152,10 +135,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       ? 5
                       : kind === 'earnings_hud'
                         ? 6
-                        : kind === 'wow_hud'
-                          ? 13
-                          : kind === 'wow_model'
-                            ? 48
                             : kind === 'queue_hud'
                           ? 8
                           : 10,
@@ -167,7 +146,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
             ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-            : kind === 'countdown' || isVideo || isVideoFrame || isMedia || isWowModel || isHud || isChat
+            : kind === 'countdown' || isVideo || isVideoFrame || isMedia || isHud || isChat
               ? ''
               : kind === 'card'
                 ? '{{streamer}}'
@@ -209,13 +188,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     video_crop: { top: 0, right: 0, bottom: 0, left: 0 },
     video_aspect_lock: true,
     avoid_video: false,
-    wow_media_variant: 'render',
-    wow_flip_x: false,
-    wow_show_portrait: true,
-    wow_show_extra: true,
     style: {
       bg_color:
-        isVideo || isVideoFrame || isMedia || isWowModel
+        isVideo || isVideoFrame || isMedia
           ? 'rgba(0,0,0,0)'
           : isChat
             ? 'black@0.45'
@@ -228,7 +203,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       bg_gradient_direction: 'diagonal',
       border_color: isVideoFrame || isVideo
         ? '#3b82f6'
-        : isMedia || isWowModel || isChat
+        : isMedia || isChat
           ? 'rgba(0,0,0,0)'
           : isGiftAlert
             ? 'rgba(59,130,246,0.7)'
@@ -239,22 +214,20 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 : isHud
                   ? 'rgba(255,255,255,0.12)'
                   : '#3b82f6@0.45',
-      border_width: isVideoFrame ? 5 : isVideo || isMedia || isWowModel || isChat ? 0 : isGiftAlert ? 1.5 : 1,
+      border_width: isVideoFrame ? 5 : isVideo || isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
       border_radius:
         isVideo || kind === 'ticker'
           ? 0
           : isVideoFrame ||
               kind === 'earnings_hud' ||
-    kind === 'match_hud' ||
-              kind === 'wow_hud' ||
-              kind === 'queue_hud' ||
+    kind === 'match_hud' ||kind === 'queue_hud' ||
               kind === 'shutdown_countdown'
             ? 14
             : isGiftAlert
               ? 12
               : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'music_hud'
                 ? 18
-                : isMedia || isWowModel || isChat
+                : isMedia || isChat
                   ? 10
                   : 8,
       glow_color: isVideoFrame ? '#3b82f6@0.75' : isGiftAlert ? '#3b82f6@0.55' : '',
@@ -264,7 +237,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       subtext_color: '#e2e8f0@0.8',
       accent_color: isVideoFrame
         ? '#38bdf8'
-        : isGiftAlert || kind === 'shutdown_countdown' || kind === 'wow_hud' || kind === 'wow_model'
+        : isGiftAlert || kind === 'shutdown_countdown'
           ? '#f59e0b'
           : kind === 'autolive_hud'
             ? '#22c55e'
@@ -288,7 +261,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       vertical_align: 'middle',
       line_gap: 4,
       text_shadow: false,
-      padding: isVideo || isMedia || isWowModel ? 0 : isChat ? 12 : 14,
+      padding: isVideo || isMedia ? 0 : isChat ? 12 : 14,
     },
     animation: { enter: isVideo || isChat || isGiftAlert ? 'none' : 'fade', enter_ms: isVideo || isChat || isGiftAlert ? 0 : 250, loop: 'none' },
   };

@@ -13,7 +13,6 @@ import {
   sampleMatchSnapshot,
   type MatchSnapshot,
 } from '../earnings/match.js';
-import type { BlizzardCharacterData, BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import type { VideoRect } from './layer-bounds.js';
 import { formatUptime } from './canvas-utils.js';
 
@@ -129,7 +128,6 @@ export interface LayerRenderContext {
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
-  blizzard?: BlizzardCharacterSnapshot | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
   /** Fallback video layout configuration when no live compositor rect is present. */
@@ -367,11 +365,6 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return Boolean(ctx.shutdownCountdown?.active);
     case 'in_match':
       return isMatchVisible(ctx.match, ctx.nowMs) || Boolean(ctx.sample);
-    case 'wow_available':
-      return (
-        Boolean(ctx.blizzard?.character && ctx.blizzard.status !== 'disabled') ||
-        Boolean(ctx.sample)
-      );
   }
 }
 
@@ -557,68 +550,6 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       };
 }
 
-export const SAMPLE_WOW_CHARACTER: BlizzardCharacterData = {
-  name: 'Theron',
-  surname: 'Sturmsang',
-  full_name: 'Theron Sturmsang',
-  level: 60,
-  race: 'Mensch',
-  class_name: 'Paladin',
-  class_id: 2,
-  spec: 'Vergeltung',
-  talents: '11/7/33',
-  guild: 'Silberhand',
-  faction: 'Allianz',
-  ruleset: 'Forever PvP',
-  title: 'Oberster Kriegsfürst',
-  title_display: 'Theron Sturmsang, Oberster Kriegsfürst',
-  equipped_ilvl: 64,
-  average_ilvl: 64,
-  achievement_points: 1420,
-  honorable_kills: 318,
-  professions: [
-    { name: 'Schmiedekunst', skill_points: 300, max_skill_points: 300, primary: true },
-    { name: 'Bergbau', skill_points: 300, max_skill_points: 300, primary: true },
-  ],
-  professions_summary: 'Schmiedekunst 300/300 · Bergbau 300/300',
-  weapon: 'Aschenbringer',
-  offhand: null,
-  gear_summary: '16 Slots · Aschenbringer',
-  equipped_items: [
-    { slot: 'MAIN_HAND', slot_name: 'Waffenhand', name: 'Aschenbringer', quality: 'EPIC', item_level: 71 },
-  ],
-  avatar_url: null,
-  bust_url: null,
-  render_url: null,
-  last_login_at: null,
-  stats: {
-    health: 4280,
-    power: 2150,
-    power_type: 'Mana',
-    stamina: 198,
-    strength: 164,
-    agility: 82,
-    intellect: 112,
-    armor: 5840,
-    crit_pct: 18.4,
-    haste_pct: 6.2,
-    mastery_pct: 0,
-    versatility_pct: 0,
-    attack_power: 492,
-    spell_power: 140,
-  },
-};
-
-export function resolveWowCharacter(ctx: LayerRenderContext): BlizzardCharacterData | null {
-  if (ctx.blizzard?.character && ctx.blizzard.status !== 'disabled') {
-    return ctx.blizzard.character;
-  }
-  if (ctx.sample || ctx.forceVisibleInStudio) {
-    return SAMPLE_WOW_CHARACTER;
-  }
-  return null;
-}
-
 export function resolveLayerTemplates(
   template: string,
   layer: OverlayLayer,
@@ -739,13 +670,6 @@ export function resolveLayerTemplates(
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
   const shutdownCd = resolveShutdownCountdownValues(ctx);
-  const wow = resolveWowCharacter(ctx);
-  const fmtInt = (val: number | null | undefined): string =>
-    val !== null && val !== undefined && Number.isFinite(val) ? formatNumberDe(Math.round(val)) : '–';
-  const fmtPct = (val: number | null | undefined): string =>
-    val !== null && val !== undefined && Number.isFinite(val)
-      ? `${val.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
-      : '–';
 
   const matchSnap = ctx.match ?? (ctx.sample ? sampleMatchSnapshot(ctx.nowMs) : null);
   const matchRemainingSec = computeMatchRemainingSeconds(matchSnap, ctx.nowMs);
@@ -890,40 +814,6 @@ export function resolveLayerTemplates(
     goal_value: goal.unavailable ? '–' : formatNumberDe(goal.value),
     goal_target: formatNumberDe(goal.target),
     goal_percent: goal.unavailable ? '–' : `${goal.percent}%`,
-    wow_name: wow?.name || '–',
-    wow_surname: wow?.surname || '–',
-    wow_full_name: wow?.full_name || '–',
-    wow_level: fmtInt(wow?.level),
-    wow_class: wow?.class_name || '–',
-    wow_spec: wow?.spec || '–',
-    wow_race: wow?.race || '–',
-    wow_guild: wow?.guild || '–',
-    wow_faction: wow?.faction || '–',
-    wow_ilvl: fmtInt(wow?.equipped_ilvl ?? wow?.average_ilvl),
-    wow_hp: fmtInt(wow?.stats.health),
-    wow_power: fmtInt(wow?.stats.power),
-    wow_power_type: wow?.stats.power_type || '–',
-    wow_stamina: fmtInt(wow?.stats.stamina),
-    wow_str: fmtInt(wow?.stats.strength),
-    wow_agi: fmtInt(wow?.stats.agility),
-    wow_int: fmtInt(wow?.stats.intellect),
-    wow_armor: fmtInt(wow?.stats.armor),
-    wow_crit: fmtPct(wow?.stats.crit_pct),
-    wow_haste: fmtPct(wow?.stats.haste_pct),
-    wow_ap: fmtInt(wow?.stats.attack_power),
-    wow_sp: fmtInt(wow?.stats.spell_power),
-    wow_kills: fmtInt(wow?.honorable_kills),
-    wow_achievements: fmtInt(wow?.achievement_points),
-    wow_title: wow?.title || '–',
-    wow_title_display: wow?.title_display || wow?.full_name || '–',
-    wow_ruleset: wow?.ruleset || '–',
-    wow_talents: wow?.talents || wow?.spec || '–',
-    wow_professions: wow?.professions_summary || '–',
-    wow_weapon: wow?.weapon || '–',
-    wow_offhand: wow?.offhand || '–',
-    wow_gear_summary: wow?.gear_summary || '–',
-    wow_avatar_url: wow?.avatar_url || '',
-    wow_render_url: wow?.render_url || '',
     match_status: matchStatusLabel,
     match_self_score: matchSelfScore !== null ? formatNumberDe(matchSelfScore) : '–',
     match_opponent:

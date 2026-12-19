@@ -364,16 +364,6 @@ export type ApiSchema_Settings = {
     goal_label?: string;
     goal_bar_enabled?: boolean;
   };
-  blizzard?: {
-    enabled?: boolean;
-    client_id?: string;
-    client_secret?: string;
-    region?: "eu" | "us" | "kr" | "tw";
-    namespace?: string;
-    character_name?: string;
-    character_surname?: string;
-    interval?: number;
-  };
   overlays?: {
     version?: number;
     chat?: {
@@ -437,10 +427,10 @@ export type ApiSchema_Settings = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
-      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
+      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
       z_index?: number;
       x?: number;
       y?: number;
@@ -775,16 +765,6 @@ export type ApiSchema_SettingsUpdate = {
     goal_label?: string;
     goal_bar_enabled?: boolean;
   };
-  blizzard?: {
-    enabled?: boolean;
-    client_id?: string;
-    client_secret?: string;
-    region?: "eu" | "us" | "kr" | "tw";
-    namespace?: string;
-    character_name?: string;
-    character_surname?: string;
-    interval?: number;
-  };
   overlays?: {
     version?: number;
     chat?: {
@@ -848,10 +828,10 @@ export type ApiSchema_SettingsUpdate = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "wow_hud" | "wow_model" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
-      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "wow_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
+      visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
       z_index?: number;
       x?: number;
       y?: number;
@@ -1040,17 +1020,6 @@ export type ApiSchema_Earnings = {
   currency?: string;
 };
 
-export type ApiSchema_BlizzardCharacter = {
-  status?: string;
-  stale?: boolean;
-  region?: string;
-  namespace?: string;
-  slug?: string;
-  fetched_at?: string | null;
-  error?: string | null;
-  character?: Record<string, unknown> | null;
-};
-
 export type ApiPath =
   | "/api/api-keys"
   | "/api/api-keys/:id"
@@ -1076,8 +1045,6 @@ export type ApiPath =
   | "/api/automations/:id/duplicate"
   | "/api/automations/:id/execute"
   | "/api/automations/:id/webhook"
-  | "/api/blizzard/character"
-  | "/api/blizzard/refresh"
   | "/api/chat/analytics"
   | "/api/chat/test"
   | "/api/countdown"
@@ -1197,9 +1164,6 @@ export type ApiPath =
   | "/api/scenes"
   | "/api/scenes/:id"
   | "/api/scenes/:id/activate"
-  | "/api/schedules"
-  | "/api/schedules/:id"
-  | "/api/schedules/:id/run"
   | "/api/screens/:type/start"
   | "/api/screens/stop"
   | "/api/settings"

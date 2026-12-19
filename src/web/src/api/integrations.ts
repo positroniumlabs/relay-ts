@@ -1,5 +1,4 @@
 import type {
-  BlizzardCharacterSnapshot,
   EarningsHistoryPoint,
   EarningsPeriod,
   EarningsSnapshot,
@@ -23,10 +22,3 @@ export const earnings = {
     }),
 };
 
-export const blizzard = {
-  character: () => request<BlizzardCharacterSnapshot | null>('/api/blizzard/character'),
-  refresh: () =>
-    request<{ ok: true; blizzard: BlizzardCharacterSnapshot | null }>('/api/blizzard/refresh', {
-      method: 'POST',
-    }),
-};

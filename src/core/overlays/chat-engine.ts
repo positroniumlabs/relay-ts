@@ -3,7 +3,6 @@ import type { Logger } from 'pino';
 import type { Settings } from '../config/schema.js';
 import type { ChatMessage } from './chat-service.js';
 import {
-  formatClockText,
   formatTime,
   isBroadcastCanvasMode,
   nameColor,

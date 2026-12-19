@@ -31,7 +31,6 @@ import { registerPreviewRoutes } from './routes/preview.js';
 import { registerYouTubeRoutes } from './routes/youtube.js';
 import { registerOpenApiRoutes } from './routes/openapi.js';
 import { registerSceneRoutes } from './routes/scenes.js';
-import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerProgramRoutes } from './routes/program.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
 import { registerAutomationRoutes } from './routes/automations.js';
@@ -42,6 +41,8 @@ import { registerOverlayMediaRoutes } from './routes/overlay-media.js';
 import { registerOverlayAlertRoutes } from './routes/overlay-alerts.js';
 import { registerOverlayLayerRoutes } from './routes/overlay-layers.js';
 import { registerCountdownRoutes } from './routes/countdown.js';
+import { registerMultiViewRoutes } from './routes/multiview.js';
+import { MultiViewController } from '../core/multiview/controller.js';
 
 /**
  * Scope an API key needs for read-only (GET) access. Control-plane surfaces
@@ -288,7 +289,6 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerPreviewRoutes(app, ctx);
   await registerYouTubeRoutes(app, ctx);
   await registerSceneRoutes(app, ctx);
-  await registerScheduleRoutes(app, ctx);
   await registerProgramRoutes(app, ctx);
   await registerDiscoveryRoutes(app, ctx);
   await registerAutomationRoutes(app, ctx);
@@ -299,6 +299,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerOverlayAlertRoutes(app, ctx);
   await registerOverlayLayerRoutes(app, ctx);
   await registerCountdownRoutes(app, ctx);
+  await registerMultiViewRoutes(app, new MultiViewController());
   await registerOpenApiRoutes(app);
 
   const webRoot = ctx.config.paths.webDir;

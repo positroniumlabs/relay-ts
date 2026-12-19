@@ -225,7 +225,7 @@ export function topicsTargetForPin(
 
 export function renderTopicCardHint(
   ctx: BotHandlerContext,
-  chatId: number,
+  _chatId: number,
 ): string | null {
   const snap = ctx.control?.status();
   if (!snap) return null;

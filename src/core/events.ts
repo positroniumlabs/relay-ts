@@ -1,10 +1,8 @@
-import { Subject, type Observable } from 'rxjs';
 import type { LogEntry } from '../utils/logger.js';
 import type { DiscoveryResponse } from './source/discovery/types.js';
 import type { ShutdownCountdownSnapshot } from './supervisor/shutdown-countdown.js';
 import type { StreamerView } from './store/streamer-store.js';
 import type { EarningsSnapshot } from './earnings/monitor.js';
-import type { BlizzardCharacterSnapshot } from './integrations/blizzard/service.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
 import type { MediaAlertLiveState, OverlayMediaLiveState } from './overlays/media-types.js';
@@ -208,7 +206,6 @@ export type SystemEvent =
   | { type: 'streamers'; data: StreamerView[] }
   | { type: 'log'; data: LogEntry }
   | { type: 'earnings'; data: EarningsSnapshot }
-  | { type: 'blizzard'; data: BlizzardCharacterSnapshot }
   | { type: 'gift_alert'; data: GiftAlertEvent }
   | { type: 'queue'; data: QueueSnapshot }
   | { type: 'playback'; data: PlaybackState }
@@ -223,22 +220,42 @@ export type SystemEvent =
     }
   | { type: 'countdown'; data: ShutdownCountdownSnapshot };
 
+export interface EventSubscription {
+  unsubscribe(): void;
+}
+
+export interface EventObservable<T> {
+  subscribe(listener: (value: T) => void): EventSubscription;
+}
+
 export class EventBus {
-  private readonly subject = new Subject<SystemEvent>();
+  private readonly listeners = new Set<(event: SystemEvent) => void>();
 
   emit(event: SystemEvent): void {
-    this.subject.next(event);
+    // Snapshot avoids issues if a listener unsubscribes during delivery.
+    for (const listener of [...this.listeners]) {
+      listener(event);
+    }
   }
 
-  observe(): Observable<SystemEvent> {
-    return this.subject.asObservable();
+  observe(): EventObservable<SystemEvent> {
+    return {
+      subscribe: (listener: (event: SystemEvent) => void): EventSubscription => {
+        this.listeners.add(listener);
+        return {
+          unsubscribe: () => {
+            this.listeners.delete(listener);
+          },
+        };
+      },
+    };
   }
 
   hasObservers(): boolean {
-    return this.subject.observed;
+    return this.listeners.size > 0;
   }
 
   get observerCount(): number {
-    return this.subject.observers.length;
+    return this.listeners.size;
   }
 }

@@ -49,10 +49,6 @@
       "description": "Einnahmen und Verlauf"
     },
     {
-      "name": "blizzard",
-      "description": "Blizzard API (WoW Forever Charakter-Stats)"
-    },
-    {
       "name": "media",
       "description": "Lokale Videos"
     },
@@ -3868,8 +3864,6 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
-                                "wow_hud",
-                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "match_hud",
@@ -3904,7 +3898,6 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
-                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active",
@@ -5810,61 +5803,6 @@
         }
       }
     },
-    "/api/blizzard/character": {
-      "get": {
-        "tags": [
-          "blizzard"
-        ],
-        "summary": "Aktuelle WoW-Forever-Charakterdaten von der Blizzard API",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BlizzardCharacter"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/blizzard/refresh": {
-      "post": {
-        "tags": [
-          "blizzard"
-        ],
-        "summary": "WoW-Forever-Charakterdaten sofort aktualisieren",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/chat/analytics": {
       "get": {
         "tags": [
@@ -6455,8 +6393,6 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
-                                "wow_hud",
-                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "match_hud",
@@ -6491,7 +6427,6 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
-                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active",
@@ -7560,8 +7495,6 @@
                                 "autolive_hud",
                                 "shutdown_countdown",
                                 "earnings_hud",
-                                "wow_hud",
-                                "wow_model",
                                 "music_hud",
                                 "queue_hud",
                                 "match_hud",
@@ -7596,7 +7529,6 @@
                                 "recording",
                                 "gift_received",
                                 "earnings_available",
-                                "wow_available",
                                 "streamer_selected",
                                 "auto_live_enabled",
                                 "shutdown_countdown_active",
@@ -8210,315 +8142,6 @@
           "overlays"
         ],
         "summary": "Overlay-Szene live aktivieren",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusEnvelope"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/schedules": {
-      "get": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "Zeitpläne auflisten",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "Zeitplan anlegen",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "enabled": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "days": {
-                    "minItems": 1,
-                    "maxItems": 7,
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 6
-                    }
-                  },
-                  "time": {
-                    "type": "string",
-                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                  },
-                  "timezone": {
-                    "default": "Europe/Berlin",
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "start_streamer",
-                      "start_playlist",
-                      "start_queue",
-                      "start_screen",
-                      "stop",
-                      "playback"
-                    ]
-                  },
-                  "target_id": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "days",
-                  "time",
-                  "action"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/schedules/:id": {
-      "put": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "Zeitplan aktualisieren",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "enabled": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "days": {
-                    "minItems": 1,
-                    "maxItems": 7,
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 6
-                    }
-                  },
-                  "time": {
-                    "type": "string",
-                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                  },
-                  "timezone": {
-                    "default": "Europe/Berlin",
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "start_streamer",
-                      "start_playlist",
-                      "start_queue",
-                      "start_screen",
-                      "stop",
-                      "playback"
-                    ]
-                  },
-                  "target_id": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "Zeitplan löschen",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ok"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/schedules/:id/run": {
-      "post": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "Zeitplan sofort ausführen",
         "parameters": [
           {
             "name": "id",
@@ -16423,66 +16046,6 @@
               }
             }
           },
-          "blizzard": {
-            "default": {
-              "enabled": false,
-              "client_id": "",
-              "client_secret": "",
-              "region": "eu",
-              "namespace": "",
-              "character_name": "",
-              "character_surname": "",
-              "interval": 120
-            },
-            "type": "object",
-            "properties": {
-              "enabled": {
-                "default": false,
-                "type": "boolean"
-              },
-              "client_id": {
-                "default": "",
-                "type": "string",
-                "maxLength": 120
-              },
-              "client_secret": {
-                "default": "",
-                "type": "string",
-                "maxLength": 200
-              },
-              "region": {
-                "default": "eu",
-                "type": "string",
-                "enum": [
-                  "eu",
-                  "us",
-                  "kr",
-                  "tw"
-                ]
-              },
-              "namespace": {
-                "default": "",
-                "type": "string",
-                "maxLength": 64
-              },
-              "character_name": {
-                "default": "",
-                "type": "string",
-                "maxLength": 40
-              },
-              "character_surname": {
-                "default": "",
-                "type": "string",
-                "maxLength": 40
-              },
-              "interval": {
-                "default": 120,
-                "type": "integer",
-                "minimum": 30,
-                "maximum": 3600
-              }
-            }
-          },
           "overlays": {
             "type": "object",
             "properties": {
@@ -16948,8 +16511,6 @@
                         "autolive_hud",
                         "shutdown_countdown",
                         "earnings_hud",
-                        "wow_hud",
-                        "wow_model",
                         "music_hud",
                         "queue_hud",
                         "match_hud",
@@ -16984,7 +16545,6 @@
                         "recording",
                         "gift_received",
                         "earnings_available",
-                        "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
                         "shutdown_countdown_active",
@@ -19312,66 +18872,6 @@
               }
             }
           },
-          "blizzard": {
-            "default": {
-              "enabled": false,
-              "client_id": "",
-              "client_secret": "",
-              "region": "eu",
-              "namespace": "",
-              "character_name": "",
-              "character_surname": "",
-              "interval": 120
-            },
-            "type": "object",
-            "properties": {
-              "enabled": {
-                "default": false,
-                "type": "boolean"
-              },
-              "client_id": {
-                "default": "",
-                "type": "string",
-                "maxLength": 120
-              },
-              "client_secret": {
-                "default": "",
-                "type": "string",
-                "maxLength": 200
-              },
-              "region": {
-                "default": "eu",
-                "type": "string",
-                "enum": [
-                  "eu",
-                  "us",
-                  "kr",
-                  "tw"
-                ]
-              },
-              "namespace": {
-                "default": "",
-                "type": "string",
-                "maxLength": 64
-              },
-              "character_name": {
-                "default": "",
-                "type": "string",
-                "maxLength": 40
-              },
-              "character_surname": {
-                "default": "",
-                "type": "string",
-                "maxLength": 40
-              },
-              "interval": {
-                "default": 120,
-                "type": "integer",
-                "minimum": 30,
-                "maximum": 3600
-              }
-            }
-          },
           "overlays": {
             "type": "object",
             "properties": {
@@ -19837,8 +19337,6 @@
                         "autolive_hud",
                         "shutdown_countdown",
                         "earnings_hud",
-                        "wow_hud",
-                        "wow_model",
                         "music_hud",
                         "queue_hud",
                         "match_hud",
@@ -19873,7 +19371,6 @@
                         "recording",
                         "gift_received",
                         "earnings_available",
-                        "wow_available",
                         "streamer_selected",
                         "auto_live_enabled",
                         "shutdown_countdown_active",
@@ -21248,44 +20745,6 @@
           },
           "currency": {
             "type": "string"
-          }
-        }
-      },
-      "BlizzardCharacter": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string"
-          },
-          "stale": {
-            "type": "boolean"
-          },
-          "region": {
-            "type": "string"
-          },
-          "namespace": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "fetched_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "character": {
-            "type": [
-              "object",
-              "null"
-            ]
           }
         }
       }

@@ -28,7 +28,6 @@ import type {
 } from './media-types.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MatchSnapshot } from '../earnings/match.js';
-import type { BlizzardCharacterSnapshot } from '../integrations/blizzard/service.js';
 import {
   BUILTIN_LOGO_MEDIA_ID,
   MultiLayerRenderer,
@@ -132,7 +131,6 @@ export class UnifiedOverlayEngine {
   private mediaCountdownEndMs: number | null = null;
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private match: MatchSnapshot | null = null;
-  private blizzard: BlizzardCharacterSnapshot | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
   private mediaPlaying = false;
@@ -442,7 +440,6 @@ export class UnifiedOverlayEngine {
       telemetry: this.getTelemetry?.() ?? null,
       shutdownCountdown: this.shutdownCountdown,
       match: this.match,
-      blizzard: this.blizzard,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       chatMessages: this.messages,
       activeGiftAlert: this.giftAlerts.getActive(),
@@ -513,18 +510,6 @@ export class UnifiedOverlayEngine {
     this.match = snapshot ? { ...snapshot } : null;
     this.dirty = true;
     this.postWorker({ type: 'setMatch', snapshot: this.match });
-  }
-
-  setBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
-    this.blizzard = snapshot ? { ...snapshot } : null;
-    const ch = snapshot?.character;
-    if (ch) {
-      for (const url of [ch.render_url, ch.bust_url, ch.avatar_url]) {
-        if (url) void this.ensureGiftIcon(url);
-      }
-    }
-    this.dirty = true;
-    this.postWorker({ type: 'setBlizzard', snapshot: this.blizzard });
   }
 
   invalidateMedia(assetId?: string): void {
@@ -1012,8 +997,7 @@ export class UnifiedOverlayEngine {
           mediaCountdownEndMs: this.mediaCountdownEndMs,
           shutdownCountdown: this.shutdownCountdown,
       match: this.match,
-          blizzard: this.blizzard,
-          streamContext: {
+              streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,
             mediaPlaying: this.mediaPlaying,

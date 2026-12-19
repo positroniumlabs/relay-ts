@@ -208,19 +208,6 @@ export const components = {
         currency: { type: 'string' },
       },
     },
-    BlizzardCharacter: {
-      type: 'object',
-      properties: {
-        status: { type: 'string' },
-        stale: { type: 'boolean' },
-        region: { type: 'string' },
-        namespace: { type: 'string' },
-        slug: { type: 'string' },
-        fetched_at: { type: ['string', 'null'] },
-        error: { type: ['string', 'null'] },
-        character: { type: ['object', 'null'] },
-      },
-    },
   },
   securitySchemes: {
     cookieAuth: {

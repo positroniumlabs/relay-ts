@@ -221,7 +221,6 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
       const restoredSettings = ctx.settingsService.get();
       ctx.store.reload();
       ctx.scenes?.reload();
-      ctx.scheduler?.reload();
       ctx.supervisor.notifyStreamersChanged();
       // Apply restored settings to the running supervisor (the same path as
       // PUT /api/settings); otherwise a restore would keep the old runtime
@@ -422,13 +421,6 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
   app.post('/api/earnings/refresh', async () => ({
     ok: true,
     earnings: await ctx.supervisor.refreshEarnings(),
-  }));
-
-  app.get('/api/blizzard/character', async () => ctx.supervisor.blizzardStatus());
-
-  app.post('/api/blizzard/refresh', async () => ({
-    ok: true,
-    blizzard: await ctx.supervisor.refreshBlizzard(),
   }));
 
   app.get('/api/chat/analytics', async () => ctx.supervisor.chatAnalytics());

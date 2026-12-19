@@ -492,14 +492,6 @@ export function applyEnvSettings(
   set(['earnings', 'overlay_template'], env.EARNINGS_OVERLAY_TEMPLATE?.trim() || undefined);
   set(['earnings', 'overlay_font_size'], parseNumber(env.EARNINGS_OVERLAY_FONT_SIZE));
 
-  set(['blizzard', 'enabled'], parseBoolean(env.BLIZZARD_ENABLED));
-  set(['blizzard', 'client_id'], env.BLIZZARD_CLIENT_ID?.trim() || undefined);
-  set(['blizzard', 'client_secret'], env.BLIZZARD_CLIENT_SECRET?.trim() || undefined);
-  set(['blizzard', 'region'], env.BLIZZARD_REGION?.trim() || undefined);
-  set(['blizzard', 'namespace'], env.BLIZZARD_NAMESPACE?.trim() || undefined);
-  set(['blizzard', 'character_name'], env.BLIZZARD_CHARACTER_NAME?.trim() || undefined);
-  set(['blizzard', 'character_surname'], env.BLIZZARD_CHARACTER_SURNAME?.trim() || undefined);
-  set(['blizzard', 'interval'], parseNumber(env.BLIZZARD_INTERVAL));
   set(['youtube', 'auto_transition'], parseBoolean(env.YOUTUBE_AUTO_TRANSITION));
   set(['youtube', 'auto_mode'], env.YOUTUBE_AUTO_MODE?.trim() || undefined);
   set(

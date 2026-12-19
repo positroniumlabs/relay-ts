@@ -7,7 +7,7 @@ import {
   type YouTubeAutoStartMode,
   type YouTubeAutoStopMode,
 } from '../config/schema.js';
-import { localTimeParts } from '../scheduler/scheduler.js';
+import { localTimeParts } from '../../utils/timezone.js';
 
 /**
  * Automation policy for YouTube broadcasts. The global settings provide the

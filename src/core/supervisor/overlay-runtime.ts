@@ -53,7 +53,6 @@ import {
   type EarningsMonitor,
   type EarningsSnapshot,
 } from '../earnings/monitor.js';
-import type { BlizzardCharacterSnapshot, BlizzardService } from '../integrations/blizzard/service.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { TikTokRoomCache } from '../source/live-cache.js';
 
@@ -61,7 +60,6 @@ export interface OverlayRuntimeDeps {
   settings: Settings;
   overlays: OverlayManager;
   earnings: EarningsMonitor;
-  blizzard?: BlizzardService;
   logger: Logger;
   logoPath: string;
   cookiesFile?: string;
@@ -92,7 +90,6 @@ export class OverlayRuntime {
   private settings: Settings;
   private readonly overlays: OverlayManager;
   private readonly earnings: EarningsMonitor;
-  private readonly blizzard?: BlizzardService;
   private readonly logger: Logger;
   private readonly logoPath: string;
   private readonly cookiesFile?: string;
@@ -147,7 +144,6 @@ export class OverlayRuntime {
     this.settings = deps.settings;
     this.overlays = deps.overlays;
     this.earnings = deps.earnings;
-    this.blizzard = deps.blizzard;
     this.matchTracker = new MatchStateTracker({
       sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
       onChange: (snapshot) => {
@@ -208,34 +204,6 @@ export class OverlayRuntime {
           )
         : '',
     );
-  }
-
-  updateBlizzard(snapshot: BlizzardCharacterSnapshot | null): void {
-    this.chatEngine?.setBlizzard(snapshot);
-    this.prefetchBlizzardMedia(snapshot);
-  }
-
-  private prefetchBlizzardMedia(snapshot: BlizzardCharacterSnapshot | null): void {
-    const ch = snapshot?.character;
-    if (!ch) return;
-    for (const url of [ch.render_url, ch.bust_url, ch.avatar_url]) {
-      if (!url || this.studioRemoteCache.has(url) || this.studioRemoteInFlight.has(url)) continue;
-      this.studioRemoteInFlight.add(url);
-      void loadImage(url)
-        .then((img) => {
-          if (this.studioRemoteCache.size >= 32) {
-            const oldest = this.studioRemoteCache.keys().next().value;
-            if (oldest) this.studioRemoteCache.delete(oldest);
-          }
-          this.studioRemoteCache.set(url, img);
-        })
-        .catch(() => {
-          // Ignore transient Blizzard CDN failures in preview cache
-        })
-        .finally(() => {
-          this.studioRemoteInFlight.delete(url);
-        });
-    }
   }
 
   get engine(): UnifiedOverlayEngine | undefined {
@@ -441,7 +409,6 @@ export class OverlayRuntime {
     engine.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
     engine.setShutdownCountdown(this.shutdownCountdown);
     engine.setMatch(this.match);
-    engine.setBlizzard(this.blizzard?.get() ?? null);
     engine.setStreamContext({
       streamState: this.streamState,
       pauseSituation: this.pauseSituation,
@@ -572,7 +539,7 @@ export class OverlayRuntime {
     this.chatEngine = undefined;
   }
 
-  resetMessages(resetLastMessageAt = true, updateOverlayText = true): void {
+  resetMessages(resetLastMessageAt = true, _updateOverlayText = true): void {
     this.currentMessages = [];
     this.seenChatMessageIds.clear();
     this.analytics.reset();
@@ -807,11 +774,6 @@ export class OverlayRuntime {
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
       shutdownCountdown: sample ? null : this.shutdownCountdown,
       match: sample ? null : this.match,
-      blizzard: (() => {
-        const snap = this.blizzard?.get() ?? null;
-        if (!sample) return snap;
-        return snap?.character ? snap : null;
-      })(),
       telemetry: sample
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),
@@ -826,10 +788,7 @@ export class OverlayRuntime {
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),
-      remoteImages: (() => {
-        this.prefetchBlizzardMedia(this.blizzard?.get() ?? null);
-        return this.studioRemoteCache;
-      })(),
+      remoteImages: this.studioRemoteCache,
     });
   }
 

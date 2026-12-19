@@ -89,7 +89,6 @@ export const openApiDocument = {
     { name: 'schedules', description: 'Zeitplan-Automatik' },
     { name: 'screens', description: 'Pause-/Startbildschirme und Assets' },
     { name: 'earnings', description: 'Einnahmen und Verlauf' },
-    { name: 'blizzard', description: 'Blizzard API (WoW Forever Charakter-Stats)' },
     { name: 'media', description: 'Lokale Videos' },
     { name: 'discovery', description: 'Stream Discovery und Suche' },
     { name: 'preview', description: 'Live-Vorschau' },

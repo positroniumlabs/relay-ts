@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import { ValidationError } from '../../utils/errors.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
-import { isValidTimeZone } from '../scheduler/scheduler.js';
+import { isValidTimeZone } from '../../utils/timezone.js';
 
 export type ShutdownCountdownMode = 'relative' | 'datetime';
 

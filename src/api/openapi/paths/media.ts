@@ -1,5 +1,4 @@
 import { OverlaySceneCreateSchema, OverlaySceneUpdateSchema } from '../../../core/overlays/scene-store.js';
-import { ScheduleRuleCreateSchema, ScheduleRuleUpdateSchema } from '../../../core/scheduler/scheduler.js';
 import { type RouteDoc, ref, queryParams, schemaOf, ChatTestBody, EarningsPeriodBody, EarningsHistoryQuery } from '../helpers.js';
 
 
@@ -25,19 +24,6 @@ export const mediaRoutes: RouteDoc[] = [
     path: '/api/earnings/refresh',
     tag: 'earnings',
     summary: 'Einnahmen sofort aktualisieren',
-  },
-  {
-    method: 'get',
-    path: '/api/blizzard/character',
-    tag: 'blizzard',
-    summary: 'Aktuelle WoW-Forever-Charakterdaten von der Blizzard API',
-    response: 'BlizzardCharacter',
-  },
-  {
-    method: 'post',
-    path: '/api/blizzard/refresh',
-    tag: 'blizzard',
-    summary: 'WoW-Forever-Charakterdaten sofort aktualisieren',
   },
   {
     method: 'get',
@@ -85,41 +71,6 @@ export const mediaRoutes: RouteDoc[] = [
     path: '/api/scenes/:id/activate',
     tag: 'overlays',
     summary: 'Overlay-Szene live aktivieren',
-    response: ref('StatusEnvelope'),
-  },
-  {
-    method: 'get',
-    path: '/api/schedules',
-    tag: 'schedules',
-    summary: 'Zeitpläne auflisten',
-  },
-  {
-    method: 'post',
-    path: '/api/schedules',
-    tag: 'schedules',
-    summary: 'Zeitplan anlegen',
-    body: schemaOf(ScheduleRuleCreateSchema),
-    status: 201,
-  },
-  {
-    method: 'put',
-    path: '/api/schedules/:id',
-    tag: 'schedules',
-    summary: 'Zeitplan aktualisieren',
-    body: schemaOf(ScheduleRuleUpdateSchema),
-  },
-  {
-    method: 'delete',
-    path: '/api/schedules/:id',
-    tag: 'schedules',
-    summary: 'Zeitplan löschen',
-    response: 'Ok',
-  },
-  {
-    method: 'post',
-    path: '/api/schedules/:id/run',
-    tag: 'schedules',
-    summary: 'Zeitplan sofort ausführen',
     response: ref('StatusEnvelope'),
   },
   { method: 'get', path: '/api/media', tag: 'media', summary: 'Lokale Videos in data/media auflisten' },

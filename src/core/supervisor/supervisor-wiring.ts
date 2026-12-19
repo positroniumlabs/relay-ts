@@ -28,7 +28,6 @@ import { OnlineMonitor } from '../online/monitor.js';
 import { resolveStreamerSession } from '../account/tiktok-session.js';
 import { EarningsHistoryStore } from '../earnings/history.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
-import { BlizzardService } from '../integrations/blizzard/service.js';
 import { resolveEffectiveGiftAlertConfig } from '../overlays/gift-alert-renderer.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import { OverlayRuntime } from './overlay-runtime.js';
@@ -118,7 +117,6 @@ export interface SupervisorSubsystems {
   autoRefresh: AutoRefresh;
   online: OnlineMonitor;
   earnings: EarningsMonitor;
-  blizzard: BlizzardService;
   overlayRuntime: OverlayRuntime;
   screenController: ScreenPlaybackController;
   sourceRecovery: SourceRecoveryController;
@@ -472,23 +470,10 @@ export async function createSupervisorSubsystems(
     },
   });
 
-  if (host.settings.blizzard.client_secret) {
-    host.deps.registerSecret?.(host.settings.blizzard.client_secret);
-  }
-  const blizzard = new BlizzardService({
-    settings: host.settings,
-    logger,
-    onUpdate: (snapshot) => {
-      overlayRuntimeRef?.updateBlizzard(snapshot);
-      host.deps.bus.emit({ type: 'blizzard', data: snapshot });
-    },
-  });
-
   const overlayRuntime = new OverlayRuntime({
     settings: host.settings,
     overlays,
     earnings,
-    blizzard,
     logger,
     logoPath: join(config.paths.webDir, 'logo.png'),
     cookiesFile: config.paths.cookiesFile,
@@ -730,7 +715,6 @@ export async function createSupervisorSubsystems(
     autoRefresh,
     online,
     earnings,
-    blizzard,
     overlayRuntime,
     screenController,
     sourceRecovery,

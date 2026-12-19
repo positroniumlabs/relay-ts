@@ -2,7 +2,6 @@ import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Settings } from '../config/schema.js';
 import type { ChatMessage } from './chat-service.js';
 import {
-  formatClockText,
   formatTime,
   formatUptime,
   nameColor,

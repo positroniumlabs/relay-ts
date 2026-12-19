@@ -6,40 +6,10 @@ import type {
   ProgramPlanResponse,
   ProgramSlot,
   ProgramSlotInput,
-  WorkflowExecutionLog,
-  ScheduleRule,
-  ScheduleRuleInput,
   StatusPayload,
+  WorkflowExecutionLog,
 } from './types.js';
-import { request, normalizeList, unwrapResource } from './http.js';
-
-export const schedules = {
-  list: async () =>
-    normalizeList<ScheduleRule>(
-      await request<{ schedules: ScheduleRule[] }>('/api/schedules'),
-      'schedules',
-    ),
-  create: async (body: ScheduleRuleInput) =>
-    unwrapResource<ScheduleRule>(
-      await request<{ schedule: ScheduleRule }>('/api/schedules', { method: 'POST', body }),
-      'schedule',
-    ),
-  update: async (id: string, body: Partial<ScheduleRuleInput>) =>
-    unwrapResource<ScheduleRule>(
-      await request<{ schedule: ScheduleRule }>(`/api/schedules/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body,
-      }),
-      'schedule',
-    ),
-  remove: (id: string) =>
-    request<{ ok: true }>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  run: (id: string) =>
-    request<{ ok: true; schedule: ScheduleRule; status: StatusPayload }>(
-      `/api/schedules/${encodeURIComponent(id)}/run`,
-      { method: 'POST' },
-    ),
-};
+import { request } from './http.js';
 
 export const program = {
   get: () => request<ProgramPlanResponse>('/api/program'),

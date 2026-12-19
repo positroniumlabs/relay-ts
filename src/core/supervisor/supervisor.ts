@@ -21,7 +21,6 @@ import {
   toErrorMessage,
 } from '../../utils/errors.js';
 import { VERSION } from '../../version.js';
-import { getOverlayPerfStats } from '../metrics.js';
 import type { PauseSituation } from '../overlays/pause-screen.js';
 import type {
   EventBus,
@@ -68,7 +67,6 @@ import { ChatReplayController } from './chat-replay-controller.js';
 import { OnlineMonitor } from '../online/monitor.js';
 import type { TikTokAccountStore } from '../account/tiktok-account-store.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
-import type { BlizzardService } from '../integrations/blizzard/service.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { EarningsPeriod } from '../earnings/history.js';
 import type { PreviewAspect } from '../overlays/studio-preview.js';
@@ -150,7 +148,6 @@ export class Supervisor {
   private autoRefresh!: AutoRefresh;
   private online!: OnlineMonitor;
   private earnings!: EarningsMonitor;
-  private blizzard!: BlizzardService;
   private overlayRuntime!: OverlayRuntime;
   private screenController!: ScreenPlaybackController;
   private sourceRecovery!: SourceRecoveryController;
@@ -473,7 +470,6 @@ export class Supervisor {
     this.autoRefresh = subsystems.autoRefresh;
     this.online = subsystems.online;
     this.earnings = subsystems.earnings;
-    this.blizzard = subsystems.blizzard;
     this.overlayRuntime = subsystems.overlayRuntime;
     this.overlayRuntime.setShutdownCountdown(this.shutdownCountdown.snapshot());
     this.screenController = subsystems.screenController;
@@ -519,7 +515,6 @@ export class Supervisor {
 
     this.online.start();
     this.earnings.start();
-    this.blizzard.start();
     this.watchdog.start();
     this.statusTimer = setInterval(() => {
       this.emitStatus();
@@ -1270,7 +1265,6 @@ export class Supervisor {
       autoRefresh: host.autoRefresh,
       online: host.online,
       earnings: host.earnings,
-      blizzard: host.blizzard,
       scenes: host.scenes,
       media: host.media,
       rtmpIngest: host.rtmpIngest,
@@ -1357,7 +1351,6 @@ export class Supervisor {
     this.autoSwitch.dispose();
     this.online.stop();
     this.earnings?.stop();
-    this.blizzard?.stop();
     this.watchdog.stop();
     this.autoRefresh.stop();
     if (this.statusTimer) clearInterval(this.statusTimer);
@@ -1432,15 +1425,6 @@ export class Supervisor {
   async refreshEarnings(): Promise<ReturnType<EarningsMonitor['get']> | null> {
     if (!this.earnings) return null;
     return this.earnings.refresh();
-  }
-
-  blizzardStatus(): ReturnType<BlizzardService['get']> | null {
-    return this.blizzard?.get() ?? null;
-  }
-
-  async refreshBlizzard(): Promise<ReturnType<BlizzardService['get']> | null> {
-    if (!this.blizzard) return null;
-    return this.blizzard.refresh();
   }
 
   addTestChatMessage(username: string, text: string): ChatMessage[] {

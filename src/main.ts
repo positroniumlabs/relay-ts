@@ -12,7 +12,6 @@ import { TotpStore } from './api/totp-store.js';
 import { AuditLogStore } from './core/audit-log.js';
 import { SceneStore } from './core/overlays/scene-store.js';
 import { inspectPauseAsset, safePauseAssetName } from './core/overlays/pause-assets.js';
-import { StreamScheduler } from './core/scheduler/scheduler.js';
 import { ProgramPlanStore } from './core/program/store.js';
 import { ProgramEngine } from './core/program/engine.js';
 import { ProgramController } from './core/program/controller.js';
@@ -181,51 +180,6 @@ async function main(): Promise<void> {
     },
   });
   supervisorRef.current = supervisor;
-  const scheduler = new StreamScheduler({
-    path: join(config.paths.dataDir, 'schedules.json'),
-    logger,
-    audit,
-    executor: {
-      execute: async (rule) => {
-        switch (rule.action) {
-          case 'start_streamer':
-            if (!rule.target_id) throw new ValidationError('Streamer-ID fehlt');
-            await supervisor.start(rule.target_id);
-            break;
-          case 'start_playlist':
-            if (!rule.target_id) throw new ValidationError('Playlist-ID fehlt');
-            await supervisor.playPlaylist(rule.target_id);
-            break;
-          case 'start_queue':
-            await supervisor.queuePlay(0);
-            break;
-          case 'start_screen':
-            await supervisor.showScreen(rule.target_id === 'startup' ? 'startup' : 'pause');
-            break;
-          case 'stop':
-            await supervisor.stop();
-            break;
-          case 'playback': {
-            const target = rule.target_id ?? '';
-            if (target === 'queue') {
-              await supervisor.queuePlay(0);
-            } else if (target.startsWith('playlist:')) {
-              await supervisor.playPlaylist(target.slice('playlist:'.length));
-            } else if (target.startsWith('streamer:')) {
-              await supervisor.start(target.slice('streamer:'.length));
-            } else if (target.startsWith('screen:')) {
-              await supervisor.showScreen(
-                target.endsWith('startup') ? 'startup' : 'pause',
-              );
-            } else {
-              throw new ValidationError('Ungültiges Playback-Ziel');
-            }
-            break;
-          }
-        }
-      },
-    },
-  });
   const auditTelegram = async <T>(
     action: string,
     target: string | null,
@@ -577,23 +531,13 @@ async function main(): Promise<void> {
               writeFileSync(join(dir, safe), buffer, { mode: 0o600 });
               return { filename: safe, kind: info.kind };
             }),
-          schedules: () =>
-            scheduler.list().map((s) => ({
-              id: s.id,
-              name: s.name,
-              enabled: s.enabled,
-              time: s.time,
-              days: s.days,
-              action: s.action,
-            })),
-          toggleSchedule: (id: string) =>
-            auditTelegram('schedule.toggle', id, () => {
-              const item = scheduler.list().find((s) => s.id === id);
-              if (!item) throw new Error('Zeitplan nicht gefunden');
-              return scheduler.update(id, { enabled: !item.enabled });
-            }),
-          runSchedule: (id: string) =>
-            auditTelegram('schedule.run', id, () => scheduler.runNow(id)),
+          schedules: () => [],
+          toggleSchedule: () => {
+            throw new Error('Zeitpläne wurden in den TV-Programm-Planer integriert');
+          },
+          runSchedule: () => {
+            throw new Error('Zeitpläne wurden in den TV-Programm-Planer integriert');
+          },
           automations: () =>
             automationsRef
               ? automationsRef.listWorkflows().map((w) => ({
@@ -737,7 +681,6 @@ async function main(): Promise<void> {
     telegramBot,
     youtubeAuth,
     scenes,
-    scheduler,
     program: { store: programStore, engine: programEngine, controller: programController },
     webhooks,
     discovery,
@@ -746,7 +689,6 @@ async function main(): Promise<void> {
     apiKeys,
   });
 
-  scheduler.start();
   programController.start();
   await automations.start();
   telegramBot?.start();
@@ -785,7 +727,6 @@ async function main(): Promise<void> {
     }, 20_000);
     try {
       await app.close();
-      scheduler.stop();
       programController.stop();
       automations.stop();
       await telegramBot?.stop();
