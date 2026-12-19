@@ -858,6 +858,10 @@ export const SoundboardSettingsSchema = z.object({
   cache_mb: z.number().int().min(16).max(1024).default(128),
 });
 
+export const MultiViewSettingsSchema = z.object({
+  max_slots: z.number().int().min(1).max(4).default(4),
+});
+
 const SettingsFields = z.object({
   delay_buffer: DelayBufferSettingsSchema.default(DelayBufferSettingsSchema.parse({})),
   video: VideoSettingsSchema.default(VideoSettingsSchema.parse({})),
@@ -882,6 +886,7 @@ const SettingsFields = z.object({
   discovery: DiscoverySettingsSchema.default(DiscoverySettingsSchema.parse({})),
   mcp: McpSettingsSchema.default(McpSettingsSchema.parse({})),
   rtmp_ingest: RtmpIngestSettingsSchema.default(RtmpIngestSettingsSchema.parse({})),
+  multiview: MultiViewSettingsSchema.default(MultiViewSettingsSchema.parse({})),
 });
 
 export const SettingsUpdateSchema = SettingsFields.partial();

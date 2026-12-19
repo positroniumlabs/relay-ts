@@ -42,7 +42,6 @@ import { registerOverlayAlertRoutes } from './routes/overlay-alerts.js';
 import { registerOverlayLayerRoutes } from './routes/overlay-layers.js';
 import { registerCountdownRoutes } from './routes/countdown.js';
 import { registerMultiViewRoutes } from './routes/multiview.js';
-import { MultiViewController } from '../core/multiview/controller.js';
 
 /**
  * Scope an API key needs for read-only (GET) access. Control-plane surfaces
@@ -299,7 +298,10 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerOverlayAlertRoutes(app, ctx);
   await registerOverlayLayerRoutes(app, ctx);
   await registerCountdownRoutes(app, ctx);
-  await registerMultiViewRoutes(app, new MultiViewController());
+  await registerMultiViewRoutes(app, {
+    coordinator: ctx.supervisor.multiview,
+    resolveStreamer: (id) => ctx.store.get(id),
+  });
   await registerOpenApiRoutes(app);
 
   const webRoot = ctx.config.paths.webDir;

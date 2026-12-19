@@ -15,6 +15,8 @@ export interface TikTokSourceOptions {
   settings: Settings;
   relay: RelayEndpoint;
   compositor?: CompositorEndpoint;
+  compositorTargetSize?: { width: number; height: number };
+  compositorOnly?: boolean;
   logger: Logger;
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -94,6 +96,10 @@ export class TikTokSource {
     this.options.settings = settings;
   }
 
+  setCompositorTargetSize(size?: { width: number; height: number }): void {
+    this.options.compositorTargetSize = size;
+  }
+
   start(
     streamer: StreamerConfig,
     stream: ResolvedStream,
@@ -115,6 +121,8 @@ export class TikTokSource {
       stream,
       relay: this.options.relay,
       compositor: this.options.compositor,
+      compositorTargetSize: this.options.compositorTargetSize,
+      compositorOnly: this.options.compositorOnly,
       forceReencode,
       forceCodecReencode,
       timestampOffset,

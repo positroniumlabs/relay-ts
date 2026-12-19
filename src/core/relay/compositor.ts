@@ -2,6 +2,18 @@ import { delayCapacity } from '../../shared/compositor-budget.js';
 import { createServer, type Server, type Socket } from 'node:net';
 import type { Logger } from 'pino';
 import type { CompositorVideoLayerSpec } from '../overlays/video-layer.js';
+import {
+  mixSlotAudioPcmInto,
+  type MultiViewLayout,
+  type MultiViewSlotAudio,
+  type PipCorner,
+} from '../multiview/schema.js';
+import { FrameMixer, type RawVideoFrame } from './frame-mixer.js';
+import {
+  SecondarySlotBuffer,
+  type MultiViewSlotEndpoint,
+  type MultiViewSlotTelemetry,
+} from './multiview-slot.js';
 
 export interface CompositorVideoLayout {
   enabled: boolean;
@@ -271,6 +283,21 @@ export class CompositorEngine {
 
   private gainLinear = 1;
 
+  // MultiView (Issue #111): physical slot 0 uses the primary servers/queues above.
+  // Physical slots 1..3 are lazy-buffered loopback TCP endpoints.
+  private readonly secondarySlots: SecondarySlotBuffer[] = [];
+  private frameMixer: FrameMixer;
+  private multiViewLayout: MultiViewLayout = 'single';
+  private multiViewPipCorner: PipCorner = 'bottom_right';
+  /** Maps logical layout slot index (0..3) -> physical input index (0..3). */
+  private slotMap: [number, number, number, number] = [0, 1, 2, 3];
+  /** Per logical slot audio controls (mute / gain / solo). */
+  private slotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, () => ({
+    muted: false,
+    gain: 100,
+    solo: false,
+  }));
+
   private acquireTransformBuffer(): Buffer {
     return this.transformPool.pop() ?? Buffer.allocUnsafe(this.frameBytes);
   }
@@ -306,6 +333,17 @@ export class CompositorEngine {
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
     this.activeAudioPort = options.audioPort;
+    this.frameMixer = new FrameMixer({ width: this.width, height: this.height });
+    for (let i = 1; i <= 3; i += 1) {
+      this.secondarySlots.push(
+        new SecondarySlotBuffer({
+          index: i,
+          host: this.options.host,
+          width: this.width,
+          height: this.height,
+        }),
+      );
+    }
     if (options.videoLayers) {
       this.setVideoLayers(options.videoLayers);
     } else if (options.layout) {
@@ -996,6 +1034,71 @@ export class CompositorEngine {
     return this.lastVideoDataAt > this.lastAudioDataAt ? this.lastVideoDataAt : this.lastAudioDataAt;
   }
 
+  get slotEndpoints(): MultiViewSlotEndpoint[] {
+    return this.secondarySlots.map((slot) => slot.endpoint);
+  }
+
+  slotEndpoint(physicalIndex: number): MultiViewSlotEndpoint | null {
+    if (physicalIndex === 0) {
+      return {
+        index: 0,
+        host: this.options.host,
+        videoPort: this.activeVideoPort,
+        audioPort: this.activeAudioPort,
+      };
+    }
+    return this.secondarySlots[physicalIndex - 1]?.endpoint ?? null;
+  }
+
+  setMultiViewLayout(layout: MultiViewLayout, pipCorner?: PipCorner): void {
+    this.multiViewLayout = layout;
+    if (pipCorner) this.multiViewPipCorner = pipCorner;
+    if (layout === 'single') {
+      // Zero-overhead return to single-stream mode: free secondary buffers & restore identity map
+      for (const slot of this.secondarySlots) {
+        slot.reset();
+      }
+      this.slotMap = [0, 1, 2, 3];
+      for (let i = 1; i < this.slotAudio.length; i += 1) {
+        this.slotAudio[i] = { muted: false, gain: 100, solo: false };
+      }
+    }
+  }
+
+  setMultiViewSlotAudio(index: number, patch: Partial<MultiViewSlotAudio>): void {
+    const current = this.slotAudio[index];
+    if (!current) return;
+    this.slotAudio[index] = {
+      muted: patch.muted ?? current.muted,
+      gain: patch.gain === undefined ? current.gain : Math.max(0, Math.min(150, patch.gain)),
+      solo: patch.solo ?? current.solo,
+    };
+  }
+
+  swapMultiViewSlots(a: number, b: number): void {
+    if (a < 0 || a > 3 || b < 0 || b > 3 || a === b) return;
+    const tmpPhys = this.slotMap[a]!;
+    this.slotMap[a] = this.slotMap[b]!;
+    this.slotMap[b] = tmpPhys;
+    const tmpAudio = this.slotAudio[a]!;
+    this.slotAudio[a] = this.slotAudio[b]!;
+    this.slotAudio[b] = tmpAudio;
+  }
+
+  resetMultiViewSlot(physicalIndex: number): void {
+    const slot = this.secondarySlots[physicalIndex - 1];
+    slot?.reset();
+  }
+
+  setMultiViewSlotDimensions(physicalIndex: number, width: number, height: number): void {
+    const slot = this.secondarySlots[physicalIndex - 1];
+    slot?.setDimensions(width, height);
+  }
+
+  getMultiViewSlotStats(): MultiViewSlotTelemetry[] {
+    return this.secondarySlots.map((slot) => slot.stats());
+  }
+
   async start(): Promise<void> {
     this.videoServer = createServer({ allowHalfOpen: false }, (socket) =>
       this.handleVideoSource(socket),
@@ -1011,6 +1114,7 @@ export class CompositorEngine {
       this.listenServer(this.audioServer, this.options.audioPort, (port) => {
         this.activeAudioPort = port;
       }),
+      ...this.secondarySlots.map((slot) => slot.start()),
     ]);
 
     if (this.options.autoTick !== false) {
@@ -1061,6 +1165,7 @@ export class CompositorEngine {
     await Promise.all([
       this.closeServer(this.videoServer),
       this.closeServer(this.audioServer),
+      ...this.secondarySlots.map((slot) => slot.stop()),
     ]);
     this.videoServer = undefined;
     this.audioServer = undefined;
@@ -1109,6 +1214,7 @@ export class CompositorEngine {
     this.fps = nextFps;
     if (formatChanged || fpsChanged) {
       this.reset();
+      this.frameMixer = new FrameMixer({ width: w, height: h });
       this.capacity = delayCapacity(w, h, nextFps, this.delaySeconds);
     }
     if (formatChanged) {
@@ -1719,13 +1825,51 @@ export class CompositorEngine {
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
     if (this.hasVideoBackpressure()) return false;
 
-    const rawFrame = this.latestFrame ?? this.blackFrame;
-
-    const frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
+    const multiViewActive = this.multiViewLayout !== 'single' || this.slotMap[0] !== 0;
+    let frame: Buffer;
+    let rawFrame: Buffer | null = null;
+    if (multiViewActive) {
+      const slotFrames: Array<RawVideoFrame | null> = [null, null, null, null];
+      let hasAny = false;
+      for (let logical = 0; logical < 4; logical += 1) {
+        const phys = this.slotMap[logical]!;
+        if (phys === 0) {
+          if (this.latestFrame) {
+            slotFrames[logical] = {
+              width: this.width,
+              height: this.height,
+              data: this.latestFrame,
+            };
+            hasAny = true;
+          }
+        } else {
+          const sec = this.secondarySlots[phys - 1]?.getLatestVideoFrame() ?? null;
+          if (sec) {
+            slotFrames[logical] = sec;
+            hasAny = true;
+          }
+        }
+      }
+      if (!hasAny) {
+        frame = this.blackFrame;
+      } else {
+        const mixed = this.acquireTransformBuffer();
+        this.frameMixer.composeVideoInto(
+          mixed,
+          this.multiViewLayout,
+          slotFrames,
+          this.multiViewPipCorner,
+        );
+        frame = mixed;
+      }
+    } else {
+      rawFrame = this.latestFrame ?? this.blackFrame;
+      frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
+    }
     try {
       if (frame !== this.blackFrame) {
         this.inFlightOut.add(frame);
-        const isTransform = frame !== rawFrame;
+        const isTransform = multiViewActive || frame !== rawFrame;
         stream.write(frame, () => {
           this.inFlightOut.delete(frame);
           if (isTransform) this.releaseTransformBuffer(frame);
@@ -1734,7 +1878,7 @@ export class CompositorEngine {
       } else {
         stream.write(frame);
       }
-      if (held || !this.latestFrame) this.framesHeld += 1;
+      if (held || (!multiViewActive && !this.latestFrame)) this.framesHeld += 1;
       this.framesOut += 1;
       return true;
     } catch {
@@ -1757,18 +1901,63 @@ export class CompositorEngine {
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
     if (this.hasAudioBackpressure()) return false;
 
-    let out = this.popAudioFrame(now, this.gainLinear !== 1);
+    const slot0Audio = this.slotAudio[0]!;
+    const multiViewAudio =
+      this.multiViewLayout !== 'single' ||
+      this.slotMap[0] !== 0 ||
+      slot0Audio.muted ||
+      slot0Audio.gain !== 100 ||
+      slot0Audio.solo;
+
+    let out: Buffer;
     let pooledAudio = false;
-    if (this.gainLinear !== 1 && out !== this.silenceFrame) {
-      const g = this.gainLinear;
-      const gained = this.audioScratchPool.pop() ?? Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
-      for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
-        const scaled = Math.round(out.readInt16LE(i) * g);
-        const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
-        gained.writeInt16LE(clamped, i);
+    if (multiViewAudio) {
+      const primaryPcm = this.popAudioFrame(now, true);
+      const inputs: Array<{ pcm: Buffer; audio: MultiViewSlotAudio }> = [];
+      const activeSlotCount =
+        this.multiViewLayout === 'single'
+          ? 1
+          : this.multiViewLayout === 'grid_4'
+            ? 4
+            : 2;
+      for (let logical = 0; logical < 4; logical += 1) {
+        const phys = this.slotMap[logical]!;
+        let pcm: Buffer | null;
+        if (phys === 0) {
+          pcm = primaryPcm;
+        } else {
+          // Always drain connected secondary slots so queues stay bounded
+          pcm = this.secondarySlots[phys - 1]?.popAudioFrame() ?? null;
+        }
+        if (logical < activeSlotCount && pcm && pcm !== this.silenceFrame) {
+          inputs.push({ pcm, audio: this.slotAudio[logical]! });
+        }
       }
-      out = gained;
+      const mixed = this.audioScratchPool.pop() ?? Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+      mixSlotAudioPcmInto(mixed, inputs, COMPOSITOR_AUDIO_FRAME_BYTES);
+      if (this.gainLinear !== 1) {
+        const g = this.gainLinear;
+        for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
+          const scaled = Math.round(mixed.readInt16LE(i) * g);
+          const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
+          mixed.writeInt16LE(clamped, i);
+        }
+      }
+      out = mixed;
       pooledAudio = true;
+    } else {
+      out = this.popAudioFrame(now, this.gainLinear !== 1);
+      if (this.gainLinear !== 1 && out !== this.silenceFrame) {
+        const g = this.gainLinear;
+        const gained = this.audioScratchPool.pop() ?? Buffer.allocUnsafe(COMPOSITOR_AUDIO_FRAME_BYTES);
+        for (let i = 0; i < COMPOSITOR_AUDIO_FRAME_BYTES; i += 2) {
+          const scaled = Math.round(out.readInt16LE(i) * g);
+          const clamped = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
+          gained.writeInt16LE(clamped, i);
+        }
+        out = gained;
+        pooledAudio = true;
+      }
     }
     try {
       if (pooledAudio) {

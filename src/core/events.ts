@@ -6,6 +6,7 @@ import type { EarningsSnapshot } from './earnings/monitor.js';
 import type { GiftAlertEvent } from './earnings/gift-feed.js';
 import type { SoundboardState } from './soundboard/types.js';
 import type { MediaAlertLiveState, OverlayMediaLiveState } from './overlays/media-types.js';
+import type { MultiViewState } from './multiview/schema.js';
 import type {
   YouTubeAutomationHistoryEntry,
   YouTubeAutomationRuntimeState,
@@ -147,6 +148,7 @@ export interface StatusSnapshot {
     last_decision?: string | null;
     last_decision_at?: string | null;
   };
+  multiview?: MultiViewState;
   version: string;
 }
 

@@ -61,6 +61,7 @@ function report() {
     stats: engine.stats(),
     rect: engine.getActiveVideoRect(),
     lastDataAt: engine.lastDataAt,
+    slotStats: engine.getMultiViewSlotStats(),
   });
 }
 
@@ -105,10 +106,33 @@ port.on('message', (msg: WorkerCommand) => {
       );
       send({ type: 'underlayApplied' });
       break;
+    case 'multiviewLayout':
+      engine.setMultiViewLayout(msg.layout, msg.pipCorner);
+      report();
+      break;
+    case 'multiviewSlotAudio':
+      engine.setMultiViewSlotAudio(msg.index, msg.patch);
+      break;
+    case 'multiviewSwap':
+      engine.swapMultiViewSlots(msg.a, msg.b);
+      report();
+      break;
+    case 'multiviewSlotReset':
+      engine.resetMultiViewSlot(msg.physicalIndex);
+      report();
+      break;
+    case 'multiviewSlotDimensions':
+      engine.setMultiViewSlotDimensions(msg.physicalIndex, msg.width, msg.height);
+      break;
   }
 });
 
 await engine.start();
-send({ type: 'ready', videoPort: engine.videoPort, audioPort: engine.audioPort });
+send({
+  type: 'ready',
+  videoPort: engine.videoPort,
+  audioPort: engine.audioPort,
+  slotEndpoints: engine.slotEndpoints,
+});
 report();
 setInterval(report, 250).unref();

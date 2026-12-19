@@ -169,12 +169,13 @@ export interface FrameMixerOptions {
 export class FrameMixer {
   private readonly width: number;
   private readonly height: number;
-  private readonly outputBuffer: Buffer;
+  private readonly frameBytes: number;
+  private outputBuffer: Buffer | null = null;
 
   constructor(options: FrameMixerOptions) {
     this.width = evenDim(options.width);
     this.height = evenDim(options.height);
-    this.outputBuffer = Buffer.alloc(yuv420pByteLength(this.width, this.height));
+    this.frameBytes = yuv420pByteLength(this.width, this.height);
   }
 
   get outputWidth(): number {
@@ -183,6 +184,27 @@ export class FrameMixer {
 
   get outputHeight(): number {
     return this.height;
+  }
+
+  /**
+   * Composes slot frames (indexed 0..3) into a caller-provided YUV420p buffer.
+   * Safe for async stream writes when the caller uses a buffer pool.
+   */
+  composeVideoInto(
+    dst: Buffer,
+    layout: MultiViewLayout,
+    slots: Array<RawVideoFrame | null | undefined>,
+    pipCorner: PipCorner = 'bottom_right',
+  ): boolean {
+    if (dst.length < this.frameBytes) return false;
+    const rects = computeSlotRects(layout, this.width, this.height, pipCorner);
+    fillYuv420pBlack(dst, this.width, this.height);
+    for (const rect of rects) {
+      const frame = slots[rect.index];
+      if (!frame) continue;
+      blitYuv420pTile(dst, this.width, this.height, frame, rect);
+    }
+    return true;
   }
 
   /**
@@ -195,25 +217,22 @@ export class FrameMixer {
     slots: Array<RawVideoFrame | null | undefined>,
     pipCorner: PipCorner = 'bottom_right',
   ): Buffer {
-    const rects = computeSlotRects(layout, this.width, this.height, pipCorner);
     if (layout === 'single') {
       const primary = slots[0];
       if (
         primary &&
         primary.width === this.width &&
         primary.height === this.height &&
-        primary.data.length >= this.outputBuffer.length
+        primary.data.length >= this.frameBytes
       ) {
-        return primary.data.subarray(0, this.outputBuffer.length);
+        return primary.data.subarray(0, this.frameBytes);
       }
     }
 
-    fillYuv420pBlack(this.outputBuffer, this.width, this.height);
-    for (const rect of rects) {
-      const frame = slots[rect.index];
-      if (!frame) continue;
-      blitYuv420pTile(this.outputBuffer, this.width, this.height, frame, rect);
+    if (!this.outputBuffer || this.outputBuffer.length !== this.frameBytes) {
+      this.outputBuffer = Buffer.alloc(this.frameBytes);
     }
+    this.composeVideoInto(this.outputBuffer, layout, slots, pipCorner);
     return this.outputBuffer;
   }
 

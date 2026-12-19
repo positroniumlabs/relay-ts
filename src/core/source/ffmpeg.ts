@@ -80,6 +80,10 @@ export interface SourceCommandOptions {
   encoder?: VideoEncoder;
   /** When set, additionally emits decoded rawvideo/s16le to the OBS-style compositor. */
   compositor?: CompositorEndpoint;
+  /** Optional tile dimensions for MultiView compositor output (even-aligned). */
+  compositorTargetSize?: { width: number; height: number };
+  /** When true, skips the MPEG-TS relay ingest output (for secondary MultiView slots). */
+  compositorOnly?: boolean;
 }
 
 export function buildSourceCommand(options: SourceCommandOptions): string[] {
@@ -140,63 +144,71 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       stream.url,
     );
   }
-  args.push('-map', '0:v:0?', '-map', '0:a:0?');
+  if (!options.compositorOnly) {
+    args.push('-map', '0:v:0?', '-map', '0:a:0?');
 
-  // In compositor mode YouTubeSink reads rawvideo/s16le directly from CompositorEngine,
-  // so forceReencode (keyframe-on-reconnect for legacy MPEG-TS sink) does not need to
-  // burn an extra libx264 encode on the 19350 relay branch when the stream is already H.264.
-  const reencode =
-    (!options.compositor && forceReencode) ||
-    Boolean(forceCodecReencode) ||
-    !stream.isH264 ||
-    options.streamer.video_mode === 'reencode';
-  if (reencode) {
-    const bitrate = settings.video.video_bitrate;
+    // In compositor mode YouTubeSink reads rawvideo/s16le directly from CompositorEngine,
+    // so forceReencode (keyframe-on-reconnect for legacy MPEG-TS sink) does not need to
+    // burn an extra libx264 encode on the 19350 relay branch when the stream is already H.264.
+    const reencode =
+      (!options.compositor && forceReencode) ||
+      Boolean(forceCodecReencode) ||
+      !stream.isH264 ||
+      options.streamer.video_mode === 'reencode';
+    if (reencode) {
+      const bitrate = settings.video.video_bitrate;
+      args.push(
+        '-r',
+        String(settings.video.fps),
+        ...buildVideoEncoderArgs(options.encoder ?? currentVideoEncoder(), {
+          bitrateKbps: bitrate,
+          fps: settings.video.fps,
+          // In compositor mode the 19350 MPEG-TS branch is only a preview/recording
+          // tap (YouTubeSink encodes from CompositorEngine), so use ultrafast to
+          // avoid burning extra CPU alongside software decoders like AV1.
+          preset: options.compositor ? 'ultrafast' : 'veryfast',
+          tune: 'zerolatency',
+          keyframeLimits: true,
+        }),
+        '-c:a',
+        'aac',
+        '-profile:a',
+        'aac_low',
+        '-b:a',
+        `${settings.video.audio_bitrate}k`,
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+      );
+    } else {
+      args.push('-c:v', 'copy', '-c:a', 'copy');
+    }
+
     args.push(
-      '-r',
-      String(settings.video.fps),
-      ...buildVideoEncoderArgs(options.encoder ?? currentVideoEncoder(), {
-        bitrateKbps: bitrate,
-        fps: settings.video.fps,
-        // In compositor mode the 19350 MPEG-TS branch is only a preview/recording
-        // tap (YouTubeSink encodes from CompositorEngine), so use ultrafast to
-        // avoid burning extra CPU alongside software decoders like AV1.
-        preset: options.compositor ? 'ultrafast' : 'veryfast',
-        tune: 'zerolatency',
-        keyframeLimits: true,
-      }),
-      '-c:a',
-      'aac',
-      '-profile:a',
-      'aac_low',
-      '-b:a',
-      `${settings.video.audio_bitrate}k`,
-      '-ar',
-      '48000',
-      '-ac',
-      '2',
+      '-f',
+      'mpegts',
+      '-mpegts_flags',
+      '+resend_headers',
+      '-flush_packets',
+      '1',
+      '-muxdelay',
+      '0',
     );
-  } else {
-    args.push('-c:v', 'copy', '-c:a', 'copy');
+    if (options.timestampOffset && options.timestampOffset > 0) {
+      args.push('-output_ts_offset', options.timestampOffset.toFixed(3));
+    }
+    args.push(ingestUrl(relay));
   }
-
-  args.push(
-    '-f',
-    'mpegts',
-    '-mpegts_flags',
-    '+resend_headers',
-    '-flush_packets',
-    '1',
-    '-muxdelay',
-    '0',
-  );
-  if (options.timestampOffset && options.timestampOffset > 0) {
-    args.push('-output_ts_offset', options.timestampOffset.toFixed(3));
-  }
-  args.push(ingestUrl(relay));
   if (options.compositor) {
-    const [width, height] = settings.video.resolution.split('x').map(Number) as [number, number];
-    const rawFilters = buildVideoFilters(settings, width, height).filter(
+    const [defaultW, defaultH] = settings.video.resolution.split('x').map(Number) as [number, number];
+    const targetW = options.compositorTargetSize
+      ? Math.max(2, Math.floor(options.compositorTargetSize.width / 2) * 2)
+      : defaultW;
+    const targetH = options.compositorTargetSize
+      ? Math.max(2, Math.floor(options.compositorTargetSize.height / 2) * 2)
+      : defaultH;
+    const rawFilters = buildVideoFilters(settings, targetW, targetH).filter(
       (f) => f !== 'setpts=PTS-STARTPTS',
     );
     args.push(

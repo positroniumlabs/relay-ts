@@ -17887,6 +17887,20 @@
                 "type": "boolean"
               }
             }
+          },
+          "multiview": {
+            "default": {
+              "max_slots": 4
+            },
+            "type": "object",
+            "properties": {
+              "max_slots": {
+                "default": 4,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            }
           }
         }
       },
@@ -20711,6 +20725,20 @@
               "auto_takeover": {
                 "default": true,
                 "type": "boolean"
+              }
+            }
+          },
+          "multiview": {
+            "default": {
+              "max_slots": 4
+            },
+            "type": "object",
+            "properties": {
+              "max_slots": {
+                "default": 4,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
               }
             }
           }

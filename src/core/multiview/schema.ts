@@ -96,18 +96,23 @@ export function computeSlotRects(
 }
 
 /**
- * Mixes multiple 16-bit signed little-endian PCM buffers with per-slot mute,
- * solo, gain (0-150%), and soft-clipping protection.
+ * Mixes multiple 16-bit signed little-endian PCM buffers into a caller-provided
+ * output buffer with per-slot mute, solo, gain (0-150%), and clipping protection.
+ * Avoids per-tick allocations in the compositor audio hot path.
  */
-export function mixSlotAudioPcm(
+export function mixSlotAudioPcmInto(
+  out: Buffer,
   inputs: Array<{ pcm: Buffer; audio: MultiViewSlotAudio }>,
   byteLength: number,
 ): Buffer {
-  const sampleCount = Math.floor(byteLength / 2);
-  const out = Buffer.alloc(sampleCount * 2);
+  const sampleCount = Math.floor(Math.min(byteLength, out.length) / 2);
+  const usedBytes = sampleCount * 2;
+  out.fill(0, 0, usedBytes);
   if (inputs.length === 0 || sampleCount === 0) return out;
 
-  const hasSolo = inputs.some((item) => item.audio.solo && !item.audio.muted);
+  // Broadcast mixer semantics: solo isolates soloed channels even when muted,
+  // so muting the sole soloed speaker yields silence instead of blasting other slots.
+  const hasSolo = inputs.some((item) => item.audio.solo);
   const active = inputs.filter((item) => {
     if (item.audio.muted || item.audio.gain <= 0) return false;
     if (hasSolo) return item.audio.solo;
@@ -127,4 +132,17 @@ export function mixSlotAudioPcm(
     out.writeInt16LE(clamped, offset);
   }
   return out;
+}
+
+/**
+ * Mixes multiple 16-bit signed little-endian PCM buffers with per-slot mute,
+ * solo, gain (0-150%), and soft-clipping protection.
+ */
+export function mixSlotAudioPcm(
+  inputs: Array<{ pcm: Buffer; audio: MultiViewSlotAudio }>,
+  byteLength: number,
+): Buffer {
+  const sampleCount = Math.floor(byteLength / 2);
+  const out = Buffer.alloc(sampleCount * 2);
+  return mixSlotAudioPcmInto(out, inputs, sampleCount * 2);
 }

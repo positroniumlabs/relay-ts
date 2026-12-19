@@ -6,6 +6,7 @@ import {
   yuv420pByteLength,
   type RawVideoFrame,
 } from '../src/core/relay/frame-mixer.js';
+import { computeSlotRects, mixSlotAudioPcm, mixSlotAudioPcmInto } from '../src/core/multiview/schema.js';
 
 function makeSolidFrame(width: number, height: number, y: number, u: number, v: number): RawVideoFrame {
   const ySize = width * height;
@@ -106,5 +107,94 @@ describe('FrameMixer (#111)', () => {
       4,
     );
     expect(mixed.readInt16LE(0)).toBe(3000);
+  });
+
+  it('writes into distinct caller-supplied buffers via composeVideoInto without tearing/aliasing', () => {
+    const mixer = new FrameMixer({ width: 16, height: 16 });
+    const outA = Buffer.alloc(yuv420pByteLength(16, 16));
+    const outB = Buffer.alloc(yuv420pByteLength(16, 16));
+
+    const frame1Left = makeSolidFrame(8, 16, 30, 100, 120);
+    const frame1Right = makeSolidFrame(8, 16, 210, 140, 160);
+    expect(mixer.composeVideoInto(outA, 'split_h', [frame1Left, frame1Right])).toBe(true);
+
+    const frame2Left = makeSolidFrame(8, 16, 77, 111, 133);
+    const frame2Right = makeSolidFrame(8, 16, 188, 155, 177);
+    expect(mixer.composeVideoInto(outB, 'split_h', [frame2Left, frame2Right])).toBe(true);
+
+    // outA must stay byte-stable after outB is composed
+    expect(sampleY(outA, 16, 2, 8)).toBe(30);
+    expect(sampleY(outA, 16, 12, 8)).toBe(210);
+    expect(sampleY(outB, 16, 2, 8)).toBe(77);
+    expect(sampleY(outB, 16, 12, 8)).toBe(188);
+    expect(mixer.composeVideoInto(Buffer.alloc(4), 'split_h', [frame1Left])).toBe(false);
+  });
+
+  it('supports split_v and all four pip corners with even-aligned rects', () => {
+    const mixer = new FrameMixer({ width: 20, height: 20 });
+    const top = makeSolidFrame(20, 10, 44, 128, 128);
+    const bottom = makeSolidFrame(20, 10, 222, 128, 128);
+    const splitV = mixer.composeVideo('split_v', [top, bottom]);
+    expect(sampleY(splitV, 20, 10, 2)).toBe(44);
+    expect(sampleY(splitV, 20, 10, 15)).toBe(222);
+
+    const bg = makeSolidFrame(20, 20, 20, 128, 128);
+    const pip = makeSolidFrame(10, 10, 240, 200, 100);
+    for (const corner of ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const) {
+      const rects = computeSlotRects('pip', 20, 20, corner);
+      const r = rects[1]!;
+      expect(r.x % 2).toBe(0);
+      expect(r.y % 2).toBe(0);
+      expect(r.w % 2).toBe(0);
+      expect(r.h % 2).toBe(0);
+      const composed = mixer.composeVideo('pip', [bg, pip], corner);
+      expect(sampleY(composed, 20, r.x + 1, r.y + 1)).toBe(240);
+    }
+  });
+
+  it('handles cover-scaling from portrait 9:16 frame into landscape 16:9 tile safely', () => {
+    const mixer = new FrameMixer({ width: 32, height: 18 });
+    const portrait = makeSolidFrame(18, 32, 155, 90, 200);
+    const out = mixer.composeVideo('single', [portrait]);
+    expect(sampleY(out, 32, 0, 0)).toBe(155);
+    expect(sampleY(out, 32, 31, 17)).toBe(155);
+    expect(sampleU(out, 32, 18, 16, 9)).toBe(90);
+  });
+
+  it('handles audio mixing edge cases (solo+muted, 4x full scale, odd/zero length, into pool)', () => {
+    const full = Buffer.alloc(4);
+    full.writeInt16LE(32767, 0);
+    full.writeInt16LE(-32768, 2);
+
+    // Solo slot is muted -> silence (must NOT unmute other slots)
+    const soloMuted = mixSlotAudioPcm(
+      [
+        { pcm: full, audio: { muted: true, gain: 100, solo: true } },
+        { pcm: full, audio: { muted: false, gain: 100, solo: false } },
+      ],
+      4,
+    );
+    expect(soloMuted.readInt16LE(0)).toBe(0);
+    expect(soloMuted.readInt16LE(2)).toBe(0);
+
+    // 4x full scale at 150% gain -> clamped with zero wraparound
+    const pool = Buffer.alloc(4);
+    const clamped = mixSlotAudioPcmInto(
+      pool,
+      [
+        { pcm: full, audio: { muted: false, gain: 150, solo: false } },
+        { pcm: full, audio: { muted: false, gain: 150, solo: false } },
+        { pcm: full, audio: { muted: false, gain: 150, solo: false } },
+        { pcm: full, audio: { muted: false, gain: 150, solo: false } },
+      ],
+      4,
+    );
+    expect(clamped).toBe(pool);
+    expect(clamped.readInt16LE(0)).toBe(32767);
+    expect(clamped.readInt16LE(2)).toBe(-32768);
+
+    // Zero length & odd byte length
+    expect(mixSlotAudioPcm([], 0).length).toBe(0);
+    expect(mixSlotAudioPcm([{ pcm: Buffer.alloc(3), audio: { muted: false, gain: 100, solo: false } }], 3).length).toBe(2);
   });
 });

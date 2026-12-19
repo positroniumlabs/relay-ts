@@ -93,6 +93,9 @@ import type { SoundboardState } from '../soundboard/types.js';
 import { QueueController, QUEUE_PLAYLIST_ID, type QueuePlayback } from './queue-controller.js';
 import type { QueueSnapshot } from '../events.js';
 import { SceneStore, type OverlayScene } from '../overlays/scene-store.js';
+import { MultiViewController } from '../multiview/controller.js';
+import { MultiSourceCoordinator } from './multi-source-coordinator.js';
+import { TikTokSource } from '../source/tiktok-source.js';
 import type { WebhookDispatcher } from '../notifications/webhooks.js';
 import {
   ShutdownCountdownService,
@@ -184,11 +187,19 @@ export class Supervisor {
   private readonly chatReplay: ChatReplayController;
   private readonly shutdownCountdown: ShutdownCountdownService;
   private readonly overlayLayers: OverlayLayerController;
+  readonly multiviewController: MultiViewController;
+  multiview!: MultiSourceCoordinator;
 
   constructor(deps: SupervisorDeps) {
     this.deps = deps;
     this.settings = deps.settingsService.get();
     this.scenes = deps.scenes ?? new SceneStore(join(deps.config.paths.dataDir, 'scenes.json'));
+    const [outW, outH] = this.settings.video.resolution.split('x').map(Number) as [number, number];
+    this.multiviewController = new MultiViewController({
+      maxSlots: this.settings.multiview?.max_slots ?? 4,
+      width: outW,
+      height: outH,
+    });
     this.overlayMediaStore = new OverlayMediaStore(
       join(deps.config.paths.dataDir, 'overlay-media'),
       deps.logger,
@@ -477,6 +488,52 @@ export class Supervisor {
     this.streamerLauncher = subsystems.streamerLauncher;
     this.sinkWatchdog = subsystems.sinkWatchdog;
     this.rtmpIngest = subsystems.rtmpIngest;
+    this.multiview = new MultiSourceCoordinator({
+      controller: this.multiviewController,
+      compositor: this.compositor,
+      resolver: {
+        resolve: (streamer) => this.sourceSession.resolve(streamer),
+      },
+      settings: () => this.settings,
+      logger: this.deps.logger,
+      createSecondarySource: ({ endpoint, targetSize, settings, onExit, onSourceDimensions }) =>
+        new TikTokSource({
+          media: this.deps.config.media,
+          settings,
+          relay: { host: this.deps.config.media.relayHost, port: this.deps.config.media.relayPort },
+          compositor: { host: endpoint.host, videoPort: endpoint.videoPort, audioPort: endpoint.audioPort },
+          compositorTargetSize: targetSize,
+          compositorOnly: true,
+          logger: this.deps.logger,
+          onExit,
+          onSourceDimensions,
+        }),
+      startPrimaryStreamer: async (streamer) => {
+        await this.lock.run(async () => {
+          await this.startStreamerLocked(streamer, {});
+        });
+      },
+      stopPrimaryStreamer: async () => {
+        await this.lock.run(async () => {
+          await this.stopSourceAndChatLocked();
+          this.activeStreamer = null;
+        });
+      },
+      getPrimaryStreamerId: () => this.activeStreamer?.id ?? null,
+      ensureSinkStarted: async (streamer) => {
+        await this.lock.run(async () => {
+          if (this.sinkController.running) return;
+          const resolved = resolveStreamKey(streamer);
+          if (!resolved.key) return;
+          this.syncOverlayContext();
+          this.startSinkOrPrefillLocked(resolved.key, [], 'multiview-base', undefined);
+          this.transitionTo('live', 'multiview_slot_started');
+        });
+      },
+      onChange: () => {
+        this.emitStatus();
+      },
+    });
 
     if (this.settings.rtmp_ingest.enabled) {
       this.rtmpIngest.start();
@@ -711,6 +768,7 @@ export class Supervisor {
     const path = this.media.validateMediaFile(this.deps.config.paths.dataDir, file);
     const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
     this.sinkController.clearStartTimer();
+    await this.multiview?.clearSecondarySlots();
     const probe = await probeMediaFile(this.deps.config.media.ffmpegBin, path);
     const { synthetic, resolved } = this.media.buildSyntheticStreamerAndResolved(
       file,
@@ -857,6 +915,7 @@ export class Supervisor {
     this.clearAllTimers();
     this.autoRefresh.stop();
     this.watchdog.reset();
+    await this.multiview?.stopAll();
     await this.stopSourceAndChatLocked();
     await this.outputFanout.stop();
     await this.stopSinkLocked();
@@ -943,6 +1002,7 @@ export class Supervisor {
   }
 
   private async showScreenLocked(type: 'startup' | 'pause'): Promise<StatusSnapshot> {
+    await this.multiview?.clearSecondarySlots();
     await this.screenController.showScreenLocked(type, this.activeStreamer);
     return this.buildStatus();
   }
@@ -1222,6 +1282,10 @@ export class Supervisor {
   }
 
   private async startPauseLocked(situation?: PauseSituation): Promise<void> {
+    if (this.multiview && !this.multiview.shouldAllowGlobalPause()) {
+      this.deps.logger.info('MultiView: Globaler Pausenscreen unterdrückt (andere Slots sind live)');
+      return;
+    }
     return this.sourceRecovery.startPauseLocked(situation);
   }
 
@@ -1862,6 +1926,24 @@ export class Supervisor {
       chat: this.chatStatus(),
       media: this.media.status(),
       replayChat: this.chatReplay.status(),
+      multiview: (() => {
+        if (!this.multiview) return undefined;
+        const primaryStatus: 'empty' | 'connecting' | 'live' | 'reconnecting' = !this.activeStreamer
+          ? 'empty'
+          : this.state === 'reconnecting' || this.sourceSession.reconnecting
+            ? 'reconnecting'
+            : this.state === 'live'
+              ? 'live'
+              : 'connecting';
+        this.multiview.setPrimarySlotState(
+          this.activeStreamer?.id ?? null,
+          this.activeStreamer?.name ?? '',
+          primaryStatus,
+          this.sourceSession.bitrateKbps,
+          false,
+        );
+        return this.multiview.getState();
+      })(),
       secondarySink: fanout.secondarySink,
       recording: fanout.recording,
       disconnectProtection: this.pauseController.disconnectProtection,

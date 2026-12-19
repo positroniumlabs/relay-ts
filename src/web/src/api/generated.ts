@@ -608,6 +608,9 @@ export type ApiSchema_Settings = {
     stream_key?: string;
     auto_takeover?: boolean;
   };
+  multiview?: {
+    max_slots?: number;
+  };
 };
 
 export type ApiSchema_SettingsUpdate = {
@@ -1008,6 +1011,9 @@ export type ApiSchema_SettingsUpdate = {
     port?: number;
     stream_key?: string;
     auto_takeover?: boolean;
+  };
+  multiview?: {
+    max_slots?: number;
   };
 };
 

@@ -9,6 +9,8 @@ import type {
   WorkerOptions,
 } from './compositor-protocol.js';
 import { setCompositorStats } from '../metrics.js';
+import type { MultiViewLayout, MultiViewSlotAudio, PipCorner } from '../multiview/schema.js';
+import type { MultiViewSlotEndpoint, MultiViewSlotTelemetry } from './multiview-slot.js';
 
 function launch(workerData: WorkerOptions) {
   // Source checkouts run through tsx. Production images contain only compiled JS.
@@ -38,6 +40,17 @@ export class WorkerCompositor {
   private underlay: Buffer | null = null;
   private underlayBusy = false;
   private underlayDirty = false;
+  private cachedSlotEndpoints: MultiViewSlotEndpoint[] = [];
+  private cachedSlotStats: MultiViewSlotTelemetry[] = [];
+  private mvLayout: MultiViewLayout = 'single';
+  private mvPipCorner: PipCorner = 'bottom_right';
+  private mvSlotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, () => ({
+    muted: false,
+    gain: 100,
+    solo: false,
+  }));
+  private mvSlotMap: [number, number, number, number] = [0, 1, 2, 3];
+  private mvSlotDimensions = new Map<number, { width: number; height: number }>();
   lastDataAt: Date | null = null;
 
   constructor({ logger, ...options }: CompositorOptions) {
@@ -54,6 +67,24 @@ export class WorkerCompositor {
   }
   getActiveVideoRect() {
     return { ...this.rect };
+  }
+  get slotEndpoints(): MultiViewSlotEndpoint[] {
+    return this.cachedSlotEndpoints.map((e) => ({ ...e }));
+  }
+  slotEndpoint(physicalIndex: number): MultiViewSlotEndpoint | null {
+    if (physicalIndex === 0) {
+      return {
+        index: 0,
+        host: this.options.host,
+        videoPort: this.options.videoPort,
+        audioPort: this.options.audioPort,
+      };
+    }
+    const found = this.cachedSlotEndpoints.find((e) => e.index === physicalIndex);
+    return found ? { ...found } : null;
+  }
+  getMultiViewSlotStats(): MultiViewSlotTelemetry[] {
+    return this.cachedSlotStats.map((s) => ({ ...s }));
   }
 
   async start(): Promise<void> {
@@ -80,9 +111,32 @@ export class WorkerCompositor {
             ready = true;
             this.options.videoPort = event.videoPort;
             this.options.audioPort = event.audioPort;
+            this.cachedSlotEndpoints = event.slotEndpoints;
             this.underlayBusy = false;
             if (this.dimensions) this.send(this.dimensions);
             if (this.underlay) this.setUnderlayFrame(this.underlay);
+            // Replay MultiView state after worker restart
+            for (const [physicalIndex, dims] of this.mvSlotDimensions) {
+              this.send({
+                type: 'multiviewSlotDimensions',
+                physicalIndex,
+                width: dims.width,
+                height: dims.height,
+              });
+            }
+            if (this.mvLayout !== 'single') {
+              this.send({
+                type: 'multiviewLayout',
+                layout: this.mvLayout,
+                pipCorner: this.mvPipCorner,
+              });
+            }
+            for (let i = 0; i < this.mvSlotAudio.length; i += 1) {
+              const a = this.mvSlotAudio[i]!;
+              if (a.muted || a.gain !== 100 || a.solo) {
+                this.send({ type: 'multiviewSlotAudio', index: i, patch: a });
+              }
+            }
             if (this.sinks) this.send({ type: 'attach', session: ++this.session });
             this.logger.info(
               { videoPort: this.videoPort, audioPort: this.audioPort },
@@ -93,6 +147,7 @@ export class WorkerCompositor {
           case 'stats':
             this.rect = event.rect;
             this.lastDataAt = event.lastDataAt;
+            this.cachedSlotStats = event.slotStats;
             setCompositorStats(event.stats);
             break;
           case 'underlayApplied':
@@ -180,6 +235,51 @@ export class WorkerCompositor {
     if (this.underlayBusy) return;
     this.underlayBusy = true;
     this.send({ type: 'underlay', rgba });
+  }
+
+  setMultiViewLayout(layout: MultiViewLayout, pipCorner?: PipCorner) {
+    this.mvLayout = layout;
+    if (pipCorner) this.mvPipCorner = pipCorner;
+    if (layout === 'single') {
+      this.mvSlotMap = [0, 1, 2, 3];
+      for (let i = 1; i < this.mvSlotAudio.length; i += 1) {
+        this.mvSlotAudio[i] = { muted: false, gain: 100, solo: false };
+      }
+      this.mvSlotDimensions.clear();
+    }
+    this.send({ type: 'multiviewLayout', layout, pipCorner });
+  }
+
+  setMultiViewSlotAudio(index: number, patch: Partial<MultiViewSlotAudio>) {
+    const current = this.mvSlotAudio[index];
+    if (!current) return;
+    this.mvSlotAudio[index] = {
+      muted: patch.muted ?? current.muted,
+      gain: patch.gain === undefined ? current.gain : Math.max(0, Math.min(150, patch.gain)),
+      solo: patch.solo ?? current.solo,
+    };
+    this.send({ type: 'multiviewSlotAudio', index, patch: this.mvSlotAudio[index]! });
+  }
+
+  swapMultiViewSlots(a: number, b: number) {
+    if (a < 0 || a > 3 || b < 0 || b > 3 || a === b) return;
+    const tmpPhys = this.mvSlotMap[a]!;
+    this.mvSlotMap[a] = this.mvSlotMap[b]!;
+    this.mvSlotMap[b] = tmpPhys;
+    const tmpAudio = this.mvSlotAudio[a]!;
+    this.mvSlotAudio[a] = this.mvSlotAudio[b]!;
+    this.mvSlotAudio[b] = tmpAudio;
+    this.send({ type: 'multiviewSwap', a, b });
+  }
+
+  resetMultiViewSlot(physicalIndex: number) {
+    this.mvSlotDimensions.delete(physicalIndex);
+    this.send({ type: 'multiviewSlotReset', physicalIndex });
+  }
+
+  setMultiViewSlotDimensions(physicalIndex: number, width: number, height: number) {
+    this.mvSlotDimensions.set(physicalIndex, { width, height });
+    this.send({ type: 'multiviewSlotDimensions', physicalIndex, width, height });
   }
 
   reset() {

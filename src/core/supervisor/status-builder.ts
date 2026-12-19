@@ -1,5 +1,6 @@
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { StatusSnapshot, StreamState } from '../events.js';
+import type { MultiViewState } from '../multiview/schema.js';
 import type { TikTokSource } from '../source/tiktok-source.js';
 import type { MpegTsRelay } from '../relay/relay-server.js';
 import type { DelayBuffer } from '../relay/delay-buffer.js';
@@ -38,6 +39,7 @@ export interface StatusBuilderContext {
   disconnectProtection?: StatusSnapshot['disconnect_protection'];
   countdown?: StatusSnapshot['countdown'];
   autolive?: StatusSnapshot['autolive'];
+  multiview?: MultiViewState;
 }
 
 /** Builds the API/SSE status snapshot from the current supervisor state. */
@@ -150,6 +152,7 @@ export function buildStatusSnapshot(context: StatusBuilderContext): StatusSnapsh
       : {}),
     ...(context.countdown !== undefined ? { countdown: context.countdown } : {}),
     ...(context.autolive !== undefined ? { autolive: context.autolive } : {}),
+    ...(context.multiview !== undefined ? { multiview: context.multiview } : {}),
     version: VERSION,
   };
 }
