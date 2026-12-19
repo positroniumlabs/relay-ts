@@ -1,5 +1,2 @@
-{"title":"Docs: ROADMAP.md neu aufsetzen (0.37–0.44 nachtragen)","file":"53-roadmap-rewrite.md","labels":["tech-debt","docs","P4"]}
 {"title":"Docs: Dokumentation in Wiki spiegeln und langfristig ablösen","file":"56-docs-wiki-mirror-and-migration.md","labels":["docs","tech-debt","P3"]}
 {"title":"feat: Mehrere TikTok-Lives gleichzeitig abspielen (Splitscreen / PiP / Multi-Slot)","file":"64-multi-tiktok-live-splitscreen.md","labels":["streaming","architecture","ui","api","overlays","P2"]}
-{"title":"Docs: README auf aktuellen Stand von Dokumentation, Funktionen und Screenshots bringen","file":"65-docs-readme-and-screenshots-update.md","labels":["docs","ui","P3"]}
-{"title":"feat: TV-Programm-Planer mit Timeline-GUI, IF-Conditions & Video-/Musik-Pausenüberbrückern","file":"66-tv-program-planner-and-fillers.md","labels":["automations","streaming","architecture","api","ui","media","playlists","P2"]}

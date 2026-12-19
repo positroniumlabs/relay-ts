@@ -20,10 +20,17 @@
   align-items: stretch;
   gap: 1px;
   margin-left: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--border);
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
   align-self: stretch;
+}
+
+.top-command-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .top-cmd-link {
@@ -348,7 +355,22 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-width: 0;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1480px) {
+  .header-sub,
+  .oled-header-tc {
+    display: none;
+  }
+  .top-cmd-link {
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  .header-discovery {
+    flex-basis: 132px;
+    min-width: 96px;
+  }
 }
 
 .header-title {

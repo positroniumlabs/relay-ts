@@ -124,6 +124,7 @@ const emit = defineEmits<{
   display: grid;
   grid-template-columns: minmax(210px, 0.72fr) minmax(0, 1.48fr);
   gap: 8px;
+  min-width: 0;
 }
 .dual-monitors.is-expanded {
   grid-template-columns: minmax(0, 1fr);
@@ -136,7 +137,7 @@ const emit = defineEmits<{
 
 .mon-box {
   position: relative;
-  aspect-ratio: 16 / 9;
+  min-width: 0;
   min-height: 210px;
   background: var(--oled, #050608);
   border: 1px solid var(--border);
@@ -147,7 +148,6 @@ const emit = defineEmits<{
   overflow: hidden;
 }
 .mon-box.is-pgm-box {
-  aspect-ratio: auto;
   min-height: clamp(270px, 34vh, 480px);
 }
 .dual-monitors.is-expanded .mon-box.is-pvw {

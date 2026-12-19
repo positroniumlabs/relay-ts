@@ -50,25 +50,29 @@ playlist templates, schedules, Telegram login/control, and mobile navigation.
 | --- | --- |
 | ![Settings](docs/screenshots/settings.png) | ![Mobile Dashboard](docs/screenshots/mobile-dashboard.png) |
 
+| Program Planner | |
+| --- | --- |
+| ![Program Planner](docs/screenshots/program-planner.png) | |
+
 ---
 
 ## Features
 
 | Area                 | Highlights                                                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Streaming**        | TikTok → YouTube, delay buffer with bitrate pacing, MPEG-TS relay, CBR output with filler frames, monotonic timestamps    |
+| **Streaming**        | TikTok → YouTube, OBS-style Compositor (`rawvideo`/`s16le`), delay buffer with pacing, MPEG-TS relay, CBR output, `tee` program preview |
 | **Playback & Queue** | Unified transport (`PlaybackTransport`), Regie Queue for streamers, videos & screens, video pause/resume, loop (`off`/`all`/`one`), hold & seek |
+| **Program Planner**  | 24/7 TV timeline GUI (`/schedules`), recurring slots with fallback chains & fillers, EPG variables, visual IF-condition automations |
 | **Stability**        | Source/sink watchdog, source rate monitoring, auto-reconnect with backoff, auto-refresh, disconnect protection             |
 | **Pause Mode**       | Pause screen instead of dropping RTMP, configurable grace period, max pause duration, custom background/font              |
 | **Startup Screen**   | "Starting Soon" video/image before the first live frame with configurable duration, text, and font                        |
 | **Soundboard**       | Music bed & SFX pads mixed directly into the sink (`pipe:5`), sidechain ducking, multi-upload queue, Now-Playing overlay  |
-| **Overlays**         | Broadcast banner (with viewer count), canvas chat, queue bar, music banner, logo (`pipe:4`), clock, text, earnings, scenes |
-| **Overlay Studio**   | Server-rendered draft stage preview, drag/resize, live messages, presets, guides, undo/redo, global video layout          |
+| **Overlays & Studio**| Multi-layer engine (Ebenen Pro: text, widgets, goals, GIFs, battle/match, broadcast banner, chat, queue, logo `pipe:4`), server-rendered stage preview, undo/redo, scenes |
 | **Discovery**        | Trending, keyword/handle search, following feed, Live Zapper (MSE preview player), multi-TikTok accounts, one-click queue |
 | **Playlists**        | Saved templates (load/append into queue), auto-advance, wrap, duration or daily end time                                  |
 | **Earnings**         | TokTracker-compatible, history/charts, delta, quick period switcher, sessions, gifts/gifters, rates, goal progress bar    |
 | **YouTube**          | OAuth connection, broadcast management, auto-create & auto-transition, modular title/description builder, global stream key |
-| **Auth & Ops**       | Password, TOTP 2FA, scoped API keys, Telegram bot, schedules, webhooks, Prometheus metrics, MCP server, Docker            |
+| **Auth & Ops**       | Password, TOTP 2FA, scoped API keys, RTMP ingest, Telegram bot, webhooks, Prometheus metrics, MCP server, Docker          |
 
 ---
 
@@ -158,12 +162,14 @@ src/
 │   ├── mcp/              Model Context Protocol server & tool registry
 │   ├── media/            Local videos (data/media/), ffprobe & thumbnails
 │   ├── notifications/    Alerting webhooks (Discord, Slack, Generic JSON)
-│   ├── overlays/         Canvas chat, broadcast, music, logo, studio preview, scenes
+│   ├── overlays/         Canvas chat, broadcast, music, logo, Ebenen Pro, battle/match, studio preview, scenes
 │   ├── online/           Online status monitor (TokTracker & TikTok API)
+│   ├── program/          TV program planner, EPG engine, slots & filler controller
+│   ├── automations/      Visual node-based automation engine & IF conditions
+│   ├── multiview/        Multi-slot layout schema & controller (core/API)
 │   ├── recording/        Recording, markers & clip export
-│   ├── relay/            OBS-Compositor (`compositor.ts`), DelayBuffer, MPEG-TS relay
-│   ├── scheduler/        Schedule runner (data/schedules.json)
-│   ├── sink/             YouTube sink (CBR, audio filters, ducking)
+│   ├── relay/            OBS-Compositor (`compositor.ts`), worker bridge, DelayBuffer, MPEG-TS relay
+│   ├── sink/             YouTube sink (CBR, `tee` program preview, audio filters, ducking)
 │   ├── soundboard/       Music & SFX engine (pipe:5, upload cache)
 │   ├── source/           TikTok resolver, Discovery & Zapper, ffmpeg builder
 │   ├── store/            YAML store, SettingsService
@@ -201,8 +207,9 @@ docker/                   Docker entrypoint
   multi-file upload queue, volume controls, and ducking.
 - **Overlays (`/overlays`):** Global studio for chat, broadcast banner, music
   overlay, logo, clock, text, earnings, video layout, and overlay scenes.
-- **YouTube (`/youtube`) & Schedules (`/schedules`):** OAuth, broadcasts,
-  global stream key, secondary output fanout, and recurring schedule rules.
+- **YouTube (`/youtube`) & Program (`/schedules`):** OAuth, broadcasts,
+  global stream key, secondary output fanout, TV program planner timeline, and
+  visual node-based automations (`?view=automations`).
 - **Logs, Diagnostics & Settings:** Live log ring buffer, system diagnostics,
   TOTP 2FA, API keys, sessions, and full configuration.
 - **Stream Deck (`/deck`):** Compact touch control surface (also pop-out window).
@@ -472,9 +479,11 @@ Once authorized, the bot also acts as a remote control (`/status`, `/menu`,
 
 ### Live Preview
 
-The dashboard plays the active relay stream directly in the browser (MPEG-TS
-over MSE / `mpegts.js`) via `GET /api/preview.ts`. It is a read-only tap on the
-relay and never starts or stops the YouTube sink.
+The dashboard plays either the raw relay stream (`GET /api/preview.ts`) or the
+composited program output via the `tee` tap
+(`GET /api/preview.ts?source=program` / `GET /api/preview/program.ts`) in the
+browser (MPEG-TS over MSE / `mpegts.js`). Both are read-only taps and never
+start or stop the YouTube sink.
 
 ### YouTube Integration & Auto-Live Mode
 
@@ -681,18 +690,23 @@ Details: [`docs/OPENAPI.md`](docs/OPENAPI.md).
 </details>
 
 <details>
-<summary>Soundboard, Scenes, Schedules, Discovery, Overlays & Logs</summary>
+<summary>Soundboard, Program, Automations, Scenes, Discovery, Overlays & Logs</summary>
 
 | Method        | Endpoint                               | Description                               |
 | ------------- | -------------------------------------- | ----------------------------------------- |
 | `GET` / `PUT` | `/api/settings`                        | Read/update global settings               |
+| `GET` / `POST`| `/api/api-keys`                        | Manage scoped API keys                    |
 | `GET` / `POST`| `/api/soundboard` / `/api/soundboard/*`| Manage, play, and stop sounds/music       |
+| `GET` / `POST`| `/api/program/*`                       | TV program planner slots, EPG & fillers   |
+| `GET` / `POST`| `/api/automations`                     | Visual node-based automation workflows    |
+| `GET` / `POST`| `/api/rtmp/*`                          | External RTMP ingest endpoint & status    |
 | `GET` / `POST`| `/api/scenes` / `/:id/activate`        | Manage & activate overlay scenes          |
-| `GET` / `POST`| `/api/schedules` / `/:id/run`          | Manage & run schedule rules               |
 | `GET` / `POST`| `/api/discovery/*`                     | Trending, search, following, zapper       |
 | `GET`         | `/api/overlays/preview.png`            | Live chat overlay PNG (`ETag`)            |
+| `GET` / `PUT` | `/api/overlays/layers`                 | Manage Ebenen Pro multi-layer overlays    |
 | `POST`        | `/api/overlays/studio.png`             | Render Studio preview from draft          |
 | `PUT`         | `/api/overlays`                        | Save global overlays                      |
+| `GET`         | `/api/preview/program.ts`              | Composited PGM preview (`tee` tap)        |
 | `POST`        | `/api/chat/test`                       | Inject test chat message                  |
 | `GET`         | `/api/logs?limit=200&level=warn&q=...` | Query log ring buffer                     |
 | `GET`         | `/api/metrics?format=prometheus`       | JSON or Prometheus/OpenMetrics metrics    |
@@ -797,7 +811,7 @@ Accessibility checklist: [`docs/ACCESSIBILITY.md`](./docs/ACCESSIBILITY.md).
 
 - **EADDRINUSE:** Another process is using `RELAY_PORT`/`RELAY_PORT+1` or `SERVER_PORT`.
 - **yt-dlp 403 / "not live":** Refresh the TikTok session cookie, verify the handle, and keep `yt-dlp` updated. RELAY automatically falls back to TikTok profile SSR (`/@handle` → `/@handle/live`) and `webcast/room/info` when `api-live/user/room` returns an empty response.
-- **Chat on 18+ streams / legacy EulerStream fallback:** `WebcastLiveRoomClient` now connects primarily via sign-server-free `tiklive/core` (`DirectWebcastClient`) and forwards local TikTok session cookies directly to TikTok. If an 18+ stream still rejects direct WebSocket connections, make sure a TikTok account is signed in under **Settings → TikTok Accounts**, configure `CHAT_API_URL`, or set `SIGN_API_URL` / `SIGN_API_KEY` for the deprecated EulerStream fallback (see issue `#120`).
+- **Chat on 18+ streams / legacy EulerStream fallback:** `WebcastLiveRoomClient` now connects primarily via sign-server-free `tiklive/core` (`DirectWebcastClient`) and forwards local TikTok session cookies directly to TikTok. If an 18+ stream still rejects direct WebSocket connections, make sure a TikTok account is signed in under **Settings → TikTok Accounts**, configure `CHAT_API_URL`, or set `SIGN_API_URL` / `SIGN_API_KEY` for the deprecated EulerStream fallback.
 - **Multiple TikTok Accounts:** Add sessions under **Settings → TikTok Accounts** and optionally assign a dedicated account per streamer in the **Streamer Editor**.
 - **Missing Dashboard:** Run `npm run build:web` (handled automatically in Docker builds).
 - **High CPU:** Use `video_mode: copy`, lower resolution/FPS, or use hardware encoding (`VIDEO_ENCODER=auto`).
