@@ -610,6 +610,7 @@ export type ApiSchema_Settings = {
   };
   multiview?: {
     max_slots?: number;
+    keep_pip_on_switch?: boolean;
   };
 };
 
@@ -1014,6 +1015,7 @@ export type ApiSchema_SettingsUpdate = {
   };
   multiview?: {
     max_slots?: number;
+    keep_pip_on_switch?: boolean;
   };
 };
 

@@ -19,6 +19,7 @@ interface SourceModel {
 
 interface MultiViewModel {
   max_slots: number;
+  keep_pip_on_switch?: boolean;
 }
 
 defineProps<{
@@ -159,8 +160,22 @@ defineEmits<{
             <option :value="4">4 Slots (2×2-Grid, Standard)</option>
           </select>
           <p class="field-hint">
-            Begrenzt die gleichzeitigen TikTok-Live-Decoder im Compositor zum Schutz von CPU und RAM.
-            Im Einzelbild-Modus (1×1) entsteht kein Zusatz-Overhead. Wirkt sofort ohne Sink-Neustart.
+            Begrenzt die gleichzeitigen TikTok-Live-/Video-Decoder im Compositor (inkl. Studio-PiP-Ebene)
+            zum Schutz von CPU und RAM. Im Einzelbild-Modus (1×1) entsteht kein Zusatz-Overhead.
+          </p>
+        </div>
+        <div class="field">
+          <label class="checkbox-row" for="multiview-keep-pip">
+            <input
+              id="multiview-keep-pip"
+              v-model="multiview.keep_pip_on_switch"
+              type="checkbox"
+            />
+            <span>PiP-Quelle bei Hauptquellen-Wechsel aktiv lassen</span>
+          </label>
+          <p class="field-hint">
+            Wenn aktiv, läuft ein gesetztes PiP-Video oder PiP-Live beim Wechsel von Streamer, Playlist
+            oder Pause-Screen weiter, bis du es explizit stoppst oder leerst.
           </p>
         </div>
       </div>

@@ -571,6 +571,7 @@ function drawVideoPlaceholder(
   h: number,
   layer: OverlayLayer,
   sourceAspect: string,
+  pipLabel?: string,
 ): void {
   const { style } = layer;
   const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
@@ -621,7 +622,12 @@ function drawVideoPlaceholder(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(255,255,255,0.6)';
   ctx.font = `700 ${labelSize}px ${overlayFontFamily()}`;
-  const title = layer.video_source === 'pip' ? 'PiP-VIDEO' : 'TIKTOK LIVE';
+  const title =
+    layer.video_source === 'pip'
+      ? pipLabel
+        ? `PiP · ${pipLabel}`
+        : 'PiP-VIDEO (LEER)'
+      : 'TIKTOK LIVE';
   ctx.fillText(title, innerX + innerW / 2, innerY + innerH / 2 - labelSize * 0.45);
   ctx.font = `${Math.max(10, Math.round(labelSize * 0.7))}px ${overlayFontFamily()}`;
   ctx.fillStyle = 'rgba(226,232,240,0.48)';
@@ -990,7 +996,7 @@ export class MultiLayerRenderer {
           drawVideoFrame(lctx, w, h, layer, mainText, subText, glowBoost);
         } else if (layer.kind === 'video') {
           const defaultAspect = ctx.videoAspect ?? (ctx.width >= ctx.height ? '9:16' : `${ctx.width}:${ctx.height}`);
-          drawVideoPlaceholder(lctx, w, h, layer, defaultAspect);
+          drawVideoPlaceholder(lctx, w, h, layer, defaultAspect, ctx.multiview?.slots?.[1]?.label);
         } else if (layer.kind === 'chat') {
           drawChatLayer(lctx, w, h, layer, chatMessages, chatStatsLabel);
         } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {

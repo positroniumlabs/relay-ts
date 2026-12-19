@@ -84,6 +84,8 @@ export interface SourceCommandOptions {
   compositorTargetSize?: { width: number; height: number };
   /** When true, skips the MPEG-TS relay ingest output (for secondary MultiView slots). */
   compositorOnly?: boolean;
+  /** When true on a local file source, loops infinitely via -stream_loop -1. */
+  loop?: boolean;
 }
 
 export function buildSourceCommand(options: SourceCommandOptions): string[] {
@@ -109,6 +111,9 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
     // instead of starving CompositorEngine behind fixed -re pacing.
     if (options.seekSeconds && options.seekSeconds > 0) {
       args.push('-ss', options.seekSeconds.toFixed(3));
+    }
+    if (options.loop) {
+      args.push('-stream_loop', '-1');
     }
     args.push('-readrate', '1.0', '-readrate_catchup', '1.04', '-i', stream.url);
   } else if (isRtmp) {

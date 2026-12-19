@@ -291,7 +291,7 @@ onMounted(() => {
         <SettingsVideoCard
           :video="form.video"
           :source="form.source"
-          :multiview="form.multiview ?? { max_slots: 4 }"
+          :multiview="form.multiview ?? { max_slots: 4, keep_pip_on_switch: true }"
           :resolutions="RESOLUTIONS"
           :presets="PRESETS"
           :tunes="TUNES"

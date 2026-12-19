@@ -156,6 +156,7 @@ describe('CompositorEngine MultiView (#111)', () => {
 
     engine.setMultiViewLayout('split_h');
     engine.setMultiViewSlotDimensions(1, 8, 16);
+    engine.setMultiViewSlotAudio(1, { gain: 100 });
 
     const v1 = await connectAndWrite(ep1.videoPort, makeSolidYuv(8, 16, 210));
     const a1 = await connectAndWrite(ep1.audioPort, makeConstantPcm(5000));

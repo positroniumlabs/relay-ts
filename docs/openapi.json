@@ -17890,7 +17890,8 @@
           },
           "multiview": {
             "default": {
-              "max_slots": 4
+              "max_slots": 4,
+              "keep_pip_on_switch": true
             },
             "type": "object",
             "properties": {
@@ -17899,6 +17900,10 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 4
+              },
+              "keep_pip_on_switch": {
+                "default": true,
+                "type": "boolean"
               }
             }
           }
@@ -20730,7 +20735,8 @@
           },
           "multiview": {
             "default": {
-              "max_slots": 4
+              "max_slots": 4,
+              "keep_pip_on_switch": true
             },
             "type": "object",
             "properties": {
@@ -20739,6 +20745,10 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 4
+              },
+              "keep_pip_on_switch": {
+                "default": true,
+                "type": "boolean"
               }
             }
           }

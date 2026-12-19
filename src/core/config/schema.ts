@@ -860,6 +860,7 @@ export const SoundboardSettingsSchema = z.object({
 
 export const MultiViewSettingsSchema = z.object({
   max_slots: z.number().int().min(1).max(4).default(4),
+  keep_pip_on_switch: z.boolean().default(true),
 });
 
 const SettingsFields = z.object({

@@ -1236,7 +1236,7 @@ export interface Settings {
   discovery?: DiscoverySettings;
   mcp: McpSettings;
   rtmp_ingest?: RtmpIngestSettings;
-  multiview?: { max_slots: number };
+  multiview?: { max_slots: number; keep_pip_on_switch?: boolean };
 }
 
 export interface RtmpIngestSettings {
@@ -1620,7 +1620,7 @@ export interface SettingsUpdate {
   logging?: Partial<LoggingSettings>;
   mcp?: Partial<McpSettings>;
   rtmp_ingest?: Partial<RtmpIngestSettings>;
-  multiview?: Partial<{ max_slots: number }>;
+  multiview?: Partial<{ max_slots: number; keep_pip_on_switch: boolean }>;
 }
 
 export type ChatlogAnchorMode = 'first_message' | 'custom';
@@ -2229,7 +2229,7 @@ export interface MediaAlertLiveState {
   queued_count: number;
 }
 
-export type MultiViewLayout = 'single' | 'split_h' | 'split_v' | 'pip' | 'grid_4';
+export type MultiViewLayout = 'single' | 'studio_pip' | 'split_h' | 'split_v' | 'pip' | 'grid_4';
 export type PipCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
 
 export interface MultiViewSlotAudio {
@@ -2240,7 +2240,10 @@ export interface MultiViewSlotAudio {
 
 export interface MultiViewSlotState {
   index: number;
+  sourceKind?: 'streamer' | 'file' | null;
   streamerId: string | null;
+  file?: string | null;
+  loop?: boolean;
   label: string;
   status: 'empty' | 'connecting' | 'live' | 'reconnecting';
   audio: MultiViewSlotAudio;

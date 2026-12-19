@@ -183,6 +183,7 @@ export function buildSectionPayload(
         },
         multiview: {
           max_slots: Math.max(1, Math.min(4, Math.round(toNumber(current.multiview?.max_slots, 4)))),
+          keep_pip_on_switch: current.multiview?.keep_pip_on_switch ?? true,
         },
       };
     case 'audio': {
@@ -423,8 +424,8 @@ export function isSectionDirty(
       return (
         JSON.stringify(current.video) !== JSON.stringify(baseline.video) ||
         JSON.stringify(current.source) !== JSON.stringify(baseline.source) ||
-        JSON.stringify(current.multiview ?? { max_slots: 4 }) !==
-          JSON.stringify(baseline.multiview ?? { max_slots: 4 })
+        JSON.stringify(current.multiview ?? { max_slots: 4, keep_pip_on_switch: true }) !==
+          JSON.stringify(baseline.multiview ?? { max_slots: 4, keep_pip_on_switch: true })
       );
     case 'audio':
       return JSON.stringify(current.audio ?? null) !== JSON.stringify(baseline.audio ?? null);

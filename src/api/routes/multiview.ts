@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   MultiViewLayoutSchema,
   MultiViewSlotAudioSchema,
+  MultiViewSlotSourceSchema,
   PipCornerSchema,
 } from '../../core/multiview/schema.js';
 import type { MultiViewController } from '../../core/multiview/controller.js';
@@ -18,10 +19,13 @@ const LayoutBodySchema = z.object({
   chatSource: z.enum(['primary', 'all']).optional(),
 });
 
-const AssignSlotBodySchema = z.object({
-  streamerId: z.string().trim().min(1).max(128),
-  label: z.string().trim().max(128).optional(),
-});
+const AssignSlotBodySchema = z.union([
+  MultiViewSlotSourceSchema,
+  z.object({
+    streamerId: z.string().trim().min(1).max(128),
+    label: z.string().trim().max(128).optional(),
+  }),
+]);
 
 const SwapBodySchema = z.object({
   a: z.number().int().min(0).max(3),
@@ -91,6 +95,15 @@ export async function registerMultiViewRoutes(
     try {
       const index = Number((request.params as { index: string }).index);
       const body = AssignSlotBodySchema.parse(request.body);
+      if ('kind' in body && body.kind === 'file') {
+        if (deps.coordinator) {
+          return await deps.coordinator.assignFileSlot(index, body.file, {
+            loop: body.loop,
+            label: body.label,
+          });
+        }
+        return deps.controller!.assignFileSlot(index, body.file, body.label, body.loop);
+      }
       if (deps.coordinator) {
         const streamer = deps.resolveStreamer?.(body.streamerId);
         if (!streamer) {

@@ -22,7 +22,12 @@ export const multiview = {
   assignSlot: (index: number, streamerId: string, label?: string) =>
     request<MultiViewSlotState>(`/api/multiview/slots/${index}`, {
       method: 'POST',
-      body: label ? { streamerId, label } : { streamerId },
+      body: label ? { kind: 'streamer', streamerId, label } : { kind: 'streamer', streamerId },
+    }),
+  assignFileSlot: (index: number, file: string, loop = true, label?: string) =>
+    request<MultiViewSlotState>(`/api/multiview/slots/${index}`, {
+      method: 'POST',
+      body: label ? { kind: 'file', file, loop, label } : { kind: 'file', file, loop },
     }),
   clearSlot: (index: number) =>
     request<MultiViewSlotState>(`/api/multiview/slots/${index}`, { method: 'DELETE' }),

@@ -44,9 +44,9 @@ export class WorkerCompositor {
   private cachedSlotStats: MultiViewSlotTelemetry[] = [];
   private mvLayout: MultiViewLayout = 'single';
   private mvPipCorner: PipCorner = 'bottom_right';
-  private mvSlotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, () => ({
+  private mvSlotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, (_, index) => ({
     muted: false,
-    gain: 100,
+    gain: index === 0 ? 100 : 0,
     solo: false,
   }));
   private mvSlotMap: [number, number, number, number] = [0, 1, 2, 3];
@@ -133,7 +133,8 @@ export class WorkerCompositor {
             }
             for (let i = 0; i < this.mvSlotAudio.length; i += 1) {
               const a = this.mvSlotAudio[i]!;
-              if (a.muted || a.gain !== 100 || a.solo) {
+              const defaultGain = i === 0 ? 100 : 0;
+              if (a.muted || a.gain !== defaultGain || a.solo) {
                 this.send({ type: 'multiviewSlotAudio', index: i, patch: a });
               }
             }
@@ -243,7 +244,7 @@ export class WorkerCompositor {
     if (layout === 'single') {
       this.mvSlotMap = [0, 1, 2, 3];
       for (let i = 1; i < this.mvSlotAudio.length; i += 1) {
-        this.mvSlotAudio[i] = { muted: false, gain: 100, solo: false };
+        this.mvSlotAudio[i] = { muted: false, gain: 0, solo: false };
       }
       this.mvSlotDimensions.clear();
     }

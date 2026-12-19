@@ -28,12 +28,16 @@ test.describe('MultiView Cockpit controls (#111)', () => {
     const btnSingle = mvPanel.getByRole('button', { name: '1×1' });
     await expect(btnSingle).toHaveAttribute('aria-pressed', 'true');
 
-    // Switch to 2-H
-    const btnSplitH = mvPanel.getByRole('button', { name: '2-H' });
-    await btnSplitH.click();
-    await expect(btnSplitH).toHaveAttribute('aria-pressed', 'true');
-    await expect(mvPanel.getByText('S1')).toBeVisible();
-    await expect(mvPanel.getByText('S2')).toBeVisible();
+    // Switch to Studio-PiP mode
+    const btnStudio = mvPanel.getByRole('button', { name: 'Studio' });
+    await btnStudio.click();
+    await expect(btnStudio).toHaveAttribute('aria-pressed', 'true');
+    await expect(mvPanel.getByText('S1 · Haupt')).toBeVisible();
+    await expect(mvPanel.getByText('S2 · PiP')).toBeVisible();
+
+    // Switch slot 2 to Video mode and verify Loop checkbox is visible
+    await mvPanel.getByRole('group', { name: 'Quellentyp Slot 2' }).getByRole('button', { name: 'Video' }).click();
+    await expect(mvPanel.getByText('Loop')).toBeVisible();
 
     // Toggle Mute & Solo on Slot 1
     const muteS1 = mvPanel.getByRole('button', { name: 'Slot 1 stummschalten' });
@@ -60,7 +64,7 @@ test.describe('MultiView Cockpit controls (#111)', () => {
     // Return to 1x1
     await btnSingle.click();
     await expect(btnSingle).toHaveAttribute('aria-pressed', 'true');
-    await expect(mvPanel.getByText('S2')).toBeHidden();
+    await expect(mvPanel.getByText('S2 · PiP')).toBeHidden();
     expect(errors).toEqual([]);
   });
 });

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { multiview } from '@/src/api/multiview';
+import { media } from '@/src/api/media';
 import type {
+  MediaFile,
   MultiViewLayout,
   MultiViewSlotState,
   MultiViewState,
@@ -20,23 +22,34 @@ const state = ref<MultiViewState>({
   maxSlots: 4,
   slots: [0, 1, 2, 3].map((index) => ({
     index,
+    sourceKind: null,
     streamerId: null,
+    file: null,
+    loop: index === 1,
     label: '',
     status: 'empty',
-    audio: { muted: false, gain: 100, solo: false },
+    audio: { muted: false, gain: index === 0 ? 100 : 0, solo: false },
     bitrateKbps: null,
   })),
   chatSource: 'primary',
 });
 
+const mediaFiles = ref<MediaFile[]>([]);
+const slotInputKinds = ref<Array<'streamer' | 'file'>>(['streamer', 'streamer', 'streamer', 'streamer']);
+const slotLoop = ref<boolean[]>([false, true, true, true]);
 const busy = ref(false);
 const errorMsg = ref<string | null>(null);
 
 const LAYOUTS: Array<{ id: MultiViewLayout; label: string; title: string }> = [
   { id: 'single', label: '1×1', title: 'Einzelbild (Standard, Zero-Overhead)' },
+  {
+    id: 'studio_pip',
+    label: 'Studio',
+    title: 'Overlay-Studio Video-Ebenen (Hauptvideo + frei platziertes PiP-Video)',
+  },
   { id: 'split_h', label: '2-H', title: '2er-Split nebeneinander' },
   { id: 'split_v', label: '2-V', title: '2er-Split übereinander' },
-  { id: 'pip', label: 'PiP', title: 'Picture-in-Picture' },
+  { id: 'pip', label: 'PiP', title: 'Picture-in-Picture (festes Eck-Preset)' },
   { id: 'grid_4', label: '2×2', title: '4er-Raster (Grid)' },
 ];
 
@@ -48,8 +61,8 @@ const PIP_CORNERS: Array<{ id: PipCorner; label: string }> = [
 ];
 
 const visibleSlots = computed<MultiViewSlotState[]>(() => {
-  const count = state.value.layout === 'grid_4' ? Math.min(4, state.value.maxSlots) : 2;
   if (state.value.layout === 'single') return [];
+  const count = state.value.layout === 'grid_4' ? Math.min(4, state.value.maxSlots) : Math.min(2, state.value.maxSlots);
   return state.value.slots.slice(0, count);
 });
 
@@ -62,12 +75,14 @@ watch(
 );
 
 onMounted(async () => {
-  try {
-    const res = await multiview.get();
-    state.value = res;
-  } catch {
-    // Keep default idle state when endpoint is unreachable during initial boot
-  }
+  await Promise.allSettled([
+    multiview.get().then((res) => {
+      state.value = res;
+    }),
+    media.list().then((res) => {
+      mediaFiles.value = res.files ?? [];
+    }),
+  ]);
 });
 
 async function run(action: () => Promise<void>) {
@@ -116,6 +131,14 @@ async function assignSlot(index: number, streamerId: string) {
   });
 }
 
+async function assignFile(index: number, filename: string) {
+  if (!filename) return;
+  await run(async () => {
+    const updated = await multiview.assignFileSlot(index, filename, slotLoop.value[index] ?? true);
+    state.value.slots[index] = updated;
+  });
+}
+
 async function clearSlot(index: number) {
   await run(async () => {
     const updated = await multiview.clearSlot(index);
@@ -131,6 +154,12 @@ async function patchAudio(
     const updated = await multiview.updateAudio(index, patch);
     state.value.slots[index] = updated;
   });
+}
+
+function slotHeading(index: number): string {
+  if (index === 0) return 'S1 · Haupt';
+  if (index === 1) return 'S2 · PiP';
+  return `S${index + 1}`;
 }
 
 function statusLabel(status: MultiViewSlotState['status']): string {
@@ -190,7 +219,7 @@ function statusLabel(status: MultiViewSlotState['status']): string {
           type="button"
           class="mv-btn"
           :disabled="busy"
-          title="Slot 1 und Slot 2 ohne Sink-Neustart tauschen"
+          title="Haupt- und PiP-Slot ohne Sink-Neustart tauschen"
           @click="swapPrimary"
         >
           ⇄ Swap 1↔2
@@ -214,15 +243,16 @@ function statusLabel(status: MultiViewSlotState['status']): string {
     <div v-if="visibleSlots.length > 0" class="mv-slots">
       <div v-for="slot in visibleSlots" :key="slot.index" class="mv-slot">
         <div class="mv-slot-head">
-          <span class="mv-slot-num mono">S{{ slot.index + 1 }}</span>
+          <span class="mv-slot-num mono">{{ slotHeading(slot.index) }}</span>
           <span class="mv-badge mono" :class="`is-${slot.status}`">
             {{ statusLabel(slot.status) }}
           </span>
+          <span v-if="slot.sourceKind === 'file'" class="mv-kind mono">VIDEO</span>
           <span v-if="slot.bitrateKbps" class="mv-br mono">
             {{ Math.round(slot.bitrateKbps) }}k
           </span>
           <button
-            v-if="slot.streamerId"
+            v-if="slot.streamerId || slot.file"
             type="button"
             class="mv-clear"
             :aria-label="`Slot ${slot.index + 1} leeren`"
@@ -234,21 +264,59 @@ function statusLabel(status: MultiViewSlotState['status']): string {
         </div>
 
         <div class="mv-slot-body">
-          <span v-if="slot.streamerId" class="mv-slot-name" :title="slot.label">
+          <span v-if="slot.streamerId || slot.file" class="mv-slot-name" :title="slot.label">
             {{ slot.label }}
           </span>
-          <select
-            v-else
-            class="mv-select"
-            :aria-label="`Streamer für Slot ${slot.index + 1} wählen`"
-            :disabled="busy"
-            @change="assignSlot(slot.index, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">Streamer wählen…</option>
-            <option v-for="s in streamers" :key="s.id" :value="s.id">
-              {{ s.name }}
-            </option>
-          </select>
+          <template v-else>
+            <div class="mv-kind-toggle" role="group" :aria-label="`Quellentyp Slot ${slot.index + 1}`">
+              <button
+                type="button"
+                class="mv-btn sm"
+                :class="{ 'is-active': slotInputKinds[slot.index] === 'streamer' }"
+                :aria-pressed="slotInputKinds[slot.index] === 'streamer'"
+                @click="slotInputKinds[slot.index] = 'streamer'"
+              >
+                Live
+              </button>
+              <button
+                type="button"
+                class="mv-btn sm"
+                :class="{ 'is-active': slotInputKinds[slot.index] === 'file' }"
+                :aria-pressed="slotInputKinds[slot.index] === 'file'"
+                @click="slotInputKinds[slot.index] = 'file'"
+              >
+                Video
+              </button>
+              <label v-if="slotInputKinds[slot.index] === 'file'" class="mv-loop">
+                <input v-model="slotLoop[slot.index]" type="checkbox" />
+                Loop
+              </label>
+            </div>
+            <select
+              v-if="slotInputKinds[slot.index] === 'streamer'"
+              class="mv-select"
+              :aria-label="`Streamer für Slot ${slot.index + 1} wählen`"
+              :disabled="busy"
+              @change="assignSlot(slot.index, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">Streamer wählen…</option>
+              <option v-for="s in streamers" :key="s.id" :value="s.id">
+                {{ s.name }}
+              </option>
+            </select>
+            <select
+              v-else
+              class="mv-select"
+              :aria-label="`Video für Slot ${slot.index + 1} wählen`"
+              :disabled="busy"
+              @change="assignFile(slot.index, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">Video wählen…</option>
+              <option v-for="f in mediaFiles" :key="f.filename" :value="f.filename">
+                {{ f.filename }}
+              </option>
+            </select>
+          </template>
         </div>
 
         <div class="mv-slot-audio">
@@ -321,6 +389,7 @@ function statusLabel(status: MultiViewSlotState['status']): string {
 
 .mv-group {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
 }
 
@@ -381,7 +450,7 @@ function statusLabel(status: MultiViewSlotState['status']): string {
 
 .mv-slots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 6px;
 }
 
@@ -408,7 +477,8 @@ function statusLabel(status: MultiViewSlotState['status']): string {
   color: var(--text-strong);
 }
 
-.mv-badge {
+.mv-badge,
+.mv-kind {
   padding: 1px 5px;
   border-radius: 2px;
   font-size: 9px;
@@ -425,6 +495,11 @@ function statusLabel(status: MultiViewSlotState['status']): string {
 .mv-badge.is-reconnecting {
   background: var(--warning-soft);
   color: var(--warning);
+}
+
+.mv-kind {
+  background: var(--info-soft);
+  color: var(--info);
 }
 
 .mv-br {
@@ -445,6 +520,27 @@ function statusLabel(status: MultiViewSlotState['status']): string {
 
 .mv-br + .mv-clear {
   margin-left: 0;
+}
+
+.mv-slot-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mv-kind-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mv-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: auto;
 }
 
 .mv-slot-name {

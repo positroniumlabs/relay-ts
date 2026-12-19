@@ -248,4 +248,85 @@ describe('MultiSourceCoordinator (#111)', () => {
     expect(args.join(' ')).toContain('tcp://127.0.0.1:20001');
     expect(args.join(' ')).toContain('tcp://127.0.0.1:21001');
   });
+
+  it('adds -stream_loop -1 for looped local file sources', () => {
+    const settings = SettingsSchema.parse({
+      video: { resolution: '1920x1080', fps: 25 },
+      delay_buffer: { enabled: false, size: 0 },
+    });
+    const looped = buildSourceCommand({
+      media: { ffmpegBin: 'ffmpeg', ytdlpBin: 'yt-dlp', ffmpegLogLevel: 'warning' } as MediaConfig,
+      settings,
+      streamer: makeStreamer('pipfile'),
+      stream: { ...makeResolved('pipfile'), url: '/app/data/media/bg.mp4' },
+      relay: { host: '127.0.0.1', port: 12345 },
+      compositor: { host: '127.0.0.1', videoPort: 20001, audioPort: 21001 },
+      compositorOnly: true,
+      loop: true,
+    });
+    expect(looped).toContain('-stream_loop');
+    expect(looped).toContain('-1');
+  });
+
+  it('supports local video slots with 0% default gain, duplicate 409 guard, path-traversal 400, and clean EOF when loop=false', async () => {
+    const settings = SettingsSchema.parse({
+      video: { resolution: '1920x1080', fps: 25 },
+      delay_buffer: { enabled: false, size: 0 },
+      multiview: { max_slots: 4, keep_pip_on_switch: true },
+    });
+    const controller = new MultiViewController({ maxSlots: 4, width: 1920, height: 1080 });
+    const compositor = makeFakeCompositor();
+    let lastOnExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | null = null;
+    let lastLoop: boolean | undefined;
+
+    const coordinator = new MultiSourceCoordinator({
+      controller,
+      compositor,
+      resolver: { resolve: async (s) => makeResolved(s.id) },
+      resolveMediaFile: async (file) => ({
+        streamer: makeStreamer(`file-${file.replace(/[^a-z0-9_-]/gi, '-').toLowerCase()}`),
+        stream: { ...makeResolved(file), url: `/app/data/media/${file}` },
+      }),
+      settings: () => settings,
+      logger,
+      createSecondarySource: ({ loop, onExit }) => {
+        lastLoop = loop;
+        lastOnExit = onExit;
+        return {
+          running: true,
+          bitrateKbps: 1800,
+          updateSettings: () => {},
+          start: vi.fn(),
+          stop: vi.fn(async () => {}),
+        };
+      },
+    });
+    coords.push(coordinator);
+
+    await coordinator.setLayout('studio_pip');
+    expect(coordinator.keepPipOnSwitch).toBe(true);
+
+    // Path traversal rejected with 400
+    await expect(coordinator.assignFileSlot(1, '../../etc/passwd')).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    // Assign local file to PiP slot with loop=false -> default gain MUST be 0%
+    const assigned = await coordinator.assignFileSlot(1, 'intro.mp4', { loop: false });
+    expect(assigned.sourceKind).toBe('file');
+    expect(assigned.file).toBe('intro.mp4');
+    expect(assigned.audio.gain).toBe(0);
+    expect(lastLoop).toBe(false);
+    expect(compositor.setAudio).toHaveBeenCalledWith(1, { muted: false, gain: 0, solo: false });
+
+    // Same file on slot 0 rejected with 409
+    await expect(coordinator.assignFileSlot(0, 'intro.mp4')).rejects.toMatchObject({
+      statusCode: 409,
+    });
+
+    // Clean EOF on non-looped video clears slot without scheduling reconnect timer
+    lastOnExit!(0, null);
+    expect(coordinator.getState().slots[1]?.status).toBe('empty');
+    expect(coordinator.activeReconnectTimerCount).toBe(0);
+  });
 });

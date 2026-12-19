@@ -11,6 +11,7 @@ import type {
 } from '@/src/api/types';
 import type { Section } from '@/src/overlay-studio';
 import StudioLayerMediaPanel from './StudioLayerMediaPanel.vue';
+import StudioPipSourceControl from './StudioPipSourceControl.vue';
 import {
   CARD_STARTER_TEMPLATES,
   CARD_THEME_PRESETS,
@@ -440,7 +441,7 @@ function onPackFile(event: Event): void {
             <label for="layer-video-source">Video-Quelle</label>
             <select id="layer-video-source" v-model="selectedLayer.video_source">
               <option value="primary">Hauptquelle (TikTok / Datei / Screen)</option>
-              <option value="pip">PiP-Quelle (Vorbereitung für Multi-Source)</option>
+              <option value="pip">PiP-Quelle (Slot 2 · Live oder Video)</option>
             </select>
           </div>
           <div class="field">
@@ -451,6 +452,9 @@ function onPackFile(event: Event): void {
               <option value="fill">Strecken (Fill)</option>
             </select>
           </div>
+          <StudioPipSourceControl
+            :active-video-source="selectedLayer.video_source === 'pip' ? 'pip' : 'primary'"
+          />
           <div class="field" style="grid-column: 1 / -1">
             <ToggleField
               :model-value="selectedLayer.video_aspect_lock !== false"

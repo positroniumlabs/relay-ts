@@ -1,7 +1,29 @@
 import { z } from 'zod';
 
-export const MultiViewLayoutSchema = z.enum(['single', 'split_h', 'split_v', 'pip', 'grid_4']);
+export const MultiViewLayoutSchema = z.enum([
+  'single',
+  'studio_pip',
+  'split_h',
+  'split_v',
+  'pip',
+  'grid_4',
+]);
 export type MultiViewLayout = z.infer<typeof MultiViewLayoutSchema>;
+
+export const MultiViewSlotSourceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('streamer'),
+    streamerId: z.string().trim().min(1).max(128),
+    label: z.string().trim().max(128).optional(),
+  }),
+  z.object({
+    kind: z.literal('file'),
+    file: z.string().trim().min(1).max(255),
+    loop: z.boolean().default(true),
+    label: z.string().trim().max(128).optional(),
+  }),
+]);
+export type MultiViewSlotSource = z.infer<typeof MultiViewSlotSourceSchema>;
 
 export const PipCornerSchema = z.enum(['top_left', 'top_right', 'bottom_left', 'bottom_right']);
 export type PipCorner = z.infer<typeof PipCornerSchema>;
@@ -15,7 +37,10 @@ export type MultiViewSlotAudio = z.infer<typeof MultiViewSlotAudioSchema>;
 
 export interface MultiViewSlotState {
   index: number; // 0..3
+  sourceKind?: 'streamer' | 'file' | null;
   streamerId: string | null;
+  file?: string | null;
+  loop?: boolean;
   label: string;
   status: 'empty' | 'connecting' | 'live' | 'reconnecting';
   audio: MultiViewSlotAudio;
@@ -70,6 +95,7 @@ export function computeSlotRects(
         { index: 1, x: 0, y: halfH, w: W, h: H - halfH },
       ];
     }
+    case 'studio_pip':
     case 'pip': {
       const pipW = even(W * 0.3);
       const pipH = even(H * 0.3);

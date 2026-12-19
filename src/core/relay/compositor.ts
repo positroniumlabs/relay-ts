@@ -40,6 +40,9 @@ export interface CompositorOptions {
 
 interface VideoLayoutPlan {
   source: 'primary' | 'pip';
+  sourceWidth: number;
+  sourceHeight: number;
+  spec?: CompositorVideoLayerSpec;
   identityScale: boolean;
   fullFrameIdentity: boolean;
   srcStartX: number;
@@ -272,6 +275,7 @@ export class CompositorEngine {
   private underlayBaseYuv: Buffer | null = null;
   private layoutVersion = 0;
   private lastTransformedSrc: Buffer | null = null;
+  private lastTransformedPipSrc: Buffer | null = null;
   private lastTransformedVersion = -1;
   private lastTransformedOut: Buffer | null = null;
   private lastRegionCheckedSrc: Buffer | null = null;
@@ -291,10 +295,10 @@ export class CompositorEngine {
   private multiViewPipCorner: PipCorner = 'bottom_right';
   /** Maps logical layout slot index (0..3) -> physical input index (0..3). */
   private slotMap: [number, number, number, number] = [0, 1, 2, 3];
-  /** Per logical slot audio controls (mute / gain / solo). */
-  private slotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, () => ({
+  /** Per logical slot audio controls (mute / gain / solo). Secondary slots default to 0%. */
+  private slotAudio: MultiViewSlotAudio[] = Array.from({ length: 4 }, (_, index) => ({
     muted: false,
-    gain: 100,
+    gain: index === 0 ? 100 : 0,
     solo: false,
   }));
 
@@ -627,6 +631,8 @@ export class CompositorEngine {
     const identityScale = scaledW === srcBox.w && scaledH === srcBox.h;
     return {
       source: 'primary',
+      sourceWidth: this.width,
+      sourceHeight: this.height,
       identityScale,
       fullFrameIdentity: false,
       srcStartX: (srcBox.x + srcRelX) & ~1,
@@ -648,9 +654,17 @@ export class CompositorEngine {
     };
   }
 
-  private buildPlanForVideoLayer(spec: CompositorVideoLayerSpec): VideoLayoutPlan | null {
-    if (!spec.enabled || spec.source !== 'primary') return null;
-    const baseSrc = this.detectedRegion ?? { x: 0, y: 0, w: this.width, h: this.height };
+  private buildPlanForVideoLayer(
+    spec: CompositorVideoLayerSpec,
+    sourceWidth = this.width,
+    sourceHeight = this.height,
+  ): VideoLayoutPlan | null {
+    if (!spec.enabled) return null;
+    const isPrimaryCanvas =
+      spec.source === 'primary' && sourceWidth === this.width && sourceHeight === this.height;
+    const baseSrc = isPrimaryCanvas
+      ? (this.detectedRegion ?? { x: 0, y: 0, w: sourceWidth, h: sourceHeight })
+      : { x: 0, y: 0, w: sourceWidth, h: sourceHeight };
     const cropL = Math.max(0, Math.min(45, spec.crop?.left ?? 0)) / 100;
     const cropR = Math.max(0, Math.min(45, spec.crop?.right ?? 0)) / 100;
     const cropT = Math.max(0, Math.min(45, spec.crop?.top ?? 0)) / 100;
@@ -660,8 +674,8 @@ export class CompositorEngine {
     const srcY = baseSrc.y + roundEven(baseSrc.h * cropT);
     const srcW = Math.max(2, roundEven(baseSrc.w * Math.max(0.1, 1 - cropL - cropR)));
     const srcH = Math.max(2, roundEven(baseSrc.h * Math.max(0.1, 1 - cropT - cropB)));
-    const clampedSrcW = Math.min(this.width - srcX, srcW) & ~1;
-    const clampedSrcH = Math.min(this.height - srcY, srcH) & ~1;
+    const clampedSrcW = Math.min(sourceWidth - srcX, srcW) & ~1;
+    const clampedSrcH = Math.min(sourceHeight - srcY, srcH) & ~1;
     if (clampedSrcW < 2 || clampedSrcH < 2) return null;
 
     const boxX = Math.min(this.width - 2, roundEven((this.width * Math.max(0, Math.min(100, spec.x))) / 100));
@@ -751,6 +765,9 @@ export class CompositorEngine {
 
     return {
       source: spec.source,
+      sourceWidth,
+      sourceHeight,
+      spec,
       identityScale,
       fullFrameIdentity,
       srcStartX: effSrcX & ~1,
@@ -776,6 +793,7 @@ export class CompositorEngine {
     this.layoutVersion += 1;
     const prevOut = this.lastTransformedOut;
     this.lastTransformedSrc = null;
+    this.lastTransformedPipSrc = null;
     this.lastTransformedOut = null;
     this.releaseTransformBuffer(prevOut);
 
@@ -836,21 +854,43 @@ export class CompositorEngine {
     return false;
   }
 
+  private getPhysicalVideoFrame(phys: number): RawVideoFrame | null {
+    if (phys === 0) {
+      return this.latestFrame
+        ? { width: this.width, height: this.height, data: this.latestFrame }
+        : null;
+    }
+    return this.secondarySlots[phys - 1]?.getLatestVideoFrame() ?? null;
+  }
+
+  private hasActivePipVideoLayer(): boolean {
+    return this.layoutPlans.some((p) => p.source === 'pip');
+  }
+
   private applyVideoLayout(src: Buffer): Buffer {
     const usesVideoLayers = this.videoLayersSpec !== null;
+    const pipActive = this.multiViewLayout === 'studio_pip' || this.hasActivePipVideoLayer();
+    const primaryPhysFrame = this.slotMap[0] === 0
+      ? { width: this.width, height: this.height, data: src }
+      : this.getPhysicalVideoFrame(this.slotMap[0]!);
+    const pipPhysFrame = pipActive ? this.getPhysicalVideoFrame(this.slotMap[1]!) : null;
+
     const identityOrDisabled = usesVideoLayers
-      ? this.layoutPlans.length === 1 && this.layoutPlans[0]!.fullFrameIdentity
+      ? this.layoutPlans.length === 1 &&
+        this.layoutPlans[0]!.source === 'primary' &&
+        this.layoutPlans[0]!.fullFrameIdentity &&
+        this.slotMap[0] === 0
       : !this.currentLayout.enabled ||
         (this.currentLayout.scale === 100 &&
           this.currentLayout.position_x === 50 &&
           this.currentLayout.position_y === 50);
     if (!this.underlayBaseYuv && this.layoutPlans.length === 0 && !usesVideoLayers && identityOrDisabled) {
-      return src;
+      return primaryPhysFrame?.data ?? src;
     }
     if (!this.underlayBaseYuv && identityOrDisabled) {
-      return src;
+      return primaryPhysFrame?.data ?? src;
     }
-    if (src !== this.lastRegionCheckedSrc) {
+    if (this.slotMap[0] === 0 && src !== this.lastRegionCheckedSrc) {
       this.lastRegionCheckedSrc = src;
       if (!this.detectedRegion) {
         const region = this.detectActiveContentRegion(src);
@@ -878,17 +918,23 @@ export class CompositorEngine {
     if (
       !this.underlayBaseYuv &&
       this.layoutPlans.length === 1 &&
-      this.layoutPlans[0]!.fullFrameIdentity
+      this.layoutPlans[0]!.source === 'primary' &&
+      this.layoutPlans[0]!.fullFrameIdentity &&
+      this.slotMap[0] === 0
     ) {
       return src;
     }
     if (this.layoutPlans.length === 0 && !usesVideoLayers && !this.underlayBaseYuv) {
-      return src;
+      return primaryPhysFrame?.data ?? src;
     }
+    const primaryData = primaryPhysFrame?.data ?? null;
+    const pipData = pipPhysFrame?.data ?? null;
     if (
-      this.lastTransformedSrc === src &&
+      this.lastTransformedSrc === primaryData &&
+      this.lastTransformedPipSrc === pipData &&
       this.lastTransformedVersion === this.layoutVersion &&
-      this.lastTransformedOut
+      this.lastTransformedOut &&
+      !this.inFlightOut.has(this.lastTransformedOut)
     ) {
       return this.lastTransformedOut;
     }
@@ -901,16 +947,39 @@ export class CompositorEngine {
       this.blackFrame.copy(out);
     }
 
-    const srcW = this.width;
-    const srcH = this.height;
-    const srcYSize = srcW * srcH;
-    const halfW = srcW >> 1;
-    const halfH = srcH >> 1;
-    const uvPlaneSize = halfW * halfH;
-    const srcUOffset = srcYSize;
-    const srcVOffset = srcYSize + uvPlaneSize;
+    const dstW = this.width;
+    const dstH = this.height;
+    const dstYSize = dstW * dstH;
+    const dstHalfW = dstW >> 1;
+    const dstHalfH = dstH >> 1;
+    const dstUvPlaneSize = dstHalfW * dstHalfH;
+    const dstUOffset = dstYSize;
+    const dstVOffset = dstYSize + dstUvPlaneSize;
 
-    for (const plan of this.layoutPlans) {
+    for (let planIdx = 0; planIdx < this.layoutPlans.length; planIdx += 1) {
+      let plan = this.layoutPlans[planIdx]!;
+      const layerFrame = plan.source === 'pip' ? pipPhysFrame : primaryPhysFrame;
+      if (!layerFrame) continue;
+
+      // Rebuild plan dynamically when a source (e.g. PiP or swapped slot) arrives at a different resolution.
+      if (
+        plan.spec &&
+        (layerFrame.width !== plan.sourceWidth || layerFrame.height !== plan.sourceHeight)
+      ) {
+        const rebuilt = this.buildPlanForVideoLayer(plan.spec, layerFrame.width, layerFrame.height);
+        if (!rebuilt) continue;
+        plan = rebuilt;
+        this.layoutPlans[planIdx] = rebuilt;
+      }
+
+      const layerSrc = layerFrame.data;
+      const srcW = plan.sourceWidth;
+      const srcH = plan.sourceHeight;
+      const srcHalfW = srcW >> 1;
+      const srcHalfH = srcH >> 1;
+      const srcUOffset = srcW * srcH;
+      const srcVOffset = srcUOffset + srcHalfW * srcHalfH;
+
       const {
         identityScale,
         srcStartX,
@@ -937,23 +1006,23 @@ export class CompositorEngine {
       if (identityScale && !hasAlpha && !borderAlphaY) {
         for (let dy = 0; dy < copyH; dy += 1) {
           const sIdx = (srcStartY + dy) * srcW + srcStartX;
-          const dIdx = (dstStartY + dy) * srcW + dstStartX;
-          src.copy(out, dIdx, sIdx, sIdx + copyW);
+          const dIdx = (dstStartY + dy) * dstW + dstStartX;
+          layerSrc.copy(out, dIdx, sIdx, sIdx + copyW);
         }
         const halfSrcX = srcStartX >> 1;
         const halfSrcY = srcStartY >> 1;
         const halfCopyW = copyW >> 1;
         const halfCopyH = copyH >> 1;
         for (let dy = 0; dy < halfCopyH; dy += 1) {
-          const sRow = (halfSrcY + dy) * halfW + halfSrcX;
-          const dRow = (halfDstY + dy) * halfW + halfDstX;
-          src.copy(out, srcUOffset + dRow, srcUOffset + sRow, srcUOffset + sRow + halfCopyW);
-          src.copy(out, srcVOffset + dRow, srcVOffset + sRow, srcVOffset + sRow + halfCopyW);
+          const sRow = (halfSrcY + dy) * srcHalfW + halfSrcX;
+          const dRow = (halfDstY + dy) * dstHalfW + halfDstX;
+          layerSrc.copy(out, dstUOffset + dRow, srcUOffset + sRow, srcUOffset + sRow + halfCopyW);
+          layerSrc.copy(out, dstVOffset + dRow, srcVOffset + sRow, srcVOffset + sRow + halfCopyW);
         }
       } else {
         for (let dy = 0; dy < copyH; dy += 1) {
           const syOffset = ySrcY[dy]! * srcW;
-          const dyOffset = (dstStartY + dy) * srcW + dstStartX;
+          const dyOffset = (dstStartY + dy) * dstW + dstStartX;
           const mRow = dy * copyW;
           for (let dx = 0; dx < copyW; dx += 1) {
             const mIdx = mRow + dx;
@@ -965,7 +1034,7 @@ export class CompositorEngine {
               out[pxIdx] = borderY;
               continue;
             }
-            let yVal = src[syOffset + ySrcX[dx]!]!;
+            let yVal = layerSrc[syOffset + ySrcX[dx]!]!;
             if (opacity < 0.999) {
               yVal = Math.round(out[pxIdx]! * (1 - opacity) + yVal * opacity);
             }
@@ -980,8 +1049,8 @@ export class CompositorEngine {
         const halfCopyW = uvSrcX.length;
         const halfCopyH = uvSrcY.length;
         for (let dy = 0; dy < halfCopyH; dy += 1) {
-          const sRow = uvSrcY[dy]! * halfW;
-          const dRow = (halfDstY + dy) * halfW + halfDstX;
+          const sRow = uvSrcY[dy]! * srcHalfW;
+          const dRow = (halfDstY + dy) * dstHalfW + halfDstX;
           const mRow = (dy * 2) * copyW;
           for (let dx = 0; dx < halfCopyW; dx += 1) {
             const mIdx = mRow + dx * 2;
@@ -990,30 +1059,31 @@ export class CompositorEngine {
             const bAlpha = borderAlphaY ? borderAlphaY[mIdx]! : 0;
             const outIdx = dRow + dx;
             if (bAlpha >= 250) {
-              out[srcUOffset + outIdx] = borderU;
-              out[srcVOffset + outIdx] = borderV;
+              out[dstUOffset + outIdx] = borderU;
+              out[dstVOffset + outIdx] = borderV;
               continue;
             }
             const sx = uvSrcX[dx]!;
-            let uVal = src[srcUOffset + sRow + sx]!;
-            let vVal = src[srcVOffset + sRow + sx]!;
+            let uVal = layerSrc[srcUOffset + sRow + sx]!;
+            let vVal = layerSrc[srcVOffset + sRow + sx]!;
             if (opacity < 0.999) {
-              uVal = Math.round(out[srcUOffset + outIdx]! * (1 - opacity) + uVal * opacity);
-              vVal = Math.round(out[srcVOffset + outIdx]! * (1 - opacity) + vVal * opacity);
+              uVal = Math.round(out[dstUOffset + outIdx]! * (1 - opacity) + uVal * opacity);
+              vVal = Math.round(out[dstVOffset + outIdx]! * (1 - opacity) + vVal * opacity);
             }
             if (bAlpha > 0) {
               const ba = bAlpha / 255;
               uVal = Math.round(uVal * (1 - ba) + borderU * ba);
               vVal = Math.round(vVal * (1 - ba) + borderV * ba);
             }
-            out[srcUOffset + outIdx] = uVal;
-            out[srcVOffset + outIdx] = vVal;
+            out[dstUOffset + outIdx] = uVal;
+            out[dstVOffset + outIdx] = vVal;
           }
         }
       }
     }
 
-    this.lastTransformedSrc = src;
+    this.lastTransformedSrc = primaryData;
+    this.lastTransformedPipSrc = pipData;
     this.lastTransformedVersion = this.layoutVersion;
     this.lastTransformedOut = out;
     this.releaseTransformBuffer(prevOut);
@@ -1060,7 +1130,7 @@ export class CompositorEngine {
       }
       this.slotMap = [0, 1, 2, 3];
       for (let i = 1; i < this.slotAudio.length; i += 1) {
-        this.slotAudio[i] = { muted: false, gain: 100, solo: false };
+        this.slotAudio[i] = { muted: false, gain: 0, solo: false };
       }
     }
   }
@@ -1825,29 +1895,21 @@ export class CompositorEngine {
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
     if (this.hasVideoBackpressure()) return false;
 
-    const multiViewActive = this.multiViewLayout !== 'single' || this.slotMap[0] !== 0;
+    const useGridMixer =
+      this.multiViewLayout !== 'single' && this.multiViewLayout !== 'studio_pip';
+    const hasPipFrame =
+      (this.multiViewLayout === 'studio_pip' || this.hasActivePipVideoLayer()) &&
+      Boolean(this.getPhysicalVideoFrame(this.slotMap[1]!));
     let frame: Buffer;
     let rawFrame: Buffer | null = null;
-    if (multiViewActive) {
+    if (useGridMixer) {
       const slotFrames: Array<RawVideoFrame | null> = [null, null, null, null];
       let hasAny = false;
       for (let logical = 0; logical < 4; logical += 1) {
-        const phys = this.slotMap[logical]!;
-        if (phys === 0) {
-          if (this.latestFrame) {
-            slotFrames[logical] = {
-              width: this.width,
-              height: this.height,
-              data: this.latestFrame,
-            };
-            hasAny = true;
-          }
-        } else {
-          const sec = this.secondarySlots[phys - 1]?.getLatestVideoFrame() ?? null;
-          if (sec) {
-            slotFrames[logical] = sec;
-            hasAny = true;
-          }
+        const sec = this.getPhysicalVideoFrame(this.slotMap[logical]!);
+        if (sec) {
+          slotFrames[logical] = sec;
+          hasAny = true;
         }
       }
       if (!hasAny) {
@@ -1864,12 +1926,17 @@ export class CompositorEngine {
       }
     } else {
       rawFrame = this.latestFrame ?? this.blackFrame;
-      frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
+      const shouldComposeLayers =
+        Boolean(this.latestFrame) ||
+        hasPipFrame ||
+        this.slotMap[0] !== 0 ||
+        Boolean(this.underlayBaseYuv);
+      frame = shouldComposeLayers ? this.applyVideoLayout(rawFrame) : rawFrame;
     }
     try {
       if (frame !== this.blackFrame) {
         this.inFlightOut.add(frame);
-        const isTransform = multiViewActive || frame !== rawFrame;
+        const isTransform = useGridMixer || frame !== rawFrame;
         stream.write(frame, () => {
           this.inFlightOut.delete(frame);
           if (isTransform) this.releaseTransformBuffer(frame);
@@ -1878,7 +1945,7 @@ export class CompositorEngine {
       } else {
         stream.write(frame);
       }
-      if (held || (!multiViewActive && !this.latestFrame)) this.framesHeld += 1;
+      if (held || (!useGridMixer && !this.latestFrame && !hasPipFrame)) this.framesHeld += 1;
       this.framesOut += 1;
       return true;
     } catch {
@@ -1902,12 +1969,22 @@ export class CompositorEngine {
     if (this.hasAudioBackpressure()) return false;
 
     const slot0Audio = this.slotAudio[0]!;
+    const slot1Audio = this.slotAudio[1]!;
+    const secondary1Connected = Boolean(
+      this.secondarySlots[0]?.stats().audioConnected ||
+        this.secondarySlots[0]?.stats().videoConnected,
+    );
     const multiViewAudio =
       this.multiViewLayout !== 'single' ||
       this.slotMap[0] !== 0 ||
+      secondary1Connected ||
+      this.hasActivePipVideoLayer() ||
       slot0Audio.muted ||
       slot0Audio.gain !== 100 ||
-      slot0Audio.solo;
+      slot0Audio.solo ||
+      slot1Audio.muted ||
+      slot1Audio.gain !== 0 ||
+      slot1Audio.solo;
 
     let out: Buffer;
     let pooledAudio = false;
@@ -1915,7 +1992,7 @@ export class CompositorEngine {
       const primaryPcm = this.popAudioFrame(now, true);
       const inputs: Array<{ pcm: Buffer; audio: MultiViewSlotAudio }> = [];
       const activeSlotCount =
-        this.multiViewLayout === 'single'
+        this.multiViewLayout === 'single' && !secondary1Connected && !this.hasActivePipVideoLayer()
           ? 1
           : this.multiViewLayout === 'grid_4'
             ? 4

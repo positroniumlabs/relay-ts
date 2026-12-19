@@ -86,7 +86,8 @@ export function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.youtube ??= { rtmp_url: '' };
   settings.earnings.gift_source_url ??= '';
   settings.earnings.gift_poll_interval ??= 4;
-  settings.multiview ??= { max_slots: 4 };
+  settings.multiview ??= { max_slots: 4, keep_pip_on_switch: true };
+  settings.multiview.keep_pip_on_switch ??= true;
   return settings;
 }
 

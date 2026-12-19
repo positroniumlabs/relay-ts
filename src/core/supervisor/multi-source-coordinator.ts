@@ -54,13 +54,22 @@ export interface SecondarySlotFactoryArgs {
   endpoint: MultiViewSlotEndpoint;
   targetSize: { width: number; height: number };
   settings: Settings;
+  loop?: boolean;
   onExit: (code: number | null, signal: NodeJS.Signals | null) => void;
   onSourceDimensions: (width: number, height: number) => void;
 }
 
+export interface ResolvedMediaSlot {
+  streamer: StreamerConfig;
+  stream: ResolvedStream;
+}
+
 interface SecondaryManagedSlot {
   physicalIndex: number;
+  sourceKind: 'streamer' | 'file' | null;
   streamer: StreamerConfig | null;
+  file: string | null;
+  loop: boolean;
   source: SlotMediaSource | null;
   stopping: boolean;
   resolving: boolean;
@@ -77,10 +86,12 @@ export interface MultiSourceCoordinatorDeps {
   settings: () => Settings;
   logger: Logger;
   createSecondarySource: (args: SecondarySlotFactoryArgs) => SlotMediaSource;
+  resolveMediaFile?: (file: string) => Promise<ResolvedMediaSlot>;
   startPrimaryStreamer?: (streamer: StreamerConfig) => Promise<void>;
+  startPrimaryFile?: (file: string, options: { loop: boolean }) => Promise<void>;
   stopPrimaryStreamer?: () => Promise<void>;
   getPrimaryStreamerId?: () => string | null;
-  ensureSinkStarted?: (streamer: StreamerConfig) => Promise<void>;
+  ensureSinkStarted?: (streamer?: StreamerConfig) => Promise<void>;
   onChange?: (state: MultiViewState) => void;
 }
 
@@ -102,7 +113,9 @@ export class MultiSourceCoordinator {
   private readonly getSettings: () => Settings;
   private readonly logger: Logger;
   private readonly createSecondarySource: MultiSourceCoordinatorDeps['createSecondarySource'];
+  private readonly resolveMediaFile?: MultiSourceCoordinatorDeps['resolveMediaFile'];
   private readonly startPrimaryStreamer?: MultiSourceCoordinatorDeps['startPrimaryStreamer'];
+  private readonly startPrimaryFile?: MultiSourceCoordinatorDeps['startPrimaryFile'];
   private readonly stopPrimaryStreamer?: MultiSourceCoordinatorDeps['stopPrimaryStreamer'];
   private readonly getPrimaryStreamerId?: MultiSourceCoordinatorDeps['getPrimaryStreamerId'];
   private readonly ensureSinkStarted?: MultiSourceCoordinatorDeps['ensureSinkStarted'];
@@ -119,7 +132,9 @@ export class MultiSourceCoordinator {
     this.getSettings = deps.settings;
     this.logger = deps.logger;
     this.createSecondarySource = deps.createSecondarySource;
+    this.resolveMediaFile = deps.resolveMediaFile;
     this.startPrimaryStreamer = deps.startPrimaryStreamer;
+    this.startPrimaryFile = deps.startPrimaryFile;
     this.stopPrimaryStreamer = deps.stopPrimaryStreamer;
     this.getPrimaryStreamerId = deps.getPrimaryStreamerId;
     this.ensureSinkStarted = deps.ensureSinkStarted;
@@ -128,7 +143,10 @@ export class MultiSourceCoordinator {
     for (let phys = 1; phys <= 3; phys += 1) {
       this.secondary.set(phys, {
         physicalIndex: phys,
+        sourceKind: null,
         streamer: null,
+        file: null,
+        loop: false,
         source: null,
         stopping: false,
         resolving: false,
@@ -154,6 +172,10 @@ export class MultiSourceCoordinator {
 
   get isMultiViewActive(): boolean {
     return this.controller.getState().layout !== 'single';
+  }
+
+  get keepPipOnSwitch(): boolean {
+    return this.getSettings().multiview?.keep_pip_on_switch !== false;
   }
 
   shouldAllowGlobalPause(): boolean {
@@ -264,7 +286,13 @@ export class MultiSourceCoordinator {
     }
 
     const physicalIndex = this.logicalToPhysical[logicalIndex]!;
+    const prevSlot = state.slots[logicalIndex];
+    const isNewSource = prevSlot?.streamerId !== streamer.id || prevSlot?.sourceKind !== 'streamer';
     const assigned = this.controller.assignSlot(logicalIndex, streamer.id, label ?? streamer.name);
+    if (isNewSource && logicalIndex > 0) {
+      // Secondary slots always start at 0% gain so they never overpower main audio.
+      this.compositor.setMultiViewSlotAudio(logicalIndex, { muted: false, gain: 0, solo: false });
+    }
     this.emitChange();
 
     if (physicalIndex === 0) {
@@ -276,6 +304,72 @@ export class MultiSourceCoordinator {
 
     await this.ensureSinkStarted?.(streamer);
     await this.startSecondarySlot(physicalIndex, streamer);
+    this.refreshSlotTelemetry();
+    this.emitChange();
+    return this.controller.getState().slots[logicalIndex] ?? assigned;
+  }
+
+  async assignFileSlot(
+    logicalIndex: number,
+    file: string,
+    options?: { loop?: boolean; label?: string },
+  ): Promise<MultiViewSlotState> {
+    this.assertSlotIndex(logicalIndex);
+    const trimmed = file.trim();
+    if (!trimmed || trimmed.includes('..') || trimmed.includes('/') || trimmed.includes('\\')) {
+      throw new MultiViewError(400, `Ungültiger Dateiname: "${file}"`);
+    }
+    const state = this.controller.getState();
+    if (logicalIndex > 0 && state.layout === 'single') {
+      throw new MultiViewError(
+        409,
+        'Im Single-Modus kann nur Slot 1 belegt werden. Bitte zuerst Studio-PiP oder ein MultiView-Layout wählen.',
+      );
+    }
+
+    const duplicate = state.slots.find(
+      (s) => s.index !== logicalIndex && s.sourceKind === 'file' && s.file === trimmed,
+    );
+    if (duplicate) {
+      throw new MultiViewError(
+        409,
+        `Video "${trimmed}" läuft bereits in Slot ${duplicate.index + 1}.`,
+      );
+    }
+
+    if (!this.resolveMediaFile) {
+      throw new MultiViewError(400, 'Lokale Mediendateien sind für MultiView nicht konfiguriert.');
+    }
+
+    let resolvedMedia: ResolvedMediaSlot;
+    try {
+      resolvedMedia = await this.resolveMediaFile(trimmed);
+    } catch (err) {
+      if (err instanceof MultiViewError) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new MultiViewError(msg.toLowerCase().includes('nicht gefunden') ? 404 : 400, msg);
+    }
+
+    const loop = options?.loop ?? true;
+    const label = options?.label ?? trimmed;
+    const physicalIndex = this.logicalToPhysical[logicalIndex]!;
+    const prevSlot = state.slots[logicalIndex];
+    const isNewSource = prevSlot?.file !== trimmed || prevSlot?.sourceKind !== 'file';
+    const assigned = this.controller.assignFileSlot(logicalIndex, trimmed, label, loop);
+    if (isNewSource && logicalIndex > 0) {
+      this.compositor.setMultiViewSlotAudio(logicalIndex, { muted: false, gain: 0, solo: false });
+    }
+    this.emitChange();
+
+    if (physicalIndex === 0) {
+      if (this.startPrimaryFile) {
+        await this.startPrimaryFile(trimmed, { loop });
+      }
+      return this.controller.getState().slots[logicalIndex] ?? assigned;
+    }
+
+    await this.ensureSinkStarted?.(resolvedMedia.streamer);
+    await this.startSecondaryFileSlot(physicalIndex, trimmed, resolvedMedia, loop);
     this.refreshSlotTelemetry();
     this.emitChange();
     return this.controller.getState().slots[logicalIndex] ?? assigned;
@@ -357,12 +451,87 @@ export class MultiSourceCoordinator {
 
     await this.stopSecondarySlot(physicalIndex);
     const generation = ++slot.generation;
+    slot.sourceKind = 'streamer';
     slot.streamer = streamer;
+    slot.file = null;
+    slot.loop = false;
     slot.stopping = false;
     slot.status = 'connecting';
     slot.reconnectAttempts = 0;
 
     await this.launchSecondary(slot, generation);
+  }
+
+  private async startSecondaryFileSlot(
+    physicalIndex: number,
+    file: string,
+    resolvedMedia: ResolvedMediaSlot,
+    loop: boolean,
+  ): Promise<void> {
+    const slot = this.secondary.get(physicalIndex);
+    if (!slot) return;
+
+    await this.stopSecondarySlot(physicalIndex);
+    const generation = ++slot.generation;
+    slot.sourceKind = 'file';
+    slot.streamer = resolvedMedia.streamer;
+    slot.file = file;
+    slot.loop = loop;
+    slot.stopping = false;
+    slot.status = 'connecting';
+    slot.reconnectAttempts = 0;
+
+    const endpoint = this.compositor.slotEndpoint(slot.physicalIndex);
+    if (!endpoint || endpoint.videoPort <= 0 || endpoint.audioPort <= 0) {
+      this.logger.warn({ slot: slot.physicalIndex, file }, 'MultiView-Slot-Endpoint nicht bereit');
+      return;
+    }
+
+    const logical = this.findLogicalForPhysical(slot.physicalIndex);
+    const targetSize = this.tileSizeForLogical(logical >= 0 ? logical : slot.physicalIndex);
+    this.compositor.setMultiViewSlotDimensions(slot.physicalIndex, targetSize.width, targetSize.height);
+
+    const source = this.createSecondarySource({
+      physicalIndex: slot.physicalIndex,
+      endpoint,
+      targetSize,
+      settings: this.getSettings(),
+      loop,
+      onExit: (code, signal) => {
+        if (slot.stopping || slot.generation !== generation) return;
+        slot.source = null;
+        if (!loop && code === 0) {
+          this.logger.info({ slot: slot.physicalIndex, file }, 'MultiView-Video beendet – Slot geleert');
+          slot.sourceKind = null;
+          slot.streamer = null;
+          slot.file = null;
+          slot.status = 'empty';
+          this.compositor.resetMultiViewSlot(slot.physicalIndex);
+          const lIdx = this.findLogicalForPhysical(slot.physicalIndex);
+          if (lIdx >= 0) this.controller.clearSlot(lIdx);
+          this.emitChange();
+          return;
+        }
+        this.logger.warn(
+          { slot: slot.physicalIndex, file, code, signal },
+          'MultiView-Video unerwartet beendet',
+        );
+        slot.status = 'empty';
+        this.updateLogicalStatus(slot.physicalIndex, 'empty', null);
+      },
+      onSourceDimensions: () => {},
+    });
+    slot.source = source;
+    try {
+      source.start(resolvedMedia.streamer, resolvedMedia.stream, false, 0);
+      slot.status = 'live';
+      this.updateLogicalStatus(slot.physicalIndex, 'live', source.bitrateKbps);
+    } catch (err) {
+      slot.source = null;
+      this.logger.error({ err, slot: slot.physicalIndex, file }, 'MultiView-Video Start fehlgeschlagen');
+      slot.status = 'empty';
+      this.updateLogicalStatus(slot.physicalIndex, 'empty', null);
+    }
   }
 
   private async launchSecondary(slot: SecondaryManagedSlot, generation: number): Promise<void> {
@@ -464,7 +633,10 @@ export class MultiSourceCoordinator {
     }
     const source = slot.source;
     slot.source = null;
+    slot.sourceKind = null;
     slot.streamer = null;
+    slot.file = null;
+    slot.loop = false;
     slot.resolving = false;
     slot.reconnectAttempts = 0;
     slot.status = 'empty';

@@ -34,10 +34,14 @@ export class MultiViewController {
     this.height = options.height ?? 1080;
     this.slots = Array.from({ length: this.maxSlots }, (_, index) => ({
       index,
+      sourceKind: null,
       streamerId: null,
+      file: null,
+      loop: false,
       label: '',
       status: 'empty' as const,
-      audio: { muted: false, gain: 100, solo: false },
+      // Secondary slots (PiP / MultiView) default to 0% gain so they never overpower main audio.
+      audio: { muted: false, gain: index === 0 ? 100 : 0, solo: false },
       bitrateKbps: null,
     }));
   }
@@ -58,10 +62,13 @@ export class MultiViewController {
     while (this.slots.length < next) {
       this.slots.push({
         index: this.slots.length,
+        sourceKind: null,
         streamerId: null,
+        file: null,
+        loop: false,
         label: '',
         status: 'empty',
-        audio: { muted: false, gain: 100, solo: false },
+        audio: { muted: false, gain: this.slots.length === 0 ? 100 : 0, solo: false },
         bitrateKbps: null,
       });
     }
@@ -93,20 +100,46 @@ export class MultiViewController {
 
   assignSlot(index: number, streamerId: string, label?: string): MultiViewSlotState {
     const slot = this.requireSlot(index);
+    const isNewSource = slot.streamerId !== streamerId || slot.sourceKind !== 'streamer';
+    slot.sourceKind = 'streamer';
     slot.streamerId = streamerId;
+    slot.file = null;
+    slot.loop = false;
     slot.label = label ?? streamerId;
     slot.status = 'connecting';
     slot.bitrateKbps = null;
+    if (isNewSource && index > 0) {
+      slot.audio = { muted: false, gain: 0, solo: false };
+    }
+    return { ...slot, audio: { ...slot.audio } };
+  }
+
+  assignFileSlot(index: number, file: string, label?: string, loop = true): MultiViewSlotState {
+    const slot = this.requireSlot(index);
+    const isNewSource = slot.file !== file || slot.sourceKind !== 'file';
+    slot.sourceKind = 'file';
+    slot.streamerId = null;
+    slot.file = file;
+    slot.loop = loop;
+    slot.label = label ?? file;
+    slot.status = 'connecting';
+    slot.bitrateKbps = null;
+    if (isNewSource && index > 0) {
+      slot.audio = { muted: false, gain: 0, solo: false };
+    }
     return { ...slot, audio: { ...slot.audio } };
   }
 
   clearSlot(index: number): MultiViewSlotState {
     const slot = this.requireSlot(index);
+    slot.sourceKind = null;
     slot.streamerId = null;
+    slot.file = null;
+    slot.loop = false;
     slot.label = '';
     slot.status = 'empty';
     slot.bitrateKbps = null;
-    slot.audio = { muted: false, gain: 100, solo: false };
+    slot.audio = { muted: false, gain: index === 0 ? 100 : 0, solo: false };
     return { ...slot, audio: { ...slot.audio } };
   }
 
@@ -138,12 +171,18 @@ export class MultiViewController {
     const a = this.requireSlot(indexA);
     const b = this.requireSlot(indexB);
     const tmp = { ...a, audio: { ...a.audio } };
+    a.sourceKind = b.sourceKind;
     a.streamerId = b.streamerId;
+    a.file = b.file;
+    a.loop = b.loop;
     a.label = b.label;
     a.status = b.status;
     a.bitrateKbps = b.bitrateKbps;
     a.audio = { ...b.audio };
+    b.sourceKind = tmp.sourceKind;
     b.streamerId = tmp.streamerId;
+    b.file = tmp.file;
+    b.loop = tmp.loop;
     b.label = tmp.label;
     b.status = tmp.status;
     b.bitrateKbps = tmp.bitrateKbps;
@@ -155,7 +194,7 @@ export class MultiViewController {
    * Global offline pause should only trigger when every assigned slot is down.
    */
   shouldTriggerGlobalPause(): boolean {
-    const assigned = this.slots.filter((s) => s.streamerId !== null);
+    const assigned = this.slots.filter((s) => s.streamerId !== null || s.file);
     if (assigned.length === 0) return true;
     return assigned.every((s) => s.status !== 'live');
   }

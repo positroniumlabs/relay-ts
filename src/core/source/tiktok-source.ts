@@ -17,6 +17,7 @@ export interface TikTokSourceOptions {
   compositor?: CompositorEndpoint;
   compositorTargetSize?: { width: number; height: number };
   compositorOnly?: boolean;
+  loop?: boolean;
   logger: Logger;
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -123,6 +124,7 @@ export class TikTokSource {
       compositor: this.options.compositor,
       compositorTargetSize: this.options.compositorTargetSize,
       compositorOnly: this.options.compositorOnly,
+      loop: this.options.loop,
       forceReencode,
       forceCodecReencode,
       timestampOffset,

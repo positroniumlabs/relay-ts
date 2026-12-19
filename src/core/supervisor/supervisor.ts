@@ -498,7 +498,7 @@ export class Supervisor {
       },
       settings: () => this.settings,
       logger: this.deps.logger,
-      createSecondarySource: ({ endpoint, targetSize, settings, onExit, onSourceDimensions }) =>
+      createSecondarySource: ({ endpoint, targetSize, settings, loop, onExit, onSourceDimensions }) =>
         new TikTokSource({
           media: this.deps.config.media,
           settings,
@@ -506,13 +506,44 @@ export class Supervisor {
           compositor: { host: endpoint.host, videoPort: endpoint.videoPort, audioPort: endpoint.audioPort },
           compositorTargetSize: targetSize,
           compositorOnly: true,
+          loop,
           logger: this.deps.logger,
           onExit,
           onSourceDimensions,
         }),
+      resolveMediaFile: async (file) => {
+        const path = this.media.validateMediaFile(this.deps.config.paths.dataDir, file);
+        const probe = await probeMediaFile(this.deps.config.media.ffmpegBin, path);
+        const { synthetic, resolved } = this.media.buildSyntheticStreamerAndResolved(
+          file,
+          path,
+          probe.isH264,
+          probe.height,
+        );
+        return { streamer: synthetic, stream: resolved };
+      },
       startPrimaryStreamer: async (streamer) => {
         await this.lock.run(async () => {
           await this.startStreamerLocked(streamer, {});
+        });
+      },
+      startPrimaryFile: async (file, options) => {
+        await this.lock.run(async () => {
+          const key = this.resolveQueueKey();
+          if (!key) return;
+          const currentPlaylist = this.playlistController.current ?? {
+            playlist: {
+              id: '__multiview__',
+              name: 'MultiView',
+              channels: [`file:${file}`],
+              auto_advance: false,
+              wrap: options.loop,
+              advance_delay_seconds: 0,
+              enabled: true,
+            },
+            index: 0,
+          };
+          await this.startFileLocked(file, { key, playlist: currentPlaylist });
         });
       },
       stopPrimaryStreamer: async () => {
@@ -525,7 +556,7 @@ export class Supervisor {
       ensureSinkStarted: async (streamer) => {
         await this.lock.run(async () => {
           if (this.sinkController.running) return;
-          const resolved = resolveStreamKey(streamer);
+          const resolved = streamer ? resolveStreamKey(streamer) : { key: process.env.YOUTUBE_STREAM_KEY ?? '', source: 'env' as const };
           if (!resolved.key) return;
           this.syncOverlayContext();
           this.startSinkOrPrefillLocked(resolved.key, [], 'multiview-base', undefined);
@@ -780,7 +811,9 @@ export class Supervisor {
     const path = this.media.validateMediaFile(this.deps.config.paths.dataDir, file);
     const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
     this.sinkController.clearStartTimer();
-    await this.multiview?.clearSecondarySlots();
+    if (this.multiview && !this.multiview.keepPipOnSwitch) {
+      await this.multiview.clearSecondarySlots();
+    }
     const probe = await probeMediaFile(this.deps.config.media.ffmpegBin, path);
     const { synthetic, resolved } = this.media.buildSyntheticStreamerAndResolved(
       file,
@@ -1015,7 +1048,9 @@ export class Supervisor {
   }
 
   private async showScreenLocked(type: 'startup' | 'pause'): Promise<StatusSnapshot> {
-    await this.multiview?.clearSecondarySlots();
+    if (this.multiview && !this.multiview.keepPipOnSwitch) {
+      await this.multiview.clearSecondarySlots();
+    }
     await this.screenController.showScreenLocked(type, this.activeStreamer);
     return this.buildStatus();
   }
