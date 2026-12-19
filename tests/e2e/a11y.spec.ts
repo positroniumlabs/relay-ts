@@ -300,3 +300,21 @@ async function expectNoOverflow(page: import('@playwright/test').Page): Promise<
   }));
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
 }
+
+test('dashboard banner sends screen commands and the timer can be opened and closed', async ({ page }) => {
+  const commands: string[] = [];
+  await page.route('**/api/screens/**', async (route) => {
+    commands.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/#/');
+  const monitor = page.getByRole('region', { name: 'Director Monitor Bus' });
+  const banner = monitor.getByRole('status').filter({ hasText: 'OFF AIR' });
+  await banner.getByRole('button', { name: 'Pausenscreen', exact: true }).click();
+  await expect.poll(() => commands).toEqual(['POST /api/screens/pause/start']);
+  const timer = monitor.getByRole('button', { name: 'TIMER AUS', exact: true });
+  await timer.click();
+  await expect(monitor.locator('.wb-cd-form')).toBeVisible();
+  await timer.click();
+  await expect(monitor.locator('.wb-cd-form')).toBeHidden();
+});

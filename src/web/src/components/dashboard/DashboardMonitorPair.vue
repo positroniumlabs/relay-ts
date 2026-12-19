@@ -3,19 +3,12 @@ import type { StreamState, Streamer } from '@/src/api/types';
 import LivePreview from '@/src/components/LivePreview.vue';
 import { formatBitrate, formatFps } from '@/src/utils/format';
 
-export interface PreviewTargetView {
-  kind: 'queue' | 'streamer' | 'empty';
-  tag: string;
-  title: string;
-  sub: string;
-  queueIndex?: number;
-  streamer?: Streamer;
-}
+import type { PreviewTarget } from '@/src/utils/dashboard-preview';
 
 defineProps<{
   visible: boolean;
   expanded: boolean;
-  pvwTarget: PreviewTargetView;
+  pvwTarget: PreviewTarget;
   firstLiveStandby: Streamer | null;
   pgmTallyMode: 'pgm' | 'hold' | 'idle';
   pgmLabel: string;
@@ -62,7 +55,7 @@ const emit = defineEmits<{
               ▶ Take On Air
             </button>
             <button
-              v-if="pvwTarget.streamer"
+              v-if="pvwTarget.kind === 'streamer'"
               type="button"
               class="hw-btn sm"
               :disabled="busy !== null"
