@@ -2,7 +2,7 @@
 
 **AUTOLIVE** steuert in RELAY die Überwachung bevorzugter TikTok-Streamer (`preferred: true`), deren automatischen Start/Wechsel im Relay sowie Start und Beenden der zugehörigen YouTube-Broadcasts.
 
-> **Siehe auch:** [Home](Home) · [YouTube Setup (Repo)](https://github.com/positroniumlabs/relay-ts/blob/main/docs/YOUTUBE.md)
+> **Siehe auch:** [Home](Home) · [TV-Programm-Planer](TV-Programm-Planer) · [YouTube Setup (Repo)](https://github.com/positroniumlabs/relay-ts/blob/main/docs/YOUTUBE.md)
 
 ---
 
