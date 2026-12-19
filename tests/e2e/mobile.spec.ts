@@ -217,7 +217,7 @@ test.describe('mobile layout and navigation', () => {
     await expect(page.getByRole('heading', { name: 'Live-Vorschau' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Ebenen-Inspector' })).toBeVisible();
     if ((await page.locator('#layer-text').count()) === 0) {
-      await page.getByRole('button', { name: '+ Einnahmen' }).click();
+      await page.getByRole('button', { name: '+ Einnahmen', exact: true }).click();
     }
     await expect(page.locator('#layer-text')).toBeVisible();
     const templateValue = `{{net}} € · Studio-${Date.now()}`;
