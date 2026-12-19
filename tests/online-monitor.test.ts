@@ -34,6 +34,27 @@ function offlinePayload(handle: string): unknown {
 }
 
 describe('OnlineMonitor', () => {
+  it('discards late results after the monitor is stopped', async () => {
+    const onStatuses = vi.fn();
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'external', source_url: 'https://online.test' }),
+      logger,
+      onStatuses,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ alice: true }) })));
+    try {
+      const pending = monitor.checkNow();
+      monitor.stop();
+      await pending;
+      expect(onStatuses).not.toHaveBeenCalled();
+      await monitor.checkNow();
+      expect(onStatuses).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+
   it('checks enabled streamers directly through the TikTok Live-API', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes('alice')) {

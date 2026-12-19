@@ -120,6 +120,7 @@ const CONTAINER_KEYS = [
 export class OnlineMonitor {
   private options: OnlineMonitorOptions;
   private timer?: NodeJS.Timeout;
+  private generation = 0;
   private inflightPoll: Promise<void> | null = null;
   private statuses = new Map<string, boolean>();
   private lastErrorLog = 0;
@@ -155,6 +156,9 @@ export class OnlineMonitor {
   }
 
   stop(): void {
+    // A previous provider may still respond after a settings change or shutdown.
+    this.generation += 1;
+    this.inflightPoll = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
   }
@@ -164,6 +168,7 @@ export class OnlineMonitor {
     this.options.settings = settings;
     if (
       previous.online.enabled !== settings.online.enabled ||
+      previous.online.account_id !== settings.online.account_id ||
       previous.online.provider !== settings.online.provider ||
       previous.online.source_url !== settings.online.source_url ||
       previous.online.api_key !== settings.online.api_key ||
@@ -218,16 +223,16 @@ export class OnlineMonitor {
 
   private poll(): Promise<void> {
     if (this.inflightPoll) return this.inflightPoll;
-    const task = this.runPoll().finally(() => {
+    const task = this.runPoll(this.generation).finally(() => {
       if (this.inflightPoll === task) this.inflightPoll = null;
     });
     this.inflightPoll = task;
     return task;
   }
 
-  private async runPoll(): Promise<void> {
+  private async runPoll(generation: number): Promise<void> {
     if (this.options.settings.online.provider === 'tiktok') {
-      await this.pollTikTok();
+      await this.pollTikTok(generation);
       return;
     }
     const { source_url, api_key } = this.options.settings.online;
@@ -241,6 +246,7 @@ export class OnlineMonitor {
         return;
       }
       const payload = (await response.json()) as unknown;
+      if (generation !== this.generation) return;
       this.statuses = isTokTrackerUrl(source_url)
         ? parseTokTrackerStatuses(payload)
         : parseOnlineStatuses(payload);
@@ -255,7 +261,7 @@ export class OnlineMonitor {
    * Checks every enabled streamer via TikTok's api-live endpoint. Failures
    * keep the previous status for that handle instead of flipping to offline.
    */
-  private async pollTikTok(): Promise<void> {
+  private async pollTikTok(generation: number): Promise<void> {
     const listStreamers = this.options.listStreamers;
     if (!listStreamers) return;
     const streamers = listStreamers().filter(
@@ -296,7 +302,7 @@ export class OnlineMonitor {
 
     const worker = async (): Promise<void> => {
       while (true) {
-        if (wafAborted) return;
+        if (wafAborted || generation !== this.generation) return;
         const index = nextIndex++;
         const streamer = streamers[index];
         if (!streamer) return;
@@ -314,6 +320,7 @@ export class OnlineMonitor {
         if (requestDelayMs > 0 && requestCount > 0 && !cachedRoomId) {
           await new Promise<void>((resolve) => setTimeout(resolve, requestDelayMs));
         }
+        if (generation !== this.generation) return;
         requestCount += 1;
 
         // Per-streamer sessions win over the global online account (#95).
@@ -331,6 +338,7 @@ export class OnlineMonitor {
           roomCache: this.options.roomCache,
           cachedRoomId,
         });
+        if (generation !== this.generation) return;
         if (result.apiLiveEmpty) {
           consecutiveApiLiveEmpty += 1;
           apiLiveEmptyTotal += 1;
@@ -369,6 +377,7 @@ export class OnlineMonitor {
       Array.from({ length: Math.min(TIKTOK_POLL_CONCURRENCY, streamers.length) }, () => worker()),
     );
 
+    if (generation !== this.generation) return;
     if (apiLiveEmptyTotal >= 15) {
       this.apiLiveSkipUntil = Date.now() + TIKTOK_API_LIVE_SKIP_MS;
     }

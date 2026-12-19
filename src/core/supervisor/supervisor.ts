@@ -1218,10 +1218,9 @@ export class Supervisor {
   }
 
   async checkOnlineNow(): Promise<void> {
-    await this.lock.run(async () => {
-      await this.online.checkNow();
-      this.emitStreamers();
-    });
+    // OnlineMonitor coalesces polls. Never queue transport commands behind network I/O.
+    await this.online.checkNow();
+    if (!this.shuttingDown) this.emitStreamers();
   }
 
   async shutdown(): Promise<void> {

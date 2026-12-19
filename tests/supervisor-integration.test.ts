@@ -6,6 +6,7 @@ import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/core/config/loader.js';
 import { PlaylistSchema, StreamerSchema } from '../src/core/config/schema.js';
+import { OnlineMonitor } from '../src/core/online/monitor.js';
 import { EventBus } from '../src/core/events.js';
 import { StreamerStore } from '../src/core/store/streamer-store.js';
 import { SettingsService } from '../src/core/store/settings-service.js';
@@ -196,6 +197,22 @@ describe('Supervisor integration', () => {
         return status.state === 'live' && status.source.connected;
       }, 8000);
       expect(supervisor.buildStatus().source.connected).toBe(true);
+
+      // A stalled manual poll must not prevent a live operator from stopping.
+      let finishPoll!: () => void;
+      const stalled = new Promise<void>((resolve) => { finishPoll = resolve; });
+      const poll = vi.spyOn(OnlineMonitor.prototype, 'checkNow').mockReturnValue(stalled);
+      const checking = supervisor.checkOnlineNow();
+      try {
+        await waitFor(() => poll.mock.calls.length > 0);
+        const stopping = supervisor.stop();
+        await waitFor(() => supervisor!.buildStatus().state === 'idle', 3000);
+        await stopping;
+      } finally {
+        finishPoll();
+        poll.mockRestore();
+        await checking;
+      }
     },
     20_000,
   );
