@@ -1,4 +1,4 @@
-import { PlaylistSchema, PlaylistUpdateSchema, SettingsSchema, StreamerSchema, StreamerUpdateSchema } from '../../core/config/schema.js';
+import { PlaylistSchema, PlaylistUpdateSchema, SettingsSchema, SettingsUpdateSchema, StreamerSchema, StreamerUpdateSchema } from '../../core/config/schema.js';
 import { VERSION } from '../../version.js';
 import { STATUS_STATES, errorResponse, schemaOf, ref } from './helpers.js';
 
@@ -196,7 +196,7 @@ export const components = {
       properties: { playlist: ref('Playlist') },
     },
     Settings: schemaOf(SettingsSchema),
-    SettingsUpdate: schemaOf(SettingsSchema.partial()),
+    SettingsUpdate: schemaOf(SettingsUpdateSchema),
     Earnings: {
       type: 'object',
       properties: {

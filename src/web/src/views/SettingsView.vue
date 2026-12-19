@@ -284,6 +284,7 @@ onMounted(() => {
       <template v-if="activeTab === 'pipeline'">
         <SettingsDelayCard
           :model="form.delay_buffer"
+          :video="form.video"
           :dirty="sectionDirty('delay')"
           :saving="savingSection === 'delay'"
           :busy-saving="busySaving"

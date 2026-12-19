@@ -1,3 +1,4 @@
+import { delayCapacity } from '../../shared/compositor-budget.js';
 import { createServer, type Server, type Socket } from 'node:net';
 import type { Logger } from 'pino';
 import type { CompositorVideoLayerSpec } from '../overlays/video-layer.js';
@@ -226,6 +227,8 @@ export class CompositorEngine {
 
   private audioQueue: Buffer[] = [];
   private audioQueueBytes = 0;
+  private delayedAudioBytes = 0;
+  private capacity: ReturnType<typeof delayCapacity>;
   private delayedAudio: DelayedAudioChunk[] = [];
   private readonly silenceFrame = Buffer.alloc(COMPOSITOR_AUDIO_FRAME_BYTES, 0);
 
@@ -239,6 +242,8 @@ export class CompositorEngine {
   private framesIn = 0;
   private framesOut = 0;
   private audioFramesOut = 0;
+  private framesDropped = 0;
+  private frameTimeMs = 0;
   private framesHeld = 0;
   private audioUnderruns = 0;
 
@@ -297,6 +302,7 @@ export class CompositorEngine {
     }
     this.activeScratch = this.freeVideoPool.pop()!;
     this.delaySeconds = options.enabled !== false ? Math.max(0, options.delaySeconds ?? 0) : 0;
+    this.capacity = delayCapacity(this.width, this.height, this.fps, this.delaySeconds);
     this.enabled = options.enabled ?? true;
     this.activeVideoPort = options.videoPort;
     this.activeAudioPort = options.audioPort;
@@ -1101,6 +1107,10 @@ export class CompositorEngine {
     this.width = w;
     this.height = h;
     this.fps = nextFps;
+    if (formatChanged || fpsChanged) {
+      this.reset();
+      this.capacity = delayCapacity(w, h, nextFps, this.delaySeconds);
+    }
     if (formatChanged) {
       this.frameBytes = (w * h * 3) >> 1;
       this.blackFrame = makeBlackYuv420pFrame(w, h);
@@ -1112,8 +1122,7 @@ export class CompositorEngine {
       this.videoFill = 0;
       this.liveVideoQueue.length = 0;
       this.latestFrame = null;
-    this.lastRegionCheckedSrc = null;
-      this.delayedVideo.length = 0;
+
       this.detectedRegion = null;
       this.detectedRegionLockedBySource = false;
       this.lastRegionCheckedSrc = null;
@@ -1136,8 +1145,15 @@ export class CompositorEngine {
   setDelay(seconds: number, enabled = this.enabled): void {
     this.enabled = enabled;
     this.delaySeconds = enabled ? Math.max(0, seconds) : 0;
+    this.capacity = delayCapacity(this.width, this.height, this.fps, this.delaySeconds);
     if (this.delaySeconds === 0) {
       this.flushDelayQueues();
+    } else {
+      while (this.delayedVideo.length > this.capacity.videoFrames) {
+        this.framesDropped += 1;
+        this.recycleVideoBuffer(this.delayedVideo.shift()!.frame);
+      }
+      while (this.delayedAudioBytes > this.capacity.audioBytes) this.shiftDelayedAudio();
     }
   }
 
@@ -1178,6 +1194,13 @@ export class CompositorEngine {
     this.audioQueue.length = 0;
     this.audioQueueBytes = 0;
     this.delayedAudio.length = 0;
+    this.delayedAudioBytes = 0;
+  }
+
+  private shiftDelayedAudio(): DelayedAudioChunk {
+    const item = this.delayedAudio.shift()!;
+    this.delayedAudioBytes -= item.data.length;
+    return item;
   }
 
   private dropFrontAudioBytes(bytesToDrop: number): void {
@@ -1221,7 +1244,7 @@ export class CompositorEngine {
       this.delayedVideo.length = 0;
     }
     while (this.delayedAudio.length > 0) {
-      const item = this.delayedAudio.shift()!;
+      const item = this.shiftDelayedAudio();
       this.pushAudioBytes(item.data);
     }
   }
@@ -1370,6 +1393,7 @@ export class CompositorEngine {
       this.liveVideoQueue.length > minKeep &&
       (this.sourceVideoFrames - this.liveVideoQueue.length + 1) * frameMs <= targetHeadMs
     ) {
+      this.framesDropped += 1;
       this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
     }
   }
@@ -1409,6 +1433,7 @@ export class CompositorEngine {
     }
 
     while (this.liveVideoQueue.length > hardMaxFrames) {
+      this.framesDropped += 1;
       this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
     }
     if (this.audioQueueBytes > MAX_PREROLL_AUDIO_BYTES) {
@@ -1457,8 +1482,8 @@ export class CompositorEngine {
         if (this.delaySeconds > 0) {
           const at = this.computeSourceTimestamp(now, mediaOffsetMs);
           this.delayedVideo.push({ at, frame: this.activeScratch, epochId: this.sourceEpochId, mediaOffsetMs });
-          const maxFrames = Math.max(30, Math.ceil((this.delaySeconds + 2) * this.fps));
-          if (this.delayedVideo.length > maxFrames) {
+          if (this.delayedVideo.length > this.capacity.videoFrames) {
+            this.framesDropped += 1;
             this.recycleVideoBuffer(this.delayedVideo.shift()!.frame);
           }
           this.activeScratch =
@@ -1472,6 +1497,7 @@ export class CompositorEngine {
               ? Math.max(10, this.fps * MAX_PREROLL_VIDEO_SECONDS)
               : Math.max(4, Math.round(this.fps * 0.25));
             while (this.liveVideoQueue.length > maxLiveFrames) {
+              this.framesDropped += 1;
               this.recycleVideoBuffer(this.liveVideoQueue.shift()!);
             }
           }
@@ -1503,11 +1529,15 @@ export class CompositorEngine {
     }
     if (this.delaySeconds > 0) {
       const at = this.computeSourceTimestamp(now, mediaOffsetMs);
-      this.delayedAudio.push({ at, data: Buffer.from(chunk), epochId: this.sourceEpochId, mediaOffsetMs });
       const maxDelayMs = (this.delaySeconds + 5) * 1000;
-      while (this.delayedAudio.length > 0 && now - this.delayedAudio[0]!.at > maxDelayMs) {
-        this.delayedAudio.shift();
+      const data = chunk.subarray(-this.capacity.audioBytes);
+      while (this.delayedAudio.length > 0 &&
+        (now - this.delayedAudio[0]!.at > maxDelayMs ||
+          this.delayedAudioBytes + data.length > this.capacity.audioBytes)) {
+        this.shiftDelayedAudio();
       }
+      this.delayedAudio.push({ at, data: Buffer.from(data), epochId: this.sourceEpochId, mediaOffsetMs });
+      this.delayedAudioBytes += data.length;
       return;
     }
     this.pushAudioBytes(chunk);
@@ -1627,7 +1657,9 @@ export class CompositorEngine {
       const nextAudioAt = this.sinkClockOriginMs + this.sinkAudioTicksEmitted * AUDIO_TICK_MS;
       const nextAt = Math.min(nextVideoAt, nextAudioAt);
       const nowAfter = monotonicNow();
-      const delay = nextAt <= nowAfter ? 1 : Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(nextAt - nowAfter)));
+      const delay = !this.sinkVideo && !this.sinkAudio
+        ? AUDIO_TICK_MS
+        : Math.max(1, Math.min(AUDIO_TICK_MS, Math.round(nextAt - nowAfter)));
       this.masterTimer = setTimeout(scheduleMaster, delay);
       this.masterTimer.unref?.();
     };
@@ -1646,14 +1678,25 @@ export class CompositorEngine {
 
   /** Exposed for deterministic unit tests. */
   tickVideo(now = monotonicNow()): boolean {
+    const start = monotonicNow();
+    const emitted = this.emitVideo(now);
+    if (emitted) this.frameTimeMs += monotonicNow() - start;
+    return emitted;
+  }
+
+  private emitVideo(now: number): boolean {
     const syncGated = this.isSourceSyncGated(now);
+    let held = false;
     if (this.delaySeconds > 0) {
       const delayMs = this.delaySeconds * 1000;
       let nextDelayed: Buffer | null = null;
       if (!syncGated) {
         while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
           const popped = this.delayedVideo.shift()!.frame;
-          if (nextDelayed) this.recycleVideoBuffer(nextDelayed);
+          if (nextDelayed) {
+            this.framesDropped += 1;
+            this.recycleVideoBuffer(nextDelayed);
+          }
           nextDelayed = popped;
         }
       }
@@ -1662,7 +1705,7 @@ export class CompositorEngine {
         this.latestFrame = nextDelayed;
         if (prevLatest && prevLatest !== nextDelayed) this.recycleVideoBuffer(prevLatest);
       } else if (this.latestFrame) {
-        this.framesHeld += 1;
+        held = true;
       }
     } else if (!syncGated && this.liveVideoQueue.length > 0) {
       this.balanceLiveQueues();
@@ -1670,16 +1713,14 @@ export class CompositorEngine {
       this.latestFrame = this.liveVideoQueue.shift()!;
       if (prevLatest && prevLatest !== this.latestFrame) this.recycleVideoBuffer(prevLatest);
     } else if (this.latestFrame) {
-      this.framesHeld += 1;
+      held = true;
     }
     const stream = this.sinkVideo;
     if (!stream || (stream as { destroyed?: boolean }).destroyed) return false;
     if (this.hasVideoBackpressure()) return false;
 
     const rawFrame = this.latestFrame ?? this.blackFrame;
-    if (!this.latestFrame) {
-      this.framesHeld += 1;
-    }
+
     const frame = this.latestFrame ? this.applyVideoLayout(rawFrame) : rawFrame;
     try {
       if (frame !== this.blackFrame) {
@@ -1693,6 +1734,7 @@ export class CompositorEngine {
       } else {
         stream.write(frame);
       }
+      if (held || !this.latestFrame) this.framesHeld += 1;
       this.framesOut += 1;
       return true;
     } catch {
@@ -1708,7 +1750,7 @@ export class CompositorEngine {
     if (this.delaySeconds > 0 && !syncGated) {
       const delayMs = this.delaySeconds * 1000;
       while (this.delayedAudio.length > 0 && now - this.delayedAudio[0]!.at >= delayMs) {
-        this.pushAudioBytes(this.delayedAudio.shift()!.data);
+        this.pushAudioBytes(this.shiftDelayedAudio().data);
       }
     }
     const stream = this.sinkAudio;
@@ -1814,13 +1856,18 @@ export class CompositorEngine {
     framesOut: number;
     audioFramesOut: number;
     avSkewMs: number;
+    framesDropped: number;
+    frameTimeMs: number;
     framesHeld: number;
     audioUnderruns: number;
     audioQueueBytes: number;
     delaySeconds: number;
+    delayBytes: number;
   } {
-    const videoEmittedMs = this.framesOut * (1000 / this.fps);
-    const audioEmittedMs = this.audioFramesOut * AUDIO_TICK_MS;
+    // Lifetime counters span sink sessions and formats. Compare the current master clock.
+    const manual = this.options.autoTick === false;
+    const videoEmittedMs = (manual ? this.framesOut : this.sinkVideoTicksEmitted) * (1000 / this.fps);
+    const audioEmittedMs = (manual ? this.audioFramesOut : this.sinkAudioTicksEmitted) * AUDIO_TICK_MS;
     return {
       videoConnected: Boolean(this.videoSource && !this.videoSource.destroyed),
       audioConnected: Boolean(this.audioSource && !this.audioSource.destroyed),
@@ -1829,10 +1876,13 @@ export class CompositorEngine {
       framesOut: this.framesOut,
       audioFramesOut: this.audioFramesOut,
       avSkewMs: Math.round(videoEmittedMs - audioEmittedMs),
+      framesDropped: this.framesDropped,
+      frameTimeMs: this.frameTimeMs,
       framesHeld: this.framesHeld,
       audioUnderruns: this.audioUnderruns,
       audioQueueBytes: this.audioQueueBytes,
       delaySeconds: this.delaySeconds,
+      delayBytes: this.delayedVideo.length * this.frameBytes + this.delayedAudioBytes,
     };
   }
 }

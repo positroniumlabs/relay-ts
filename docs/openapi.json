@@ -15388,6 +15388,7 @@
             "default": {
               "enabled": true,
               "size": 30,
+              "compositor_max_mib": 3072,
               "max_bytes": 32,
               "catchup_rate": 1.01
             },
@@ -15402,6 +15403,12 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 300
+              },
+              "compositor_max_mib": {
+                "default": 3072,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
               },
               "max_bytes": {
                 "default": 32,
@@ -18270,6 +18277,7 @@
             "default": {
               "enabled": true,
               "size": 30,
+              "compositor_max_mib": 3072,
               "max_bytes": 32,
               "catchup_rate": 1.01
             },
@@ -18284,6 +18292,12 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 300
+              },
+              "compositor_max_mib": {
+                "default": 3072,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
               },
               "max_bytes": {
                 "default": 32,

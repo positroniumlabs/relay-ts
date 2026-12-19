@@ -165,6 +165,7 @@ export function buildSectionPayload(
       return {
         delay_buffer: {
           enabled: current.delay_buffer.enabled,
+          compositor_max_mib: current.delay_buffer.compositor_max_mib,
           size: toNumber(current.delay_buffer.size, 30),
           catchup_rate: toNumber(current.delay_buffer.catchup_rate, 1.01),
         },

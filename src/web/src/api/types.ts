@@ -662,6 +662,7 @@ export interface LogEntry {
 }
 
 export interface DelayBufferSettings {
+  compositor_max_mib?: number;
   enabled: boolean;
   size: number;
   catchup_rate?: number;
@@ -1963,6 +1964,15 @@ export interface DiagnosticsSnapshot {
     } | null;
   };
   metrics: {
+    runtime?: {
+      event_loop_delay_p99_ms: number;
+      compositor_frame_ms: number;
+      compositor_av_skew_ms: number;
+      compositor_delay_bytes: number;
+      compositor_frames_dropped_total: number;
+      compositor_frames_held_total: number;
+      compositor_audio_underruns_total: number;
+    };
     started_at: string;
     uptime_seconds: number;
     counters: Record<string, number>;

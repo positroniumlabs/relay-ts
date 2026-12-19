@@ -20,7 +20,7 @@ export interface YouTubeSinkOptions {
   media: MediaConfig;
   settings: Settings;
   relay: RelayEndpoint;
-  compositor?: CompositorEngine;
+  compositor?: Pick<CompositorEngine, 'attachSink' | 'disconnectSink'>;
   logger: Logger;
   redact?: (text: string) => string;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;

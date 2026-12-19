@@ -12,7 +12,7 @@ import {
 
 function makeSettings(): Settings {
   return {
-    delay_buffer: { enabled: true, size: 30 },
+    delay_buffer: { enabled: true, size: 30, compositor_max_mib: 2048 },
     video: {
       resolution: '720x1280',
       fps: 30,
@@ -174,6 +174,7 @@ describe('settings sections partial updates', () => {
     expect(delayPayload.delay_buffer).toEqual({
       enabled: true,
       size: 30,
+      compositor_max_mib: 2048,
       catchup_rate: 1.01,
     });
 

@@ -29,7 +29,8 @@
     "check": "node scripts/check-parallel.mjs",
     "check:serial": "npm run typecheck && npm run typecheck:web && npm run lint && npm run openapi:check && npm run test",
     "test:e2e": "playwright test",
-    "test:e2e:install": "playwright install chromium"
+    "test:e2e:install": "playwright install chromium",
+    "test:load": "tsx scripts/load-compositor.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.0",

@@ -110,7 +110,7 @@ export interface SettingsApplyHost {
     registerSecret?: (secret: string) => void;
   };
   buffer: DelayBuffer;
-  compositor?: CompositorEngine;
+  compositor?: Pick<CompositorEngine, 'setVideoLayers' | 'setAudioGainDb'>;
   sourceSession: SourceSession;
   sinkController: SinkController;
   outputFanout: OutputFanout;

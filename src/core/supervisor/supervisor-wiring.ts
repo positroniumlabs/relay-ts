@@ -9,7 +9,7 @@ import {
 } from '../config/schema.js';
 import type { QueueSnapshot, StatusSnapshot, StreamState } from '../events.js';
 import type { SinkOverlayInput } from '../source/ffmpeg.js';
-import { CompositorEngine } from '../relay/compositor.js';
+import { WorkerCompositor } from '../relay/worker-compositor.js';
 import { DelayBuffer } from '../relay/delay-buffer.js';
 import { MpegTsRelay } from '../relay/relay-server.js';
 import { TikTokRoomCache } from '../source/live-cache.js';
@@ -106,7 +106,7 @@ export interface SupervisorWiringHost {
 }
 
 export interface SupervisorSubsystems {
-  compositor: CompositorEngine;
+  compositor: WorkerCompositor;
   buffer: DelayBuffer;
   relay: MpegTsRelay;
   sourceSession: SourceSession;
@@ -181,7 +181,7 @@ export async function createSupervisorSubsystems(
   }
 
   const [compW, compH] = host.settings.video.resolution.split('x').map(Number) as [number, number];
-  const compositor = new CompositorEngine({
+  const compositor = new WorkerCompositor({
     host: relayEndpoint.host,
     videoPort: 0,
     audioPort: 0,

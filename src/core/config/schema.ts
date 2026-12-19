@@ -1,3 +1,4 @@
+import { DEFAULT_DELAY_MIB, requiredDelayMiB } from '../../shared/compositor-budget.js';
 import { z } from 'zod';
 
 export const POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -412,6 +413,7 @@ export const PlaylistUpdateSchema = z
 export const DelayBufferSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   size: z.number().min(0).max(300).default(30),
+  compositor_max_mib: z.number().int().min(1).max(65536).default(DEFAULT_DELAY_MIB),
   max_bytes: z.number().int().min(1).max(512).default(32),
   catchup_rate: z.number().min(1).max(1.1).default(1.01),
 });
@@ -872,7 +874,7 @@ export const SoundboardSettingsSchema = z.object({
   cache_mb: z.number().int().min(16).max(1024).default(128),
 });
 
-export const SettingsSchema = z.object({
+const SettingsFields = z.object({
   delay_buffer: DelayBufferSettingsSchema.default(DelayBufferSettingsSchema.parse({})),
   video: VideoSettingsSchema.default(VideoSettingsSchema.parse({})),
   sink: SinkSettingsSchema.default(SinkSettingsSchema.parse({})),
@@ -897,6 +899,18 @@ export const SettingsSchema = z.object({
   discovery: DiscoverySettingsSchema.default(DiscoverySettingsSchema.parse({})),
   mcp: McpSettingsSchema.default(McpSettingsSchema.parse({})),
   rtmp_ingest: RtmpIngestSettingsSchema.default(RtmpIngestSettingsSchema.parse({})),
+});
+
+export const SettingsUpdateSchema = SettingsFields.partial();
+export const SettingsSchema = SettingsFields.superRefine(({ video, delay_buffer }, ctx) => {
+  const required = requiredDelayMiB(video, delay_buffer);
+  if (required > delay_buffer.compositor_max_mib) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['delay_buffer', 'compositor_max_mib'],
+      message: `Compositor benötigt ${required} MiB (Budget ${delay_buffer.compositor_max_mib} MiB). Verzögerung, FPS oder Auflösung reduzieren oder das Budget erhöhen.`,
+    });
+  }
 });
 
 export const StreamersFileSchema = z

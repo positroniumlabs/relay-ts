@@ -1,18 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { requiredDelayMiB } from '../../../../shared/compositor-budget.js';
+import type { DelayBufferSettings, VideoSettings } from '@/src/api/types';
 import ToggleField from '@/src/components/ToggleField.vue';
 
-interface DelayBufferModel {
-  enabled: boolean;
-  size: number;
-  catchup_rate?: number;
-}
-
-defineProps<{
-  model: DelayBufferModel;
+const props = defineProps<{
+  model: DelayBufferSettings;
+  video: VideoSettings;
   dirty: boolean;
   saving: boolean;
   busySaving: boolean;
 }>();
+
+const required = computed(() => requiredDelayMiB(props.video, props.model));
 
 defineEmits<{
   (e: 'save'): void;
@@ -50,7 +50,25 @@ defineEmits<{
         <div class="field">
           <label for="delay-size">Puffergröße (Sekunden)</label>
           <input id="delay-size" v-model.number="model.size" type="number" min="0" max="300" />
-          <p class="field-hint">20–40 s empfohlen; Neustart erforderlich.</p>
+          <p class="field-hint">Ein längerer Puffer benötigt mehr RAM.</p>
+        </div>
+        <div class="field">
+          <label for="delay-budget">RAM-Budget für den Compositor-Puffer (MiB)</label>
+          <input
+            id="delay-budget"
+            v-model.number="model.compositor_max_mib"
+            type="number"
+            min="1"
+            max="65536"
+            required
+          />
+          <p class="field-hint" aria-live="polite">
+            Bild und Ton benötigen mit Reserve bis zu {{ required }} MiB. FFmpeg und weitere Puffer
+            benötigen zusätzlichen RAM.
+            <strong v-if="required > (model.compositor_max_mib ?? 0)" class="tone-warning">
+              Budget überschritten. Verzögerung, FPS oder Auflösung reduzieren oder Budget erhöhen.
+            </strong>
+          </p>
         </div>
         <div class="field">
           <label for="delay-catchup-rate">Catch-Up-Faktor</label>
@@ -62,7 +80,9 @@ defineEmits<{
             max="1.1"
             step="0.01"
           />
-          <p class="field-hint">1.01 empfohlen (baut überschüssigen Puffer mit 1,01× ab; 1 = aus).</p>
+          <p class="field-hint">
+            1.01 empfohlen (baut überschüssigen Puffer mit 1,01× ab; 1 = aus).
+          </p>
         </div>
       </div>
     </div>

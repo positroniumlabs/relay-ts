@@ -213,6 +213,7 @@ export type ApiSchema_Settings = {
   delay_buffer?: {
     enabled?: boolean;
     size?: number;
+    compositor_max_mib?: number;
     max_bytes?: number;
     catchup_rate?: number;
   };
@@ -623,6 +624,7 @@ export type ApiSchema_SettingsUpdate = {
   delay_buffer?: {
     enabled?: boolean;
     size?: number;
+    compositor_max_mib?: number;
     max_bytes?: number;
     catchup_rate?: number;
   };

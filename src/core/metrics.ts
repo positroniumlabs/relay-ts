@@ -1,3 +1,5 @@
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import type { EngineStats } from './relay/compositor-protocol.js';
 import type { StatusSnapshot, StreamState } from './events.js';
 
 export type MetricName =
@@ -75,7 +77,37 @@ export function incMetric(name: MetricName, value = 1): void {
   counters.set(name, (counters.get(name) ?? 0) + value);
 }
 
+// Read a fixed window so frequent scrapes never reset another client's sample.
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+let eventLoopP99Ms = 0;
+setInterval(() => {
+  eventLoopP99Ms = loopDelay.count ? loopDelay.percentile(99) / 1e6 : 0;
+  loopDelay.reset();
+}, 5000).unref();
+
+let previous: EngineStats | null = null;
+let frameMs = 0;
+export function setCompositorStats(stats: EngineStats | null): void {
+  const frames = stats ? stats.framesOut - (previous?.framesOut ?? 0) : 0;
+  frameMs = stats && frames > 0 ? (stats.frameTimeMs - (previous?.frameTimeMs ?? 0)) / frames : 0;
+  previous = stats;
+}
+
+function runtimeMetrics() {
+  return {
+    event_loop_delay_p99_ms: eventLoopP99Ms,
+    compositor_frame_ms: frameMs,
+    compositor_av_skew_ms: previous?.sinkAttached ? previous.avSkewMs : 0,
+    compositor_delay_bytes: previous?.delayBytes ?? 0,
+    compositor_frames_dropped_total: previous?.framesDropped ?? 0,
+    compositor_frames_held_total: previous?.framesHeld ?? 0,
+    compositor_audio_underruns_total: previous?.audioUnderruns ?? 0,
+  };
+}
+
 export interface MetricsSnapshot {
+  runtime: ReturnType<typeof runtimeMetrics>;
   started_at: string;
   uptime_seconds: number;
   counters: Record<MetricName, number>;
@@ -86,6 +118,7 @@ export function metricsSnapshot(): MetricsSnapshot {
   const result = {} as Record<MetricName, number>;
   for (const name of METRIC_NAMES) result[name] = counters.get(name) ?? 0;
   return {
+    runtime: runtimeMetrics(),
     started_at: startedAt.toISOString(),
     uptime_seconds: Math.round(process.uptime()),
     counters: result,
@@ -109,6 +142,13 @@ export function formatPrometheusMetrics(
     lines.push(`# HELP ${metric} Total ${name.replaceAll('_', ' ')}`);
     lines.push(`# TYPE ${metric} counter`);
     lines.push(`${metric} ${snapshot.counters[name] ?? 0}`);
+  }
+
+  for (const [name, value] of Object.entries(snapshot.runtime)) {
+    const metric = `relay_${name}`;
+    lines.push(`# HELP ${metric} ${name.replaceAll('_', ' ')}`);
+    lines.push(`# TYPE ${metric} ${name.endsWith('_total') ? 'counter' : 'gauge'}`);
+    lines.push(`${metric} ${value}`);
   }
 
   if (status) {
@@ -183,5 +223,6 @@ export function formatPrometheusMetrics(
 /** Test helper to keep counter assertions isolated. */
 export function resetMetrics(): void {
   counters.clear();
+  setCompositorStats(null);
   overlayPerfStats = null;
 }

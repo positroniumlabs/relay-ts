@@ -21,6 +21,7 @@ const { store, refreshStatus } = useStore();
 const { pushToast } = useToast();
 
 const diagnostics = ref<DiagnosticsSnapshot | null>(null);
+const runtime = computed(() => diagnostics.value?.metrics.runtime);
 const loading = ref(true);
 const refreshing = ref(false);
 const loadError = ref('');
@@ -311,6 +312,35 @@ onBeforeUnmount(() => {
               <dt>Watchdog-Auslöser</dt>
               <dd class="mono">{{ formatNumber(diagnostics.metrics.counters.watchdog_triggers_total ?? 0) }}</dd>
             </div>
+            <template v-if="runtime">
+              <div class="diag-row">
+                <dt>Event-Loop-Latenz (p99, 5 s)</dt>
+                <dd class="mono">{{ formatNumber(runtime.event_loop_delay_p99_ms, 1) }} ms</dd>
+              </div>
+              <div class="diag-row">
+                <dt>Verarbeitung pro Bild</dt>
+                <dd class="mono">{{ formatNumber(runtime.compositor_frame_ms, 2) }} ms</dd>
+              </div>
+              <div class="diag-row">
+                <dt>A/V-Versatz</dt>
+                <dd class="mono">{{ formatNumber(runtime.compositor_av_skew_ms) }} ms</dd>
+              </div>
+              <div class="diag-row">
+                <dt>Verworfene / gehaltene Bilder</dt>
+                <dd class="mono">
+                  {{ formatNumber(runtime.compositor_frames_dropped_total) }} /
+                  {{ formatNumber(runtime.compositor_frames_held_total) }}
+                </dd>
+              </div>
+              <div class="diag-row">
+                <dt>Audio-Unterläufe</dt>
+                <dd class="mono">{{ formatNumber(runtime.compositor_audio_underruns_total) }}</dd>
+              </div>
+              <div class="diag-row">
+                <dt>Compositor-Puffer</dt>
+                <dd class="mono">{{ formatBytes(runtime.compositor_delay_bytes) }}</dd>
+              </div>
+            </template>
             <div v-if="store.status" class="diag-row">
               <dt>Relay-Pacing</dt>
               <dd class="mono">

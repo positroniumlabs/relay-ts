@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import type { CompositorEngine } from '../relay/compositor.js';
+import type { WorkerCompositor } from '../relay/worker-compositor.js';
 import type { LoadedConfig } from '../config/loader.js';
 import {
   OverlayLayerSchema,
@@ -144,7 +144,7 @@ export class Supervisor {
   private readonly lock = new AsyncLock();
   private settings: Settings;
 
-  private compositor!: CompositorEngine;
+  private compositor!: WorkerCompositor;
   private buffer!: DelayBuffer;
   private relay!: MpegTsRelay;
   private sourceSession!: SourceSession;

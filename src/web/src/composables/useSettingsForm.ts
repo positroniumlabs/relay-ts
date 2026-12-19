@@ -1,3 +1,4 @@
+import { DEFAULT_DELAY_MIB } from '../../../shared/compositor-budget.js';
 import { computed, ref } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type { Settings, SettingsUpdate } from '@/src/api/types';
@@ -19,6 +20,7 @@ function clone<T>(value: T): T {
 export function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.source.uri_cache_minutes ??= 3;
   settings.source.cookie_mode ??= 'fallback';
+  settings.delay_buffer.compositor_max_mib ??= DEFAULT_DELAY_MIB;
   settings.delay_buffer.catchup_rate ??= 1.01;
   settings.sink ??= { rw_timeout_seconds: 15 };
   settings.audio ??= {
