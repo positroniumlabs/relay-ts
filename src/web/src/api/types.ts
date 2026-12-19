@@ -929,9 +929,12 @@ export interface ShutdownCountdownStartInput {
   disable_autolive?: boolean;
 }
 
+export type SourceCookieMode = 'fallback' | 'always' | 'never';
+
 export interface SourceSettings {
   reencode: 'off' | 'always' | 'on_reconnect';
   uri_cache_minutes?: number;
+  cookie_mode?: SourceCookieMode;
 }
 
 export interface SinkSettings {

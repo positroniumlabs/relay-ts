@@ -183,6 +183,7 @@ export function buildSectionPayload(
         source: {
           reencode: current.source.reencode,
           uri_cache_minutes: toNumber(current.source.uri_cache_minutes, 3),
+          cookie_mode: current.source.cookie_mode ?? 'fallback',
         },
       };
     case 'audio': {

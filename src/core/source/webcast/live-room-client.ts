@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import { TikTokLiveConnection } from 'tiktok-live-connector';
+import type { SourceCookieMode } from '../../config/schema.js';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 import type { TikTokRoomCache } from '../live-cache.js';
 import { fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
@@ -16,6 +17,7 @@ export interface WebcastLiveRoomOptions {
   handle: string;
   logger: Logger;
   cookiesFile?: string;
+  cookieMode?: SourceCookieMode;
   roomCache?: TikTokRoomCache;
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
@@ -49,6 +51,7 @@ export class WebcastLiveRoomClient {
   private readonly handle: string;
   private readonly logger: Logger;
   private readonly cookiesFile?: string;
+  private readonly cookieMode: SourceCookieMode;
   private readonly roomCache?: TikTokRoomCache;
   private running = false;
   private pollTimer?: NodeJS.Timeout;
@@ -57,6 +60,9 @@ export class WebcastLiveRoomClient {
   private liveConnection?: LiveConnectionInstance;
   private directConnection?: DirectWebcastClient;
   private isLive = false;
+  private roomAgeRestricted = false;
+  private directCookieFallback = false;
+  private cookieFallbackLogged = false;
   private currentViewers: number | null = null;
   private currentTitle: string | null = null;
   private notLivePolls = 0;
@@ -80,6 +86,7 @@ export class WebcastLiveRoomClient {
     this.handle = options.handle.replace(/^@+/, '');
     this.logger = options.logger;
     this.cookiesFile = options.cookiesFile;
+    this.cookieMode = options.cookieMode ?? 'fallback';
     this.roomCache = options.roomCache;
     this.onChatMessage = options.onChatMessage;
     this.onGift = options.onGift;
@@ -93,6 +100,9 @@ export class WebcastLiveRoomClient {
     this.notLivePolls = 0;
     this.lastWebcastEventAt = null;
     this.authWsDisabled = false;
+    this.roomAgeRestricted = false;
+    this.directCookieFallback = false;
+    this.cookieFallbackLogged = false;
     this.ageWarningLogged = false;
     this.sharedCooldownLogged = false;
     this.wsCooldownUntil = 0;
@@ -152,14 +162,33 @@ export class WebcastLiveRoomClient {
   private async pollRoomInfo(): Promise<void> {
     if (!this.running) return;
     try {
-      const cookie = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
-      const result = await fetchTikTokRoomPayload({
+      const availableCookie = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
+      const useCookieInitially =
+        this.cookieMode === 'always' ||
+        (this.cookieMode === 'fallback' && this.roomAgeRestricted && Boolean(availableCookie));
+      let result = await fetchTikTokRoomPayload({
         handle: this.handle,
-        cookie,
+        cookie: useCookieInitially ? availableCookie : null,
         timeoutMs: 6_000,
         roomCache: this.roomCache,
         cachedRoomId: this.roomId,
       });
+
+      if (
+        this.cookieMode === 'fallback' &&
+        !useCookieInitially &&
+        availableCookie &&
+        (!result.ok || !result.payload || this.payloadAgeRestricted(result.payload))
+      ) {
+        this.logCookieFallback('Room-Info-Poll benötigt Session-Cookie');
+        result = await fetchTikTokRoomPayload({
+          handle: this.handle,
+          cookie: availableCookie,
+          timeoutMs: 6_000,
+          roomCache: this.roomCache,
+          cachedRoomId: this.roomId,
+        });
+      }
 
       if (!result.ok || !result.payload || typeof result.payload !== 'object') return;
       const json = result.payload as Record<string, unknown>;
@@ -224,6 +253,7 @@ export class WebcastLiveRoomClient {
       const ageRestricted = Boolean(
         liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data?.ageRestricted ?? data?.age_restricted,
       );
+      this.roomAgeRestricted = ageRestricted;
       const hasCookieSession = Boolean(this.cookiesFile && readCookieSession(this.cookiesFile));
       if (ageRestricted && !this.ageWarningLogged && !hasCookieSession) {
         this.ageWarningLogged = true;
@@ -316,6 +346,31 @@ export class WebcastLiveRoomClient {
     }, delayMs);
   }
 
+  private payloadAgeRestricted(payload: unknown): boolean {
+    if (!payload || typeof payload !== 'object') return false;
+    const data = (payload as Record<string, unknown>).data as Record<string, unknown> | undefined;
+    if (!data) return false;
+    const liveRoom = data.liveRoom as Record<string, unknown> | undefined;
+    return Boolean(
+      liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data.ageRestricted ?? data.age_restricted,
+    );
+  }
+
+  private logCookieFallback(reason: string): void {
+    if (this.cookieFallbackLogged) return;
+    this.cookieFallbackLogged = true;
+    this.logger.info(
+      { handle: this.handle, roomId: this.roomId, reason },
+      'Anonymer Webcast-Zugriff reicht nicht aus – nutze TikTok-Session als Fallback',
+    );
+  }
+
+  private shouldUseCookieForWs(): boolean {
+    if (this.cookieMode === 'always') return true;
+    if (this.cookieMode === 'never') return false;
+    return this.roomAgeRestricted || this.directCookieFallback;
+  }
+
   private tryConnectDirect(roomId: string | null): boolean {
     if (!this.running || this.hasActiveSocket()) return false;
     const targetRoomId = roomId ?? this.roomId;
@@ -323,7 +378,12 @@ export class WebcastLiveRoomClient {
     const now = Date.now();
     if (now < this.directCooldownUntil) return false;
 
-    const cookieHeader = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
+    const availableCookie = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
+    const useCookie = this.shouldUseCookieForWs() && Boolean(availableCookie);
+    if (useCookie && this.cookieMode === 'fallback') {
+      this.logCookieFallback('tiklive Direkt-WebSocket (18+/Auth)');
+    }
+    const cookieHeader = useCookie ? availableCookie : null;
     let failedThisAttempt = false;
 
     const client = new DirectWebcastClient({
@@ -363,6 +423,17 @@ export class WebcastLiveRoomClient {
       onError: (err) => {
         if (this.directConnection !== client) return;
         failedThisAttempt = true;
+        const canRetryWithCookie =
+          this.cookieMode === 'fallback' &&
+          !useCookie &&
+          Boolean(availableCookie) &&
+          /age|18\+|login|auth|401|403|forbidden|restricted/i.test(err.message);
+        if (canRetryWithCookie) {
+          this.directCookieFallback = true;
+          this.directCooldownUntil = 0;
+          this.logCookieFallback('tiklive Direkt-WebSocket abgelehnt');
+          return;
+        }
         const errNow = Date.now();
         this.consecutiveDirectFailures += 1;
         const backoffMs = Math.min(
@@ -428,6 +499,7 @@ export class WebcastLiveRoomClient {
       const whitelistHost = process.env.WHITELIST_AUTHENTICATED_SESSION_ID_HOST?.trim();
       const useAuth =
         !this.authWsDisabled &&
+        this.shouldUseCookieForWs() &&
         Boolean(whitelistHost && cookieSession?.sessionId && cookieSession?.ttTargetIdc);
 
       const conn = useAuth && cookieSession?.ttTargetIdc

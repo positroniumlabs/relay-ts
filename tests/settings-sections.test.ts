@@ -183,7 +183,11 @@ describe('settings sections partial updates', () => {
     const videoPayload = buildSectionPayload('video', settings, emptySecrets);
     expect(Object.keys(videoPayload).sort()).toEqual(['source', 'video']);
     expect(videoPayload.video?.tune).toBe('zerolatency');
-    expect(videoPayload.source).toEqual({ reencode: 'on_reconnect', uri_cache_minutes: 3 });
+    expect(videoPayload.source).toEqual({
+      reencode: 'on_reconnect',
+      uri_cache_minutes: 3,
+      cookie_mode: 'fallback',
+    });
 
     const titlePayload = buildSectionPayload('title', settings, emptySecrets);
     expect(Object.keys(titlePayload).sort()).toEqual(['streaming', 'youtube']);

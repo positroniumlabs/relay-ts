@@ -15582,7 +15582,8 @@
           "source": {
             "default": {
               "reencode": "on_reconnect",
-              "uri_cache_minutes": 3
+              "uri_cache_minutes": 3,
+              "cookie_mode": "fallback"
             },
             "type": "object",
             "properties": {
@@ -15600,6 +15601,15 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 30
+              },
+              "cookie_mode": {
+                "default": "fallback",
+                "type": "string",
+                "enum": [
+                  "fallback",
+                  "always",
+                  "never"
+                ]
               }
             }
           },
@@ -18442,7 +18452,8 @@
           "source": {
             "default": {
               "reencode": "on_reconnect",
-              "uri_cache_minutes": 3
+              "uri_cache_minutes": 3,
+              "cookie_mode": "fallback"
             },
             "type": "object",
             "properties": {
@@ -18460,6 +18471,15 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 30
+              },
+              "cookie_mode": {
+                "default": "fallback",
+                "type": "string",
+                "enum": [
+                  "fallback",
+                  "always",
+                  "never"
+                ]
               }
             }
           },

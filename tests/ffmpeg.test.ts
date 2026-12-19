@@ -665,6 +665,9 @@ describe('resolver', () => {
       media,
       logger: pino({ level: 'silent' }),
       cookiesFile: '/nonexistent/global.txt',
+      settings: {
+        source: { reencode: 'on_reconnect', uri_cache_minutes: 3, cookie_mode: 'always' },
+      } as never,
       sessionFor: () => ({ cookieFile, cookieHeader: 'sessionid=pinned' }),
       runner: async (_bin, args) => {
         captured = args as string[];
@@ -684,6 +687,86 @@ describe('resolver', () => {
       const index = captured.indexOf('--cookies');
       expect(index).toBeGreaterThan(-1);
       expect(captured[index + 1]).toBe(cookieFile);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tries anonymous yt-dlp first and falls back to cookie only when auth is required (cookie_mode=fallback)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-resolver-anon-'));
+    const cookieFile = join(dir, 'pinned.txt');
+    writeFileSync(cookieFile, '# Netscape HTTP Cookie File\n.tiktok.com\tTRUE\t/\tTRUE\t0\tsessionid\tpinned\n');
+    const calls: string[][] = [];
+    const resolver = new TikTokResolver({
+      media,
+      logger: pino({ level: 'silent' }),
+      cookiesFile: '/nonexistent/global.txt',
+      settings: {
+        source: { reencode: 'on_reconnect', uri_cache_minutes: 0, cookie_mode: 'fallback' },
+      } as never,
+      sessionFor: () => ({ cookieFile, cookieHeader: 'sessionid=pinned' }),
+      runner: async (_bin, args) => {
+        const list = args as string[];
+        calls.push(list);
+        if (!list.includes('--cookies')) {
+          return {
+            code: 1,
+            stderr: 'ERROR: HTTP Error 403: Forbidden (login required)',
+            stdout: '',
+          };
+        }
+        return {
+          code: 0,
+          stderr: '',
+          stdout: JSON.stringify({
+            is_live: true,
+            title: '18+ Test',
+            formats: [{ url: 'https://cdn/x.flv', vcodec: 'avc1', height: 720 }],
+          }),
+        };
+      },
+    });
+    try {
+      const resolved = await resolver.resolve(streamer);
+      expect(resolved.url).toBe('https://cdn/x.flv');
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).not.toContain('--cookies');
+      expect(calls[1]).toContain('--cookies');
+      expect(calls[1]?.[calls[1].indexOf('--cookies') + 1]).toBe(cookieFile);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('never sends cookies when cookie_mode=never', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-resolver-never-'));
+    const cookieFile = join(dir, 'pinned.txt');
+    writeFileSync(cookieFile, '# Netscape HTTP Cookie File\n.tiktok.com\tTRUE\t/\tTRUE\t0\tsessionid\tpinned\n');
+    const calls: string[][] = [];
+    const resolver = new TikTokResolver({
+      media,
+      logger: pino({ level: 'silent' }),
+      cookiesFile: '/nonexistent/global.txt',
+      settings: {
+        source: { reencode: 'on_reconnect', uri_cache_minutes: 0, cookie_mode: 'never' },
+      } as never,
+      sessionFor: () => ({ cookieFile, cookieHeader: 'sessionid=pinned' }),
+      apiLive: async () => {
+        throw new Error('offline');
+      },
+      runner: async (_bin, args) => {
+        calls.push(args as string[]);
+        return {
+          code: 1,
+          stderr: 'ERROR: HTTP Error 403: Forbidden',
+          stdout: '',
+        };
+      },
+    });
+    try {
+      await expect(resolver.resolve(streamer)).rejects.toThrow(/403/);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).not.toContain('--cookies');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

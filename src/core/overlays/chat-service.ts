@@ -94,6 +94,7 @@ export class ChatService {
       handle: this.options.streamer.tiktok,
       logger: this.options.logger,
       cookiesFile: this.options.cookiesFile,
+      cookieMode: this.options.settings.source.cookie_mode,
       roomCache: this.options.roomCache,
       onChatMessage: (msg) => {
         this.addIncomingMessage(msg);
