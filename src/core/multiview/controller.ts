@@ -1,0 +1,159 @@
+import {
+  computeSlotRects,
+  type MultiViewLayout,
+  type MultiViewSlotAudio,
+  type MultiViewSlotState,
+  type MultiViewState,
+  type PipCorner,
+  type SlotRect,
+} from './schema.js';
+
+export interface MultiViewControllerOptions {
+  maxSlots?: number;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Coordinates multi-slot (1..4) layout state, slot assignments, swapping,
+ * per-slot audio controls (mute/solo/gain), and overlay template variables.
+ * In `single` mode, zero extra slots are allocated or rendered.
+ */
+export class MultiViewController {
+  private layout: MultiViewLayout = 'single';
+  private pipCorner: PipCorner = 'bottom_right';
+  private chatSource: 'primary' | 'all' = 'primary';
+  private readonly maxSlots: number;
+  private readonly width: number;
+  private readonly height: number;
+  private readonly slots: MultiViewSlotState[];
+
+  constructor(options: MultiViewControllerOptions = {}) {
+    this.maxSlots = Math.max(1, Math.min(4, options.maxSlots ?? 4));
+    this.width = options.width ?? 1920;
+    this.height = options.height ?? 1080;
+    this.slots = Array.from({ length: this.maxSlots }, (_, index) => ({
+      index,
+      streamerId: null,
+      label: '',
+      status: 'empty' as const,
+      audio: { muted: false, gain: 100, solo: false },
+      bitrateKbps: null,
+    }));
+  }
+
+  getState(): MultiViewState {
+    return {
+      layout: this.layout,
+      pipCorner: this.pipCorner,
+      maxSlots: this.maxSlots,
+      slots: this.slots.map((s) => ({ ...s, audio: { ...s.audio } })),
+      chatSource: this.chatSource,
+    };
+  }
+
+  setLayout(layout: MultiViewLayout, pipCorner?: PipCorner): MultiViewState {
+    this.layout = layout;
+    if (pipCorner) this.pipCorner = pipCorner;
+    if (layout === 'single') {
+      // Clear secondary slots when returning to single-stream zero-overhead mode
+      for (let i = 1; i < this.slots.length; i += 1) {
+        this.clearSlot(i);
+      }
+    }
+    return this.getState();
+  }
+
+  setChatSource(source: 'primary' | 'all'): MultiViewState {
+    this.chatSource = source;
+    return this.getState();
+  }
+
+  assignSlot(index: number, streamerId: string, label?: string): MultiViewSlotState {
+    const slot = this.requireSlot(index);
+    slot.streamerId = streamerId;
+    slot.label = label ?? streamerId;
+    slot.status = 'connecting';
+    slot.bitrateKbps = null;
+    return { ...slot, audio: { ...slot.audio } };
+  }
+
+  clearSlot(index: number): MultiViewSlotState {
+    const slot = this.requireSlot(index);
+    slot.streamerId = null;
+    slot.label = '';
+    slot.status = 'empty';
+    slot.bitrateKbps = null;
+    slot.audio = { muted: false, gain: 100, solo: false };
+    return { ...slot, audio: { ...slot.audio } };
+  }
+
+  updateSlotStatus(
+    index: number,
+    status: MultiViewSlotState['status'],
+    bitrateKbps?: number | null,
+  ): MultiViewSlotState {
+    const slot = this.requireSlot(index);
+    slot.status = status;
+    if (bitrateKbps !== undefined) slot.bitrateKbps = bitrateKbps;
+    return { ...slot, audio: { ...slot.audio } };
+  }
+
+  updateSlotAudio(index: number, patch: Partial<MultiViewSlotAudio>): MultiViewSlotState {
+    const slot = this.requireSlot(index);
+    slot.audio = {
+      muted: patch.muted ?? slot.audio.muted,
+      gain:
+        patch.gain === undefined
+          ? slot.audio.gain
+          : Math.max(0, Math.min(150, patch.gain)),
+      solo: patch.solo ?? slot.audio.solo,
+    };
+    return { ...slot, audio: { ...slot.audio } };
+  }
+
+  swapSlots(indexA: number, indexB: number): MultiViewState {
+    const a = this.requireSlot(indexA);
+    const b = this.requireSlot(indexB);
+    const tmp = { ...a, audio: { ...a.audio } };
+    a.streamerId = b.streamerId;
+    a.label = b.label;
+    a.status = b.status;
+    a.bitrateKbps = b.bitrateKbps;
+    a.audio = { ...b.audio };
+    b.streamerId = tmp.streamerId;
+    b.label = tmp.label;
+    b.status = tmp.status;
+    b.bitrateKbps = tmp.bitrateKbps;
+    b.audio = tmp.audio;
+    return this.getState();
+  }
+
+  /**
+   * Global offline pause should only trigger when every assigned slot is down.
+   */
+  shouldTriggerGlobalPause(): boolean {
+    const assigned = this.slots.filter((s) => s.streamerId !== null);
+    if (assigned.length === 0) return true;
+    return assigned.every((s) => s.status !== 'live');
+  }
+
+  layoutRects(): SlotRect[] {
+    return computeSlotRects(this.layout, this.width, this.height, this.pipCorner);
+  }
+
+  overlayVariables(): Record<string, string> {
+    const vars: Record<string, string> = {};
+    for (const slot of this.slots) {
+      vars[`slot_${slot.index + 1}_name`] = slot.label;
+      vars[`slot_${slot.index + 1}_status`] = slot.status;
+    }
+    return vars;
+  }
+
+  private requireSlot(index: number): MultiViewSlotState {
+    const slot = this.slots[index];
+    if (!slot) throw new RangeError(`Ungültiger Slot-Index: ${index}`);
+    return slot;
+  }
+}

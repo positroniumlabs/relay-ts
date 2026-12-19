@@ -9,6 +9,8 @@ export type AutomationNodeType =
   | 'trigger_chat_event'
   | 'trigger_gift'
   | 'trigger_webhook'
+  | 'trigger_program_slot'
+  | 'trigger_pause_duration'
   // Logic & Flow
   | 'flow_condition'
   | 'flow_delay'
@@ -26,7 +28,11 @@ export type AutomationNodeType =
   | 'action_webhook'
   | 'action_restart_sink'
   | 'action_youtube_create_broadcast'
-  | 'action_youtube_go_live';
+  | 'action_youtube_go_live'
+  | 'action_soundboard_play'
+  | 'action_soundboard_stop'
+  | 'action_play_filler'
+  | 'action_program_control';
 
 export interface WorkflowPosition {
   x: number;
