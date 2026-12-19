@@ -437,6 +437,9 @@ export const DelayBufferSettingsSchema = z.object({
   catchup_rate: z.number().min(1).max(1.1).default(1.01),
 });
 
+export const SOURCE_COOKIE_MODES = ['fallback', 'always', 'never'] as const;
+export type SourceCookieMode = (typeof SOURCE_COOKIE_MODES)[number];
+
 export const SourceSettingsSchema = z.object({
   // `on_reconnect` keeps the cheap `-c copy` for the initial pull and only
   // re-encodes once the source had to reconnect, so the relay always carries a
@@ -446,6 +449,12 @@ export const SourceSettingsSchema = z.object({
   // Cache resolved TikTok Live stream URIs for fast channel switching without
   // re-scraping TikTok on every switch (0 = off, default 3, max 30 minutes).
   uri_cache_minutes: z.number().int().min(0).max(30).default(3),
+  // Controls whether TikTok session cookies are sent during stream resolution
+  // and Webcast connections:
+  // - `fallback`: Anonymous-first; only send cookies when required (e.g. 18+ / auth error).
+  // - `always`: Legacy behavior; always attach the configured session cookie.
+  // - `never`: Never send session cookies (18+ / login-only streams will fail).
+  cookie_mode: z.enum(SOURCE_COOKIE_MODES).default('fallback'),
 });
 
 export const VideoSettingsSchema = z.object({

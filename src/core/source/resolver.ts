@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { Logger } from 'pino';
-import type { Settings, StreamerConfig } from '../config/schema.js';
+import type { Settings, SourceCookieMode, StreamerConfig } from '../config/schema.js';
 import type { MediaConfig } from '../config/loader.js';
 import { ResolveError, StreamerOfflineError } from '../../utils/errors.js';
 import { runCommand } from '../../utils/process.js';
@@ -829,10 +829,36 @@ export function parseApiLivePayload(
   };
 }
 
+function isCookieFallbackError(error: unknown): boolean {
+  if (error instanceof StreamerOfflineError) return false;
+  const msg = error instanceof Error ? error.message : String(error);
+  return /ohne gültige Login-Session|age[- ]?restricted|HTTP (?:401|403)|403:\s*Forbidden|sign in|log(?: |-)?in required|login/i.test(
+    msg,
+  );
+}
+
+function payloadIsAgeRestricted(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const data = (payload as Record<string, unknown>).data;
+  if (!data || typeof data !== 'object') return false;
+  const dataRecord = data as Record<string, unknown>;
+  const liveRoom =
+    dataRecord.liveRoom && typeof dataRecord.liveRoom === 'object'
+      ? (dataRecord.liveRoom as Record<string, unknown>)
+      : {};
+  return Boolean(
+    liveRoom.ageRestricted ??
+      liveRoom.age_restricted ??
+      dataRecord.ageRestricted ??
+      dataRecord.age_restricted,
+  );
+}
+
 export class TikTokResolver {
   private readonly deps: ResolverDeps;
   private readonly roomCache: TikTokRoomCache;
   private uriCacheMinutes: number;
+  private cookieMode: SourceCookieMode;
   private ytDlp403Until = 0;
 
   constructor(deps: ResolverDeps) {
@@ -841,10 +867,27 @@ export class TikTokResolver {
     this.uriCacheMinutes = clampUriCacheMinutes(
       deps.settings?.source.uri_cache_minutes ?? DEFAULT_URI_CACHE_MINUTES,
     );
+    this.cookieMode = deps.settings?.source.cookie_mode ?? 'fallback';
   }
 
   updateSettings(settings: Settings): void {
     this.uriCacheMinutes = clampUriCacheMinutes(settings.source.uri_cache_minutes);
+    this.cookieMode = settings.source.cookie_mode ?? 'fallback';
+  }
+
+  private cacheSessionKey(session?: { cookieFile: string | null; cookieHeader: string | null }): string {
+    if (this.cookieMode === 'never') return 'never';
+    const raw = session?.cookieFile ?? this.deps.cookiesFile ?? '';
+    return this.cookieMode === 'fallback' ? `fallback:${raw}` : `always:${raw}`;
+  }
+
+  private getSessionCookie(session?: { cookieFile: string | null; cookieHeader: string | null }): {
+    cookieFile: string;
+    cookieHeader: string | null;
+  } {
+    const cookieFile = session?.cookieFile ?? this.deps.cookiesFile ?? '';
+    const cookieHeader = session?.cookieHeader ?? (cookieFile ? readCookieHeader(cookieFile) : null);
+    return { cookieFile, cookieHeader };
   }
 
   invalidate(streamerOrHandle: StreamerConfig | string, mode: 'stream' | 'all' = 'stream'): void {
@@ -873,7 +916,7 @@ export class TikTokResolver {
 
     const handle = normalizeHandle(streamer.tiktok);
     const session = this.deps.sessionFor?.(streamer);
-    const sessionKey = session?.cookieFile ?? this.deps.cookiesFile ?? '';
+    const sessionKey = this.cacheSessionKey(session);
     const rememberResolved = (resolved: ResolvedStream): ResolvedStream => {
       if (handle) {
         this.roomCache.rememberStream(handle, streamer.quality, sessionKey, resolved);
@@ -986,167 +1029,245 @@ export class TikTokResolver {
     session?: { cookieFile: string | null; cookieHeader: string | null },
   ): Promise<ResolvedStream> {
     const handle = normalizeHandle(streamer.tiktok);
-    const cookie =
-      session?.cookieHeader ?? readCookieHeader(session?.cookieFile ?? this.deps.cookiesFile);
-    const fetched = await fetchWebcastRoomInfoPayload({
-      handle,
-      roomId,
-      cookie,
-      userAgent: this.deps.media.sourceUserAgent,
-      timeoutMs: 6_000,
-    });
-    if (!fetched.ok || !fetched.payload) {
-      throw new ResolveError(
-        fetched.status
-          ? `TikTok Webcast antwortete mit HTTP ${fetched.status}`
-          : 'TikTok Webcast nicht erreichbar',
+    const { cookieHeader } = this.getSessionCookie(session);
+
+    const attempt = async (cookie: string | null, authenticated: boolean): Promise<ResolvedStream> => {
+      const fetched = await fetchWebcastRoomInfoPayload({
+        handle,
+        roomId,
+        cookie,
+        userAgent: this.deps.media.sourceUserAgent,
+        timeoutMs: 6_000,
+      });
+      if (!fetched.ok || !fetched.payload) {
+        throw new ResolveError(
+          fetched.status
+            ? `TikTok Webcast antwortete mit HTTP ${fetched.status}`
+            : 'TikTok Webcast nicht erreichbar',
+        );
+      }
+      if (!authenticated && this.cookieMode === 'fallback' && cookieHeader && payloadIsAgeRestricted(fetched.payload)) {
+        throw new ResolveError('TikTok meldet einen 18+-Raum – Login-Session als Fallback erforderlich');
+      }
+      const parsed = parseApiLivePayload(fetched.payload, streamer.quality);
+      this.roomCache.rememberRoomId(handle, fetched.roomId ?? roomId);
+      this.deps.logger.info(
+        {
+          streamer: streamer.id,
+          source: 'tiktok-webcast-room',
+          roomId: fetched.roomId ?? roomId,
+          height: parsed.height,
+          vcodec: parsed.vcodec,
+          h264: parsed.isH264,
+          authenticated,
+        },
+        'Stream-URL direkt über TikTok-Webcast-Room aufgelöst',
       );
-    }
-    const parsed = parseApiLivePayload(fetched.payload, streamer.quality);
-    this.roomCache.rememberRoomId(handle, fetched.roomId ?? roomId);
-    this.deps.logger.info(
-      {
-        streamer: streamer.id,
-        source: 'tiktok-webcast-room',
-        roomId: fetched.roomId ?? roomId,
-        height: parsed.height,
+      return {
+        url: parsed.url,
         vcodec: parsed.vcodec,
-        h264: parsed.isH264,
-      },
-      'Stream-URL direkt über TikTok-Webcast-Room aufgelöst',
-    );
-    return {
-      url: parsed.url,
-      vcodec: parsed.vcodec,
-      height: parsed.height,
-      formatId: parsed.formatId,
-      isH264: parsed.isH264,
-      title: parsed.title || streamer.name,
-      resolvedAt: new Date(),
+        height: parsed.height,
+        formatId: parsed.formatId,
+        isH264: parsed.isH264,
+        title: parsed.title || streamer.name,
+        resolvedAt: new Date(),
+      };
     };
+
+    if (this.cookieMode === 'always') {
+      return attempt(cookieHeader, Boolean(cookieHeader));
+    }
+    if (this.cookieMode === 'never') {
+      return attempt(null, false);
+    }
+
+    try {
+      return await attempt(null, false);
+    } catch (error) {
+      if (!cookieHeader || !isCookieFallbackError(error)) {
+        throw error;
+      }
+      this.deps.logger.info(
+        { streamer: streamer.id, source: 'tiktok-webcast-room', reason: error instanceof Error ? error.message : String(error) },
+        'Anonyme Webcast-Auflösung benötigt Session – wiederhole mit TikTok-Cookie',
+      );
+      return attempt(cookieHeader, true);
+    }
   }
 
   private async resolveViaApiLive(streamer: StreamerConfig): Promise<ResolvedStream> {
     const handle = normalizeHandle(streamer.tiktok);
     const session = this.deps.sessionFor?.(streamer);
-    const cookie = session?.cookieHeader ?? readCookieHeader(session?.cookieFile ?? this.deps.cookiesFile);
+    const { cookieHeader } = this.getSessionCookie(session);
 
-    const fetched = await fetchTikTokRoomPayload({
-      handle,
-      cookie,
-      userAgent: this.deps.media.sourceUserAgent,
-      timeoutMs: 6_000,
-      roomCache: this.roomCache,
-    });
-    if (!fetched.ok || !fetched.payload) {
-      throw new ResolveError(
-        fetched.status
-          ? fetched.status === 200
-            ? 'TikTok Live-API lieferte keine Daten (HTTP 200)'
-            : `TikTok Live-API antwortete mit HTTP ${fetched.status}`
-          : 'TikTok Live-API nicht erreichbar',
+    const attempt = async (cookie: string | null, authenticated: boolean): Promise<ResolvedStream> => {
+      const fetched = await fetchTikTokRoomPayload({
+        handle,
+        cookie,
+        userAgent: this.deps.media.sourceUserAgent,
+        timeoutMs: 6_000,
+        roomCache: this.roomCache,
+      });
+      if (!fetched.ok || !fetched.payload) {
+        throw new ResolveError(
+          fetched.status
+            ? fetched.status === 200
+              ? 'TikTok Live-API lieferte keine Daten (HTTP 200)'
+              : `TikTok Live-API antwortete mit HTTP ${fetched.status}`
+            : 'TikTok Live-API nicht erreichbar',
+        );
+      }
+      if (!authenticated && this.cookieMode === 'fallback' && cookieHeader && payloadIsAgeRestricted(fetched.payload)) {
+        throw new ResolveError('TikTok meldet einen 18+-Raum – Login-Session als Fallback erforderlich');
+      }
+
+      const parsed = parseApiLivePayload(fetched.payload, streamer.quality);
+      this.deps.logger.info(
+        {
+          streamer: streamer.id,
+          source: 'tiktok-api-live',
+          height: parsed.height,
+          vcodec: parsed.vcodec,
+          h264: parsed.isH264,
+          authenticated,
+        },
+        'Stream-URL über TikTok-Live-API aufgelöst',
       );
+      return {
+        url: parsed.url,
+        vcodec: parsed.vcodec,
+        height: parsed.height,
+        formatId: parsed.formatId,
+        isH264: parsed.isH264,
+        title: parsed.title || streamer.name,
+        resolvedAt: new Date(),
+      };
+    };
+
+    if (this.cookieMode === 'always') {
+      return attempt(cookieHeader, Boolean(cookieHeader));
+    }
+    if (this.cookieMode === 'never') {
+      return attempt(null, false);
     }
 
-    const parsed = parseApiLivePayload(fetched.payload, streamer.quality);
-    this.deps.logger.info(
-      {
-        streamer: streamer.id,
-        source: 'tiktok-api-live',
-        height: parsed.height,
-        vcodec: parsed.vcodec,
-        h264: parsed.isH264,
-      },
-      'Stream-URL über TikTok-Live-API aufgelöst',
-    );
-    return {
-      url: parsed.url,
-      vcodec: parsed.vcodec,
-      height: parsed.height,
-      formatId: parsed.formatId,
-      isH264: parsed.isH264,
-      title: parsed.title || streamer.name,
-      resolvedAt: new Date(),
-    };
+    try {
+      return await attempt(null, false);
+    } catch (error) {
+      if (!cookieHeader || !isCookieFallbackError(error)) {
+        throw error;
+      }
+      this.deps.logger.info(
+        { streamer: streamer.id, source: 'tiktok-api-live', reason: error instanceof Error ? error.message : String(error) },
+        'Anonyme Live-API-Auflösung benötigt Session – wiederhole mit TikTok-Cookie',
+      );
+      return attempt(cookieHeader, true);
+    }
   }
 
   private async resolveWithYtDlp(streamer: StreamerConfig): Promise<ResolvedStream> {
     const session = this.deps.sessionFor?.(streamer);
-    const args = buildResolveArgs(streamer, {
-      cookiesFile: session?.cookieFile ?? this.deps.cookiesFile,
-      media: this.deps.media,
-    });
-    this.deps.logger.info(
-      { streamer: streamer.id, url: args[args.length - 1] },
-      'TikTok-Stream wird aufgelöst',
-    );
-    const result = await (this.deps.runner ?? runCommand)(this.deps.media.ytdlpBin, args, {
-      timeoutMs: this.deps.media.ytdlpTimeoutSeconds * 1000,
-      logger: this.deps.logger,
-      redact: this.deps.redact,
-      maxOutputBytes: 16 * 1024 * 1024,
-    }).catch((error: unknown) => {
-      throw new ResolveError(
-        `yt-dlp konnte nicht ausgeführt werden: ${error instanceof Error ? error.message : String(error)}`,
+    const { cookieFile } = this.getSessionCookie(session);
+    const hasCookiesFile = Boolean(cookieFile && existsSync(cookieFile) && statSync(cookieFile).size > 0);
+
+    const attempt = async (cookiesFileArg: string, authenticated: boolean): Promise<ResolvedStream> => {
+      const args = buildResolveArgs(streamer, {
+        cookiesFile: cookiesFileArg,
+        media: this.deps.media,
+      });
+      this.deps.logger.info(
+        { streamer: streamer.id, url: args[args.length - 1], authenticated },
+        'TikTok-Stream wird aufgelöst',
       );
-    });
-
-    if (result.code !== 0) {
-      const output = `${result.stderr}\n${result.stdout}`;
-      if (looksOffline(output)) {
-        throw new StreamerOfflineError(`@${streamer.tiktok} ist aktuell nicht live`);
-      }
-      const detail = this.deps.redact
-        ? this.deps.redact(output.trim().slice(-1200))
-        : output.trim().slice(-1200);
-      throw new ResolveError(
-        `yt-dlp konnte den Stream nicht auflösen: ${detail || `Exit-Code ${result.code}`}`,
-      );
-    }
-
-    let info: TikTokInfo;
-    try {
-      info = JSON.parse(result.stdout) as TikTokInfo;
-    } catch {
-      throw new ResolveError('yt-dlp lieferte kein gültiges JSON');
-    }
-
-    if (info.is_live === false || info.live_status === 'not_started') {
-      throw new StreamerOfflineError(`@${streamer.tiktok} ist aktuell nicht live`);
-    }
-
-    const ytRoomId = (info as { id?: unknown }).id;
-    if (typeof ytRoomId === 'string' && /^\d{10,}$/.test(ytRoomId)) {
-      this.roomCache.rememberRoomId(normalizeHandle(streamer.tiktok), ytRoomId);
-    }
-
-    const format = (() => {
-      try {
-        return selectFormat(info, { quality: streamer.quality });
-      } catch (error) {
+      const result = await (this.deps.runner ?? runCommand)(this.deps.media.ytdlpBin, args, {
+        timeoutMs: this.deps.media.ytdlpTimeoutSeconds * 1000,
+        logger: this.deps.logger,
+        redact: this.deps.redact,
+        maxOutputBytes: 16 * 1024 * 1024,
+      }).catch((error: unknown) => {
         throw new ResolveError(
-          `Kein nutzbares Stream-Format gefunden: ${error instanceof Error ? error.message : String(error)}`,
+          `yt-dlp konnte nicht ausgeführt werden: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+
+      if (result.code !== 0) {
+        const output = `${result.stderr}\n${result.stdout}`;
+        if (looksOffline(output)) {
+          throw new StreamerOfflineError(`@${streamer.tiktok} ist aktuell nicht live`);
+        }
+        const detail = this.deps.redact
+          ? this.deps.redact(output.trim().slice(-1200))
+          : output.trim().slice(-1200);
+        throw new ResolveError(
+          `yt-dlp konnte den Stream nicht auflösen: ${detail || `Exit-Code ${result.code}`}`,
         );
       }
-    })();
-    this.deps.logger.info(
-      {
-        streamer: streamer.id,
-        height: format.height,
+
+      let info: TikTokInfo;
+      try {
+        info = JSON.parse(result.stdout) as TikTokInfo;
+      } catch {
+        throw new ResolveError('yt-dlp lieferte kein gültiges JSON');
+      }
+
+      if (info.is_live === false || info.live_status === 'not_started') {
+        throw new StreamerOfflineError(`@${streamer.tiktok} ist aktuell nicht live`);
+      }
+
+      const ytRoomId = (info as { id?: unknown }).id;
+      if (typeof ytRoomId === 'string' && /^\d{10,}$/.test(ytRoomId)) {
+        this.roomCache.rememberRoomId(normalizeHandle(streamer.tiktok), ytRoomId);
+      }
+
+      const format = (() => {
+        try {
+          return selectFormat(info, { quality: streamer.quality });
+        } catch (error) {
+          throw new ResolveError(
+            `Kein nutzbares Stream-Format gefunden: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      })();
+      this.deps.logger.info(
+        {
+          streamer: streamer.id,
+          height: format.height,
+          vcodec: format.vcodec,
+          h264: format.isH264,
+          title: info.title,
+          authenticated,
+        },
+        'Stream-URL aufgelöst',
+      );
+      return {
+        url: format.url,
         vcodec: format.vcodec,
-        h264: format.isH264,
-        title: info.title,
-      },
-      'Stream-URL aufgelöst',
-    );
-    return {
-      url: format.url,
-      vcodec: format.vcodec,
-      height: format.height,
-      formatId: format.formatId,
-      isH264: format.isH264,
-      title: info.title ?? streamer.name,
-      resolvedAt: new Date(),
+        height: format.height,
+        formatId: format.formatId,
+        isH264: format.isH264,
+        title: info.title ?? streamer.name,
+        resolvedAt: new Date(),
+      };
     };
+
+    if (this.cookieMode === 'always') {
+      return attempt(cookieFile, hasCookiesFile);
+    }
+    if (this.cookieMode === 'never') {
+      return attempt('', false);
+    }
+
+    try {
+      return await attempt('', false);
+    } catch (error) {
+      if (!hasCookiesFile || !isCookieFallbackError(error)) {
+        throw error;
+      }
+      this.deps.logger.info(
+        { streamer: streamer.id, source: 'yt-dlp', reason: error instanceof Error ? error.message : String(error) },
+        'Anonyme yt-dlp-Auflösung benötigt Session – wiederhole mit TikTok-Cookie',
+      );
+      return attempt(cookieFile, true);
+    }
   }
 }

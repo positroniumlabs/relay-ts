@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { VideoEncoderSetting, VideoPreset, VideoTuneSetting } from '@/src/api/types';
+import type { SourceCookieMode, VideoEncoderSetting, VideoPreset, VideoTuneSetting } from '@/src/api/types';
 
 interface VideoModel {
   resolution: string;
@@ -14,6 +14,7 @@ interface VideoModel {
 interface SourceModel {
   reencode: 'off' | 'always' | 'on_reconnect';
   uri_cache_minutes?: number;
+  cookie_mode?: SourceCookieMode;
 }
 
 defineProps<{
@@ -130,6 +131,18 @@ defineEmits<{
           <p class="field-hint">
             Zwischenspeicher für aufgelöste Stream-URIs (0 = Aus, Standard 3 Min., max. 30 Min.).
             Beschleunigt Kanalwechsel und verhindert TikTok-403-Blocks (wirkt sofort ohne Neustart).
+          </p>
+        </div>
+        <div class="field">
+          <label for="source-cookie-mode">TikTok-Session bei Streams &amp; Webcast</label>
+          <select id="source-cookie-mode" v-model="source.cookie_mode">
+            <option value="fallback">Anonym-First (nur als Fallback bei 18+/Auth)</option>
+            <option value="always">Immer mit Session-Cookie</option>
+            <option value="never">Nie (rein anonym, kein 18+)</option>
+          </select>
+          <p class="field-hint">
+            Bei „Anonym-First“ erscheint dein TikTok-Konto bei öffentlichen Lives nicht im Raum.
+            Die Session wird erst genutzt, wenn ein Stream 18+ oder Login-geschützt ist.
           </p>
         </div>
       </div>

@@ -184,7 +184,7 @@ describe('WebcastLiveRoomClient', () => {
     client.stop();
   });
 
-  it('sends the session cookie with the room poll', async () => {
+  it('sends the session cookie with the room poll when cookieMode=always', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-cookie-test-'));
     const cookiesFile = join(dir, 'cookies.txt');
     writeFileSync(
@@ -205,6 +205,7 @@ describe('WebcastLiveRoomClient', () => {
         handle: 'test_creator',
         logger,
         cookiesFile,
+        cookieMode: 'always',
         onViewerUpdate,
       });
       (client as unknown as { running: boolean }).running = true;
@@ -213,6 +214,60 @@ describe('WebcastLiveRoomClient', () => {
       const init = fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> };
       expect(init.headers.cookie).toContain('sessionid=secret123');
       expect(onViewerUpdate).toHaveBeenCalledWith(5);
+      client.stop();
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('polls anonymously first in fallback mode and retries with cookie only for age-restricted rooms', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-cookie-fallback-'));
+    const cookiesFile = join(dir, 'cookies.txt');
+    writeFileSync(
+      cookiesFile,
+      '# Netscape HTTP Cookie File\n.tiktok.com\tTRUE\t/\tTRUE\t0\tsessionid\tsecret123\n',
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            user: { status: 2, roomId: '1234567890' },
+            liveRoom: { ageRestricted: true, liveRoomStats: { userCount: 2 } },
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            user: { status: 2, roomId: '1234567890' },
+            liveRoom: { ageRestricted: true, liveRoomStats: { userCount: 9 } },
+          },
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const onViewerUpdate = vi.fn();
+      const client = new WebcastLiveRoomClient({
+        handle: 'age_creator',
+        logger,
+        cookiesFile,
+        cookieMode: 'fallback',
+        onViewerUpdate,
+      });
+      (client as unknown as { running: boolean }).running = true;
+      await (client as unknown as { pollRoomInfo: () => Promise<void> }).pollRoomInfo();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const firstInit = fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> };
+      const secondInit = fetchMock.mock.calls[1]?.[1] as { headers: Record<string, string> };
+      expect(firstInit.headers.cookie).toBeUndefined();
+      expect(secondInit.headers.cookie).toContain('sessionid=secret123');
+      expect(onViewerUpdate).toHaveBeenCalledWith(9);
       client.stop();
     } finally {
       vi.unstubAllGlobals();

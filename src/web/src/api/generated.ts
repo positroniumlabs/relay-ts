@@ -249,6 +249,7 @@ export type ApiSchema_Settings = {
   source?: {
     reencode?: "off" | "always" | "on_reconnect";
     uri_cache_minutes?: number;
+    cookie_mode?: "fallback" | "always" | "never";
   };
   watchdog?: {
     stall_timeout?: number;
@@ -657,6 +658,7 @@ export type ApiSchema_SettingsUpdate = {
   source?: {
     reencode?: "off" | "always" | "on_reconnect";
     uri_cache_minutes?: number;
+    cookie_mode?: "fallback" | "always" | "never";
   };
   watchdog?: {
     stall_timeout?: number;
