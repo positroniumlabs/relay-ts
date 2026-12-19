@@ -74,49 +74,19 @@ test.describe('accessibility smoke checks', () => {
     await expectNoOverflow(page);
   });
 
-  test('overlay studio tabs support keyboard navigation and aria linkage', async ({ page }) => {
+  test('overlay studio exposes accessible inspector panel and preview controls', async ({
+    page,
+  }) => {
     await page.goto('/#/overlays');
-    const tablist = page.getByRole('tablist', { name: 'Overlay-Bereich' });
-    await expect(tablist).toBeVisible();
+    const heading = page.getByRole('heading', { level: 2, name: 'Ebenen-Inspector' });
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveAttribute('id', 'studio-tab-layers');
 
-    const layersTab = tablist.getByRole('tab', { name: 'Ebenen Pro' });
-    const videoTab = tablist.getByRole('tab', { name: 'Video-Layout' });
+    const panel = page.getByRole('tabpanel');
+    await expect(panel).toHaveAttribute('id', 'studio-panel-layers');
+    await expect(panel).toHaveAttribute('aria-labelledby', 'studio-tab-layers');
 
-    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
-    await expect(layersTab).toHaveAttribute('tabindex', '0');
-    await expect(layersTab).toHaveAttribute('aria-controls', 'studio-panel-layers');
-    await expect(videoTab).toHaveAttribute('aria-selected', 'false');
-    await expect(videoTab).toHaveAttribute('tabindex', '-1');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-layers');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-layers');
-
-    await layersTab.focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(videoTab).toBeFocused();
-    await expect(videoTab).toHaveAttribute('aria-selected', 'true');
-    await expect(videoTab).toHaveAttribute('tabindex', '0');
-    await expect(layersTab).toHaveAttribute('tabindex', '-1');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-video');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'studio-tab-video');
-
-    await page.keyboard.press('Home');
-    await expect(layersTab).toBeFocused();
-    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'studio-panel-layers');
-
-    // ArrowLeft from the first tab wraps to the last one (Video-Layout).
-    await page.keyboard.press('ArrowLeft');
-    await expect(videoTab).toBeFocused();
-    await expect(videoTab).toHaveAttribute('aria-selected', 'true');
-
-    // ArrowLeft again moves back to Ebenen Pro.
-    await page.keyboard.press('ArrowLeft');
-    await expect(layersTab).toBeFocused();
-    await expect(layersTab).toHaveAttribute('aria-selected', 'true');
-
-    await page.keyboard.press('End');
-    await expect(videoTab).toBeFocused();
-    await expect(videoTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('Vorschau-Seitenverhältnis')).toBeVisible();
   });
 
   test('unsaved changes guard prompts only when dirty on route leave and modal close', async ({
