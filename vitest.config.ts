@@ -12,6 +12,6 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 15_000,
     pool: 'forks',
-    isolate: false,
+    isolate: true,
   },
 });
