@@ -10,8 +10,8 @@ export function createRelayMcpServer(
   getSettings?: () => { enabled: boolean; allow_destructive: boolean; server_name: string },
 ): McpServer {
   const settings = getSettings?.() ?? {
-    enabled: true,
-    allow_destructive: true,
+    enabled: false,
+    allow_destructive: false,
     server_name: 'relay-mcp-server',
   };
 

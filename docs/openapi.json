@@ -18146,23 +18146,23 @@
           },
           "mcp": {
             "default": {
-              "enabled": true,
-              "allow_destructive": true,
-              "require_auth": false,
+              "enabled": false,
+              "allow_destructive": false,
+              "require_auth": true,
               "server_name": "relay-mcp-server"
             },
             "type": "object",
             "properties": {
               "enabled": {
-                "default": true,
+                "default": false,
                 "type": "boolean"
               },
               "allow_destructive": {
-                "default": true,
+                "default": false,
                 "type": "boolean"
               },
               "require_auth": {
-                "default": false,
+                "default": true,
                 "type": "boolean"
               },
               "server_name": {
@@ -21006,23 +21006,23 @@
           },
           "mcp": {
             "default": {
-              "enabled": true,
-              "allow_destructive": true,
-              "require_auth": false,
+              "enabled": false,
+              "allow_destructive": false,
+              "require_auth": true,
               "server_name": "relay-mcp-server"
             },
             "type": "object",
             "properties": {
               "enabled": {
-                "default": true,
+                "default": false,
                 "type": "boolean"
               },
               "allow_destructive": {
-                "default": true,
+                "default": false,
                 "type": "boolean"
               },
               "require_auth": {
-                "default": false,
+                "default": true,
                 "type": "boolean"
               },
               "server_name": {

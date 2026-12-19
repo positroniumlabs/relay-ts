@@ -853,9 +853,9 @@ export const DiscoverySettingsSchema = z.object({
 });
 
 export const McpSettingsSchema = z.object({
-  enabled: z.boolean().default(true),
-  allow_destructive: z.boolean().default(true),
-  require_auth: z.boolean().default(false),
+  enabled: z.boolean().default(false),
+  allow_destructive: z.boolean().default(false),
+  require_auth: z.boolean().default(true),
   server_name: z.string().min(1).max(64).default('relay-mcp-server'),
 });
 

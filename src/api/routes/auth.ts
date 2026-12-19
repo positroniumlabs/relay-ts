@@ -14,9 +14,8 @@ import { validateTelegramWebAppData } from '../../core/telegram/auth-store.js';
 import { VERSION } from '../../version.js';
 
 function clientInfo(request: FastifyRequest): string {
-  const forwarded = request.headers['x-forwarded-for'];
-  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const ip = value?.split(',')[0]?.trim() || request.ip;
+  // Fastify only honors x-forwarded-for in request.ip when trustProxy is enabled.
+  const ip = request.ip;
   const agent = String(request.headers['user-agent'] ?? '').trim();
   return agent ? `${ip} · ${agent.slice(0, 80)}` : ip;
 }
