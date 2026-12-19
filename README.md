@@ -114,6 +114,11 @@ key under **Settings** / **YouTube**.
 
 ## Architecture
 
+Die [Architekturübersicht](./docs/ARCHITECTURE_REVIEWS.md) beschreibt den
+Weg vom Regiebefehl zur Ausgabe, den Compositor-Worker und die Dashboard-Module.
+Die [OpenAPI-Dokumentation](./docs/OPENAPI.md) ordnet die API-Methoden ihren
+Fachmodulen zu.
+
 ```text
 TikTok Live / Local Video / Pause & Startup Screen
     │  yt-dlp / ffprobe
@@ -134,6 +139,12 @@ like OBS: sources push decoded `yuv420p` frames and `48 kHz` stereo `s16le` PCM 
 buffers while the compositor ticks at a constant cadence (`1000/fps` ms and `20` ms), holding
 the last valid frame and filling silence during transitions or stalls. `MpegTsRelay` and
 `DelayBuffer` continue to serve live preview, recording, and secondary sinks.
+
+Der Compositor läuft in einem eigenen Node.js-Worker. Er übernimmt die TCP-Eingänge,
+die A/V-Taktung, den Delay und die Bildkomposition. Der Hauptthread schreibt in die
+FFmpeg-Pipes und bestätigt jede Übertragung. Pro Spur ist jeweils ein Transfer offen.
+Nach einem Worker-Ausfall startet RELAY den Worker auf denselben Ports neu. Der
+Pufferinhalt geht dabei verloren und die Quelle muss sich neu verbinden.
 
 ### Project Structure
 
@@ -280,6 +291,19 @@ startup.
 
 ### `config/settings.yml`
 
+Das RAM-Budget für den Compositor-Delay beträgt standardmäßig 3072 MiB
+(`delay_buffer.compositor_max_mib`, alternativ `COMPOSITOR_MAX_MIB`). Die
+Einstellungen zeigen den Bedarf für Rohvideo und PCM einschließlich Reserven
+an. Das Budget begrenzt die gepufferten Mediendaten. Für FFmpeg, den
+MPEG-TS-Puffer (`max_bytes`), Arbeitspuffer und Node.js zusätzlich RAM einplanen.
+Auch bestehende Konfigurationen werden beim Start geprüft. Bei Überschreitung
+vor dem Upgrade Delay, FPS oder Auflösung reduzieren oder das Budget passend
+zum verfügbaren RAM erhöhen. Die Verzögerung wird nie automatisch gekürzt.
+
+`npm run test:load` prüft lokal mit beschleunigter Medienzeit 1080p60 bei 5 s
+und 720 × 1280 bei 25 fps und 30 s Delay. Dafür mindestens 2 GiB freien RAM
+einplanen. Der Test prüft Pufferfüllung, Reihenfolge und A/V-Timing ohne RTMP.
+
 <details>
 <summary>Example configuration</summary>
 
@@ -288,6 +312,7 @@ delay_buffer:
   enabled: true
   size: 30
   max_bytes: 32
+  compositor_max_mib: 3072
 video:
   resolution: 720x1280
   fps: 25
@@ -706,6 +731,20 @@ Production runs at `relay.positronium.dev`. With HTTPS, set `SECURE_COOKIES=true
 
 `GET /health` is public. `GET /api/metrics` returns JSON counters and
 `GET /api/metrics?format=prometheus` exports Prometheus/OpenMetrics text format.
+
+Die Diagnose zeigt die Laufzeitwerte aus `/api/metrics` unter `runtime`.
+Prometheus verwendet dieselben Namen mit dem Präfix `relay_`.
+
+- `event_loop_delay_p99_ms` misst das 99. Perzentil der Timer-Abstände im
+  Hauptthread über fünf Sekunden. Der Messzyklus beträgt 20 ms.
+- `compositor_frame_ms` ist die mittlere Verarbeitungszeit pro ausgegebenem Bild
+  im letzten Messintervall (üblicherweise 250 ms), ohne Wartezeit auf FFmpeg.
+- `compositor_av_skew_ms` vergleicht die getaktete Video- und Audiodauer der
+  aktuellen Sink-Sitzung. Positive Werte bedeuten Videovorlauf.
+- `compositor_delay_bytes` erfasst die gepufferten Rohdaten.
+- `compositor_frames_dropped_total`, `compositor_frames_held_total` und
+  `compositor_audio_underruns_total` zählen verworfene Bilder, wiederholte
+  Bilder einschließlich Schwarzbild und Audio-Unterläufe seit Worker-Start.
 
 ### Backup & Restore
 

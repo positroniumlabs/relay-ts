@@ -46,6 +46,10 @@ journalctl -u relay -n 50 --no-pager
 
 ## Architektur
 
+Übersicht zu Regiebefehlen, Medienpfaden, Worker und Dashboard in
+`docs/ARCHITECTURE_REVIEWS.md`. Die Fachmodule des Dashboard-Clients sind in
+`docs/OPENAPI.md` aufgeführt.
+
 ```
 TikTok → yt-dlp → TikTokSource (ffmpeg) ──► CompositorEngine (rawvideo/s16le) ──► YouTubeSink (pipe:0/pipe:6) → RTMP
                          │                                                                ▲
@@ -131,7 +135,7 @@ Wichtige Pfade:
   ist, laufen normale Reconnects bis `pause.max_minutes`.
 - Online-Monitor (`settings.online.provider`): `external` pollt `source_url`
   (z. B. TokTracker-Overview), `tiktok` prüft alle aktivierten Streamer direkt
-  über `api-live/user/room` (Cookies aus `data/cookies.txt`, max. 4 parallel,
+  über `api-live/user/room` (Cookies aus `data/cookies.txt`, max. 2 parallel,
   8-s-Timeout, Prüfintervall ≥ 10 s). `settings.online.account_id` wählt das
   TikTok-Konto, dessen Session-Cookie für die Checks dient (leer = aktives
   Konto/`data/cookies.txt`; unbekannte ID fällt auf die Cookie-Datei zurück).
@@ -317,7 +321,10 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
   und `20` ms (`pipe:6`, `3840` Bytes) und hält bei Quellenwechsel/Stall den letzten
   Frame bzw. füllt Stille, sodass am Sink keine PTS-Sprünge oder Mid-GOP-Fehler
   entstehen. Optionales `delay_buffer.size > 0` verzögert Video und Audio gekoppelt
-  im Compositor.
+  im Compositor. `worker-compositor.ts` verbindet Hauptthread und Sink mit dem
+  Worker in `compositor-worker.ts`. Die Delay-Kapazität für Rohvideo und PCM
+  wird in `src/shared/compositor-budget.ts` berechnet und gegen
+  `delay_buffer.compositor_max_mib` (Standard 3072 MiB) geprüft.
 - **Watchdog & Reconnect-Stabilisierung:** Neu gestartete Quellen ohne Media-Fortschritt
   (`sourceOutputSeconds <= 0` nach `min(stall_timeout, max(10s, disconnect_stall_seconds * 2))`)
   werden als Anlauf-Stall beendet; `resetReconnectAttempts()` greift bei Reconnects erst
@@ -714,10 +721,11 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
   Rollback-Snapshot (`patchStatus`/`rollbackStatus`/`confirmStatus` in
   `useStore`). Ein Guess überlebt Server-Snapshots nur `OPTIMISTIC_TTL_MS`
   (2 s), danach gewinnt der Server. `runOptimistic()` kapselt das Muster.
-- Cockpit (`DashboardView.vue`): Statuszeile sticky, Action-Zeile, drei Spalten
-  (Vorschau · Regie-Queue · Kennzahlen), Vitals-Leiste, darunter Streamer-Liste
-  und Einnahmen. Zuschauerzahl kommt aus `status.chat.viewers` und wird bei
-  `null` ausgeblendet, nie als 0 gezeigt.
+- Cockpit (`DashboardView.vue`) mit Quellen, Monitoren samt Regie-Queue und
+  Telemetrie. Teilansichten und gemeinsame Styles liegen in
+  `components/dashboard/`, Regiebefehle in `composables/useDashboardActions.ts`,
+  die PVW-Auswahl in `utils/dashboard-preview.ts`. Die Zuschauerzahl kommt aus
+  `status.chat.viewers` und wird bei `null` ausgeblendet, nie als 0 gezeigt.
 - Studio-Preview: `POST /api/overlays/studio.png` mit ungespeicherten Overlays,
   clientseitig 220 ms Debounce + `AbortController`. Drag/Resize ändert
   `offset_x`/`offset_y` bzw. `font_size`; Presets sind JSON-Export/-Import.
