@@ -71,6 +71,11 @@ export function localClockInTimezone(date: Date, timeZone: string): ProgramLocal
   }
 }
 
+export interface ProgramEvaluateOptions {
+  /** Advance the filler rotation cursor when a rotating filler is selected (default: false). */
+  advanceFiller?: boolean;
+}
+
 /**
  * Evaluates the TV program schedule at a given timestamp:
  * - resolves the active slot (including midnight-spanning slots),
@@ -88,7 +93,11 @@ export class ProgramEngine {
     this.random = options.random ?? Math.random;
   }
 
-  evaluate(at: Date = this.now(), timeZone = 'Europe/Berlin'): ProgramResolution {
+  evaluate(
+    at: Date = this.now(),
+    timeZone = 'Europe/Berlin',
+    evalOptions: ProgramEvaluateOptions = {},
+  ): ProgramResolution {
     const plan = this.options.store.getPlan();
     const segments = expandSlotSegments(plan.slots);
     const clock = localClockInTimezone(at, timeZone);
@@ -117,7 +126,9 @@ export class ProgramEngine {
       fillerActive = true;
     }
 
-    const fillerVideo = fillerActive ? this.pickFillerVideo(plan.filler) : null;
+    const fillerVideo = fillerActive
+      ? this.pickFillerVideo(plan.filler, evalOptions.advanceFiller === true)
+      : null;
 
     return {
       activeSlot,
@@ -133,7 +144,7 @@ export class ProgramEngine {
   }
 
   epgVariables(at?: Date, timeZone?: string): ProgramEpgVariables {
-    const res = this.evaluate(at, timeZone);
+    const res = this.evaluate(at, timeZone, { advanceFiller: false });
     return {
       program_current: res.activeSlot?.name ?? '',
       program_next: res.nextSlot?.name ?? '',
@@ -193,7 +204,7 @@ export class ProgramEngine {
     };
   }
 
-  private pickFillerVideo(filler: ProgramFillerConfig): string | null {
+  private pickFillerVideo(filler: ProgramFillerConfig, advance: boolean): string | null {
     if (filler.videos.length === 0) return null;
     if (filler.mode === 'single') return filler.videos[0] ?? null;
     if (filler.mode === 'random') {
@@ -201,7 +212,9 @@ export class ProgramEngine {
       return filler.videos[idx] ?? filler.videos[0] ?? null;
     }
     const video = filler.videos[this.rotateCursor % filler.videos.length] ?? null;
-    this.rotateCursor += 1;
+    if (advance) {
+      this.rotateCursor += 1;
+    }
     return video;
   }
 }

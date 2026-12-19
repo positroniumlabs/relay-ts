@@ -79,4 +79,10 @@ export class ProgramPlanStore {
     this.persist();
     return structuredClone(this.plan.filler);
   }
+
+  updateAutomation(autoEnabled: boolean): boolean {
+    this.plan.auto_enabled = autoEnabled;
+    this.persist();
+    return this.plan.auto_enabled;
+  }
 }

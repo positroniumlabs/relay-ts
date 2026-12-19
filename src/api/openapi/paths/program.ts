@@ -41,4 +41,16 @@ export const programRoutes: RouteDoc[] = [
     body: { type: 'object', additionalProperties: true },
     response: { type: 'object', additionalProperties: true },
   },
+  {
+    method: 'put',
+    path: '/api/program/automation',
+    tag: 'program',
+    summary: 'Automatische Wiedergabesteuerung des Programm-Planers umschalten',
+    body: {
+      type: 'object',
+      required: ['auto_enabled'],
+      properties: { auto_enabled: { type: 'boolean' } },
+    },
+    response: { type: 'object', additionalProperties: true },
+  },
 ];

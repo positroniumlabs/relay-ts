@@ -51,11 +51,16 @@ export const ProgramFillerConfigSchema = z.object({
 export type ProgramFillerConfig = z.infer<typeof ProgramFillerConfigSchema>;
 
 export const ProgramPlanSchema = z.object({
+  auto_enabled: z.boolean().default(false),
   slots: z.array(ProgramSlotSchema).default([]),
   filler: ProgramFillerConfigSchema.default(ProgramFillerConfigSchema.parse({})),
   updated_at: z.string().default(() => new Date().toISOString()),
 });
 export type ProgramPlan = z.infer<typeof ProgramPlanSchema>;
+
+export const ProgramAutomationUpdateSchema = z.object({
+  auto_enabled: z.boolean(),
+});
 
 export interface ProgramConflict {
   day: ProgramDay;

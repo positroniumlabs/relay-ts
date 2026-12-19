@@ -1,6 +1,11 @@
 import type {
   AutomationsListResponse,
   AutomationWorkflow,
+  ProgramControllerState,
+  ProgramFillerConfig,
+  ProgramPlanResponse,
+  ProgramSlot,
+  ProgramSlotInput,
   WorkflowExecutionLog,
   ScheduleRule,
   ScheduleRuleInput,
@@ -33,6 +38,26 @@ export const schedules = {
     request<{ ok: true; schedule: ScheduleRule; status: StatusPayload }>(
       `/api/schedules/${encodeURIComponent(id)}/run`,
       { method: 'POST' },
+    ),
+};
+
+export const program = {
+  get: () => request<ProgramPlanResponse>('/api/program'),
+  createSlot: (body: ProgramSlotInput) =>
+    request<ProgramSlot>('/api/program/slots', { method: 'POST', body }),
+  updateSlot: (id: string, body: Partial<ProgramSlotInput>) =>
+    request<ProgramSlot>(`/api/program/slots/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body,
+    }),
+  deleteSlot: (id: string) =>
+    request<void>(`/api/program/slots/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateFiller: (body: Partial<ProgramFillerConfig>) =>
+    request<ProgramFillerConfig>('/api/program/filler', { method: 'PUT', body }),
+  setAutomation: (auto_enabled: boolean) =>
+    request<{ auto_enabled: boolean; controller: ProgramControllerState | null }>(
+      '/api/program/automation',
+      { method: 'PUT', body: { auto_enabled } },
     ),
 };
 

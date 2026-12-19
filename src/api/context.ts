@@ -12,6 +12,9 @@ import type { TotpStore } from './totp-store.js';
 import type { AuditLogStore } from '../core/audit-log.js';
 import type { SceneStore } from '../core/overlays/scene-store.js';
 import type { StreamScheduler } from '../core/scheduler/scheduler.js';
+import type { ProgramEngine } from '../core/program/engine.js';
+import type { ProgramPlanStore } from '../core/program/store.js';
+import type { ProgramController } from '../core/program/controller.js';
 import type { WebhookDispatcher } from '../core/notifications/webhooks.js';
 import type { DiscoveryService } from '../core/source/discovery/discovery-service.js';
 import type { TikTokAccountStore } from '../core/account/tiktok-account-store.js';
@@ -35,6 +38,7 @@ export interface ApiContext {
   youtubeAuth?: YouTubeAuthService;
   scenes?: SceneStore;
   scheduler?: StreamScheduler;
+  program?: { store: ProgramPlanStore; engine: ProgramEngine; controller?: ProgramController };
   webhooks?: WebhookDispatcher;
   discovery?: DiscoveryService;
   tiktokAccounts?: TikTokAccountStore;

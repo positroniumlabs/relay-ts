@@ -12,6 +12,9 @@ import { formatZodError, resolveStreamKey } from '../config/schema.js';
 import { resolveRelayIngestKey } from '../youtube/ingest.js';
 import type { BroadcastSummary, YouTubeAuthService } from '../youtube/service.js';
 import type { StreamerStore } from '../store/streamer-store.js';
+import { localClockInTimezone, type ProgramEngine } from '../program/engine.js';
+import type { ProgramController } from '../program/controller.js';
+import { timeToMinutes } from '../program/schema.js';
 import {
   AutomationWorkflowCreateSchema,
   AutomationWorkflowUpdateSchema,
@@ -32,6 +35,74 @@ export interface AutomationEngineDeps {
   telegramBot?: TelegramBot | null;
   youtube?: YouTubeAuthService;
   streamers?: StreamerStore;
+  program?: {
+    engine: ProgramEngine;
+    controller?: ProgramController;
+  };
+}
+
+export interface FlowConditionContext {
+  status: StatusSnapshot;
+  isStreamerOnline: (id: string) => boolean;
+  program?: {
+    engine: ProgramEngine;
+    controller?: ProgramController;
+  };
+  now?: Date;
+}
+
+/**
+ * Evaluates a `flow_condition` node against live supervisor, online-monitor,
+ * TV-program planner, and wall-clock state (including midnight-spanning time ranges).
+ */
+export function evaluateFlowCondition(
+  params: Record<string, unknown>,
+  ctx: FlowConditionContext,
+): boolean {
+  const field = String(params.field ?? 'state');
+  const operator = String(params.operator ?? 'equals');
+  const expected = String(params.value ?? '');
+  const now = ctx.now ?? new Date();
+
+  if (field === 'time_range' || operator === 'in_range') {
+    const rangeStr = expected.trim();
+    const match = /^([01]\d|2[0-3]):([0-5]\d)\s*[-–]\s*([01]\d|2[0-3]):([0-5]\d)$/.exec(rangeStr);
+    if (!match) return false;
+    const startMin = timeToMinutes(`${match[1]}:${match[2]}`);
+    const endMin = timeToMinutes(`${match[3]}:${match[4]}`);
+    const tz = String(params.timezone ?? 'Europe/Berlin') || 'Europe/Berlin';
+    const clock = localClockInTimezone(now, tz);
+    if (startMin === endMin) return true;
+    if (startMin < endMin) return clock.minutes >= startMin && clock.minutes < endMin;
+    return clock.minutes >= startMin || clock.minutes < endMin;
+  }
+
+  let actual = '';
+  if (field === 'state') {
+    actual = ctx.status.state;
+  } else if (field === 'active_streamer') {
+    actual = ctx.status.active_streamer_id ?? '';
+  } else if (field === 'sink_running') {
+    actual = String(ctx.status.sink.running);
+  } else if (field === 'streamer_online') {
+    const targetId = String(params.streamer_id ?? expected).trim();
+    actual = targetId ? String(ctx.isStreamerOnline(targetId)) : 'false';
+  } else if (field.startsWith('program_')) {
+    const epg = ctx.program?.engine.epgVariables(now);
+    if (field === 'program_current') actual = epg?.program_current ?? '';
+    else if (field === 'program_next') actual = epg?.program_next ?? '';
+    else if (field === 'program_next_time') actual = epg?.program_next_time ?? '';
+    else if (field === 'program_filler_active') actual = epg?.program_filler_active ?? 'false';
+    else if (field === 'program_mode') actual = ctx.program?.controller?.getState().mode ?? 'disabled';
+  }
+
+  if (operator === 'is_empty') return actual.length === 0;
+  if (operator === 'not_empty') return actual.length > 0;
+  if (operator === 'equals') return actual === expected;
+  if (operator === 'not_equals') return actual !== expected;
+  if (operator === 'contains') return actual.includes(expected);
+  if (operator === 'not_contains') return !actual.includes(expected);
+  return false;
 }
 
 export class AutomationEngine {
@@ -45,6 +116,7 @@ export class AutomationEngine {
   private readonly telegramBot?: TelegramBot | null;
   private readonly youtube?: YouTubeAuthService;
   private readonly streamers?: StreamerStore;
+  private readonly program?: { engine: ProgramEngine; controller?: ProgramController };
 
   private workflows: AutomationWorkflow[] = [];
   private executionLogs: WorkflowExecutionLog[] = [];
@@ -66,6 +138,7 @@ export class AutomationEngine {
     this.telegramBot = deps.telegramBot;
     this.youtube = deps.youtube;
     this.streamers = deps.streamers;
+    this.program = deps.program;
   }
 
   async start(): Promise<void> {
@@ -317,22 +390,11 @@ export class AutomationEngine {
       }
 
       case 'flow_condition': {
-        // Evaluate condition (e.g. state equals 'live', or streamer online)
-        const field = String(params.field ?? 'state');
-        const operator = String(params.operator ?? 'equals');
-        const expected = String(params.value ?? '');
-
-        const status = this.supervisor.buildStatus();
-        let actual = '';
-        if (field === 'state') actual = status.state;
-        else if (field === 'active_streamer') actual = status.active_streamer_id ?? '';
-        else if (field === 'sink_running') actual = String(status.sink.running);
-
-        let match = false;
-        if (operator === 'equals') match = actual === expected;
-        else if (operator === 'not_equals') match = actual !== expected;
-        else if (operator === 'contains') match = actual.includes(expected);
-
+        const match = evaluateFlowCondition(params, {
+          status: this.supervisor.buildStatus(),
+          isStreamerOnline: (id) => this.supervisor.isStreamerOnline(id),
+          program: this.program,
+        });
         return { outputPort: match ? 'true' : 'false' };
       }
 

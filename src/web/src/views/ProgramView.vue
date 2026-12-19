@@ -2,16 +2,21 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ViewSubTabs, { type ViewSubTabItem } from '@/src/components/ViewSubTabs.vue';
+import ProgramPlannerView from '@/src/views/ProgramPlannerView.vue';
 import SchedulesView from '@/src/views/SchedulesView.vue';
 import AutomationsView from '@/src/views/AutomationsView.vue';
 
-type ProgramTab = 'schedules' | 'automations';
+type ProgramTab = 'plan' | 'schedules' | 'automations';
 
 const route = useRoute();
 const router = useRouter();
 
 const activeTab = computed<ProgramTab>({
-  get: () => (route.query.view === 'automations' ? 'automations' : 'schedules'),
+  get: () => {
+    if (route.query.view === 'plan') return 'plan';
+    if (route.query.view === 'automations') return 'automations';
+    return 'schedules';
+  },
   set: (next) => {
     void router.replace({
       path: '/schedules',
@@ -21,6 +26,7 @@ const activeTab = computed<ProgramTab>({
 });
 
 const tabs: readonly ViewSubTabItem[] = [
+  { id: 'plan', label: 'TV-Programm' },
   { id: 'schedules', label: 'Zeitplan' },
   { id: 'automations', label: 'Automation & Flows' },
 ];
@@ -40,7 +46,8 @@ const tabs: readonly ViewSubTabItem[] = [
       aria-label="Programm und Automation"
     />
 
-    <SchedulesView v-if="activeTab === 'schedules'" embedded />
+    <ProgramPlannerView v-if="activeTab === 'plan'" />
+    <SchedulesView v-else-if="activeTab === 'schedules'" embedded />
     <AutomationsView v-else />
   </div>
 </template>

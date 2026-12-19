@@ -9,7 +9,7 @@ export type { PlaylistsApi, QueueApi } from './playback.js';
 import { media, recordings } from './media.js';
 import { overlays, overlayMedia, overlayAlerts, scenes, chat } from './studio.js';
 import { screens, pause } from './screens.js';
-import { schedules, automations } from './automation.js';
+import { schedules, automations, program } from './automation.js';
 import { youtube } from './youtube.js';
 import { soundboard } from './soundboard.js';
 import { status, settings, system, webhooks, logs, audit } from './system.js';
@@ -35,6 +35,7 @@ export const api = {
   webhooks,
   scenes,
   schedules,
+  program,
   quickstart,
   screens,
   pause,

@@ -1025,6 +1025,35 @@ export class Supervisor {
     });
   }
 
+  async playMediaFile(file: string): Promise<StatusSnapshot> {
+    return this.lock.run(async () => {
+      const normalized = file.startsWith('file:') ? file.slice('file:'.length) : file;
+      const resolved = resolveScreenTarget(
+        this.deps.store.list(),
+        this.activeStreamer,
+        this.sinkController.key,
+      );
+      if (!resolved.key) {
+        throw new ValidationError('Kein YouTube-Stream-Key für die Video-Wiedergabe konfiguriert');
+      }
+      return this.startFileLocked(normalized, {
+        key: resolved.key,
+        playlist: {
+          playlist: {
+            id: '__program__',
+            name: 'TV-Programm',
+            channels: [`file:${normalized}`],
+            auto_advance: false,
+            wrap: false,
+            advance_delay_seconds: 0,
+            enabled: true,
+          },
+          index: 0,
+        },
+      });
+    });
+  }
+
   async playPlaylist(id: string): Promise<StatusSnapshot> {
     return this.playlistController.play(id);
   }
@@ -1712,6 +1741,12 @@ export class Supervisor {
       template,
       title: formatStreamTitle(template, streamer, resolved),
     };
+  }
+
+  isStreamerOnline(id: string): boolean {
+    const streamer = this.deps.store.get(id);
+    if (!streamer) return false;
+    return this.online?.isOnline(streamer) === true;
   }
 
   streamersView(): StreamerView[] {

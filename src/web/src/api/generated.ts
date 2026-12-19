@@ -1170,6 +1170,7 @@ export type ApiPath =
   | "/api/preview.ts"
   | "/api/preview/program.ts"
   | "/api/program"
+  | "/api/program/automation"
   | "/api/program/filler"
   | "/api/program/slots"
   | "/api/program/slots/:id"

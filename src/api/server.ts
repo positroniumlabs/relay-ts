@@ -32,6 +32,7 @@ import { registerYouTubeRoutes } from './routes/youtube.js';
 import { registerOpenApiRoutes } from './routes/openapi.js';
 import { registerSceneRoutes } from './routes/scenes.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
+import { registerProgramRoutes } from './routes/program.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
 import { registerAutomationRoutes } from './routes/automations.js';
 import { registerMcpRoutes } from './routes/mcp.js';
@@ -288,6 +289,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerYouTubeRoutes(app, ctx);
   await registerSceneRoutes(app, ctx);
   await registerScheduleRoutes(app, ctx);
+  await registerProgramRoutes(app, ctx);
   await registerDiscoveryRoutes(app, ctx);
   await registerAutomationRoutes(app, ctx);
   await registerMcpRoutes(app, ctx);

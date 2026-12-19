@@ -229,27 +229,67 @@ const { store } = useStore();
 
           <template v-else-if="node.type === 'flow_condition'">
             <div class="field">
-              <label>Status-Feld</label>
+              <label>Bedingungsfeld</label>
               <select v-model="node.parameters.field" @change="emit('save')">
                 <option value="state">Stream-Zustand (state)</option>
                 <option value="active_streamer">Aktiver Streamer (ID)</option>
                 <option value="sink_running">Sink aktiv (true/false)</option>
+                <option value="streamer_online">Streamer online (true/false)</option>
+                <option value="time_range">Zeitfenster (HH:MM-HH:MM)</option>
+                <option value="program_current">Programm-Slot aktuell</option>
+                <option value="program_next">Programm-Slot nächster</option>
+                <option value="program_next_time">Nächster Slot Startzeit</option>
+                <option value="program_filler_active">Programm-Filler aktiv (true/false)</option>
+                <option value="program_mode">Programm-Modus (slot/fallback/filler/idle)</option>
               </select>
             </div>
-            <div class="field">
+            <div v-if="node.parameters.field === 'streamer_online'" class="field">
+              <label>Streamer-ID</label>
+              <input
+                v-model="node.parameters.streamer_id"
+                type="text"
+                placeholder="z. B. alice"
+                @blur="emit('save')"
+              />
+            </div>
+            <div v-if="node.parameters.field === 'time_range'" class="field">
+              <label>Zeitzone</label>
+              <input
+                v-model="node.parameters.timezone"
+                type="text"
+                placeholder="Europe/Berlin"
+                @blur="emit('save')"
+              />
+            </div>
+            <div v-if="node.parameters.field !== 'time_range'" class="field">
               <label>Operator</label>
               <select v-model="node.parameters.operator" @change="emit('save')">
                 <option value="equals">Gleich (equals)</option>
                 <option value="not_equals">Ungleich (not_equals)</option>
                 <option value="contains">Enthält (contains)</option>
+                <option value="not_contains">Enthält nicht (not_contains)</option>
+                <option value="is_empty">Leer (is_empty)</option>
+                <option value="not_empty">Nicht leer (not_empty)</option>
               </select>
             </div>
-            <div class="field">
-              <label>Vergleichswert</label>
+            <div
+              v-if="
+                node.parameters.operator !== 'is_empty' &&
+                node.parameters.operator !== 'not_empty'
+              "
+              class="field"
+            >
+              <label>
+                {{ node.parameters.field === 'time_range' ? 'Zeitfenster' : 'Vergleichswert' }}
+              </label>
               <input
                 v-model="node.parameters.value"
                 type="text"
-                placeholder="z. B. live"
+                :placeholder="
+                  node.parameters.field === 'time_range'
+                    ? 'z. B. 22:00-06:00'
+                    : 'z. B. live'
+                "
                 @blur="emit('save')"
               />
             </div>

@@ -13,6 +13,9 @@ import { AuditLogStore } from './core/audit-log.js';
 import { SceneStore } from './core/overlays/scene-store.js';
 import { inspectPauseAsset, safePauseAssetName } from './core/overlays/pause-assets.js';
 import { StreamScheduler } from './core/scheduler/scheduler.js';
+import { ProgramPlanStore } from './core/program/store.js';
+import { ProgramEngine } from './core/program/engine.js';
+import { ProgramController } from './core/program/controller.js';
 import { AutomationEngine } from './core/automations/automation-engine.js';
 import { WebhookDispatcher } from './core/notifications/webhooks.js';
 import { TikTokAccountStore } from './core/account/tiktok-account-store.js';
@@ -682,6 +685,27 @@ async function main(): Promise<void> {
 
   const apiKeys = new ApiKeyStore(join(config.paths.dataDir, 'api-keys.json'), logger);
 
+  const programStore = new ProgramPlanStore(join(config.paths.dataDir, 'program-plan.json'));
+  const programEngine = new ProgramEngine({
+    store: programStore,
+    isStreamerOnline: (id) => supervisor.isStreamerOnline(id),
+  });
+  const programController = new ProgramController({
+    store: programStore,
+    engine: programEngine,
+    logger: logger.child({ module: 'program' }),
+    control: {
+      getStatus: () => supervisor.buildStatus(),
+      isHold: () => supervisor.buildPlaybackState().held,
+      startStreamer: (id) => supervisor.start(id),
+      playPlaylist: (id) => supervisor.playPlaylist(id),
+      playQueue: () => supervisor.queuePlay(0),
+      playFile: (file) => supervisor.playMediaFile(file),
+      showScreen: (type) => supervisor.showScreen(type),
+      activateScene: (sceneId) => supervisor.activateScene(sceneId),
+    },
+  });
+
   const automations = new AutomationEngine({
     filePath: join(config.paths.dataDir, 'automations.json'),
     logger,
@@ -693,6 +717,7 @@ async function main(): Promise<void> {
     telegramBot,
     youtube: youtubeAuth,
     streamers: store,
+    program: { engine: programEngine, controller: programController },
   });
   automationsRef = automations;
 
@@ -713,6 +738,7 @@ async function main(): Promise<void> {
     youtubeAuth,
     scenes,
     scheduler,
+    program: { store: programStore, engine: programEngine, controller: programController },
     webhooks,
     discovery,
     tiktokAccounts,
@@ -721,6 +747,7 @@ async function main(): Promise<void> {
   });
 
   scheduler.start();
+  programController.start();
   await automations.start();
   telegramBot?.start();
 
@@ -759,6 +786,7 @@ async function main(): Promise<void> {
     try {
       await app.close();
       scheduler.stop();
+      programController.stop();
       automations.stop();
       await telegramBot?.stop();
       youtubeAuth.dispose();

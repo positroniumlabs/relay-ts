@@ -800,6 +800,129 @@ export interface ScheduleRuleInput {
   target_id: string | null;
 }
 
+export type ProgramDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export type ProgramSourceType =
+  | 'streamer'
+  | 'streamer_group'
+  | 'playlist'
+  | 'queue'
+  | 'file'
+  | 'screen';
+
+export interface ProgramSlot {
+  id: string;
+  name: string;
+  enabled: boolean;
+  days: ProgramDay[];
+  start_time: string;
+  end_time: string;
+  timezone: string;
+  color: string;
+  source_type: ProgramSourceType;
+  source_target: string;
+  fallback_targets: string[];
+  scene_id?: string;
+  filler_enabled: boolean;
+  notes?: string;
+}
+
+export interface ProgramSlotInput {
+  name: string;
+  enabled: boolean;
+  days: ProgramDay[];
+  start_time: string;
+  end_time: string;
+  timezone: string;
+  color: string;
+  source_type: ProgramSourceType;
+  source_target: string;
+  fallback_targets: string[];
+  scene_id?: string;
+  filler_enabled: boolean;
+  notes?: string;
+}
+
+export interface ProgramFillerConfig {
+  enabled: boolean;
+  mode: 'single' | 'rotate' | 'random';
+  videos: string[];
+  music_track?: string;
+  screen: 'pause' | 'startup' | 'none';
+  scene_id?: string;
+  wait_seconds_before_filler: number;
+}
+
+export interface ProgramPlan {
+  auto_enabled: boolean;
+  slots: ProgramSlot[];
+  filler: ProgramFillerConfig;
+  updated_at: string;
+}
+
+export type ProgramControllerMode =
+  | 'disabled'
+  | 'manual_hold'
+  | 'slot'
+  | 'fallback'
+  | 'filler'
+  | 'idle';
+
+export interface ProgramControllerState {
+  enabled: boolean;
+  mode: ProgramControllerMode;
+  current_slot_id: string | null;
+  current_target: string | null;
+  waiting_for_filler: boolean;
+  last_tick_at: string | null;
+  last_action_at: string | null;
+  last_action: string | null;
+  last_error: string | null;
+}
+
+export interface ProgramConflict {
+  day: ProgramDay;
+  slotA: string;
+  slotB: string;
+  overlapStart: string;
+  overlapEnd: string;
+}
+
+export interface ProgramGap {
+  day: ProgramDay;
+  start: string;
+  end: string;
+  durationMinutes: number;
+}
+
+export interface ProgramEpgVariables {
+  program_current: string;
+  program_next: string;
+  program_next_time: string;
+  program_filler_active: string;
+}
+
+export interface ProgramResolution {
+  activeSlot: ProgramSlot | null;
+  nextSlot: ProgramSlot | null;
+  nextSlotStartTime: string | null;
+  selectedTarget: string | null;
+  usedFallback: boolean;
+  fillerActive: boolean;
+  fillerVideo: string | null;
+  conflicts: ProgramConflict[];
+  gaps: ProgramGap[];
+}
+
+export interface ProgramPlanResponse {
+  plan: ProgramPlan;
+  state: ProgramResolution;
+  controller: ProgramControllerState | null;
+  conflicts: ProgramConflict[];
+  gaps: ProgramGap[];
+  epg: ProgramEpgVariables;
+}
+
 export interface WatchdogSettings {
   stall_timeout: number;
   disconnect_stall_seconds?: number;
