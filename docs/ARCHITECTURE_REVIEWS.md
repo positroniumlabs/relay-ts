@@ -3,6 +3,8 @@
 Stand v0.73.0. Diese Übersicht beschreibt die
 Verantwortlichkeiten aus den Reviews #126 und #127 sowie das Dashboard.
 
+Befunde, Messergebnisse und Upgrade-Hinweise stehen im [Auditbericht zu v0.73.0](AUDIT-0.73.0.md).
+
 ## Vom Regiebefehl zur Ausgabe
 
 1. Das Dashboard sendet einen Befehl über den [API-Client](OPENAPI.md). Die
