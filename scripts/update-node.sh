@@ -231,6 +231,7 @@ if [ "$ROLLBACK" -eq 1 ]; then
   log "Rollback: ${CUR_VER:-?} -> $PREV_VER ($PREV_DIR)"
   switch_symlink_atomic "$PREV_DIR"
   if [ "$DO_RESTART" -eq 1 ]; then
+    systemctl reset-failed "$SERVICE" 2>/dev/null || true
     systemctl restart "$SERVICE"
     if wait_healthy; then
       log "Rollback erfolgreich, $SERVICE läuft auf Node $PREV_VER."
@@ -300,15 +301,18 @@ else
 
   log "Entpacke nach $TARGET_DIR ..."
   EXTRACT_TMP="$(mktemp -d "$OPT_BASE/.node-extract.XXXXXX")"
+  chmod 0755 "$EXTRACT_TMP"
   tar -xJf "$WORKDIR/$TARBALL" -C "$EXTRACT_TMP" --strip-components=1
   chown -R root:root "$EXTRACT_TMP"
+  chmod 0755 "$EXTRACT_TMP"
   mv "$EXTRACT_TMP" "$TARGET_DIR"
 fi
 
 # --- Smoke-Test ----------------------------------------------------------------
+chmod 0755 "$TARGET_DIR"
 TEST_VER="$("$TARGET_DIR/bin/node" -v 2>/dev/null | sed 's/^v//')"
 [ "$TEST_VER" = "$VERSION" ] || fail "Smoke-Test fehlgeschlagen: erwartet v$VERSION, erhalten v${TEST_VER:-?}"
-log "Smoke-Test OK: Node v$TEST_VER, npm v$("$TARGET_DIR/bin/npm" -v 2>/dev/null || echo '?')"
+log "Smoke-Test OK: Node v$TEST_VER, npm v$(PATH="$TARGET_DIR/bin:$PATH" "$TARGET_DIR/bin/npm" -v 2>/dev/null || echo '?')"
 
 # --- Einmalige Migration eines echten /opt/node22-Verzeichnisses ---------------
 PREV_TARGET="$CUR_TARGET"
@@ -338,6 +342,7 @@ if [ "$DO_RESTART" -eq 1 ]; then
     if [ -n "$PREV_TARGET" ] && [ -d "$PREV_TARGET" ]; then
       warn "Automatischer Rollback auf $PREV_TARGET ..."
       switch_symlink_atomic "$PREV_TARGET"
+      systemctl reset-failed "$SERVICE" 2>/dev/null || true
       systemctl restart "$SERVICE"
       if wait_healthy; then
         fail "Update auf v$VERSION zurückgerollt – Dienst läuft wieder auf ${CUR_VER:-alt}."
