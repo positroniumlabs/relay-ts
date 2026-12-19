@@ -2,8 +2,8 @@
 
 Kurzübersicht der beiden Hauptintegrationen. Die vollständigen Einrichtungsanleitungen liegen weiterhin direkt im Repository:
 
-- [docs/YOUTUBE.md](https://github.com/positroniumlabs/relay-ts/blob/main/docs/YOUTUBE.md)
-- [docs/TELEGRAM.md](https://github.com/positroniumlabs/relay-ts/blob/main/docs/TELEGRAM.md)
+- [YouTube-Setup (Detail)](YouTube-Setup)
+- [Telegram-Bot (Detail)](Telegram-Bot)
 
 > **Siehe auch:** [Home](Home) · [AUTOLIVE](AutoLive)
 
@@ -14,7 +14,7 @@ Kurzübersicht der beiden Hauptintegrationen. Die vollständigen Einrichtungsanl
 ### Google OAuth 2.0 & Tokenablage
 - Einrichtung über ein Google-Cloud-Projekt mit aktivierter YouTube Data API v3.
 - Tokens werden lokal gespeichert und für automatisches Anlegen, Aktualisieren (Titel, Beschreibung, Slate) und Beenden von Broadcasts genutzt.
-- Details zu Publishing-Status, Scopes und Quotas stehen in [docs/YOUTUBE.md](https://github.com/positroniumlabs/relay-ts/blob/main/docs/YOUTUBE.md).
+- Details zu Publishing-Status, Scopes und Quotas stehen in [YouTube-Setup](YouTube-Setup).
 
 ### Globaler YouTube-Stream-Key
 Über `settings.streaming.global_youtube_key` und `settings.streaming.global_key_enabled`:

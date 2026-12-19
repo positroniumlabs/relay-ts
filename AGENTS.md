@@ -556,7 +556,7 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
 - Beim Anlegen mit Streamer wird der Ingest über den Stream-Key gesucht und
   gebunden; der Key wird nie an die API-Antwort oder ins Log gegeben.
 - App muss für Dauerbetrieb in Google Cloud `In production` sein; `Testing`
-  läuft nach 7 Tagen ab. Setup: `docs/YOUTUBE.md`.
+  läuft nach 7 Tagen ab. Setup: `docs/wiki/YouTube-Setup.md`.
 
 ## Auth und Sicherheit
 

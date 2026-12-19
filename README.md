@@ -13,7 +13,7 @@ Node.js/TypeScript · Vue 3 · Canvas Overlays · Docker
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue)](./LICENSE)
 
-[Quick Start](#quick-start) · [Architecture](#architecture) · [Configuration](#configuration) · [REST API](#rest-api) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting) · [Wiki](./docs/wiki/Home.md) · [AutoLive](./docs/AUTOLIVE.md) · [YouTube](./docs/YOUTUBE.md) · [Roadmap](./docs/ROADMAP.md)
+[Quick Start](#quick-start) · [Architecture](#architecture) · [Configuration](#configuration) · [REST API](#rest-api) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting) · [Wiki](./docs/wiki/Home.md) · [AutoLive](./docs/wiki/AutoLive.md) · [MultiView](./docs/wiki/MultiView.md) · [YouTube](./docs/wiki/YouTube-Setup.md) · [Roadmap](./docs/ROADMAP.md)
 
 </div>
 
@@ -475,7 +475,7 @@ Once authorized, the bot also acts as a remote control (`/status`, `/menu`,
 `/streamers`, `/playlists`, `/queue`, `/stop`, `/next`, `/prev`, `/pause`,
 `/screens`, `/overlays`, `/settings`, `/earnings`, `/youtube`, `/sessions`,
 `/media`, `/logs`, `/notify`). Destructive actions require confirmation. See
-[`docs/TELEGRAM.md`](docs/TELEGRAM.md) for the full command reference.
+[`docs/wiki/Telegram-Bot.md`](docs/wiki/Telegram-Bot.md) for the full command reference.
 
 ### Live Preview
 
@@ -488,7 +488,7 @@ start or stop the YouTube sink.
 ### YouTube Integration & Auto-Live Mode
 
 Under **YouTube**, you can connect a Google account via OAuth (tokens stored in
-`data/youtube-auth.json` with mode `0600`). See [`docs/YOUTUBE.md`](docs/YOUTUBE.md)
+`data/youtube-auth.json` with mode `0600`). See [`docs/wiki/YouTube-Setup.md`](docs/wiki/YouTube-Setup.md)
 for full setup, quota, and automation details.
 
 - **Auto-Live (`idle_only`, `takeover`, `assist`):** Toggle **AUTOLIVE**
@@ -500,7 +500,7 @@ for full setup, quota, and automation details.
   (`online.autolive_disconnect_grace_seconds`, default `45s`, fast offline
   confirmation) before switching to the next preferred streamer, fallback
   target, or returning cleanly to `idle` and completing the YouTube broadcast.
-  See [`docs/AUTOLIVE.md`](docs/AUTOLIVE.md) for the full specification.
+  See [`docs/wiki/AutoLive.md`](docs/wiki/AutoLive.md) for the full specification.
 - **Modular Title & Description Builder:** Configure ordered, toggleable title
   modules (`title_modules` + separator) and description blocks
   (`description_modules`) with placeholders (`{streamer}`, `{handle}`,
