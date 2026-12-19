@@ -34,6 +34,15 @@ export function upgradeRawOverlaysToV2(
       changed = true;
       continue;
     }
+    // Drop removed WoW/Blizzard layers (removed in v0.75.0) so existing configs upgrade cleanly.
+    if (entry.kind === 'wow_hud' || entry.kind === 'wow_model') {
+      changed = true;
+      continue;
+    }
+    if (entry.visible_when === 'wow_available') {
+      entry.visible_when = 'always';
+      changed = true;
+    }
     cleanLayers.push(entry);
   }
 
@@ -58,6 +67,10 @@ export function upgradeRawSettingsToV2(rawSettings: unknown): {
   }
   const copy = structuredClone(rawSettings);
   let changed = false;
+  if ('blizzard' in copy) {
+    delete copy.blizzard;
+    changed = true;
+  }
   let legacyLayout: LegacyVideoLayoutLike | null = null;
   if (isRecord(copy.video) && 'layout' in copy.video) {
     legacyLayout = isRecord(copy.video.layout) ? (copy.video.layout as LegacyVideoLayoutLike) : null;
@@ -81,6 +94,10 @@ export function upgradeRawSceneToV2(rawScene: unknown): {
   }
   const copy = structuredClone(rawScene);
   let changed = false;
+  if ('blizzard' in copy) {
+    delete copy.blizzard;
+    changed = true;
+  }
   let legacyLayout: LegacyVideoLayoutLike | null = null;
   if ('video_layout' in copy) {
     legacyLayout = isRecord(copy.video_layout)
