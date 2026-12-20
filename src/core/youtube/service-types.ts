@@ -250,6 +250,7 @@ export interface YouTubeAuthServiceOptions {
     event: YouTubeAutomationHistoryEntry,
     state: YouTubeAutomationRuntimeState,
   ) => void;
+  onActiveBroadcastChanged?: () => void;
   /** Registry of broadcasts created through RELAY. */
   broadcasts?: YouTubeBroadcastStore;
   /** Invoked when a revoked refresh token clears the stored auth. */

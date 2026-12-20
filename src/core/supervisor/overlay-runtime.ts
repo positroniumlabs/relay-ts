@@ -117,6 +117,7 @@ export class OverlayRuntime {
     messageCount: number;
   } | null = null;
   private chatEngine?: UnifiedOverlayEngine;
+  private chatbotTest?: ChatbotToastInput;
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
   private previewEngineDirty = true;
@@ -399,6 +400,7 @@ export class OverlayRuntime {
   }
 
   triggerChatbotToast(toast: ChatbotToastInput): void {
+    if (toast.command === 'test') this.chatbotTest = toast;
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
@@ -733,6 +735,17 @@ export class OverlayRuntime {
 
   chatAnalytics(): ChatAnalyticsSnapshot {
     return this.analytics.snapshot();
+  }
+
+  chatbotTestPreviewPng(): Buffer {
+    const engine = new UnifiedOverlayEngine({
+      settings: this.settings,
+      overlays: this.settings.overlays,
+      logger: this.logger,
+    });
+    engine.setStreamContext({ streamState: this.streamState, pauseSituation: this.pauseSituation });
+    if (this.chatbotTest) engine.triggerChatbotToast(this.chatbotTest);
+    return engine.previewPng();
   }
 
   previewPng(sample = false): Buffer {

@@ -261,13 +261,24 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
       height: 15,
       z_index: 20,
     });
+    const chatbotLayer = OverlayLayerSchema.parse({
+      id: 'chatbot-worker',
+      name: 'Chatbot',
+      kind: 'chatbot',
+      x: 60,
+      y: 60,
+      width: 35,
+      height: 30,
+      z_index: 30,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    });
     const settings = {
       ...DEFAULT_SETTINGS,
       video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
       overlays: {
         ...DEFAULT_SETTINGS.overlays,
         chat: { ...DEFAULT_SETTINGS.overlays.chat, enabled: false, render_fps: 10 },
-        layers: [textLayer],
+        layers: [textLayer, chatbotLayer],
       },
     };
     const engine = new UnifiedOverlayEngine({
@@ -290,19 +301,29 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
       }
     });
 
+    engine.triggerChatbotToast({
+      id: 'before-attach',
+      command: 'test',
+      triggeredBy: 'Dashboard',
+      text: 'Overlay-Test',
+      durationMs: 6000,
+      priority: 'info',
+    });
     engine.attach(pipe);
     const deadline = Date.now() + 4000;
-    while (frames.length < 2 && Date.now() < deadline) {
+    while (frames.length < 5 && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 40));
     }
-    expect(frames.length).toBeGreaterThanOrEqual(2);
+    expect(frames.length).toBeGreaterThanOrEqual(5);
     const beforeSnapshot = Buffer.from(frames[frames.length - 1]!);
+    const chatbotHeaderAlpha = (440 * 1280 + 800) * 4 + 3;
+    expect(beforeSnapshot[chatbotHeaderAlpha]).toBeGreaterThan(0);
 
     const nextSettings = {
       ...settings,
       overlays: {
         ...settings.overlays,
-        layers: [{ ...textLayer, text: 'WORKER-2-UPDATED' }],
+        layers: [{ ...textLayer, text: 'WORKER-2-UPDATED' }, chatbotLayer],
       },
     };
     engine.updateConfig(nextSettings, nextSettings.overlays);

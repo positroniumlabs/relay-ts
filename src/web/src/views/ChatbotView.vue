@@ -20,6 +20,7 @@ const searchQuery = ref('');
 const leaderboard = ref<ChatbotUserRecord[]>([]);
 const logs = ref<ChatbotLogEntry[]>([]);
 const errorText = ref('');
+const testPreviewUrl = ref('');
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 const readerLabel = computed(() => {
@@ -140,7 +141,7 @@ async function stopBot() {
 async function triggerTestToast() {
   try {
     await api.chatbot.testToast();
-    pushToast('Test-Nachricht im Overlay-Chatfenster angezeigt.', 'success');
+    testPreviewUrl.value = `/api/overlays/preview.png?chatbot_test=1&t=${Date.now()}`;
     await refreshAll();
   } catch (err) {
     pushToast(errorMessage(err), 'error');
@@ -274,6 +275,12 @@ onBeforeUnmount(() => {
               Test im Overlay
             </button>
           </div>
+          <img
+            v-if="testPreviewUrl"
+            :src="testPreviewUrl"
+            alt="Vorschau der Chatbot-Testnachricht im Overlay"
+            class="chatbot-test-preview"
+          />
         </article>
 
         <article class="card">
@@ -363,15 +370,15 @@ onBeforeUnmount(() => {
             <span>Nur erlaubte Kanäle / Tester zulassen</span>
           </label>
           <p class="muted small">
-            Solange aktiv, erhalten nur gelistete YouTube-Channel-IDs (<code>UC…</code>) oder
-            <code>@Handles</code> Punkte und können Commands ausführen. Zum Live-Betrieb einfach
-            abschalten.
+            Nutze zum Testen deine YouTube-Kanal-ID (<code>UC…</code>). Namen werden mit dem
+            Anzeigenamen aus dem Chat abgeglichen. Bei aktiver, leerer Liste beantwortet der Bot
+            keine Befehle.
           </p>
           <textarea
             v-model="allowlistText"
             class="hw-input textarea"
             rows="6"
-            placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;@DeinHandle"
+            placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;Dein Anzeigename"
           />
         </article>
       </div>
@@ -511,6 +518,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.chatbot-test-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  background: var(--surface-0, #111827);
+}
+
 .chatbot-view {
   display: flex;
   flex-direction: column;

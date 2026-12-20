@@ -308,6 +308,11 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
 
   app.get('/api/overlays/preview.png', async (request, reply) => {
     const query = request.query as Record<string, unknown>;
+    if (query.chatbot_test === '1' || query.chatbot_test === 'true') {
+      return reply.header('cache-control', 'no-store').type('image/png').send(
+        ctx.supervisor.chatbotTestPreviewPng(),
+      );
+    }
     const sample = query.sample === '1' || query.sample === 'true';
     const now = Date.now();
 

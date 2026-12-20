@@ -1530,6 +1530,10 @@ export class Supervisor {
     return this.overlayRuntime.previewPng(sample);
   }
 
+  chatbotTestPreviewPng(): Buffer {
+    return this.overlayRuntime.chatbotTestPreviewPng();
+  }
+
   studioPreviewPng(
     overlays: Settings['overlays'],
     sample = true,

@@ -1105,6 +1105,7 @@ export class UnifiedOverlayEngine {
       this.workerLastTelemetryKey = telemetry ? JSON.stringify(telemetry) : '';
       this.workerLastTelemetryCheckAt = Date.now();
 
+      this.advanceChatbotToast(Date.now());
       const workerData: OverlayWorkerInitData = {
         sab,
         ctrl: ctrlSab,
@@ -1120,6 +1121,7 @@ export class UnifiedOverlayEngine {
         initialState: {
           streamer: this.streamer,
           messages: this.messages,
+          chatbotMessages: this.chatbotMessages,
           earningsCard: this.earningsCard,
           earningsSnapshot: this.earningsSnapshot,
           earningsText: this.earningsText,

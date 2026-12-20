@@ -46,6 +46,7 @@ export interface OverlayWorkerInitData {
 export interface OverlayWorkerStateSnapshot {
   streamer: { name: string; tiktok: string; status: string } | null;
   messages: ChatMessage[];
+  chatbotMessages: Array<{ toast: ChatbotToastInput; expiresAtMs: number }>;
   earningsCard: ChatEarningsCard | null;
   earningsSnapshot: LayerEarningsMetrics | null;
   earningsText: string;
@@ -193,6 +194,9 @@ if (parentPort && workerData) {
     const st = init.initialState;
     if (st.streamer) engine.setStreamer(st.streamer);
     if (st.messages.length > 0) engine.setMessages(st.messages);
+    for (const { toast, expiresAtMs } of st.chatbotMessages) {
+      engine.triggerChatbotToast(toast, expiresAtMs - toast.durationMs);
+    }
     engine.setEarningsCard(st.earningsCard);
     engine.setEarningsSnapshot(st.earningsSnapshot);
     if (st.earningsText) engine.setEarningsText(st.earningsText);

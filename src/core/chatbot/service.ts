@@ -223,7 +223,7 @@ export class ChatBotService {
       throw new Error('Keine aktive YouTube-Broadcast-/Video-ID gefunden.');
     }
 
-    if (this.reader && this.activeVideoId === videoId) {
+    if (this.reader && this.activeVideoId === videoId && this.readerState !== 'ended') {
       return this.status();
     }
 

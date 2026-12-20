@@ -119,6 +119,7 @@ async function main(): Promise<void> {
   });
   const telegramAuth = new TelegramAuthStore();
   const supervisorRef: { current?: Supervisor } = {};
+  let chatbotRef: ChatBotService | undefined;
   const youtubeAuth = new YouTubeAuthService({
     config: config.youtube,
     store: new YouTubeAuthStore(join(config.paths.dataDir, 'youtube-auth.json'), logger),
@@ -137,6 +138,11 @@ async function main(): Promise<void> {
         assistFallbackActive: false,
         pendingStartDelays: [],
       },
+    onActiveBroadcastChanged: () => {
+      void chatbotRef?.applySettings().catch((err) => {
+        logger.warn({ err: toErrorMessage(err) }, 'Chatbot konnte den YouTube-Broadcast nicht übernehmen');
+      });
+    },
     onAutomationEvent: (event, state) => {
       bus.emit({ type: 'youtube_automation', data: { event, state } });
     },
@@ -671,10 +677,12 @@ async function main(): Promise<void> {
     logger: logger.child({ module: 'chatbot' }),
     quotaTracker: youtubeAuth.quotaTracker(),
     getSettings: () => settingsService.get().chatbot,
-    resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(),
+    resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(supervisor.activeYouTubeSyncContext().streamKey),
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
   });
+
+  chatbotRef = chatbot;
 
   const app = await buildServer({
     config,
@@ -744,6 +752,7 @@ async function main(): Promise<void> {
       await app.close();
       programController.stop();
       automations.stop();
+      chatbotRef = undefined;
       await chatbot.shutdown();
       await telegramBot?.stop();
       youtubeAuth.dispose();

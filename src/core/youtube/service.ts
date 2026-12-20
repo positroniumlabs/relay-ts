@@ -187,12 +187,9 @@ export class YouTubeAuthService {
     return this.quota;
   }
 
-  /** Returns the most recently associated RELAY-managed broadcast ID, if any. */
-  activeBroadcastId(): string | null {
-    for (const entry of this.activeBroadcastByKey.values()) {
-      if (entry?.broadcastId) return entry.broadcastId;
-    }
-    return null;
+  /** Returns the broadcast associated with the current sink key. */
+  activeBroadcastId(streamKey: string): string | null {
+    return this.activeBroadcastByKey.get(streamKey)?.broadcastId ?? null;
   }
 
   /**
@@ -1034,6 +1031,7 @@ export class YouTubeAuthService {
       lastThumbnailUpdateAt: sameBroadcast ? prev.lastThumbnailUpdateAt : 0,
     };
     this.activeBroadcastByKey.set(streamKey, session);
+    if (!sameBroadcast) this.options.onActiveBroadcastChanged?.();
     return session;
   }
 

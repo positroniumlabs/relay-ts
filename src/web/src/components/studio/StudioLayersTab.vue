@@ -349,7 +349,7 @@ function onPackFile(event: Event): void {
             Zeigt die Restzeit des Stream-Ende-Countdowns aus dem Cockpit (in den letzten 60 s automatisch rot). Sichtbarkeit standardmäßig nur bei aktivem Countdown.
           </p>
           <p v-else-if="selectedLayer.kind === 'chatbot'" class="field-hint">
-            Zeigt Ausgaben des YouTube-Chatbots (Punkte, !gamble, !slots, !heist) im Modus „Overlay“ oder „Overlay + Chat“ mit 0 YouTube-API-Units und Dirty-Cache (~0 % extra CPU).
+            Bei „Overlay“ und „Overlay + Chat“ erscheint das Fenster im Stream, sobald eine Bot-Antwort vorliegt. Position und Sichtbarkeit gelten auch für Testnachrichten.
           </p>
           <div class="layers-var-picker">
             <div class="layers-var-toolbar">

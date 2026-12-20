@@ -36,6 +36,7 @@ export const overlayRoutes: RouteDoc[] = [
     response: { type: 'string' },
     query: [
       { name: 'sample', in: 'query', required: false, schema: { type: 'boolean' } },
+      { name: 'chatbot_test', in: 'query', required: false, schema: { type: 'boolean' } },
     ],
   },
   {
