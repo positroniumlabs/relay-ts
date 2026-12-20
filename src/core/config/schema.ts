@@ -562,11 +562,10 @@ export const StartupSettingsSchema = z.object({
 
 export const OnlineSettingsSchema = z.object({
   enabled: z.boolean().default(false),
-  // `external` polls source_url (e.g. TokTracker overview); `tiktok` checks
-  // every enabled streamer directly via TikTok's api-live endpoint.
-  provider: z.enum(['external', 'tiktok']).default('external'),
-  // TikTok account whose session is used for the tiktok provider ('' = the
-  // active account / data/cookies.txt).
+  // TokTracker first, with direct TikTok checks for unknown handles.
+  provider: z.enum(['toktracker', 'external', 'tiktok']).default('toktracker'),
+  // TikTok account for direct and fallback checks ('' = the active account).
+
   account_id: z.string().max(64).default(''),
   source_url: z.string().default(''),
   api_key: z.string().default(''),
@@ -1122,7 +1121,7 @@ export function buildAutoLiveSettingsPatch(
       switchedMonitorProvider: false,
     };
   }
-  const needsTikTokProvider =
+  const needsTokTrackerProvider =
     current.online.provider === 'external' && !current.online.source_url.trim();
   const nextAutoStart =
     mode === 'assist'
@@ -1140,7 +1139,7 @@ export function buildAutoLiveSettingsPatch(
     online: {
       ...current.online,
       enabled: true,
-      provider: needsTikTokProvider ? 'tiktok' : current.online.provider,
+      provider: needsTokTrackerProvider ? 'toktracker' : current.online.provider,
       preferred_auto_mode: mode,
       auto_switch_preferred: mode === 'semi' || mode === 'full',
     },
@@ -1152,7 +1151,7 @@ export function buildAutoLiveSettingsPatch(
       auto_create_broadcast:
         mode === 'assist' ? current.youtube.auto_create_broadcast : true,
     },
-    switchedMonitorProvider: needsTikTokProvider,
+    switchedMonitorProvider: needsTokTrackerProvider,
   };
 }
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;

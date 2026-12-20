@@ -5,7 +5,7 @@ import { useTikTokAccounts } from '@/src/composables/useTikTokAccounts';
 
 interface OnlineModel {
   enabled: boolean;
-  provider: 'external' | 'tiktok';
+  provider: 'toktracker' | 'external' | 'tiktok';
   account_id: string;
   preferred_auto_mode?: 'off' | 'assist' | 'semi' | 'full';
   preempt_higher_priority?: boolean;
@@ -48,6 +48,7 @@ onMounted(() => {
       <div class="settings-section-actions">
         <span v-if="dirty" class="badge tone-warning">Ungespeichert</span>
         <span v-if="online.provider === 'tiktok'" class="badge tone-success">TikTok Live-API</span>
+        <span v-else-if="online.provider === 'toktracker'" class="badge tone-success">TokTracker + TikTok</span>
         <span v-else-if="online.api_key_set" class="badge tone-success">API-Key gesetzt</span>
         <span v-else class="badge tone-muted">Kein API-Key</span>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="checkingOnline" @click="$emit('checkOnline')">
@@ -79,15 +80,16 @@ onMounted(() => {
         <div class="field">
           <label for="online-provider">Quelle</label>
           <select id="online-provider" v-model="online.provider">
+            <option value="toktracker">TokTracker mit TikTok-Fallback</option>
             <option value="tiktok">TikTok Live-API (direkt)</option>
             <option value="external">Externe Überwachungs-API</option>
           </select>
           <p class="field-hint">
-            TikTok Live-API prüft alle aktivierten Streamer direkt nacheinander. Für echte Daten
-            (statt des leeren Stubs) muss <code>data/cookies.txt</code> eine gültige Session enthalten.
+            TokTracker liefert den ersten Status. TikTok prüft Kanäle ohne gültigen TokTracker-Status.
+            Für TikTok wird der Monitoring-Account oder die aktive Session verwendet.
           </p>
         </div>
-        <div v-if="online.provider === 'tiktok'" class="field">
+        <div v-if="online.provider !== 'external'" class="field">
           <label for="online-account">Monitoring-Account</label>
           <select id="online-account" v-model="online.account_id">
             <option value="">Aktiver Account (data/cookies.txt)</option>
@@ -99,16 +101,19 @@ onMounted(() => {
             Session-Cookie für die Live-Checks. Ohne Auswahl wird die global aktive Session benutzt.
           </p>
         </div>
-        <template v-if="online.provider === 'external'">
+        <template v-if="online.provider !== 'tiktok'">
           <div class="field">
             <label for="online-url">Quell-URL</label>
             <input
               id="online-url"
               v-model="online.source_url"
               type="url"
-              placeholder="https://api.example.com/check"
+              :placeholder="online.provider === 'toktracker' ? 'https://track.positronium.dev/api/public/overview' : 'https://api.example.com/check'"
               spellcheck="false"
             />
+            <p v-if="online.provider === 'toktracker'" class="field-hint">
+              Leer übernimmt die TokTracker-Quelle aus den Einnahmen, sofern vorhanden, oder die Standardadresse.
+            </p>
           </div>
           <div class="field">
             <label for="online-key">API-Key</label>
@@ -127,7 +132,7 @@ onMounted(() => {
           <label for="online-interval">Prüfintervall (Sekunden)</label>
           <input id="online-interval" v-model.number="online.interval" type="number" min="10" max="3600" />
         </div>
-        <template v-if="online.provider === 'tiktok'">
+        <template v-if="online.provider !== 'external'">
           <div class="field">
             <label for="online-monitored-limit">Überwachte Streamer (Limit)</label>
             <input

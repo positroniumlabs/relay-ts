@@ -16252,9 +16252,10 @@
                 "type": "boolean"
               },
               "provider": {
-                "default": "external",
+                "default": "toktracker",
                 "type": "string",
                 "enum": [
+                  "toktracker",
                   "external",
                   "tiktok"
                 ]
@@ -19605,9 +19606,10 @@
                 "type": "boolean"
               },
               "provider": {
-                "default": "external",
+                "default": "toktracker",
                 "type": "string",
                 "enum": [
+                  "toktracker",
                   "external",
                   "tiktok"
                 ]

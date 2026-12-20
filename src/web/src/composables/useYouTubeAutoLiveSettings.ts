@@ -287,7 +287,7 @@ export function useYouTubeAutoLiveSettings(options: UseYouTubeAutoLiveSettingsOp
                 : 'AutoLive deaktiviert (laufender Stream läuft manuell weiter).';
         options.notify(
           res.switched_monitor_provider
-            ? `${msg} Online-Monitor wurde auf TikTok Live-API umgestellt.`
+            ? `${msg} Online-Monitor wurde auf TokTracker mit TikTok-Fallback umgestellt.`
             : msg,
           'success',
         );

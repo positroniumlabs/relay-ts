@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
-import { OnlineMonitor, parseTokTrackerStatuses } from '../src/core/online/monitor.js';
+import { OnlineMonitor, parseTokTrackerStatuses, TOKTRACKER_OVERVIEW_URL } from '../src/core/online/monitor.js';
 import { fetchFollowingLiveRooms } from '../src/core/source/discovery/following-provider.js';
 import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 
@@ -55,6 +55,76 @@ describe('OnlineMonitor', () => {
     }
   });
 
+
+  it('uses TokTracker live and offline states and checks only uncovered TikTok handles', async () => {
+    const settings = settingsWith({ provider: 'toktracker' });
+    settings.earnings = {
+      ...settings.earnings,
+      source_url: 'https://positronium.dev/track/api/public/overview',
+      api_key: 'tracker-key',
+    };
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      if (String(url) === TOKTRACKER_OVERVIEW_URL) {
+        return { ok: true, json: async () => ({ streamers: [
+          { username: '@Alice', is_live: true },
+          { username: 'bob', is_live: false },
+          { username: 'carol', is_live: false, is_tracking_active: false },
+        ] }) };
+      }
+      return { ok: true, json: async () => livePayload('carol') };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onStatuses = vi.fn();
+    const monitor = new OnlineMonitor({
+      settings, logger, onStatuses,
+      listStreamers: () => [streamer('alice'), streamer('bob'), streamer('carol')],
+    });
+    try {
+      await monitor.checkNow();
+      expect(fetchMock).toHaveBeenNthCalledWith(1, TOKTRACKER_OVERVIEW_URL, expect.objectContaining({
+        headers: { accept: 'application/json', 'x-api-key': 'tracker-key' },
+        redirect: 'error',
+      }));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(String(fetchMock.mock.calls[1]?.[0])).toContain('uniqueId=carol');
+      expect(onStatuses).toHaveBeenLastCalledWith(new Map([['alice', true], ['bob', false], ['carol', true]]));
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the previous status if TokTracker and the TikTok fallback both fail', async () => {
+    let unavailable = false;
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      if (String(url) === TOKTRACKER_OVERVIEW_URL) {
+        return unavailable ? { ok: false, status: 401 } : {
+          ok: true, json: async () => ({ streamers: [{ username: 'alice', is_live: true }] }),
+        };
+      }
+      // An API response for this handle, but no authoritative live/offline state.
+      if (String(url).includes('/api-live/')) {
+        return { ok: true, json: async () => ({ data: { user: { uniqueId: 'alice' } } }) };
+      }
+      throw new Error('TikTok SSR unavailable');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'toktracker' }),
+      logger, onStatuses: vi.fn(), listStreamers: () => [streamer('alice')],
+    });
+    try {
+      await monitor.checkNow();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      unavailable = true;
+      await monitor.checkNow();
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('uniqueId=alice'))).toBe(true);
+      expect(monitor.isOnline(streamer('alice'))).toBe(true);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('checks enabled streamers directly through the TikTok Live-API', async () => {
     const fetchMock = vi.fn(async (url: string) => {

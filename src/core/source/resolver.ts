@@ -383,7 +383,7 @@ function buildOfflineRoomPayload(handle: string): unknown {
   };
 }
 
-function extractRoomIdAndLiveFromPayload(payload: unknown): {
+export function extractRoomIdAndLiveFromPayload(payload: unknown): {
   live: boolean | null;
   roomId: string | null;
 } {
@@ -594,12 +594,14 @@ export async function fetchTikTokRoomPayload(
           } else if (parsed.live === false && !options.skipInvalidate) {
             options.roomCache?.invalidateHandle(handle);
           }
-          return {
-            ok: true,
-            status: response.status,
-            roomId: parsed.roomId ?? undefined,
-            payload: json,
-          };
+          if (!options.statusOnly || parsed.live !== null) {
+            return {
+              ok: true,
+              status: response.status,
+              roomId: parsed.roomId ?? undefined,
+              payload: json,
+            };
+          }
         }
         apiLiveEmpty = true;
       } else if (response.status === 401 || response.status === 403) {

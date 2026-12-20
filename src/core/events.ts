@@ -143,7 +143,7 @@ export interface StatusSnapshot {
     session_origin: 'manual' | 'autolive_assist' | 'autolive_semi' | 'autolive_full' | null;
     disconnect_grace_remaining_seconds: number | null;
     monitor_usable: boolean;
-    monitor_provider: 'external' | 'tiktok';
+    monitor_provider: 'toktracker' | 'external' | 'tiktok';
     monitor_last_poll_at: string | null;
     last_decision?: string | null;
     last_decision_at?: string | null;

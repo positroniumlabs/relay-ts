@@ -180,7 +180,7 @@ export function useAutoLive() {
               : 'AUTOLIVE ausgeschaltet (laufender Stream läuft manuell weiter).';
       pushToast(
         res.switched_monitor_provider
-          ? `${msg} Online-Monitor wurde auf TikTok Live-API umgestellt.`
+          ? `${msg} Online-Monitor wurde auf TokTracker mit TikTok-Fallback umgestellt.`
           : msg,
         'success',
       );

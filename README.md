@@ -619,8 +619,11 @@ Supported overlay placeholders: `{period}`, `{net}`, `{gross}`, `{coins}`,
 
 ## Online Monitor
 
-Polls an external overview JSON API (`external`) or checks TikTok rooms directly
-(`tiktok`) using session cookies. Supports three preferred-streamer modes via
+Im Dashboard unter **Einstellungen → Online-Monitor → Quelle** wählst du **TokTracker mit TikTok-Fallback**. Dieser Modus (`toktracker`) fragt zuerst die TokTracker-Übersicht ab. Die TikTok-Prüfung mit dem Monitoring-Account oder der aktiven Session übernimmt nur Kanäle ohne gültigen TokTracker-Status. Wenn beide Quellen ausfallen, bleibt der letzte bekannte Stand sichtbar.
+
+Eine leere Quell-URL übernimmt eine konfigurierte TokTracker-Übersicht aus den Einnahmen oder verwendet `https://track.positronium.dev/api/public/overview`. Der API-Key aus dem Online-Monitor hat Vorrang. Für die bekannte TokTracker-Übersicht kann RELAY andernfalls den dort konfigurierten Schlüssel aus den Einnahmen verwenden. Direkte TikTok-Abfragen (`tiktok`) und eigene JSON-Quellen (`external`) sind weiterhin auswählbar.
+
+Supports three preferred-streamer modes via
 `online.preferred_auto_mode`:
 - `off`: manual start only.
 - `idle_only`: automatically starts the highest-priority online `preferred`

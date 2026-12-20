@@ -320,7 +320,7 @@ export type ApiSchema_Settings = {
   };
   online?: {
     enabled?: boolean;
-    provider?: "external" | "tiktok";
+    provider?: "toktracker" | "external" | "tiktok";
     account_id?: string;
     source_url?: string;
     api_key?: string;
@@ -796,7 +796,7 @@ export type ApiSchema_SettingsUpdate = {
   };
   online?: {
     enabled?: boolean;
-    provider?: "external" | "tiktok";
+    provider?: "toktracker" | "external" | "tiktok";
     account_id?: string;
     source_url?: string;
     api_key?: string;

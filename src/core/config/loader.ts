@@ -296,6 +296,11 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
     env,
     parseBoolean(env.SETTINGS_ENV_OVERRIDES) ?? false,
   );
+  // Legacy YAML and ONLINE_SOURCE_URL configured an external source implicitly.
+  const online = settingsRaw.online as Partial<Settings['online']> | undefined;
+  if (online && online.provider === undefined && typeof online.source_url === 'string' && online.source_url.trim()) {
+    online.provider = 'external';
+  }
   const mergedSettings = deepMerge(DEFAULT_SETTINGS, settingsRaw);
   const upgraded = upgradeRawSettingsToV2(mergedSettings);
   const settingsResult = SettingsSchema.safeParse(upgraded.settings);

@@ -1,16 +1,15 @@
 import type { Logger } from 'pino';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
-import { parseRoomInfoPayload } from '../source/discovery/room-info-provider.js';
 import type { TikTokRoomCache } from '../source/live-cache.js';
 import type { FollowingLiveBatchResult } from '../source/discovery/following-provider.js';
-import { fetchTikTokRoomPayload, readCookieHeader } from '../source/resolver.js';
+import { extractRoomIdAndLiveFromPayload, fetchTikTokRoomPayload, readCookieHeader } from '../source/resolver.js';
 
 export interface OnlineMonitorOptions {
   settings: Settings;
   logger: Logger;
   onStatuses: (statuses: Map<string, boolean>) => void;
-  /** Enabled streamers to check when `online.provider` is `tiktok`. */
+  /** Enabled streamers to check for direct TikTok checks or the TokTracker fallback. */
   listStreamers?: () => StreamerConfig[];
   /** Netscape cookie file; TikTok's api-live needs a session for real data. */
   cookiesFile?: string;
@@ -60,15 +59,15 @@ const TIKTOK_USER_AGENT =
 const TRUE_VALUES = new Set(['live', 'online', 'true', '1', 'yes', 'streaming']);
 const FALSE_VALUES = new Set(['offline', 'false', '0', 'no', 'ended']);
 
-export const TOKTRACKER_OVERVIEW_URL = 'https://positronium.dev/track/api/public/overview';
+export const TOKTRACKER_OVERVIEW_URL = 'https://track.positronium.dev/api/public/overview';
 
 export function isTokTrackerUrl(sourceUrl: string): boolean {
   try {
     const url = new URL(sourceUrl);
-    return (
-      url.hostname.endsWith('positronium.dev') &&
-      url.pathname.replace(/\/+$/, '').endsWith('/track/api/public/overview')
-    );
+    const path = url.pathname.replace(/\/+$/, '');
+    return (url.hostname === 'positronium.dev' && path === '/track/api/public/overview') ||
+      (url.hostname === 'track.positronium.dev' && path === '/api/public/overview');
+
   } catch {
     return false;
   }
@@ -77,7 +76,7 @@ export function isTokTrackerUrl(sourceUrl: string): boolean {
 /**
  * TokTracker's public overview returns:
  * { streamers: [{ username, display_name, is_live, is_tracking_active, ... }] }
- * Only `is_live` is authoritative for our status display.
+ * An explicitly inactive tracker cannot supply a current status.
  */
 export function parseTokTrackerStatuses(payload: unknown): Map<string, boolean> {
   const result = new Map<string, boolean>();
@@ -91,6 +90,7 @@ export function parseTokTrackerStatuses(payload: unknown): Map<string, boolean> 
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object') continue;
     const item = entry as Record<string, unknown>;
+    if (parseLiveValue(item.is_tracking_active) === false) continue;
     const handle =
       item.username ?? item.unique_id ?? item.uniqueId ?? item.handle ?? item.tiktok;
     if (typeof handle !== 'string') continue;
@@ -161,10 +161,9 @@ export class OnlineMonitor {
 
   get isUsable(): boolean {
     const { enabled, provider, source_url } = this.options.settings.online;
-    return Boolean(
-      enabled &&
-        (provider === 'tiktok' ? Boolean(this.options.listStreamers) : Boolean(source_url.trim())),
-    );
+    if (!enabled) return false;
+    if (provider === 'tiktok') return Boolean(this.options.listStreamers);
+    return provider === 'toktracker' || Boolean(source_url.trim());
   }
 
   start(): void {
@@ -199,7 +198,11 @@ export class OnlineMonitor {
       previous.online.provider !== settings.online.provider ||
       previous.online.source_url !== settings.online.source_url ||
       previous.online.api_key !== settings.online.api_key ||
-      previous.online.interval !== settings.online.interval
+      previous.online.interval !== settings.online.interval ||
+      ((settings.online.provider === 'toktracker' ||
+        (settings.online.provider === 'external' && isTokTrackerUrl(settings.online.source_url))) &&
+        (previous.earnings.source_url !== settings.earnings.source_url ||
+          previous.earnings.api_key !== settings.earnings.api_key))
     ) {
       this.start();
     }
@@ -259,41 +262,70 @@ export class OnlineMonitor {
 
   private async runPoll(generation: number, force = false): Promise<void> {
     const throttled = !force && Boolean(this.options.shouldThrottle?.());
-    if (this.options.settings.online.provider === 'tiktok') {
-      if (throttled) {
-        const hasWatched = Boolean(
-          this.options.listStreamers?.().some(
-            (s) => s.enabled && (s.monitored || s.preferred),
-          ),
-        );
-        if (!hasWatched) return;
+    const { online, earnings } = this.options.settings;
+    const useTokTracker = online.provider === 'toktracker' ||
+      (online.provider === 'external' && isTokTrackerUrl(online.source_url));
+    if (online.provider === 'tiktok' || useTokTracker) {
+      if (throttled && !this.options.listStreamers?.().some(
+        (streamer) => streamer.enabled && (streamer.monitored || streamer.preferred),
+      )) return;
+
+      let knownStatuses: Map<string, boolean> | undefined;
+      if (useTokTracker) {
+        const source = online.source_url.trim() ||
+          (isTokTrackerUrl(earnings.source_url) ? earnings.source_url.trim() : TOKTRACKER_OVERVIEW_URL);
+        const apiKey = online.api_key ||
+          (isTokTrackerUrl(source) && isTokTrackerUrl(earnings.source_url) ? earnings.api_key : '');
+        // The legacy TokTracker host redirects. Send credentials directly to the current host.
+        const url = isTokTrackerUrl(source)
+          ? TOKTRACKER_OVERVIEW_URL + new URL(source).search
+          : source;
+        knownStatuses = await this.fetchOverview(url, apiKey, parseTokTrackerStatuses, 'TokTracker', generation);
+        if (generation !== this.generation) return;
       }
-      await this.pollTikTok(generation, { monitoredOnly: throttled });
+
+      if (this.options.listStreamers) {
+        await this.pollTikTok(generation, { monitoredOnly: throttled, knownStatuses });
+      } else if (knownStatuses) {
+        this.setStatuses(knownStatuses);
+      }
       return;
     }
-    if (throttled) {
-      return;
-    }
-    const { source_url, api_key } = this.options.settings.online;
-    if (!source_url) return;
+    const source = online.source_url.trim();
+    if (throttled || !source) return;
+    const statuses = await this.fetchOverview(source, online.api_key, parseOnlineStatuses, 'Externe Quelle', generation);
+    if (generation === this.generation && statuses) this.setStatuses(statuses);
+  }
+
+  private async fetchOverview(
+    url: string,
+    apiKey: string,
+    parse: (payload: unknown) => Map<string, boolean>,
+    provider: string,
+    generation: number,
+  ): Promise<Map<string, boolean> | undefined> {
     try {
       const headers: Record<string, string> = { accept: 'application/json' };
-      if (api_key) headers['x-api-key'] = api_key;
-      const response = await fetch(source_url, { headers, signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) {
-        this.logError(`HTTP ${response.status}`);
-        return;
-      }
-      const payload = (await response.json()) as unknown;
-      if (generation !== this.generation) return;
-      this.statuses = isTokTrackerUrl(source_url)
-        ? parseTokTrackerStatuses(payload)
-        : parseOnlineStatuses(payload);
-      this.lastPollAt = new Date();
-      this.options.onStatuses(this.statuses);
+      if (apiKey) headers['x-api-key'] = apiKey;
+      const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+        ...(provider === 'TokTracker' ? { redirect: 'error' as const } : {}),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return parse(await response.json());
     } catch (error) {
-      this.logError(error instanceof Error ? error.message : String(error));
+      if (generation === this.generation) {
+        this.logError(`${provider}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return undefined;
     }
+  }
+
+  private setStatuses(statuses: Map<string, boolean>): void {
+    this.statuses = statuses;
+    this.lastPollAt = new Date();
+    this.options.onStatuses(statuses);
   }
 
   /**
@@ -302,7 +334,7 @@ export class OnlineMonitor {
    */
   private async pollTikTok(
     generation: number,
-    options: { monitoredOnly?: boolean } = {},
+    options: { monitoredOnly?: boolean; knownStatuses?: Map<string, boolean> } = {},
   ): Promise<void> {
     const listStreamers = this.options.listStreamers;
     if (!listStreamers) return;
@@ -310,9 +342,33 @@ export class OnlineMonitor {
       (streamer) => streamer.enabled && !/^rtmps?:\/\//i.test(streamer.tiktok),
     );
     if (streamers.length === 0) {
-      this.statuses = new Map();
-      this.lastPollAt = new Date();
-      this.options.onStatuses(this.statuses);
+      this.setStatuses(new Map());
+      return;
+    }
+
+    const checked = new Map<string, boolean>();
+    const pending = streamers.filter((streamer) => {
+      const handle = normalizeHandle(streamer.tiktok);
+      if (!handle) return false;
+      const value = options.knownStatuses?.get(handle);
+      if (value === undefined) return true;
+      checked.set(handle, value);
+      if (!value) this.options.roomCache?.invalidateHandle(handle);
+      return false;
+    });
+    const mergedStatuses = (): Map<string, boolean> => {
+      const next = new Map<string, boolean>();
+      for (const streamer of streamers) {
+        const handle = normalizeHandle(streamer.tiktok);
+        if (!handle) continue;
+        const value = checked.get(handle) ?? this.statuses.get(handle) ??
+          this.statuses.get(streamer.id.toLowerCase());
+        if (value !== undefined) next.set(handle, value);
+      }
+      return next;
+    };
+    if (!pending.length) {
+      this.setStatuses(mergedStatuses());
       return;
     }
 
@@ -321,8 +377,6 @@ export class OnlineMonitor {
     const defaultCookie =
       accountCookie ??
       (this.options.cookiesFile ? readCookieHeader(this.options.cookiesFile) : null);
-    const previous = new Map(this.statuses);
-    const checked = new Map<string, boolean>();
     const nowMs = Date.now();
     let requestDelayMs =
       streamers.length > TIKTOK_UNCACHED_THROTTLE_THRESHOLD
@@ -345,7 +399,7 @@ export class OnlineMonitor {
         const following = await this.options.fetchFollowingLive(defaultCookie);
         if (generation !== this.generation) return;
         if (following.ok && following.rooms.size > 0) {
-          for (const streamer of streamers) {
+          for (const streamer of pending) {
             const handle = normalizeHandle(streamer.tiktok);
             if (!handle || !following.rooms.has(handle)) continue;
             checked.set(handle, true);
@@ -365,7 +419,7 @@ export class OnlineMonitor {
     // while uncached www.tiktok.com checks are paced carefully across the cycle.
     const cachedQueue: Array<{ streamer: StreamerConfig; handle: string; cachedRoomId: string }> = [];
     const uncachedPool: Array<{ streamer: StreamerConfig; handle: string }> = [];
-    for (const streamer of streamers) {
+    for (const streamer of pending) {
       const handle = normalizeHandle(streamer.tiktok);
       if (!handle || checked.has(handle)) continue;
       const cachedRoomId = this.options.roomCache?.getRoomId(handle) ?? null;
@@ -538,11 +592,11 @@ export class OnlineMonitor {
         if (!cachedRoomId) {
           this.wafStrikeCount = 0;
         }
-        const hit = parseRoomInfoPayload(result.payload, handle);
+        const { live } = extractRoomIdAndLiveFromPayload(result.payload);
         this.lastCheckedAt.set(handle, Date.now());
-        if (hit) {
-          checked.set(handle, hit.live);
-          if (!hit.live) {
+        if (live !== null) {
+          checked.set(handle, live);
+          if (!live) {
             this.options.roomCache?.invalidateHandle(handle);
           }
         } else {
@@ -562,16 +616,7 @@ export class OnlineMonitor {
       this.apiLiveSkipUntil = Date.now() + TIKTOK_API_LIVE_SKIP_MS;
     }
 
-    const next = new Map<string, boolean>();
-    for (const streamer of streamers) {
-      const handle = normalizeHandle(streamer.tiktok);
-      if (!handle) continue;
-      const value = checked.get(handle) ?? previous.get(handle) ?? previous.get(streamer.id.toLowerCase());
-      if (value !== undefined) next.set(handle, value);
-    }
-    this.statuses = next;
-    this.lastPollAt = new Date();
-    this.options.onStatuses(this.statuses);
+    this.setStatuses(mergedStatuses());
     if (wafAborted) {
       const unchecked = Math.max(0, streamers.length - checked.size);
       const cooldownMinutes = Math.round(wafCooldownMs / 60_000);
@@ -579,7 +624,7 @@ export class OnlineMonitor {
         `TikTok WAF HTTP 403/429 – Online-Monitor pausiert uncached Checks für ${cooldownMinutes} Min. (${unchecked}/${streamers.length} übersprungen)`,
       );
     } else if (failures > 0) {
-      this.logError(`${failures}/${streamers.length} TikTok-Checks fehlgeschlagen`);
+      this.logError(`${failures}/${pending.length} TikTok-Checks fehlgeschlagen`);
     }
   }
 
