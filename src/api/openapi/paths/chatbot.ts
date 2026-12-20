@@ -60,6 +60,30 @@ export const chatbotRoutes: RouteDoc[] = [
   },
   {
     method: 'get',
+    path: '/api/chatbot/users/:channelId/history',
+    tag: 'chatbot',
+    summary: 'Letzte Punktebuchungen eines Zuschauers abrufen',
+  },
+  {
+    method: 'post',
+    path: '/api/chatbot/quiz',
+    tag: 'chatbot',
+    summary: 'Quiz mit privater Vorgabe der richtigen Antwort starten',
+    body: {
+      type: 'object',
+      properties: {
+        seconds: { type: 'integer', minimum: 5, maximum: 300 },
+        prize: { type: 'integer', minimum: 0, maximum: 1_000_000 },
+        fastest_bonus: { type: 'integer', minimum: 0, maximum: 1_000_000 },
+        answer: { type: 'string', enum: ['A', 'B', 'C'] },
+        question: { type: 'string', maxLength: 100 },
+        choices: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string', maxLength: 40 } },
+      },
+      required: ['seconds', 'prize', 'answer', 'question', 'choices'],
+    },
+  },
+  {
+    method: 'get',
     path: '/api/chatbot/logs',
     tag: 'chatbot',
     summary: 'Letzte Chatbot-Aktivitäten und Ausgaben abrufen',

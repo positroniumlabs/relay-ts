@@ -509,6 +509,24 @@ for full setup, quota, and automation details.
 
 ---
 
+## YouTube-Chatbot
+
+Unter **Chatbot** kannst du den Ausgabemodus, die Test-Allow-List und die Punktevergabe einstellen. Neue Befehle und Timer übernehmen auf Wunsch den globalen Ausgabemodus oder senden gezielt ans Overlay, in den YouTube-Chat oder an beide. Timer laufen bei verbundener Chat-Lesung. YouTube-Ausgaben nutzen das Chatbot-Quota-Budget.
+
+Die Beispiele verwenden das Standardpräfix `!`. Kanalinhaber und Moderatoren starten Schätzrunden, Verlosungen und Gemeinschaftsziele. Das Quiz startet im Dashboard, damit die richtige Antwort erst bei der Auflösung sichtbar wird.
+
+| Funktion | Start | Teilnahme |
+| --- | --- | --- |
+| Schätzrunde | `!schätzenstart 45 100 1 50` (Sekunden, Gewinn, Minimum, Maximum) | `!tipp 25`, die drei nächsten Tipps gewinnen |
+| Quiz | **Chatbot → Chatspiele → Quiz starten** | `!antwort B`, jede richtige Antwort erhält den Gewinn, optional gibt es einen Schnellbonus |
+| Verlosung | `!verlosungstart 45 100` (Sekunden, Punkte, optional Preisname) | `!los`, ein zufälliges Los gewinnt |
+| Duell | `!duell @Name 100` | `!annehmen` durch den eingeladenen Zuschauer binnen 60 Sekunden |
+| Gemeinschaftsziel | `!zielstart 1000` | `!spenden 50`, Stand mit `!ziel` |
+
+`!rundeabbruch` beendet eine Schätzrunde, ein Quiz oder eine Verlosung. `!zielabbruch` gibt offene Zusagen frei. Punkte für das Gemeinschaftsziel werden bei Erreichen des Ziels gebucht. Unter **Punkte-Shop und Zielbelohnung** kannst du Soundboard-Sounds und Overlay-Alerts anbieten. Mit `!shop` und `!shop 2` sehen Zuschauer die Angebote, mit `!einlösen <Name>` lösen sie eines ein. Ein Gemeinschaftsziel kann zusätzlich eine Szene aktivieren.
+
+Die **Punkteverwaltung** zeigt beim Auswählen eines Zuschauers seine letzten 100 Buchungen. Der Verlauf wird zusammen mit den Punkteständen gespeichert und beginnt ab Einführung der Funktion. Fehlgeschlagene oder beim Neustart noch offene Belohnungsbuchungen werden erstattet.
+
 ## Overlays & Studio
 
 RELAY provides two chat rendering modes:

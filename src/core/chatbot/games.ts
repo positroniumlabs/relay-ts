@@ -1,10 +1,11 @@
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
-import type { ChatBotPriority, ChatbotConfig, YouTubeInnerTubeMessage } from './types.js';
+import type { ChatBotPriority, ChatbotConfig, ChatbotOutputMode, YouTubeInnerTubeMessage } from './types.js';
 
 export interface OutboundReply {
   text: string;
   priority: ChatBotPriority;
+  outputMode?: ChatbotOutputMode;
   command: string;
   triggeredBy: string;
 }
@@ -286,6 +287,7 @@ export class ChatBotGameEngine {
       parsed.amount,
       netDelta,
       this.now(),
+      'gamble',
     );
     this.reply(
       `@${message.displayName} [🎲 ${roll}] ${outcome} ${config.currencyName} (Stand: ${updated.points})`,
@@ -345,6 +347,7 @@ export class ChatBotGameEngine {
       parsed.amount,
       netDelta,
       this.now(),
+      'slots',
     );
 
     const deltaText =
@@ -466,6 +469,7 @@ export class ChatBotGameEngine {
           effectiveWager,
           gain,
           nowMs,
+          'heist',
         );
         survivors.push({ name: participant.displayName, gain });
       } else {
@@ -475,6 +479,7 @@ export class ChatBotGameEngine {
           effectiveWager,
           -effectiveWager,
           nowMs,
+          'heist',
         );
       }
     }

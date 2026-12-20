@@ -84,9 +84,9 @@ export function drawChatbotLayer(
     if (availableLines < 1) break;
     const messageW = Math.max(1, contentW - rowInset * 2);
     ctx.font = `500 ${fontSize}px ${overlayFontFamily()}`;
-    const lines = wrapText(ctx, entry.text, messageW, Math.min(3, availableLines));
+    const lines = wrapText(ctx, entry.text, messageW, Math.min(entry.live ? 6 : 3, availableLines));
+    const progress = entry.live?.progress;
     const rowHeight = labelH + lines.length * lineHeight + gap * 2;
-
     ctx.fillStyle = rgba({ ...accent, a: 0.09 });
     ctx.fillRect(pad, y, contentW, rowHeight);
     ctx.fillStyle = accentColor;
@@ -103,6 +103,12 @@ export function drawChatbotLayer(
     lines.forEach((line, index) => {
       ctx.fillText(line, pad + rowInset, y + gap + labelH + index * lineHeight, messageW);
     });
+    if (progress !== undefined) {
+      ctx.fillStyle = rgba({ ...accent, a: 0.35 });
+      ctx.fillRect(pad, y + rowHeight - 3, contentW, 3);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(pad, y + rowHeight - 3, contentW * progress, 3);
+    }
     y += rowHeight + gap;
   }
   ctx.restore();
@@ -999,7 +1005,7 @@ export class MultiLayerRenderer {
         layer.kind === 'chat'
           ? `${layer.chat_style}:${layer.chat_max_lines}:${layer.chat_show_timestamps}:${layer.chat_show_tiers}:${layer.chat_show_stats}:${layer.chat_name_colors}:${chatStatsLabel ?? ''}:${chatMessages.map((m) => `${m.id}:${m.text}`).join('|')}`
           : layer.kind === 'chatbot'
-            ? `chatbot:${layer.chat_max_lines}:${layer.text}:${chatbotMessages.map((m) => `${m.id}:${m.command}:${m.text}`).join('|')}`
+            ? `chatbot:${layer.chat_max_lines}:${layer.text}:${chatbotMessages.map((m) => `${m.id}:${m.command}:${m.text}:${m.live?.progress ?? ''}`).join('|')}`
             : '';
       const giftKey =
         layer.kind === 'gift_alerts' && activeGiftForLayer

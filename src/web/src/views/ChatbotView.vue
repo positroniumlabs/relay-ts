@@ -7,6 +7,8 @@ import type {
   ChatbotStatusResponse,
   ChatbotUserRecord,
 } from '@/src/api/chatbot';
+import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
+import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { pushToast } from '@/src/composables/useToast';
 import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js';
 
@@ -19,6 +21,14 @@ const allowlistText = ref('');
 const manualVideoId = ref('');
 const searchQuery = ref('');
 const pointsChannelId = ref('');
+const pointsHistory = ref<ChatbotPointEntry[] | null>(null);
+let historyController: AbortController | undefined;
+const pointReasons: Record<string, string> = {
+  activity: 'Chat-Aktivität', addpoints: 'Moderation', setpoints: 'Stand gesetzt',
+  game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
+  schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
+  duell: 'Duell', ziel: 'Gemeinschaftsziel', shop: 'Shop', refund: 'Erstattung',
+};
 const pointsDisplayName = ref('');
 const pointsAmount = ref<number | ''>('');
 const pointsAmountInput = ref<HTMLInputElement | null>(null);
@@ -164,10 +174,28 @@ async function triggerTestToast() {
   }
 }
 
+function clearPointsHistory() {
+  historyController?.abort();
+  pointsHistory.value = null;
+}
+
+async function loadPointsHistory() {
+  clearPointsHistory();
+  const controller = new AbortController();
+  historyController = controller;
+  try {
+    const { items } = await api.chatbot.pointHistory(pointsChannelId.value.trim(), controller.signal);
+    if (!controller.signal.aborted) pointsHistory.value = items;
+  } catch (error) {
+    if (!controller.signal.aborted) pushToast(errorMessage(error), 'error');
+  }
+}
+
 function selectPointsUser(user: ChatbotUserRecord) {
   pointsChannelId.value = user.channel_id;
   pointsDisplayName.value = '';
   pointsAmountInput.value?.focus();
+  void loadPointsHistory();
 }
 
 async function savePoints() {
@@ -182,6 +210,7 @@ async function savePoints() {
         : { delta: pointsAction.value === 'add' ? amount : -amount }),
     });
     pointsAmount.value = '';
+    void loadPointsHistory();
     pushToast(`${user.display_name} hat jetzt ${user.points} ${status.value?.currency_name ?? 'Punkte'}.`, 'success');
     await refreshAll();
   } catch (err) {
@@ -218,6 +247,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer);
+  historyController?.abort();
 });
 </script>
 
@@ -477,6 +507,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <ChatbotCommunityCard
+          v-model="form.community"
+          :prefix="status.settings?.command_prefix ?? form.command_prefix"
+          :connected="status.enabled && status.reader_state === 'connected'"
+          :status="status.community"
+          @quiz-started="refreshAll()"
+        />
+
         <div class="save-bar">
           <button class="hw-btn primary" :disabled="saving" @click="saveSettings">
             {{ saving ? 'Speichere…' : 'Einstellungen speichern' }}
@@ -500,7 +538,7 @@ onBeforeUnmount(() => {
             <fieldset class="form-grid" :disabled="savingPoints">
               <label>
                 <span>YouTube-Kanal-ID</span>
-                <input v-model.trim="pointsChannelId" class="hw-input" placeholder="UC…" maxlength="128" required @input="pointsDisplayName = ''" />
+                <input v-model.trim="pointsChannelId" class="hw-input" placeholder="UC…" maxlength="128" required @input="pointsDisplayName = ''; clearPointsHistory()" />
               </label>
               <label>
                 <span>Anzeigename (optional)</span>
@@ -536,6 +574,21 @@ onBeforeUnmount(() => {
             Kanalinhaber und Moderatoren können im Chat
             <code>{{ pointsCommand }} &lt;Kanal-ID oder Anzeigename&gt; &lt;Anzahl&gt;</code> verwenden.
           </p>
+          <details v-if="pointsHistory" open>
+            <summary>Punkteverlauf</summary>
+            <p v-if="pointsHistory.length === 0" class="muted small">Noch keine Buchungen vorhanden.</p>
+            <table v-else class="data-table">
+              <thead><tr><th>Zeit</th><th>Grund</th><th class="num">Änderung</th><th class="num">Stand</th></tr></thead>
+              <tbody>
+                <tr v-for="(entry, index) in pointsHistory" :key="index">
+                  <td>{{ new Date(entry.at_ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</td>
+                  <td>{{ pointReasons[entry.reason] ?? entry.reason }}</td>
+                  <td class="num">{{ entry.delta > 0 ? '+' : '' }}{{ entry.delta }}</td>
+                  <td class="num">{{ entry.balance }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
           <div v-if="leaderboard.length === 0" class="muted small">
             {{ searchQuery.trim() ? 'Keine Zuschauer gefunden.' : 'Noch keine Zuschauer erfasst.' }}
           </div>

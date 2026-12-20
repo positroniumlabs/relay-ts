@@ -384,6 +384,29 @@ export type ApiSchema_Settings = {
       success_chance_percent?: number;
       payout_multiplier?: number;
     };
+    community?: {
+      commands?: Array<{
+        name: string;
+        text: string;
+        output?: "default" | "overlay" | "chat" | "both";
+      }>;
+      timers?: Array<{
+        text: string;
+        interval_minutes: number;
+        output?: "default" | "overlay" | "chat" | "both";
+      }>;
+      shop?: Array<{
+        kind: "sound" | "alert";
+        target_id: string;
+        name: string;
+        price: number;
+        cooldown_seconds?: number;
+      }>;
+      goal_reward?: {
+        kind: "sound" | "alert" | "scene";
+        target_id: string;
+      } | null;
+    };
   };
   streaming?: {
     title_template?: string;
@@ -836,6 +859,29 @@ export type ApiSchema_SettingsUpdate = {
       success_chance_percent?: number;
       payout_multiplier?: number;
     };
+    community?: {
+      commands?: Array<{
+        name: string;
+        text: string;
+        output?: "default" | "overlay" | "chat" | "both";
+      }>;
+      timers?: Array<{
+        text: string;
+        interval_minutes: number;
+        output?: "default" | "overlay" | "chat" | "both";
+      }>;
+      shop?: Array<{
+        kind: "sound" | "alert";
+        target_id: string;
+        name: string;
+        price: number;
+        cooldown_seconds?: number;
+      }>;
+      goal_reward?: {
+        kind: "sound" | "alert" | "scene";
+        target_id: string;
+      } | null;
+    };
   };
   streaming?: {
     title_template?: string;
@@ -1153,12 +1199,14 @@ export type ApiPath =
   | "/api/chat/test"
   | "/api/chatbot/leaderboard"
   | "/api/chatbot/logs"
+  | "/api/chatbot/quiz"
   | "/api/chatbot/settings"
   | "/api/chatbot/start"
   | "/api/chatbot/status"
   | "/api/chatbot/stop"
   | "/api/chatbot/test-toast"
   | "/api/chatbot/users/:channelId"
+  | "/api/chatbot/users/:channelId/history"
   | "/api/countdown"
   | "/api/countdown/adjust"
   | "/api/countdown/cancel"

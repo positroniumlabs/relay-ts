@@ -293,11 +293,29 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
     expect(persistent.equals(idle)).toBe(false);
     expect(engine.renderFrame(70_000)).toBe(persistent);
 
+    const round = {
+      ...toast,
+      id: 'chatbot-round',
+      command: 'quiz',
+      text: 'Welche Farbe?',
+      durationMs: 0,
+      live: { deadlineMs: 75_000 },
+    };
+    engine.triggerChatbotToast(round, 70_000);
+    const questionFrame = engine.renderFrame(70_000);
+    expect(questionFrame.equals(persistent)).toBe(false);
+    expect(engine.renderFrame(70_100)).toBe(questionFrame);
+    expect(engine.renderFrame(71_000).equals(questionFrame)).toBe(false);
+    engine.triggerChatbotToast({ ...round, dismiss: true }, 71_000);
+    expect(engine.renderFrame(71_000).equals(persistent)).toBe(true);
+
     engine.updateConfig({
       ...settings,
       chatbot: { ...settings.chatbot, output_mode: 'chat' },
     }, settings.overlays);
-    expect(engine.renderFrame(70_000)[panelAlpha]).toBe(0);
+    expect(engine.renderFrame(71_000)[panelAlpha]).toBe(0);
+    engine.triggerChatbotToast({ ...toast, forceOverlay: true }, 71_000);
+    expect(engine.renderFrame(71_000)[panelAlpha]).toBeGreaterThan(0);
   });
 
   it('offloads Skia rendering to a worker thread via SharedArrayBuffer and applies live updates', async () => {

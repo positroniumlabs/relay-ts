@@ -77,6 +77,22 @@ describe('ChatbotPointsStore', () => {
     expect(afterBigLoss).toMatchObject({ points: 0, games_played: 2, wins: 1, losses: 1, total_wagered: 60 });
   });
 
+  it('restores a pending reward after a restart without refunding it twice', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
+    const store = new ChatbotPointsStore(path, logger);
+    store.setPoints('UC_A', 'Alice', 100, 1000);
+    store.reserveReward([{ channelId: 'UC_A', displayName: 'Alice', amount: 40 }], 'shop', 2000);
+    await store.flush();
+    expect(store.getPoints('UC_A')).toBe(60);
+
+    const restarted = new ChatbotPointsStore(path, logger);
+    expect(restarted.getPoints('UC_A')).toBe(100);
+    expect(restarted.pointHistory('UC_A').map(({ delta, reason }) => [delta, reason]))
+      .toEqual([[40, 'refund'], [-40, 'shop'], [100, 'setpoints']]);
+    await restarted.flush();
+    expect(new ChatbotPointsStore(path, logger).getPoints('UC_A')).toBe(100);
+  });
+
   it('handles corrupt JSON gracefully', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
     writeFileSync(path, '{bad-json');

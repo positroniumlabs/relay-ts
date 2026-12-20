@@ -1,8 +1,10 @@
 import type { Logger } from 'pino';
-import type { ChatbotSettings } from '../config/schema.js';
+import type { ChatbotCommunitySettings, ChatbotSettings } from '../config/schema.js';
 import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
 import type { YouTubeQuotaStatus } from '../youtube/service-types.js';
+import { AsyncLock } from '../../utils/process.js';
 import { ChatBotGameEngine, type HeistSnapshot, type OutboundReply } from './games.js';
+import { ChatbotCommunity } from './community.js';
 import { InnerTubeChatReader } from './innertube-reader.js';
 import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
 import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
@@ -33,6 +35,7 @@ export interface ChatBotServiceStatus {
   commands_handled: number;
   overlay_toasts_sent: number;
   heist: HeistSnapshot;
+  community: ReturnType<ChatbotCommunity['status']>;
   sender: ChatBotSenderStats;
   youtube_quota: YouTubeQuotaStatus;
 }
@@ -47,6 +50,7 @@ export interface ChatBotServiceOptions {
     videoId: string,
   ) => Promise<{ accessToken: string; liveChatId: string } | null>;
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
+  runCommunityReward?: (reward: NonNullable<ChatbotCommunitySettings['goal_reward']>) => Promise<void>;
   now?: () => number;
   fetchImpl?: typeof fetch;
 }
@@ -110,8 +114,10 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
 export class ChatBotService {
   readonly store: ChatbotPointsStore;
   readonly games: ChatBotGameEngine;
+  readonly community: ChatbotCommunity;
   readonly sender: ChatBotSender;
 
+  private readonly lifecycle = new AsyncLock();
   private readonly now: () => number;
   private readonly serviceLogs: ChatBotServiceLogEntry[] = [];
   private readonly recentSentTexts = new Map<string, number>();
@@ -144,6 +150,15 @@ export class ChatBotService {
       emitReply: (reply) => this.handleReply(reply),
       now: this.now,
     });
+    this.community = new ChatbotCommunity({
+      store: this.store,
+      getConfig: () => this.config(),
+      getSettings: () => this.options.getSettings().community,
+      emitReply: (reply) => this.handleReply(reply),
+      runReward: options.runCommunityReward,
+      updateOverlay: options.emitOverlayToast,
+      now: this.now,
+    });
   }
 
   config(): ChatbotConfig {
@@ -167,6 +182,7 @@ export class ChatBotService {
       commands_handled: this.commandsHandled,
       overlay_toasts_sent: this.overlayToastsSent,
       heist: this.games.getHeistSnapshot(),
+      community: this.community.status(),
       sender: this.sender.getStats(),
       youtube_quota: this.options.quotaTracker.status(),
     };
@@ -212,7 +228,11 @@ export class ChatBotService {
   }
 
   /** Starts reading the live chat for `videoId` (or configured/active broadcast). */
-  async start(videoIdOverride?: string): Promise<ChatBotServiceStatus> {
+  start(videoIdOverride?: string): Promise<ChatBotServiceStatus> {
+    return this.lifecycle.run(() => this.startLocked(videoIdOverride));
+  }
+
+  private async startLocked(videoIdOverride?: string): Promise<ChatBotServiceStatus> {
     const cfg = this.config();
     const videoId =
       videoIdOverride?.trim() ||
@@ -227,7 +247,7 @@ export class ChatBotService {
       return this.status();
     }
 
-    await this.stop();
+    await this.stopLocked();
     this.activeVideoId = videoId;
     this.readerDetail = null;
     this.readerState = 'connecting';
@@ -241,6 +261,7 @@ export class ChatBotService {
       onStateChange: (state, detail) => {
         this.readerState = state;
         this.readerDetail = detail ?? null;
+        this.community.updateTimers(this.config().enabled && state === 'connected');
       },
     });
     this.reader.start();
@@ -251,35 +272,48 @@ export class ChatBotService {
     return this.status();
   }
 
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
+    return this.lifecycle.run(() => this.stopLocked());
+  }
+
+  private async stopLocked(): Promise<void> {
+    this.activeVideoId = null;
     this.games.shutdown();
+    const communityStopped = this.community.stop();
     this.sender.stop();
     if (this.reader) {
       const reader = this.reader;
       this.reader = null;
       await reader.stop();
     }
-    this.activeVideoId = null;
     this.readerState = 'stopped';
     this.readerDetail = null;
+    await communityStopped;
   }
 
   /** Reconciles running state after settings updates. */
-  async applySettings(): Promise<void> {
-    const cfg = this.config();
-    if (!cfg.enabled) {
-      await this.stop();
-      return;
-    }
-    const targetVideoId = cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
-    if (targetVideoId && targetVideoId !== this.activeVideoId) {
-      await this.start(targetVideoId);
-    }
+  applySettings(): Promise<void> {
+    return this.lifecycle.run(async () => {
+      const cfg = this.config();
+      if (!cfg.enabled) {
+        await this.stopLocked();
+        return;
+      }
+      const targetVideoId = cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
+      if (targetVideoId && targetVideoId !== this.activeVideoId) {
+        await this.startLocked(targetVideoId);
+      } else {
+        this.community.updateTimers(this.readerState === 'connected', true);
+        this.community.updateOverlay();
+      }
+    });
   }
 
-  async shutdown(): Promise<void> {
-    await this.stop();
-    await this.store.flush();
+  shutdown(): Promise<void> {
+    return this.lifecycle.run(async () => {
+      await this.stopLocked();
+      await this.store.flush();
+    });
   }
 
   private handleIncomingMessage(message: YouTubeInnerTubeMessage): void {
@@ -303,7 +337,7 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (this.games.handleMessage(message)) {
+    if (this.games.handleMessage(message) || this.community.handleMessage(message)) {
       this.commandsHandled += 1;
     }
   }
@@ -323,8 +357,10 @@ export class ChatBotService {
 
   private handleReply(reply: OutboundReply): void {
     const cfg = this.config();
-    const useOverlay = cfg.outputMode === 'overlay' || cfg.outputMode === 'both';
-    const useChat = cfg.outputMode === 'chat' || cfg.outputMode === 'both';
+    if (!cfg.enabled || !this.activeVideoId) return;
+    const mode = reply.outputMode ?? cfg.outputMode;
+    const useOverlay = mode === 'overlay' || mode === 'both';
+    const useChat = mode === 'chat' || mode === 'both';
 
     if (useOverlay) {
       this.emitOverlayToast({
@@ -333,6 +369,7 @@ export class ChatBotService {
         triggeredBy: reply.triggeredBy,
         text: reply.text,
         durationMs: cfg.overlayDurationSeconds * 1000,
+        forceOverlay: reply.outputMode === 'overlay' || reply.outputMode === 'both',
         priority: reply.priority,
       });
     }

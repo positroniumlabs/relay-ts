@@ -680,6 +680,23 @@ async function main(): Promise<void> {
     resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(supervisor.activeYouTubeSyncContext().streamKey),
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
+    runCommunityReward: async (reward) => {
+      if (!supervisor.buildStatus().sink.running) throw new Error('Kein RELAY-Stream aktiv.');
+      switch (reward.kind) {
+        case 'sound':
+          if (!supervisor.soundboard.engine.attached) throw new Error('Soundboard ist nicht aktiv.');
+          await supervisor.soundboard.engine.play(reward.target_id, { target: 'sfx' });
+          break;
+        case 'alert':
+          if (!(await supervisor.triggerOverlayAlert(reward.target_id))) {
+            throw new Error('Overlay-Alert nicht verfügbar.');
+          }
+          break;
+        case 'scene':
+          await supervisor.activateScene(reward.target_id);
+          break;
+      }
+    },
   });
 
   chatbotRef = chatbot;

@@ -21,6 +21,21 @@ const AdjustUserBodySchema = z
     message: 'Entweder points oder delta muss gesetzt sein.',
   });
 
+const QuizBodySchema = z.object({
+  seconds: z.number().int().min(5).max(300),
+  prize: z.number().int().min(0).max(1_000_000),
+  fastest_bonus: z.number().int().min(0).max(1_000_000).default(0),
+  answer: z.enum(['A', 'B', 'C']),
+  question: z.string().trim().min(1).max(100).regex(/^[^|]+$/),
+  choices: z.tuple([
+    z.string().trim().min(1).max(40).regex(/^[^|]+$/),
+    z.string().trim().min(1).max(40).regex(/^[^|]+$/),
+    z.string().trim().min(1).max(40).regex(/^[^|]+$/),
+  ]),
+}).refine(({ question, choices }) => [...question, ...choices.join('')].length <= 135, {
+  message: 'Frage und Antworten dürfen zusammen höchstens 135 Zeichen lang sein.',
+});
+
 const TestToastBodySchema = z
   .object({
     text: z.string().trim().min(1).max(200).optional(),
@@ -120,6 +135,30 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
         ? chatbot.setUserPoints(channelId, displayName, parsed.data.points)
         : chatbot.adjustUserPoints(channelId, displayName, parsed.data.delta ?? 0);
     return { user: updated };
+  });
+
+  app.get('/api/chatbot/users/:channelId/history', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const { channelId } = request.params as { channelId: string };
+    return { items: chatbot.store.pointHistory(channelId) };
+  });
+
+  app.post('/api/chatbot/quiz', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = QuizBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new ValidationError(parsed.error.issues[0]?.message ?? 'Ungültige Quiz-Frage oder Antwort.');
+    }
+    const { enabled, reader_state } = chatbot.status();
+    if (!enabled || reader_state !== 'connected') {
+      throw new AppError('chatbot_not_connected', 'Der Chatbot ist noch nicht mit dem Livechat verbunden.', 409);
+    }
+    if (chatbot.community.status().round) {
+      throw new AppError('chatbot_round_active', 'Es läuft bereits eine Runde.', 409);
+    }
+    const { seconds, prize, fastest_bonus, answer, question, choices } = parsed.data;
+    chatbot.community.startQuiz({ seconds, prize, fastestBonus: fastest_bonus, answer, question, choices });
+    return chatbot.community.status();
   });
 
   app.get('/api/chatbot/logs', async (request) => {

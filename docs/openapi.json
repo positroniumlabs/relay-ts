@@ -12171,6 +12171,128 @@
         }
       }
     },
+    "/api/chatbot/users/:channelId/history": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Letzte Punktebuchungen eines Zuschauers abrufen",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/quiz": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Quiz mit privater Vorgabe der richtigen Antwort starten",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 300
+                  },
+                  "prize": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "fastest_bonus": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "answer": {
+                    "type": "string",
+                    "enum": [
+                      "A",
+                      "B",
+                      "C"
+                    ]
+                  },
+                  "question": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "choices": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40
+                    }
+                  }
+                },
+                "required": [
+                  "seconds",
+                  "prize",
+                  "answer",
+                  "question",
+                  "choices"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chatbot/logs": {
       "get": {
         "tags": [
@@ -16286,6 +16408,12 @@
                 "cooldown_seconds": 300,
                 "success_chance_percent": 55,
                 "payout_multiplier": 2
+              },
+              "community": {
+                "commands": [],
+                "timers": [],
+                "shop": [],
+                "goal_reward": null
               }
             },
             "type": "object",
@@ -16561,6 +16689,157 @@
                     "type": "number",
                     "minimum": 1,
                     "maximum": 100
+                  }
+                }
+              },
+              "community": {
+                "default": {
+                  "commands": [],
+                  "timers": [],
+                  "shop": [],
+                  "goal_reward": null
+                },
+                "type": "object",
+                "properties": {
+                  "commands": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,24}$"
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "output": {
+                          "default": "default",
+                          "type": "string",
+                          "enum": [
+                            "default",
+                            "overlay",
+                            "chat",
+                            "both"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "text"
+                      ]
+                    }
+                  },
+                  "timers": {
+                    "default": [],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "interval_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "output": {
+                          "default": "default",
+                          "type": "string",
+                          "enum": [
+                            "default",
+                            "overlay",
+                            "chat",
+                            "both"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "interval_minutes"
+                      ]
+                    }
+                  },
+                  "shop": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "sound",
+                            "alert"
+                          ]
+                        },
+                        "target_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,24}$"
+                        },
+                        "price": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "cooldown_seconds": {
+                          "default": 30,
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 3600
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "target_id",
+                        "name",
+                        "price"
+                      ]
+                    }
+                  },
+                  "goal_reward": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "sound",
+                              "alert",
+                              "scene"
+                            ]
+                          },
+                          "target_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "target_id"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
@@ -19474,6 +19753,12 @@
                 "cooldown_seconds": 300,
                 "success_chance_percent": 55,
                 "payout_multiplier": 2
+              },
+              "community": {
+                "commands": [],
+                "timers": [],
+                "shop": [],
+                "goal_reward": null
               }
             },
             "type": "object",
@@ -19749,6 +20034,157 @@
                     "type": "number",
                     "minimum": 1,
                     "maximum": 100
+                  }
+                }
+              },
+              "community": {
+                "default": {
+                  "commands": [],
+                  "timers": [],
+                  "shop": [],
+                  "goal_reward": null
+                },
+                "type": "object",
+                "properties": {
+                  "commands": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,24}$"
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "output": {
+                          "default": "default",
+                          "type": "string",
+                          "enum": [
+                            "default",
+                            "overlay",
+                            "chat",
+                            "both"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "text"
+                      ]
+                    }
+                  },
+                  "timers": {
+                    "default": [],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "interval_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "output": {
+                          "default": "default",
+                          "type": "string",
+                          "enum": [
+                            "default",
+                            "overlay",
+                            "chat",
+                            "both"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "interval_minutes"
+                      ]
+                    }
+                  },
+                  "shop": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "sound",
+                            "alert"
+                          ]
+                        },
+                        "target_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,24}$"
+                        },
+                        "price": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "cooldown_seconds": {
+                          "default": 30,
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 3600
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "target_id",
+                        "name",
+                        "price"
+                      ]
+                    }
+                  },
+                  "goal_reward": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "sound",
+                              "alert",
+                              "scene"
+                            ]
+                          },
+                          "target_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "target_id"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }

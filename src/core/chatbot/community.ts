@@ -1,0 +1,509 @@
+import type { ChatbotCommunitySettings } from '../config/schema.js';
+import { parseBetAmount, type OutboundReply } from './games.js';
+import type { ChatbotPointsStore } from './points-store.js';
+import type { ChatbotConfig, ChatbotToastInput, YouTubeInnerTubeMessage } from './types.js';
+
+type Reward = NonNullable<ChatbotCommunitySettings['goal_reward']>;
+type Viewer = Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>;
+type RoundEntry = { viewer: Viewer; value: number };
+type Round = {
+  kind: 'schätzen' | 'quiz' | 'verlosung';
+  answer: number;
+  prize: number;
+  fastestBonus: number;
+  prizeLabel: string;
+  announcement: string;
+  deadline: number;
+  entries: Map<string, RoundEntry>;
+  timer: ReturnType<typeof setTimeout>;
+};
+type Duel = { challenger: Viewer; target: Viewer; stake: number; expiresAt: number };
+type Goal = { target: number; total: number; entries: Map<string, RoundEntry> };
+
+interface CommunityOptions {
+  store: ChatbotPointsStore;
+  getConfig: () => ChatbotConfig;
+  getSettings: () => ChatbotCommunitySettings;
+  emitReply: (reply: OutboundReply) => void;
+  updateOverlay?: (toast: ChatbotToastInput) => void;
+  runReward?: (reward: Reward) => Promise<void>;
+  now: () => number;
+  random?: () => number;
+}
+
+const ENTRY_LIMIT = 5000;
+const PRIZE_LIMIT = 1_000_000;
+
+function integer(raw: string | undefined, min: number, max: number): number | undefined {
+  if (!raw || !/^-?\d+$/.test(raw)) return;
+  const value = Number(raw);
+  if (Number.isSafeInteger(value) && value >= min && value <= max) return value;
+}
+
+function viewerOf(message: Viewer): Viewer {
+  return { channelId: message.channelId, displayName: message.displayName };
+}
+
+export class ChatbotCommunity {
+  private round?: Round;
+  private goal?: Goal;
+  private readonly duels = new Map<string, Duel>();
+  private readonly overlayState = new Map<string, string>();
+  private readonly cooldowns = new Map<string, number>();
+  private readonly purchases = new Set<Promise<void>>();
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private live = false;
+
+  constructor(private readonly options: CommunityOptions) {}
+
+  updateTimers(live: boolean, refresh = false): void {
+    if (this.live === live && !refresh) return;
+    this.live = live;
+    this.scheduleTimers();
+  }
+
+  private scheduleTimers(): void {
+    for (const timer of this.timers) clearInterval(timer);
+    this.timers = [];
+    if (!this.live) return;
+    this.timers = this.options.getSettings().timers.map((timer) => setInterval(() => {
+      this.reply('timer', timer.text, undefined, timer.output);
+    }, timer.interval_minutes * 60_000).unref());
+  }
+
+  async stop(): Promise<void> {
+    this.updateTimers(false);
+    this.cancelRound();
+    this.goal = undefined;
+    this.updateOverlay();
+    this.duels.clear();
+    this.cooldowns.clear();
+    await Promise.allSettled(this.purchases);
+  }
+
+  handleMessage(message: YouTubeInnerTubeMessage): boolean {
+    const { commandPrefix } = this.options.getConfig();
+    const text = message.text.trim();
+    if (!text.startsWith(commandPrefix)) return false;
+    const [rawCommand, ...args] = text.slice(commandPrefix.length).trim().split(/\s+/);
+    const command = rawCommand?.toLowerCase();
+    const admin = message.isOwner || message.isModerator;
+    switch (command) {
+      case 'schätzenstart':
+      case 'verlosungstart':
+        if (!admin) return false;
+        this.startRound(command, args);
+        return true;
+      case 'rundeabbruch':
+        if (!admin) return false;
+        if (this.round) {
+          this.cancelRound();
+          this.reply(command, 'Die Runde wurde abgebrochen.');
+        }
+        return true;
+      case 'tipp':
+      case 'antwort':
+      case 'los':
+        this.enterRound(command, args[0], message);
+        return true;
+      case 'duell':
+        this.challenge(message, args);
+        return true;
+      case 'annehmen':
+        this.accept(message);
+        return true;
+      case 'zielstart':
+        if (!admin) return false;
+        this.startGoal(args[0]);
+        return true;
+      case 'zielabbruch':
+        if (!admin) return false;
+        if (this.goal) {
+          this.goal = undefined;
+          this.updateOverlay();
+          this.reply(command, 'Gemeinschaftsziel abgebrochen. Zusagen wurden freigegeben.');
+        }
+        return true;
+      case 'spenden':
+        this.pledge(message, args[0]);
+        return true;
+      case 'ziel':
+        if (this.canReply('ziel')) this.reply(command, this.goalText());
+        return true;
+      case 'shop':
+        this.listShop(args[0]);
+        return true;
+      case 'einloesen':
+      case 'einlösen':
+        this.redeem(message, args[0]?.toLowerCase());
+        return true;
+      default:
+        return this.customCommand(command, message);
+    }
+  }
+
+  startQuiz(input: {
+    seconds: number;
+    prize: number;
+    fastestBonus?: number;
+    answer: 'A' | 'B' | 'C';
+    question: string;
+    choices: string[];
+  }): void {
+    const [a, b, c] = input.choices;
+    const prefix = this.options.getConfig().commandPrefix;
+    this.openRound('quizstart', input.seconds, {
+      kind: 'quiz',
+      answer: 'ABC'.indexOf(input.answer),
+      prize: input.prize,
+      fastestBonus: input.fastestBonus ?? 0,
+      prizeLabel: '',
+      announcement: `Quiz: ${input.question} · A: ${a} · B: ${b} · C: ${c} · ${prefix}antwort A/B/C`,
+    });
+  }
+
+  status() {
+    return {
+      round: this.round ? {
+        kind: this.round.kind,
+        ends_at_ms: this.round.deadline,
+        participants: this.round.entries.size,
+      } : null,
+      goal: this.goal ? { target: this.goal.target, pledged: this.goal.total } : null,
+    };
+  }
+
+  updateOverlay(): void {
+    const { round, goal } = this;
+    const show = this.options.getConfig().outputMode !== 'chat';
+    this.publishOverlay({
+      id: 'chatbot-goal',
+      command: 'ziel',
+      text: goal ? this.goalText() : '',
+      durationMs: 0,
+      triggeredBy: 'Chatbot',
+      priority: 'game',
+      live: { progress: goal ? goal.total / goal.target : undefined },
+      dismiss: !show || !goal,
+    });
+    this.publishOverlay({
+      id: 'chatbot-round',
+      command: round?.kind ?? 'runde',
+      text: round ? `${round.announcement} · ${round.entries.size} dabei · ${round.prize} ${this.options.getConfig().currencyName}` : '',
+      durationMs: 0,
+      triggeredBy: 'Chatbot',
+      priority: 'game',
+      live: { deadlineMs: round?.deadline },
+      dismiss: !show || !round,
+    });
+  }
+
+  private publishOverlay(toast: ChatbotToastInput): void {
+    if (toast.dismiss) {
+      if (!this.overlayState.delete(toast.id)) return;
+    } else {
+      const key = JSON.stringify(toast);
+      if (this.overlayState.get(toast.id) === key) return;
+      this.overlayState.set(toast.id, key);
+    }
+    this.options.updateOverlay?.(toast);
+  }
+
+  private reply(
+    command: string,
+    text: string,
+    viewer?: Viewer,
+    output?: ChatbotCommunitySettings['commands'][number]['output'],
+  ): void {
+    this.options.emitReply({
+      command,
+      text,
+      triggeredBy: viewer?.displayName ?? 'Chatbot',
+      priority: 'game',
+      outputMode: output === 'default' ? undefined : output,
+    });
+  }
+
+  private canReply(key: string, seconds = 5): boolean {
+    const now = this.options.now();
+    if ((this.cooldowns.get(key) ?? -Infinity) > now) return false;
+    this.cooldowns.set(key, now + seconds * 1000);
+    return true;
+  }
+
+  private startRound(command: 'schätzenstart' | 'verlosungstart', args: string[]): void {
+    const prefix = this.options.getConfig().commandPrefix;
+    const duration = integer(args[0], 5, 300);
+    const prize = integer(args[1], 0, PRIZE_LIMIT);
+    const guessing = command === 'schätzenstart';
+    const min = guessing ? integer(args[2], -PRIZE_LIMIT, PRIZE_LIMIT) : 0;
+    const max = guessing ? integer(args[3], -PRIZE_LIMIT, PRIZE_LIMIT) : 1;
+    if (
+      duration === undefined || prize === undefined || min === undefined || max === undefined ||
+      max <= min || (guessing && args.length !== 4)
+    ) {
+      const usage = guessing ? ' <Minimum> <Maximum>' : ' [Preis]';
+      this.reply(command, `Nutzung: ${prefix}${command} <Sekunden 5–300> <Punkte>${usage}`);
+      return;
+    }
+    const prizeLabel = guessing ? '' : args.slice(2).join(' ').slice(0, 60);
+    this.openRound(command, duration, {
+      kind: guessing ? 'schätzen' : 'verlosung',
+      answer: guessing ? min + Math.floor(this.random() * (max - min + 1)) : 0,
+      prize,
+      fastestBonus: 0,
+      prizeLabel,
+      announcement: guessing
+        ? `Schätzrunde: Welche Zahl zwischen ${min} und ${max} ist gesucht? ${prefix}tipp <Zahl>`
+        : `Verlosung${prizeLabel ? ` · ${prizeLabel}` : ''}! Mit ${prefix}los teilnehmen.`,
+    });
+  }
+
+  private openRound(
+    command: string,
+    duration: number,
+    round: Omit<Round, 'deadline' | 'entries' | 'timer'>,
+  ): void {
+    if (this.round) {
+      this.reply(command, 'Es läuft bereits eine Runde.');
+      return;
+    }
+    this.round = {
+      ...round,
+      deadline: this.options.now() + duration * 1000,
+      entries: new Map(),
+      timer: setTimeout(() => this.finishRound(), duration * 1000).unref(),
+    };
+    this.updateOverlay();
+    if (this.options.getConfig().outputMode !== 'overlay') {
+      this.reply(command, `${round.announcement} (${duration} s)`, undefined, 'chat');
+    }
+  }
+
+  private enterRound(command: string, rawValue: string | undefined, message: Viewer): void {
+    const round = this.round;
+    if (!round || round.deadline <= this.options.now() || round.entries.size >= ENTRY_LIMIT) return;
+    const expected = round.kind === 'schätzen' ? 'tipp' : round.kind === 'quiz' ? 'antwort' : 'los';
+    if (command !== expected || round.entries.has(message.channelId)) return;
+    const value = command === 'tipp' ? integer(rawValue, -PRIZE_LIMIT, PRIZE_LIMIT)
+      : command === 'antwort' ? ['a', 'b', 'c'].indexOf(rawValue?.toLowerCase() ?? '') : 0;
+    if (value === undefined || (command === 'antwort' && value < 0)) return;
+    round.entries.set(message.channelId, { viewer: viewerOf(message), value });
+    this.updateOverlay();
+  }
+
+  private cancelRound(): void {
+    if (this.round) clearTimeout(this.round.timer);
+    this.round = undefined;
+    this.updateOverlay();
+  }
+
+  private finishRound(): void {
+    const round = this.round;
+    if (!round) return;
+    this.cancelRound();
+    const entries = [...round.entries.values()];
+    let winners: RoundEntry[];
+    let result: string;
+    if (round.kind === 'schätzen') {
+      winners = entries.sort((a, b) => Math.abs(a.value - round.answer) - Math.abs(b.value - round.answer)).slice(0, 3);
+      result = `Gesucht war ${round.answer}.`;
+    } else if (round.kind === 'quiz') {
+      winners = entries.filter((entry) => entry.value === round.answer);
+      result = `Richtig war ${'ABC'[round.answer]}.`;
+    } else {
+      const winner = entries[Math.floor(this.random() * entries.length)];
+      winners = winner ? [winner] : [];
+      result = round.prizeLabel && winner
+        ? `${winner.viewer.displayName} gewinnt „${round.prizeLabel}“.`
+        : 'Verlosung beendet.';
+    }
+    for (const { viewer } of winners) this.credit(viewer, round.prize, round.kind);
+    const fastest = round.kind === 'quiz' && round.fastestBonus > 0 ? winners[0]?.viewer : undefined;
+    if (fastest) this.credit(fastest, round.fastestBonus, 'quiz_bonus');
+    const names = winners.slice(0, 3).map(({ viewer }) => viewer.displayName).join(', ');
+    const remaining = winners.length - 3;
+    const currency = this.options.getConfig().currencyName;
+    const bonus = fastest ? ` Bonus für ${fastest.displayName}: +${round.fastestBonus}.` : '';
+    const payout = names && round.prize > 0
+      ? ` ${names}${remaining > 0 ? ` +${remaining}` : ''} erhalten je ${round.prize} ${currency}.`
+      : names && !round.prizeLabel ? ` Gewinner: ${names}${remaining > 0 ? ` +${remaining}` : ''}.` : '';
+    const outcome = names ? `${result}${bonus}${payout}` : `${result} Keine Gewinner.`;
+    this.reply(round.kind, outcome);
+  }
+
+  private challenge(message: Viewer, args: string[]): void {
+    if (!this.canReply('duel')) return;
+    const { store, now, getConfig } = this.options;
+    for (const [id, duel] of this.duels) {
+      if (duel.expiresAt <= now()) this.duels.delete(id);
+    }
+    const target = store.findByIdentifier(args.slice(0, -1).join(' '));
+    if (!target || target.channel_id === message.channelId) {
+      this.reply('duell', 'Wähle einen anderen Zuschauer per eindeutigem Namen oder Kanal-ID.', message);
+      return;
+    }
+    if (this.duels.has(target.channel_id) || this.duels.size >= 100) return;
+    const bet = parseBetAmount(args.at(-1), store.getPoints(message.channelId), 1, PRIZE_LIMIT, getConfig().currencyName);
+    if (!bet.ok || store.getPoints(target.channel_id) < bet.amount) {
+      this.reply('duell', bet.ok ? 'Der andere Zuschauer hat zu wenig Punkte.' : bet.reason, message);
+      return;
+    }
+    this.duels.set(target.channel_id, {
+      challenger: viewerOf(message),
+      target: { channelId: target.channel_id, displayName: target.display_name },
+      stake: bet.amount,
+      expiresAt: now() + 60_000,
+    });
+    this.reply('duell', `@${target.display_name} · Duell gegen ${message.displayName} um ${bet.amount} ${getConfig().currencyName}. ${getConfig().commandPrefix}annehmen (60 s)`);
+  }
+
+  private accept(message: Viewer): void {
+    const duel = this.duels.get(message.channelId);
+    if (!duel) return;
+    this.duels.delete(message.channelId);
+    if (duel.expiresAt <= this.options.now()) return;
+    const { store, now, getConfig } = this.options;
+    if ([duel.challenger, duel.target].some(({ channelId }) => store.getPoints(channelId) < duel.stake)) {
+      this.reply('duell', 'Duell abgesagt. Der Punktestand reicht nicht mehr aus.');
+      return;
+    }
+    const [winner, loser] = this.random() < 0.5
+      ? [duel.challenger, message] : [message, duel.challenger];
+    store.recordGameResult(loser.channelId, loser.displayName, duel.stake, -duel.stake, now(), 'duell');
+    store.recordGameResult(winner.channelId, winner.displayName, duel.stake, duel.stake, now(), 'duell');
+    this.reply('duell', `${winner.displayName} gewinnt das Duell und erhält ${duel.stake} ${getConfig().currencyName}.`);
+  }
+
+  private startGoal(rawTarget: string | undefined): void {
+    const target = integer(rawTarget, 1, PRIZE_LIMIT);
+    if (this.goal || !target) {
+      this.reply('ziel', this.goal ? this.goalText() : `Nutzung: ${this.options.getConfig().commandPrefix}zielstart <Zielbetrag>`);
+      return;
+    }
+    this.goal = { target, total: 0, entries: new Map() };
+    this.updateOverlay();
+    this.reply('ziel', `${this.goalText()} · ${this.options.getConfig().commandPrefix}spenden <Anzahl>. Abbuchung bei Zielerreichung.`);
+  }
+
+  private goalText(): string {
+    return this.goal
+      ? `Gemeinschaftsziel: ${this.goal.total} / ${this.goal.target} ${this.options.getConfig().currencyName} zugesagt.`
+      : 'Aktuell läuft kein Gemeinschaftsziel.';
+  }
+
+  private pledge(message: Viewer, rawAmount: string | undefined): void {
+    const goal = this.goal;
+    const amount = integer(rawAmount, 1, PRIZE_LIMIT);
+    if (!goal || !amount) return;
+    const available = this.options.store.getPoints(message.channelId);
+    const previous = goal.entries.get(message.channelId)?.value ?? 0;
+    if (previous + amount > available || (!previous && goal.entries.size >= ENTRY_LIMIT)) return;
+    const pledged = Math.min(amount, goal.target - goal.total);
+    goal.entries.set(message.channelId, { viewer: viewerOf(message), value: previous + pledged });
+    goal.total += pledged;
+    if (goal.total < goal.target) {
+      this.updateOverlay();
+      return;
+    }
+    for (const [id, entry] of goal.entries) {
+      if (this.options.store.getPoints(id) >= entry.value) continue;
+      goal.total -= entry.value;
+      goal.entries.delete(id);
+    }
+    if (goal.total < goal.target) {
+      this.updateOverlay();
+      this.reply('ziel', `${this.goalText()} Zusagen ohne ausreichende Punkte sind entfallen.`);
+      return;
+    }
+    this.goal = undefined;
+    this.updateOverlay();
+    const entries = [...goal.entries.values()];
+    const reward = this.options.getSettings().goal_reward;
+    if (!reward) {
+      for (const { viewer, value } of entries) this.credit(viewer, -value, 'ziel');
+      this.reply('ziel', 'Gemeinschaftsziel erreicht!');
+      return;
+    }
+    const booking = this.options.store.reserveReward(
+      entries.map(({ viewer, value }) => ({ ...viewer, amount: value })),
+      'ziel',
+      this.options.now(),
+    );
+    this.trackReward(reward, booking, () => {
+      this.reply('ziel', 'Gemeinschaftsziel erreicht! Die Belohnung wurde ausgelöst.');
+    }, () => {
+      this.reply('ziel', 'Belohnung fehlgeschlagen. Die Punkte wurden erstattet.');
+    });
+  }
+
+  private listShop(rawPage: string | undefined): void {
+    if (!this.canReply('shop')) return;
+    const { shop } = this.options.getSettings();
+    const pageSize = 3;
+    const pages = Math.ceil(shop.length / pageSize);
+    const page = integer(rawPage, 1, pages) ?? 1;
+    const entries = shop.slice((page - 1) * pageSize, page * pageSize)
+      .map((item) => `${item.name} (${item.price})`).join(', ');
+    const prefix = this.options.getConfig().commandPrefix;
+    const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}shop <Seite>` : '';
+    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}einlösen <Name>` : 'Der Shop ist leer.');
+  }
+
+  private redeem(message: Viewer, name: string | undefined): void {
+    if (!this.canReply('shop-redeem', 2)) return;
+    const item = this.options.getSettings().shop.find((entry) => entry.name === name);
+    if (!item) {
+      this.reply('shop', `Artikel nicht gefunden. Übersicht: ${this.options.getConfig().commandPrefix}shop`, message);
+      return;
+    }
+    if (!this.canReply(`shop:${item.name}`, item.cooldown_seconds)) return;
+    if (this.options.store.getPoints(message.channelId) < item.price) {
+      this.cooldowns.delete(`shop:${item.name}`);
+      this.reply('shop', `@${message.displayName} · Zu wenig ${this.options.getConfig().currencyName}.`);
+      return;
+    }
+    const booking = this.options.store.reserveReward(
+      [{ ...viewerOf(message), amount: item.price }], 'shop', this.options.now(),
+    );
+    this.trackReward(item, booking, () => {
+      this.reply('shop', `@${message.displayName} hat „${item.name}“ eingelöst.`);
+    }, () => {
+      this.cooldowns.delete(`shop:${item.name}`);
+      this.reply('shop', `@${message.displayName} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);
+    });
+  }
+
+  private trackReward(reward: Reward, booking: number, onSuccess: () => void, onFailure: () => void): void {
+    const play = async () => {
+      if (!this.options.runReward) throw new Error('Chatbot rewards unavailable');
+      await this.options.runReward(reward);
+    };
+    const pending = play().then(() => {
+      this.options.store.settleReward(booking, true, this.options.now());
+      onSuccess();
+    }, () => {
+      this.options.store.settleReward(booking, false, this.options.now());
+      onFailure();
+    });
+    this.purchases.add(pending);
+    void pending.then(() => this.purchases.delete(pending), () => this.purchases.delete(pending));
+  }
+
+  private customCommand(command: string | undefined, message: Viewer): boolean {
+    const custom = this.options.getSettings().commands.find(({ name }) => name === command);
+    if (!custom) return false;
+    if (this.canReply(`command:${custom.name}`)) {
+      this.reply(custom.name, custom.text, message, custom.output);
+    }
+    return true;
+  }
+
+  private credit(viewer: Viewer, amount: number, reason: string): void {
+    this.options.store.adjustPoints(viewer.channelId, viewer.displayName, amount, this.options.now(), reason);
+  }
+
+  private random(): number {
+    return this.options.random ? this.options.random() : Math.random();
+  }
+}

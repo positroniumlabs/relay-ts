@@ -1,0 +1,132 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatbotCommunity } from '../src/core/chatbot/community.js';
+import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
+import { DEFAULT_CHATBOT_CONFIG, type YouTubeInnerTubeMessage } from '../src/core/chatbot/types.js';
+import { ChatbotCommunitySettingsSchema } from '../src/core/config/schema.js';
+import type { OutboundReply } from '../src/core/chatbot/games.js';
+
+const cleanup: Array<() => Promise<void>> = [];
+
+function setup() {
+  vi.useFakeTimers();
+  const dir = mkdtempSync(join(tmpdir(), 'relay-community-'));
+  const store = new ChatbotPointsStore(join(dir, 'points.json'), pino({ level: 'silent' }));
+  const replies: OutboundReply[] = [];
+  const settings = ChatbotCommunitySettingsSchema.parse({
+    shop: [{ kind: 'sound', name: 'applaus', target_id: 'sound-1', price: 30 }],
+    commands: [{ name: 'regeln', text: 'Fair bleiben', output: 'both' }],
+    timers: [{ text: 'Willkommen', interval_minutes: 1 }],
+  });
+  const runReward = vi.fn(async () => {});
+  const bot = new ChatbotCommunity({
+    store,
+    getConfig: () => DEFAULT_CHATBOT_CONFIG,
+    getSettings: () => settings,
+    emitReply: (reply) => replies.push(reply),
+    runReward,
+    now: Date.now,
+    random: () => 0.5,
+  });
+  cleanup.push(async () => {
+    await bot.stop();
+    await store.flush();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  function say(name: string, text: string, isModerator = false) {
+    return bot.handleMessage({
+      id: name + text,
+      kind: 'text',
+      channelId: name,
+      displayName: name,
+      text,
+      isModerator,
+      isOwner: false,
+      isSponsor: false,
+      publishedAtMs: Date.now(),
+    } satisfies YouTubeInnerTubeMessage);
+  }
+  return { bot, say, store, replies, runReward };
+}
+
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0)) await dispose();
+  vi.useRealTimers();
+});
+
+describe('Chatbot community', () => {
+  it('limits entries to one per viewer and resolves guessing, quizzes and raffles', async () => {
+    const { bot, say, store } = setup();
+    expect(say('Alice', '!schätzenstart 5 10 1 9')).toBe(false);
+    say('Mod', '!schätzenstart 5 10 1 9', true);
+    say('Alice', '!tipp 5');
+    say('Alice', '!tipp 9');
+    say('Bob', '!tipp 4');
+    expect(bot.status().round?.participants).toBe(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.getPoints('Alice')).toBe(10);
+    expect(store.pointHistory('Alice')[0]).toMatchObject({ delta: 10, reason: 'schätzen' });
+
+    bot.startQuiz({ seconds: 5, prize: 15, fastestBonus: 5, answer: 'B', question: 'Welche Farbe?', choices: ['Rot', 'Blau', 'Grün'] });
+    say('Alice', '!antwort B');
+    say('Bob', '!antwort C');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.getPoints('Alice')).toBe(30);
+    expect(store.getPoints('Bob')).toBe(10);
+
+    say('Mod', '!verlosungstart 5 20', true);
+    say('Bob', '!los');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.getPoints('Bob')).toBe(30);
+  });
+
+  it('settles duels only on acceptance and books a goal only once it is funded', () => {
+    const { bot, say, store } = setup();
+    store.setPoints('Alice', 'Alice', 100);
+    store.setPoints('Bob', 'Bob', 100);
+    say('Alice', '!duell @Bob 25');
+    expect(store.getPoints('Alice')).toBe(100);
+    say('Eve', '!annehmen');
+    say('Bob', '!annehmen');
+    say('Bob', '!annehmen');
+    expect(store.getPoints('Alice')).toBe(75);
+    expect(store.getPoints('Bob')).toBe(125);
+
+    say('Mod', '!zielstart 50', true);
+    say('Alice', '!spenden 20');
+    expect(store.getPoints('Alice')).toBe(75);
+    say('Bob', '!spenden 50');
+    expect(store.getPoints('Alice')).toBe(55);
+    expect(store.getPoints('Bob')).toBe(95);
+    expect(bot.status().goal).toBeNull();
+  });
+
+  it('refunds failed rewards and starts timers only during an active connection', async () => {
+    const { bot, say, store, replies, runReward } = setup();
+    store.setPoints('Alice', 'Alice', 100);
+    runReward.mockRejectedValueOnce(new Error('Kein Sound'));
+    say('Alice', '!einlösen applaus');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getPoints('Alice')).toBe(100);
+    expect(store.pointHistory('Alice').slice(0, 2).map(({ reason }) => reason)).toEqual(['refund', 'shop']);
+    await vi.advanceTimersByTimeAsync(2000);
+    say('Alice', '!einlösen applaus');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getPoints('Alice')).toBe(70);
+
+    say('Alice', '!regeln');
+    expect(replies.at(-1)).toMatchObject({ text: 'Fair bleiben', outputMode: 'both' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(replies.some(({ command }) => command === 'timer')).toBe(false);
+    bot.updateTimers(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(replies.at(-1)?.text).toBe('Willkommen');
+    await bot.stop();
+    const length = replies.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(replies).toHaveLength(length);
+  });
+});

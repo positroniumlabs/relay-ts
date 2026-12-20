@@ -78,6 +78,9 @@ export interface ChatbotToastInput {
   triggeredBy: string;
   text: string;
   durationMs: number;
+  forceOverlay?: boolean;
+  live?: { deadlineMs?: number; progress?: number };
+  dismiss?: boolean;
   priority: ChatBotPriority;
 }
 

@@ -468,7 +468,12 @@ export class UnifiedOverlayEngine {
       chatMessages: this.messages,
       chatbotMessages: this.chatbotMessages
         .map((entry) => entry.toast)
-        .filter((toast) => this.settings.chatbot.output_mode !== 'chat' || toast.command === 'test'),
+        .filter((toast) => this.settings.chatbot.output_mode !== 'chat' || toast.forceOverlay || toast.command === 'test')
+        .map((toast) => {
+          if (toast.live?.deadlineMs === undefined) return toast;
+          const seconds = Math.max(0, Math.ceil((toast.live.deadlineMs - nowMs) / 1000));
+          return { ...toast, text: `${seconds} s · ${toast.text}` };
+        }),
       chatbotOverlayEnabled: this.settings.chatbot.output_mode !== 'chat',
       activeGiftAlert: this.giftAlerts.getActive(),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
@@ -670,11 +675,19 @@ export class UnifiedOverlayEngine {
     if (this.worker) {
       this.postWorker({ type: 'triggerChatbotToast', toast: normalized, nowMs });
     }
-    this.chatbotMessages.push({ toast: normalized, receivedAtMs: nowMs });
-    if (this.chatbotMessages.length > 4) {
-      this.chatbotMessages.splice(0, this.chatbotMessages.length - 4);
+    const index = this.chatbotMessages.findIndex((entry) => entry.toast.id === toast.id);
+    if (index >= 0) this.chatbotMessages.splice(index, 1);
+    if (!toast.dismiss) {
+      const entry = { toast: normalized, receivedAtMs: nowMs };
+      if (toast.live) this.chatbotMessages.push(entry);
+      else {
+        const firstLive = this.chatbotMessages.findIndex((message) => message.toast.live);
+        const ordinaryCount = firstLive < 0 ? this.chatbotMessages.length : firstLive;
+        this.chatbotMessages.splice(ordinaryCount, 0, entry);
+        if (ordinaryCount >= 4) this.chatbotMessages.shift();
+      }
     }
-    this.dirty = true;
+    if (index >= 0 || !toast.dismiss) this.dirty = true;
   }
 
   private advanceChatbotToast(nowMs: number): void {
@@ -880,6 +893,7 @@ export class UnifiedOverlayEngine {
 
     const timeSensitiveVisible =
       this.mediaCountdownEndMs !== null ||
+      layerCtx.chatbotMessages?.some((toast) => toast.live?.deadlineMs !== undefined) ||
       this.layerRenderer.hasTimeSensitiveLayer(layers, layerCtx);
 
     if (secondBucket !== this.lastSecondBucket && timeSensitiveVisible) {

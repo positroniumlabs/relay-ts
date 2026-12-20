@@ -118,6 +118,7 @@ export class OverlayRuntime {
   } | null = null;
   private chatEngine?: UnifiedOverlayEngine;
   private chatbotTest?: ChatbotToastInput;
+  private readonly chatbotLive = new Map<string, ChatbotToastInput>();
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
   private previewEngineDirty = true;
@@ -401,6 +402,10 @@ export class OverlayRuntime {
 
   triggerChatbotToast(toast: ChatbotToastInput): void {
     if (toast.command === 'test') this.chatbotTest = toast;
+    if (toast.live) {
+      if (toast.dismiss) this.chatbotLive.delete(toast.id);
+      else this.chatbotLive.set(toast.id, toast);
+    }
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
@@ -465,6 +470,7 @@ export class OverlayRuntime {
         status: 'LIVE',
       });
     }
+    for (const toast of this.chatbotLive.values()) engine.triggerChatbotToast(toast);
     return engine;
   }
 

@@ -900,6 +900,49 @@ export const ChatbotHeistSettingsSchema = z.object({
   payout_multiplier: z.number().min(1).max(100).default(2),
 });
 
+const ChatbotMessageModeSchema = z.enum(['default', 'overlay', 'chat', 'both']);
+const ChatbotCommandNameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,24}$/);
+const ChatbotRewardSchema = z.object({
+  kind: z.enum(['sound', 'alert', 'scene']),
+  target_id: z.string().trim().min(1).max(128),
+});
+
+const CHATBOT_BUILT_INS = new Set([
+  'points', 'punkte', 'top', 'leaderboard', 'gamble', 'roulette', 'slots', 'heist',
+  'addpoints', 'punktegeben', 'setpoints', 'rundeabbruch', 'tipp', 'antwort',
+  'verlosungstart', 'los', 'duell', 'annehmen', 'zielstart', 'zielabbruch',
+  'spenden', 'ziel', 'shop', 'einloesen',
+]);
+
+export const ChatbotCommunitySettingsSchema = z.object({
+  commands: z.array(z.object({
+    name: ChatbotCommandNameSchema,
+    text: z.string().trim().min(1).max(300),
+    output: ChatbotMessageModeSchema.default('default'),
+  })).max(30).default([]),
+  timers: z.array(z.object({
+    text: z.string().trim().min(1).max(300),
+    interval_minutes: z.number().int().min(1).max(120),
+    output: ChatbotMessageModeSchema.default('default'),
+  })).max(12).default([]),
+  shop: z.array(ChatbotRewardSchema.extend({
+    kind: z.enum(['sound', 'alert']),
+    name: ChatbotCommandNameSchema,
+    price: z.number().int().min(1).max(1_000_000),
+    cooldown_seconds: z.number().int().min(5).max(3600).default(30),
+  })).max(30).default([]),
+  goal_reward: ChatbotRewardSchema.nullable().default(null),
+}).refine(
+  ({ commands }) => commands.every(({ name }) => !CHATBOT_BUILT_INS.has(name)),
+  { path: ['commands'], message: 'Ein eigener Befehl verwendet einen reservierten Namen.' },
+).refine(
+  ({ commands, shop }) => new Set(commands.map(({ name }) => name)).size === commands.length &&
+    new Set(shop.map(({ name }) => name)).size === shop.length,
+  { message: 'Befehls- und Artikelnamen müssen in ihrer Liste eindeutig sein.' },
+);
+
+export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSchema>;
+
 export const ChatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
@@ -921,6 +964,7 @@ export const ChatbotSettingsSchema = z.object({
   gamble: ChatbotGambleSettingsSchema.default(ChatbotGambleSettingsSchema.parse({})),
   slots: ChatbotSlotsSettingsSchema.default(ChatbotSlotsSettingsSchema.parse({})),
   heist: ChatbotHeistSettingsSchema.default(ChatbotHeistSettingsSchema.parse({})),
+  community: ChatbotCommunitySettingsSchema.default(ChatbotCommunitySettingsSchema.parse({})),
 });
 
 const SettingsFields = z.object({

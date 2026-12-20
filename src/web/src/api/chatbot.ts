@@ -1,3 +1,5 @@
+import type { ChatbotCommunitySettings } from '../../../core/config/schema.js';
+import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { request } from './http.js';
 
 export type ChatbotOutputMode = 'overlay' | 'chat' | 'both';
@@ -52,6 +54,7 @@ export interface ChatbotSettings {
   gamble: ChatbotGambleSettings;
   slots: ChatbotSlotsSettings;
   heist: ChatbotHeistSettings;
+  community: ChatbotCommunitySettings;
 }
 
 export interface ChatbotStatusResponse {
@@ -73,6 +76,10 @@ export interface ChatbotStatusResponse {
     participants: number;
     totalPool: number;
     endsAtMs: number | null;
+  };
+  community: {
+    round: { kind: string; ends_at_ms: number; participants: number } | null;
+    goal: { pledged: number; target: number } | null;
   };
   sender: {
     sent_today: number;
@@ -138,6 +145,13 @@ export const chatbot = {
       method: 'PATCH',
       body,
     }),
+  pointHistory: (channelId: string, signal?: AbortSignal) =>
+    request<{ items: ChatbotPointEntry[] }>(
+      `/api/chatbot/users/${encodeURIComponent(channelId)}/history`,
+      { signal },
+    ),
+  startQuiz: (body: { seconds: number; prize: number; fastest_bonus: number; answer: 'A' | 'B' | 'C'; question: string; choices: string[] }) =>
+    request<ChatbotStatusResponse['community']>('/api/chatbot/quiz', { method: 'POST', body }),
   logs: (limit = 50) =>
     request<{ items: ChatbotLogEntry[] }>(`/api/chatbot/logs?limit=${encodeURIComponent(String(limit))}`),
   testToast: (text?: string) =>

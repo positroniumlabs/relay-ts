@@ -16,9 +16,26 @@ export interface ChatbotUserRecord {
   last_message_award_at: number;
 }
 
+export interface ChatbotPointEntry {
+  at_ms: number;
+  delta: number;
+  balance: number;
+  reason: string;
+}
+
+const POINT_HISTORY_LIMIT = 100;
+
+interface RewardDebit {
+  channelId: string;
+  displayName: string;
+  amount: number;
+}
+
 interface ChatbotPointsDocument {
   version: 1;
   users: ChatbotUserRecord[];
+  history?: Record<string, ChatbotPointEntry[]>;
+  pending_rewards?: RewardDebit[][];
 }
 
 export interface ActivityAwardOptions {
@@ -35,6 +52,9 @@ export interface ActivityAwardOptions {
  * YouTube `channelId` (`UC...`). Starts empty (0 points) by design.
  */
 export class ChatbotPointsStore {
+  private readonly pendingRewards = new Map<number, RewardDebit[]>();
+  private nextRewardId = 0;
+  private readonly history = new Map<string, ChatbotPointEntry[]>();
   private readonly users = new Map<string, ChatbotUserRecord>();
   private savePromise: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -66,6 +86,15 @@ export class ChatbotPointsStore {
           last_message_award_at: sanitizeNonNegativeInt(user.last_message_award_at),
         });
       }
+      for (const [channelId, entries] of Object.entries(parsed.history ?? {})) {
+        if (this.users.has(channelId) && Array.isArray(entries)) {
+          this.history.set(channelId, entries.slice(-POINT_HISTORY_LIMIT));
+        }
+      }
+      for (const debits of parsed.pending_rewards ?? []) {
+        if (Array.isArray(debits)) this.refundReward(debits, Date.now());
+      }
+      if (parsed.pending_rewards?.length) this.scheduleSave();
     } catch (error) {
       this.logger.warn(
         { err: error instanceof Error ? error.message : String(error), path: this.path },
@@ -110,9 +139,49 @@ export class ChatbotPointsStore {
     return this.users.size;
   }
 
+  pointHistory(channelId: string): ChatbotPointEntry[] {
+    return (this.history.get(channelId) ?? []).slice().reverse().map((entry) => ({ ...entry }));
+  }
+
+  private applyBalance(record: ChatbotUserRecord, balance: number, atMs: number, reason: string): void {
+    const delta = balance - record.points;
+    record.points = balance;
+    if (delta === 0) return;
+    const entries = this.history.get(record.channel_id) ?? [];
+    entries.push({ at_ms: atMs, delta, balance, reason });
+    if (entries.length > POINT_HISTORY_LIMIT) entries.shift();
+    this.history.set(record.channel_id, entries);
+  }
+
+  reserveReward(debits: RewardDebit[], reason: string, nowMs: number): number {
+    const id = ++this.nextRewardId;
+    this.pendingRewards.set(id, debits);
+    for (const debit of debits) {
+      this.adjustPoints(debit.channelId, debit.displayName, -debit.amount, nowMs, reason);
+    }
+    return id;
+  }
+
+  settleReward(id: number, success: boolean, nowMs: number): void {
+    const debits = this.pendingRewards.get(id);
+    if (!debits) return;
+    this.pendingRewards.delete(id);
+    if (!success) this.refundReward(debits, nowMs);
+    this.scheduleSave();
+  }
+
+  private refundReward(debits: RewardDebit[], nowMs: number): void {
+    for (const debit of debits) {
+      const record = this.users.get(debit?.channelId);
+      if (record && Number.isSafeInteger(debit.amount) && debit.amount > 0) {
+        this.applyBalance(record, record.points + debit.amount, nowMs, 'refund');
+      }
+    }
+  }
+
   setPoints(channelId: string, displayName: string, points: number, nowMs = Date.now()): ChatbotUserRecord {
     const record = this.ensureUser(channelId, displayName, nowMs);
-    record.points = sanitizeNonNegativeInt(points);
+    this.applyBalance(record, sanitizeNonNegativeInt(points), nowMs, 'setpoints');
     record.last_seen_at = nowMs;
     this.scheduleSave();
     return { ...record };
@@ -123,9 +192,10 @@ export class ChatbotPointsStore {
     displayName: string,
     delta: number,
     nowMs = Date.now(),
+    reason = 'addpoints',
   ): ChatbotUserRecord {
     const record = this.ensureUser(channelId, displayName, nowMs);
-    record.points = Math.max(0, record.points + Math.trunc(delta));
+    this.applyBalance(record, Math.max(0, record.points + Math.trunc(delta)), nowMs, reason);
     record.last_seen_at = nowMs;
     this.scheduleSave();
     return { ...record };
@@ -167,7 +237,7 @@ export class ChatbotPointsStore {
     }
 
     if (awarded > 0) {
-      record.points += awarded;
+      this.applyBalance(record, record.points + awarded, options.nowMs, 'activity');
     }
     this.scheduleSave();
     return awarded;
@@ -182,6 +252,7 @@ export class ChatbotPointsStore {
     wager: number,
     netDelta: number,
     nowMs = Date.now(),
+    reason = 'game',
   ): ChatbotUserRecord {
     const record = this.ensureUser(channelId, displayName, nowMs);
     record.games_played += 1;
@@ -191,7 +262,7 @@ export class ChatbotPointsStore {
     } else if (netDelta < 0) {
       record.losses += 1;
     }
-    record.points = Math.max(0, record.points + Math.trunc(netDelta));
+    this.applyBalance(record, Math.max(0, record.points + Math.trunc(netDelta)), nowMs, reason);
     record.last_seen_at = nowMs;
     this.scheduleSave();
     return { ...record };
@@ -235,6 +306,8 @@ export class ChatbotPointsStore {
       const snapshot: ChatbotPointsDocument = {
         version: 1,
         users: [...this.users.values()].map((user) => ({ ...user })),
+        history: Object.fromEntries([...this.history].map(([id, entries]) => [id, [...entries]])),
+        pending_rewards: [...this.pendingRewards.values()],
       };
       try {
         await writeJsonFileAsync(this.path, snapshot);
