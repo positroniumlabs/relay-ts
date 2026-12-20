@@ -12,6 +12,7 @@ import { programRoutes } from './paths/program.js';
 import { streamerRoutes } from './paths/streamers.js';
 import { systemRoutes } from './paths/system.js';
 import { youtubeRoutes } from './paths/youtube.js';
+import { chatbotRoutes } from './paths/chatbot.js';
 
 const routes: RouteDoc[] = [
   ...authRoutes,
@@ -22,6 +23,7 @@ const routes: RouteDoc[] = [
   ...playbackRoutes,
   ...discoveryRoutes,
   ...youtubeRoutes,
+  ...chatbotRoutes,
   ...countdownRoutes,
   ...programRoutes,
   ...multiviewRoutes,
@@ -93,6 +95,7 @@ export const openApiDocument = {
     { name: 'discovery', description: 'Stream Discovery und Suche' },
     { name: 'preview', description: 'Live-Vorschau' },
     { name: 'youtube', description: 'YouTube-Verbindung und Broadcasts' },
+    { name: 'chatbot', description: 'YouTube-Chatbot (InnerTube, Punkte, Spiele und Overlay-Chatfenster)' },
   ],
   security: [{ cookieAuth: [] }, { bearerAuth: [] }, { basicAuth: [] }],
   paths,

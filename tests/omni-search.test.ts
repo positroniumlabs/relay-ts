@@ -13,7 +13,7 @@ describe('OmniSearch Navigation & Settings coverage', () => {
     const regie = SECTIONS.find((section) => section.id === 'regie');
     expect(regie?.tabs.map((tab) => tab.to)).toEqual(['/', '/deck', '/discovery']);
     const studio = SECTIONS.find((section) => section.id === 'studio');
-    expect(studio?.tabs.map((tab) => tab.to)).toEqual(['/youtube', '/overlays', '/screens']);
+    expect(studio?.tabs.map((tab) => tab.to)).toEqual(['/youtube', '/chatbot', '/overlays', '/screens']);
   });
 
   it('covers all defined settings sections with labels and DOM IDs', () => {
