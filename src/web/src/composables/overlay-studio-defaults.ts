@@ -29,12 +29,14 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     queue_hud: 'Regie-Queue',
     match_hud: 'Match-HUD',
     chat: 'Live-Chat',
+    chatbot: 'Chatbot',
     gift_alerts: 'Gift-Alerts',
   };
   const isVideo = kind === 'video';
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
   const isChat = kind === 'chat';
+  const isChatbot = kind === 'chatbot';
   const isGiftAlert = kind === 'gift_alerts';
   const isHud =
     kind === 'status_hud' ||
@@ -67,8 +69,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? 10
           : isChat
             ? 3
-            : isGiftAlert
-              ? 63
+            : isChatbot
+              ? 62
+              : isGiftAlert
+                ? 63
               : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'shutdown_countdown'
                 ? 2
                 : kind === 'earnings_hud' || kind === 'music_hud'
@@ -85,8 +89,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 5
             : isChat
               ? 44
-              : isGiftAlert
-                ? 8
+              : isChatbot
+                ? 66
+                : isGiftAlert
+                  ? 8
                 : kind === 'status_hud' || kind === 'earnings_hud'
                   ? 2
                   : kind === 'autolive_hud'
@@ -107,6 +113,8 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 42
             : isChat || isGiftAlert
               ? 34
+              : isChatbot
+                ? 35
               : kind === 'shutdown_countdown'
                 ? 28
                   : kind === 'status_hud' || kind === 'queue_hud'
@@ -125,8 +133,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 90
             : isChat
               ? 50
-              : isGiftAlert
-                ? 10
+              : isChatbot
+                ? 30
+                : isGiftAlert
+                  ? 10
                 : kind === 'progress_bar'
                   ? 12
                   : kind === 'shutdown_countdown'
@@ -142,7 +152,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     text:
       kind === 'progress_bar'
         ? 'Ziel'
-        : isGiftAlert
+        : isChatbot
+          ? 'CHATBOT · LIVE'
+          : isGiftAlert
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
             ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'

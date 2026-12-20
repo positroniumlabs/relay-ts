@@ -147,6 +147,7 @@ export type OverlayLayerKind =
   | 'queue_hud'
   | 'match_hud'
   | 'chat'
+  | 'chatbot'
   | 'gift_alerts';
 export type OverlayLayerVideoSource = 'primary' | 'pip';
 export interface OverlayLayerVideoCrop {

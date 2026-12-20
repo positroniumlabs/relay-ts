@@ -1,5 +1,103 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
+import type { ChatbotToastInput } from '../chatbot/types.js';
+
+const SAMPLE_CHATBOT_MESSAGES: readonly ChatbotToastInput[] = [
+  {
+    id: 'sample-1',
+    command: 'gamble',
+    triggeredBy: 'MaxLive',
+    text: '@MaxLive [🎲 74] Gewonnen! +100 Coins (Stand: 320)',
+    durationMs: 6000,
+    priority: 'game',
+  },
+  {
+    id: 'sample-2',
+    command: 'slots',
+    triggeredBy: 'Anna',
+    text: '@Anna [💎|💎|💎] JACKPOT! +90 Coins (Stand: 540)',
+    durationMs: 6000,
+    priority: 'game',
+  },
+  {
+    id: 'sample-3',
+    command: 'heist_result',
+    triggeredBy: 'heist',
+    text: 'Heist vorbei (2/3 geschafft): MaxLive +100, Anna +100 Coins!',
+    durationMs: 6000,
+    priority: 'heist_result',
+  },
+];
+
+function drawChatbotLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  messages: readonly ChatbotToastInput[],
+  headerOverride: string,
+): void {
+  drawLayerBackground(ctx, w, h, layer, 0);
+  const pad = Math.max(8, layer.style.padding || 12);
+  const headerH = Math.max(22, Math.round((layer.style.subtext_size || 13) + 12));
+  const title = headerOverride.trim() || 'CHATBOT · LIVE';
+  const accentParsed = parseColor(layer.style.accent_color || '#3b82f6');
+  const accent = rgba({ ...accentParsed, a: 1 });
+  const textColor = rgba({ ...parseColor(layer.style.text_color || '#f8fafc'), a: 1 });
+  const tagSize = Math.max(10, Math.round((layer.style.subtext_size || 13) * 0.85));
+  const fontSize = Math.max(11, Math.round(layer.style.font_size || 15));
+  const lineH = Math.round(fontSize * 1.32);
+
+  ctx.save();
+  ctx.fillStyle = rgba({ ...accentParsed, a: 0.16 });
+  ctx.fillRect(0, 0, w, headerH);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 3, h);
+
+  ctx.font = `700 ${Math.max(10, Math.round(tagSize))}px sans-serif`;
+  ctx.fillStyle = '#93c5fd';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, pad, Math.round(headerH / 2));
+
+  const maxLines = Math.max(1, Math.min(8, layer.chat_max_lines || 4));
+  const visible = messages.slice(-maxLines);
+  const innerW = Math.max(60, w - pad * 2);
+
+  ctx.textBaseline = 'top';
+  let cursorY = headerH + Math.max(6, Math.round(pad * 0.65));
+  for (const entry of visible) {
+    if (cursorY + tagSize + lineH > h - 4) break;
+    const cmdLabel = entry.command.toUpperCase().replace(/_/g, ' ');
+    ctx.font = `700 ${tagSize}px sans-serif`;
+    ctx.fillStyle = accent;
+    ctx.fillText(cmdLabel, pad, cursorY);
+    cursorY += tagSize + 3;
+
+    ctx.font = `500 ${fontSize}px sans-serif`;
+    ctx.fillStyle = textColor;
+    const words = entry.text.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= innerW) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        current = word;
+        if (lines.length >= 2) break;
+      }
+    }
+    if (current && lines.length < 3) lines.push(current);
+    for (const line of lines) {
+      if (cursorY + lineH > h - 4) break;
+      ctx.fillText(line, pad, cursorY);
+      cursorY += lineH;
+    }
+    cursorY += 8;
+  }
+  ctx.restore();
+}
 import { computeChatStatsLabel } from './chat-engine.js';
 import { createSampleGiftAlert } from './gift-alert-renderer.js';
 import type { VideoRect } from './layer-bounds.js';
@@ -865,6 +963,14 @@ export class MultiLayerRenderer {
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
       const chatMessages = layer.kind === 'chat' ? resolveChatMessagesForLayer(layer, ctx) : [];
+      const chatbotMessages =
+        layer.kind === 'chatbot'
+          ? (ctx.chatbotMessages && ctx.chatbotMessages.length > 0
+              ? ctx.chatbotMessages
+              : ctx.forceVisibleInStudio
+                ? SAMPLE_CHATBOT_MESSAGES
+                : [])
+          : [];
       const chatStatsLabel =
         layer.kind === 'chat' && layer.chat_show_stats && chatMessages.length > 0
           ? computeChatStatsLabel(chatMessages, ctx.nowMs)
@@ -883,7 +989,9 @@ export class MultiLayerRenderer {
       const chatKey =
         layer.kind === 'chat'
           ? `${layer.chat_style}:${layer.chat_max_lines}:${layer.chat_show_timestamps}:${layer.chat_show_tiers}:${layer.chat_show_stats}:${layer.chat_name_colors}:${chatStatsLabel ?? ''}:${chatMessages.map((m) => `${m.id}:${m.text}`).join('|')}`
-          : '';
+          : layer.kind === 'chatbot'
+            ? `chatbot:${layer.chat_max_lines}:${layer.text}:${chatbotMessages.map((m) => `${m.id}:${m.command}:${m.text}`).join('|')}`
+            : '';
       const giftKey =
         layer.kind === 'gift_alerts' && activeGiftForLayer
           ? `${activeGiftForLayer.event.id}:${activeGiftForLayer.event.count}:${activeGiftForLayer.event.coins}:${layer.gift_show_icon}:${layer.text}`
@@ -999,6 +1107,8 @@ export class MultiLayerRenderer {
           drawVideoPlaceholder(lctx, w, h, layer, defaultAspect, ctx.multiview?.slots?.[1]?.label);
         } else if (layer.kind === 'chat') {
           drawChatLayer(lctx, w, h, layer, chatMessages, chatStatsLabel);
+        } else if (layer.kind === 'chatbot') {
+          drawChatbotLayer(lctx, w, h, layer, chatbotMessages, mainText);
         } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {
           drawGiftAlertLayer(lctx, w, h, layer, ctx, activeGiftForLayer);
         } else {

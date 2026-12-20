@@ -4,6 +4,7 @@ import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
+import type { ChatbotToastInput } from '../chatbot/types.js';
 import type { ActiveGiftAlert } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
@@ -143,6 +144,8 @@ export interface LayerRenderContext {
   videoAspect?: string;
   /** Live chat messages for `chat` Pro layers. */
   chatMessages?: readonly ChatMessage[];
+  /** Active chatbot messages (overlay/both mode) for `chatbot` Pro layers. */
+  chatbotMessages?: readonly ChatbotToastInput[];
   /** Currently active gift alert for `gift_alerts` Pro layers. */
   activeGiftAlert?: ActiveGiftAlert | null;
   /** Icon resolver for active gift alert cards. */
@@ -312,6 +315,9 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
     const active = ctx.activeGiftAlert;
     if (!active) return false;
     if (!active.event.is_test && active.event.coins < layer.gift_min_coins) return false;
+  }
+  if (layer.kind === 'chatbot' && !ctx.forceVisibleInStudio) {
+    if (!ctx.chatbotMessages || ctx.chatbotMessages.length === 0) return false;
   }
   if (ctx.forceVisibleInStudio) return true;
   switch (layer.visible_when) {

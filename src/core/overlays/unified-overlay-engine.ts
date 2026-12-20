@@ -447,6 +447,7 @@ export class UnifiedOverlayEngine {
       multiview: this.multiview,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       chatMessages: this.messages,
+      chatbotMessages: this.chatbotMessages.map((entry) => entry.toast),
       activeGiftAlert: this.giftAlerts.getActive(),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
       resolveRemoteImage: (url) => {
@@ -1043,8 +1044,9 @@ export class UnifiedOverlayEngine {
       this.drawAlertItem(alert, asset, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
     }
 
-    // Active Chatbot chat window (0 YouTube API units, dirty-cached -> ~0% extra CPU)
-    if (this.chatbotMessages.length > 0) {
+    // Fallback bottom-right chatbot window when no explicit `chatbot` Pro layer is configured.
+    const hasChatbotLayer = layers.some((layer) => layer.kind === 'chatbot');
+    if (!hasChatbotLayer && this.chatbotMessages.length > 0) {
       this.drawChatbotToast(ctx, nowMs);
     }
 

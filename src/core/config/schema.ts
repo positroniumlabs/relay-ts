@@ -105,6 +105,7 @@ export const OverlayLayerKindSchema = z.enum([
   'queue_hud',
   'match_hud',
   'chat',
+  'chatbot',
   'gift_alerts',
 ]);
 

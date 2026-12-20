@@ -326,7 +326,9 @@ function onPackFile(event: Event): void {
                           ? 'Eigenes Label (optional, leer = Countdown-Label)'
                           : selectedLayer.kind === 'gift_alerts'
                         ? 'Nachrichten-Vorlage (leer = Standard)'
-                        : 'Haupttext / Label'
+                        : selectedLayer.kind === 'chatbot'
+                          ? 'Kopfzeile des Chatbot-Fensters (leer = CHATBOT · LIVE)'
+                          : 'Haupttext / Label'
             }}
           </label>
           <textarea
@@ -345,6 +347,9 @@ function onPackFile(event: Event): void {
           </p>
           <p v-else-if="selectedLayer.kind === 'shutdown_countdown'" class="field-hint">
             Zeigt die Restzeit des Stream-Ende-Countdowns aus dem Cockpit (in den letzten 60 s automatisch rot). Sichtbarkeit standardmäßig nur bei aktivem Countdown.
+          </p>
+          <p v-else-if="selectedLayer.kind === 'chatbot'" class="field-hint">
+            Zeigt Ausgaben des YouTube-Chatbots (Punkte, !gamble, !slots, !heist) im Modus „Overlay“ oder „Overlay + Chat“ mit 0 YouTube-API-Units und Dirty-Cache (~0 % extra CPU).
           </p>
           <div class="layers-var-picker">
             <div class="layers-var-toolbar">
