@@ -1536,4 +1536,173 @@ describe('buildAudioFilter', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('retries api-live with cookie when anonymous response is empty HTTP 200 or offline in fallback mode', async () => {
+    const streamData = JSON.stringify({
+      data: {
+        hd: {
+          main: {
+            flv: 'https://cdn/auth-live.flv',
+            sdk_params: JSON.stringify({ VCodec: 'h264', vbitrate: 1000000, resolution: '720x1280' }),
+          },
+        },
+      },
+    });
+    const cookiesSeen: Array<string | null> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const target = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const cookie = headers.cookie ?? null;
+        if (target.includes('/api-live/user/room')) {
+          cookiesSeen.push(cookie);
+          if (!cookie) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify({ data: { user: { status: 4 }, liveRoom: { status: 4 } } }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                data: {
+                  user: { status: 2, uniqueId: 'alpha', roomId: '7721122208407374614' },
+                  liveRoom: {
+                    status: 2,
+                    title: 'Auth Required',
+                    streamData: { pull_data: { stream_data: streamData } },
+                  },
+                },
+              }),
+          };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      }),
+    );
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        settings: {
+          ...DEFAULT_SETTINGS,
+          source: { ...DEFAULT_SETTINGS.source, uri_cache_minutes: 0, cookie_mode: 'fallback' },
+        },
+        sessionFor: () => ({ cookieFile: null, cookieHeader: 'sessionid=secret' }),
+        runner: async () => ({
+          code: 1,
+          stdout: '',
+          stderr: 'ERROR: [TikTokLive] user is not currently live',
+        }),
+      });
+      const resolved = await resolver.resolve(streamer);
+      expect(resolved.url).toBe('https://cdn/auth-live.flv');
+      expect(cookiesSeen).toEqual([null, 'sessionid=secret']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('retries api-live with cookie when anonymous response returns empty HTTP 200 body', async () => {
+    const streamData = JSON.stringify({
+      data: {
+        hd: {
+          main: {
+            flv: 'https://cdn/empty-retry.flv',
+            sdk_params: JSON.stringify({ VCodec: 'h264', vbitrate: 1000000, resolution: '720x1280' }),
+          },
+        },
+      },
+    });
+    const apiCookies: Array<string | null> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const target = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const cookie = headers.cookie ?? null;
+        if (target.includes('/api-live/user/room')) {
+          apiCookies.push(cookie);
+          if (!cookie) return { ok: true, status: 200, text: async () => '' };
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                data: {
+                  user: { status: 2, uniqueId: 'alpha', roomId: '7721122208407374615' },
+                  liveRoom: {
+                    status: 2,
+                    title: 'Retry OK',
+                    streamData: { pull_data: { stream_data: streamData } },
+                  },
+                },
+              }),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '<html></html>' };
+      }),
+    );
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        settings: {
+          ...DEFAULT_SETTINGS,
+          source: { ...DEFAULT_SETTINGS.source, uri_cache_minutes: 0, cookie_mode: 'fallback' },
+        },
+        sessionFor: () => ({ cookieFile: null, cookieHeader: 'sessionid=secret' }),
+        runner: async () => ({
+          code: 1,
+          stdout: '',
+          stderr: 'ERROR: [TikTokLive] user is not currently live',
+        }),
+      });
+      const resolved = await resolver.resolve(streamer);
+      expect(resolved.url).toBe('https://cdn/empty-retry.flv');
+      expect(apiCookies).toEqual([null, 'sessionid=secret']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('surfaces WAF error instead of masking SlardarWAF as offline', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const target = String(input);
+        if (target.includes('/api-live/user/room')) {
+          return { ok: true, status: 200, text: async () => '' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '<html><script>window._wafchallengeid="abc";</script></html>',
+        };
+      }),
+    );
+
+    try {
+      const resolver = new TikTokResolver({
+        media,
+        logger: pino({ level: 'silent' }),
+        cookiesFile: '/nonexistent',
+        runner: async () => ({
+          code: 1,
+          stdout: '',
+          stderr: 'ERROR: [TikTokLive] user is not currently live',
+        }),
+      });
+      await expect(resolver.resolve(streamer)).rejects.toThrow(/WAF\/Bot-Schutz/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

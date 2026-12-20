@@ -5,6 +5,7 @@ import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
 import { OnlineMonitor, parseTokTrackerStatuses } from '../src/core/online/monitor.js';
+import { fetchFollowingLiveRooms } from '../src/core/source/discovery/following-provider.js';
 import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 
 const logger = pino({ level: 'silent' });
@@ -349,5 +350,188 @@ describe('OnlineMonitor', () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]?.get('oliverlueckertonline.de')).toBe(false);
     monitor.stop();
+  });
+
+  it('pre-populates live status and roomCache from fetchFollowingLive without hitting www.tiktok.com', async () => {
+    const roomCache = new TikTokRoomCache();
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        return { ok: true, json: async () => offlinePayload('other') };
+      }),
+    );
+
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok', account_id: 'acc_1' }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => [streamer('followed_live'), streamer('other')],
+      accountCookie: () => 'sessionid=abc',
+      roomCache,
+      requestDelayMs: 0,
+      fetchFollowingLive: async () => ({
+        ok: true,
+        rooms: new Map([['followed_live', '7721158514202200865']]),
+      }),
+    });
+
+    try {
+      await monitor.checkNow();
+      expect(monitor.isOnline(streamer('followed_live'))).toBe(true);
+      expect(roomCache.getRoomId('followed_live')).toBe('7721158514202200865');
+      expect(monitor.isOnline(streamer('other'))).toBe(false);
+      expect(requestedUrls.some((url) => url.includes('followed_live'))).toBe(false);
+      expect(requestedUrls.some((url) => url.includes('other'))).toBe(true);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('parses webcast following feed pages into handle -> roomId', async () => {
+    const noSession = await fetchFollowingLiveRooms({ cookie: 'foo=bar' });
+    expect(noSession.ok).toBe(false);
+    expect(noSession.rooms.size).toBe(0);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status_code: 0,
+          extra: { has_more: false },
+          data: [
+            {
+              data: {
+                id_str: '7721158514202200865',
+                owner: { display_id: 'Leonie_2997' },
+              },
+            },
+          ],
+        }),
+      })),
+    );
+    try {
+      const result = await fetchFollowingLiveRooms({ cookie: 'sessionid=abc' });
+      expect(result.ok).toBe(true);
+      expect(result.rooms.get('leonie_2997')).toBe('7721158514202200865');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('escalates WAF cooldown (3 -> 10 -> 30 min) and resets after uncached recovery', async () => {
+    vi.useFakeTimers({ now: 1_700_000_000_000 });
+    const roomCache = new TikTokRoomCache();
+    let mode: 'waf' | 'ok' = 'waf';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        mode === 'waf'
+          ? { ok: false, status: 429, text: async () => 'Too Many Requests' }
+          : { ok: true, status: 200, text: async () => JSON.stringify(livePayload('u1')) },
+      ),
+    );
+
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok' }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => [streamer('u1')],
+      roomCache,
+      requestDelayMs: 0,
+    });
+
+    try {
+      await monitor.checkNow();
+      expect(roomCache.getWafCooldownRemainingMs()).toBe(3 * 60_000);
+
+      vi.advanceTimersByTime(3 * 60_000 + 1);
+      await monitor.checkNow();
+      expect(roomCache.getWafCooldownRemainingMs()).toBe(10 * 60_000);
+
+      vi.advanceTimersByTime(10 * 60_000 + 1);
+      await monitor.checkNow();
+      expect(roomCache.getWafCooldownRemainingMs()).toBe(30 * 60_000);
+
+      // Recovery resets strike count back to the 3-minute step.
+      vi.advanceTimersByTime(30 * 60_000 + 1);
+      mode = 'ok';
+      await monitor.checkNow();
+      mode = 'waf';
+      await monitor.checkNow();
+      expect(roomCache.getWafCooldownRemainingMs()).toBe(3 * 60_000);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('caps uncached checks via round-robin on large lists while prioritizing preferred streamers', async () => {
+    const requestedHandles: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        const handle = url.searchParams.get('uniqueId') ?? '';
+        requestedHandles.push(handle);
+        return { ok: true, status: 200, text: async () => JSON.stringify(offlinePayload(handle)) };
+      }),
+    );
+
+    const list: StreamerConfig[] = [
+      { ...streamer('vip'), preferred: true },
+      ...Array.from({ length: 24 }, (_, idx) => streamer(`s${idx}`)),
+    ];
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'tiktok' }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => list,
+      requestDelayMs: 0,
+      maxUncachedPerPoll: 5,
+    });
+
+    try {
+      await monitor.checkNow();
+      expect(requestedHandles).toHaveLength(5);
+      expect(requestedHandles).toContain('vip');
+      expect(requestedHandles).toEqual(['vip', 's0', 's1', 's2', 's3']);
+
+      requestedHandles.length = 0;
+      await monitor.checkNow();
+      expect(requestedHandles).toEqual(['vip', 's4', 's5', 's6', 's7']);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('skips scheduled background polls when shouldThrottle returns true but still allows checkNow', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ alice: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({ provider: 'external', source_url: 'https://online.test', interval: 60 }),
+      logger,
+      onStatuses: () => {},
+      shouldThrottle: () => true,
+    });
+
+    try {
+      monitor.start();
+      await monitor.whenIdle();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await monitor.checkNow();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
   });
 });

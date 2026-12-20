@@ -95,13 +95,23 @@ export class PlaylistController {
     return this.advancePending;
   }
 
-  async play(id: string, startIndex = 0, seekSeconds?: number): Promise<StatusSnapshot> {
+  async play(
+    id: string,
+    startIndex = 0,
+    seekSeconds?: number,
+    options?: { strict?: boolean },
+  ): Promise<StatusSnapshot> {
     return this.deps.lock.run(async () => {
       const playlist = this.deps.resolvePlaylist(id);
       if (!playlist) throw new NotFoundError(`Playlist "${id}" wurde nicht gefunden`);
       this.clearTimers();
       this.endAt = this.endTimestamp(playlist);
-      return this.startEntryLocked(playlist, Math.max(0, Math.trunc(startIndex)), seekSeconds);
+      return this.startEntryLocked(
+        playlist,
+        Math.max(0, Math.trunc(startIndex)),
+        seekSeconds,
+        options,
+      );
     });
   }
 
@@ -143,7 +153,7 @@ export class PlaylistController {
         );
       });
       if (index < 0) throw new NotFoundError(`Kanal "${streamerId}" ist nicht in der Playlist`);
-      return this.startEntryLocked(playlist, index);
+      return this.startEntryLocked(playlist, index, undefined, { strict: true });
     });
   }
 
@@ -239,13 +249,20 @@ export class PlaylistController {
     playlist: PlaylistConfig,
     startIndex: number,
     seekSeconds?: number,
+    options?: { strict?: boolean },
   ): Promise<StatusSnapshot> {
     const { channels } = playlist;
     if (channels.length === 0) throw new ValidationError('Die Playlist enthält keine Kanäle');
+    const strict = Boolean(options?.strict);
+    if (strict && (startIndex < 0 || startIndex >= channels.length)) {
+      throw new ValidationError('Der gewählte Queue-Eintrag existiert nicht mehr');
+    }
+    const maxAttempts = strict ? 1 : channels.length;
     let index = startIndex;
     let tried = 0;
     let lastError: string | null = null;
-    while (tried < channels.length) {
+    const skipped: string[] = [];
+    while (tried < maxAttempts) {
       if (index >= channels.length) {
         if (playlist.wrap && tried > 0) {
           index = 0;
@@ -269,6 +286,8 @@ export class PlaylistController {
             { playlist: playlist.id, screen: type, err: lastError },
             'Screen-Eintrag konnte nicht gestartet werden',
           );
+          if (strict) throw error;
+          skipped.push(channel);
           index += 1;
           continue;
         }
@@ -279,15 +298,17 @@ export class PlaylistController {
         const key = resolveStreamKey(playlist).key || queueKey || resolveStreamKey({}).key;
         tried += 1;
         if (!file) {
+          if (strict) throw new ValidationError('Ungültiger Datei-Eintrag in der Playlist');
           index += 1;
           continue;
         }
         if (!key) {
-          if (playlist.id === QUEUE_PLAYLIST_ID) {
+          if (strict || playlist.id === QUEUE_PLAYLIST_ID) {
             throw new ValidationError(
               'Kein YouTube-Stream-Key für die Video-Wiedergabe konfiguriert',
             );
           }
+          skipped.push(file);
           index += 1;
           continue;
         }
@@ -305,6 +326,8 @@ export class PlaylistController {
             { playlist: playlist.id, file, err: lastError },
             'Lokales Playlist-Video konnte nicht gestartet werden',
           );
+          if (strict) throw error;
+          skipped.push(file);
           index += 1;
           continue;
         }
@@ -333,16 +356,21 @@ export class PlaylistController {
       const key = streamer.own_stream && streamerKey ? streamerKey : playlistKey || streamerKey;
       tried += 1;
       if (!key) {
-        if (playlist.id === QUEUE_PLAYLIST_ID) {
+        if (strict || playlist.id === QUEUE_PLAYLIST_ID) {
           // Do not skip silently: the operator pressed play on this entry.
           throw new ValidationError(
             `„${streamer.name}“ hat keinen YouTube-Stream-Key`,
           );
         }
+        skipped.push(streamer.name);
         index += 1;
         continue;
       }
       if (!streamer.enabled) {
+        if (strict) {
+          throw new ValidationError(`„${streamer.name}“ ist deaktiviert`);
+        }
+        skipped.push(streamer.name);
         index += 1;
         continue;
       }
@@ -356,18 +384,25 @@ export class PlaylistController {
       } catch (error) {
         lastError = toErrorMessage(error);
         this.deps.logger.warn(
-          { playlist: playlist.id, channel: streamer.id, err: lastError },
+          { playlist: playlist.id, channel: streamer.id, err: lastError, strict },
           'Playlist-Eintrag konnte nicht gestartet werden',
         );
-        if (!(error instanceof StreamerOfflineError)) throw error;
+        // On explicit manual selection, report this exact entry's error and
+        // never walk the queue or stop an already running stream.
+        if (strict || !(error instanceof StreamerOfflineError)) throw error;
+        skipped.push(streamer.name);
         index += 1;
       }
     }
     await this.deps.stopAll();
-    this.deps.setLastError(lastError ?? 'Kein Streamer der Playlist ist verfügbar');
+    const summary =
+      skipped.length > 1
+        ? `${lastError ?? 'Kein Streamer der Playlist ist verfügbar'} (${skipped.length} Einträge übersprungen: ${skipped.join(', ')})`
+        : (lastError ?? 'Kein Streamer der Playlist ist verfügbar');
+    this.deps.setLastError(summary);
     this.deps.transition('error');
     this.deps.emitAll();
-    throw new StreamerOfflineError(lastError ?? 'Kein Streamer der Playlist ist verfügbar');
+    throw new StreamerOfflineError(summary);
   }
 
   private async advanceLocked(reason: 'manual' | 'offline' | 'end_after'): Promise<StatusSnapshot> {

@@ -111,19 +111,34 @@ describe('QueuePlaybackCoordinator', () => {
       startFileLocked: vi.fn().mockResolvedValue({}),
     });
 
-    // Jumping to existing entry does not insert a duplicate.
+    // Jumping to existing entry does not insert a duplicate and runs in strict mode.
     await coordinator.playNow('bravo');
     expect(queueMock.insertAt).not.toHaveBeenCalled();
-    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, 1);
+    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, 1, undefined, {
+      strict: true,
+    });
 
-    // Jumping to a new entry inserts right after active index (0 -> 1).
+    // Jumping to a new entry inserts right after active index (0 -> 1) in strict mode.
     await coordinator.playNow('charlie');
     expect(queueMock.insertAt).toHaveBeenCalledWith('charlie', 1);
-    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, 1);
+    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, 1, undefined, {
+      strict: true,
+    });
+
+    // Explicit play(index, { strict: true }) forwards strict mode.
+    await coordinator.play(0, { strict: true });
+    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, 0, undefined, {
+      strict: true,
+    });
 
     // Wrapping previous at index 0 plays the last entry when loop_mode is all.
     await coordinator.previous();
-    expect(playlistMock.play).toHaveBeenCalledWith(QUEUE_PLAYLIST_ID, queueEntries.length - 1);
+    expect(playlistMock.play).toHaveBeenCalledWith(
+      QUEUE_PLAYLIST_ID,
+      queueEntries.length - 1,
+      undefined,
+      undefined,
+    );
     loopAll = false;
   });
 });

@@ -111,11 +111,11 @@ export class QueuePlaybackCoordinator {
     });
   }
 
-  async play(index = 0): Promise<StatusSnapshot> {
+  async play(index = 0, options?: { strict?: boolean }): Promise<StatusSnapshot> {
     if (this.deps.queue.get().length === 0) {
       throw new ValidationError('Die Regie-Queue ist leer');
     }
-    return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, index);
+    return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, index, undefined, options);
   }
 
   async next(): Promise<StatusSnapshot> {
@@ -193,14 +193,18 @@ export class QueuePlaybackCoordinator {
     const existingIndex = this.deps.queue.indexOfChannel(channel);
     if (existingIndex >= 0) {
       this.deps.emitQueue();
-      return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, existingIndex);
+      return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, existingIndex, undefined, {
+        strict: true,
+      });
     }
     const active = this.deps.playlistController.current;
     const isQueue = active?.playlist.id === QUEUE_PLAYLIST_ID;
     const targetIndex = isQueue && active ? active.index + 1 : 0;
     this.deps.queue.insertAt(channel, targetIndex);
     this.deps.emitQueue();
-    return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, targetIndex);
+    return this.deps.playlistController.play(QUEUE_PLAYLIST_ID, targetIndex, undefined, {
+      strict: true,
+    });
   }
 
   async seekActiveVideo(seconds: number): Promise<StatusSnapshot> {

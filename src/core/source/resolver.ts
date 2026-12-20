@@ -359,6 +359,7 @@ export interface FetchTikTokRoomOptions {
   timeoutMs?: number;
   statusOnly?: boolean;
   skipApiLive?: boolean;
+  skipInvalidate?: boolean;
   roomCache?: TikTokRoomCache;
   cachedRoomId?: string | null;
 }
@@ -547,7 +548,9 @@ export async function fetchTikTokRoomPayload(
       // Cached room ended: clear stale cache entries. Status-only polls can stop
       // right here without scraping www.tiktok.com; active stream resolution
       // falls through once in case the streamer immediately started a new room.
-      options.roomCache?.invalidateHandle(handle);
+      if (!options.skipInvalidate) {
+        options.roomCache?.invalidateHandle(handle);
+      }
       if (options.statusOnly && direct.liveStatus !== undefined) {
         return {
           ok: true,
@@ -588,7 +591,7 @@ export async function fetchTikTokRoomPayload(
           const parsed = extractRoomIdAndLiveFromPayload(json);
           if (parsed.live === true && parsed.roomId) {
             options.roomCache?.rememberRoomId(handle, parsed.roomId);
-          } else if (parsed.live === false) {
+          } else if (parsed.live === false && !options.skipInvalidate) {
             options.roomCache?.invalidateHandle(handle);
           }
           return {
@@ -681,7 +684,9 @@ export async function fetchTikTokRoomPayload(
 
     const { profile, hasSsrState } = htmlResult;
     if (profile.state === 'offline') {
-      options.roomCache?.invalidateHandle(handle);
+      if (!options.skipInvalidate) {
+        options.roomCache?.invalidateHandle(handle);
+      }
       return {
         ok: true,
         status: 200,
@@ -837,6 +842,15 @@ function isCookieFallbackError(error: unknown): boolean {
   );
 }
 
+function shouldRetryApiLiveWithCookie(error: unknown): boolean {
+  if (isCookieFallbackError(error)) return true;
+  if (error instanceof StreamerOfflineError) return true;
+  if (error instanceof ResolveError) {
+    return /keine Daten/i.test(error.message);
+  }
+  return false;
+}
+
 function payloadIsAgeRestricted(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') return false;
   const data = (payload as Record<string, unknown>).data;
@@ -981,7 +995,7 @@ export class TikTokResolver {
           this.roomCache.invalidateHandle(handle);
           throw apiError;
         }
-        if (apiError instanceof ResolveError && /HTTP 403|HTTP 429/.test(apiError.message)) {
+        if (apiError instanceof ResolveError && /HTTP 403|HTTP 429|WAF/i.test(apiError.message)) {
           throw apiError;
         }
       }
@@ -1101,14 +1115,22 @@ export class TikTokResolver {
     const { cookieHeader } = this.getSessionCookie(session);
 
     const attempt = async (cookie: string | null, authenticated: boolean): Promise<ResolvedStream> => {
+      const canFallbackToCookie =
+        !authenticated && this.cookieMode === 'fallback' && Boolean(cookieHeader);
       const fetched = await fetchTikTokRoomPayload({
         handle,
         cookie,
         userAgent: this.deps.media.sourceUserAgent,
         timeoutMs: 6_000,
+        skipInvalidate: canFallbackToCookie,
         roomCache: this.roomCache,
       });
       if (!fetched.ok || !fetched.payload) {
+        if (fetched.wafBlocked) {
+          throw new ResolveError(
+            `TikTok WAF/Bot-Schutz blockiert die Anfrage (HTTP ${fetched.status || 200})`,
+          );
+        }
         throw new ResolveError(
           fetched.status
             ? fetched.status === 200
@@ -1117,7 +1139,7 @@ export class TikTokResolver {
             : 'TikTok Live-API nicht erreichbar',
         );
       }
-      if (!authenticated && this.cookieMode === 'fallback' && cookieHeader && payloadIsAgeRestricted(fetched.payload)) {
+      if (canFallbackToCookie && payloadIsAgeRestricted(fetched.payload)) {
         throw new ResolveError('TikTok meldet einen 18+-Raum – Login-Session als Fallback erforderlich');
       }
 
@@ -1154,7 +1176,7 @@ export class TikTokResolver {
     try {
       return await attempt(null, false);
     } catch (error) {
-      if (!cookieHeader || !isCookieFallbackError(error)) {
+      if (!cookieHeader || !shouldRetryApiLiveWithCookie(error)) {
         throw error;
       }
       this.deps.logger.info(

@@ -69,7 +69,9 @@ export async function registerQueueRoutes(app: FastifyInstance, ctx: ApiContext)
     const body = PlayBody.parse(request.body ?? {});
     return {
       ok: true,
-      status: await ctx.supervisor.queuePlay(body.index ?? 0),
+      status: await ctx.supervisor.queuePlay(body.index ?? 0, {
+        strict: body.index !== undefined,
+      }),
       queue: ctx.supervisor.buildQueueSnapshot(),
     };
   });

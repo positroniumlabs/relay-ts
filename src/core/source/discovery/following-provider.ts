@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { normalizeHandle } from '../../../utils/format.js';
 import type { TikTokAccountStore } from '../../account/tiktok-account-store.js';
 import type { DiscoveryHit, DiscoveryProvider, DiscoveryProviderStatus } from './types.js';
 import {
@@ -212,4 +213,108 @@ export class FollowingProvider implements DiscoveryProvider {
       return [];
     }
   }
+}
+
+export interface FollowingLiveBatchResult {
+  ok: boolean;
+  /** Map of normalized TikTok handle -> active roomId (or null when omitted). */
+  rooms: Map<string, string | null>;
+  rateLimited?: boolean;
+}
+
+/**
+ * Fetches live rooms of the accounts followed by the session cookie via
+ * `webcast.tiktok.com` (nginx webcast origin, avoiding Akamai-protected
+ * `www.tiktok.com`). Returns handle -> roomId for OnlineMonitor batching.
+ */
+export async function fetchFollowingLiveRooms(options: {
+  cookie: string;
+  userAgent?: string;
+  timeoutMs?: number;
+  maxPages?: number;
+}): Promise<FollowingLiveBatchResult> {
+  const cookie = options.cookie.trim();
+  if (!cookie || !/(?:^|;\s*)sessionid=/.test(cookie)) {
+    return { ok: false, rooms: new Map() };
+  }
+  const userAgent = options.userAgent || DEFAULT_USER_AGENT;
+  const timeoutMs = options.timeoutMs ?? 8_000;
+  const maxPages = Math.max(1, Math.min(10, Math.trunc(options.maxPages ?? 3)));
+  const pageSize = 30;
+  const rooms = new Map<string, string | null>();
+  let anyOk = false;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const feedParams: Record<string, string> = {
+      channel_id: '88',
+      req_from: 'live_mt_pc_web_follow_tab_refresh',
+      related_live_tag: '',
+      is_non_personalized: '0',
+      user_is_login: 'true',
+      count: String(pageSize),
+      offset: String(page * pageSize),
+    };
+    const url = buildWebcastFeedUrl(feedParams, { userAgent });
+    try {
+      const res = await fetch(url.toString(), {
+        headers: {
+          'user-agent': userAgent,
+          cookie,
+          referer: 'https://www.tiktok.com/live',
+          origin: 'https://www.tiktok.com',
+          accept: 'application/json, text/plain, */*',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.status === 429) {
+        return { ok: anyOk, rooms, rateLimited: true };
+      }
+      if (!res.ok) {
+        return { ok: anyOk, rooms };
+      }
+      const json = (await res.json()) as Record<string, unknown>;
+      if (Number(json.status_code ?? 0) !== 0) {
+        return { ok: anyOk, rooms };
+      }
+      anyOk = true;
+      const items = Array.isArray(json.data) ? json.data : [];
+      const sizeBefore = rooms.size;
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const room = (rec.data && typeof rec.data === 'object' ? rec.data : rec) as Record<
+          string,
+          unknown
+        >;
+        const owner = (room.owner && typeof room.owner === 'object' ? room.owner : {}) as Record<
+          string,
+          unknown
+        >;
+        const rawHandle = String(
+          owner.display_id || owner.uniqueId || owner.unique_id || '',
+        ).trim();
+        const handle = normalizeHandle(rawHandle);
+        if (!handle) continue;
+        const rawRoomId = room.id_str ?? room.id ?? owner.room_id ?? owner.roomId;
+        const roomIdStr =
+          typeof rawRoomId === 'string' && /^\d{10,}$/.test(rawRoomId)
+            ? rawRoomId
+            : typeof rawRoomId === 'number' && Number.isFinite(rawRoomId) && rawRoomId >= 1e9
+              ? String(rawRoomId)
+              : null;
+        rooms.set(handle, roomIdStr ?? rooms.get(handle) ?? null);
+      }
+      const extra = json.extra && typeof json.extra === 'object'
+        ? (json.extra as Record<string, unknown>)
+        : null;
+      const hasMore = extra?.has_more;
+      if (items.length < pageSize || hasMore === false || rooms.size === sizeBefore) {
+        break;
+      }
+    } catch {
+      return { ok: anyOk, rooms };
+    }
+  }
+
+  return { ok: anyOk, rooms };
 }

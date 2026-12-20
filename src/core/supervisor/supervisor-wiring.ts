@@ -25,6 +25,7 @@ import { PauseController } from './pause-controller.js';
 import { Watchdog } from './watchdog.js';
 import { AutoRefresh } from './auto-refresh.js';
 import { OnlineMonitor } from '../online/monitor.js';
+import { fetchFollowingLiveRooms } from '../source/discovery/following-provider.js';
 import { resolveStreamerSession } from '../account/tiktok-session.js';
 import { EarningsHistoryStore } from '../earnings/history.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
@@ -440,6 +441,15 @@ export async function createSupervisorSubsystems(
     },
     userAgent: config.media.sourceUserAgent,
     roomCache,
+    fetchFollowingLive: (cookie) =>
+      fetchFollowingLiveRooms({
+        cookie,
+        userAgent: config.media.sourceUserAgent,
+      }),
+    shouldThrottle: () =>
+      host.state === 'idle' &&
+      !isAutoLiveEnabled(host.settings) &&
+      !host.deps.bus.hasObservers(),
   });
 
   const earningsHistory = new EarningsHistoryStore(

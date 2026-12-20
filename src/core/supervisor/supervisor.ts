@@ -1249,8 +1249,8 @@ export class Supervisor {
     return this.queueCoordinator.clear();
   }
 
-  async queuePlay(index = 0): Promise<StatusSnapshot> {
-    return this.queueCoordinator.play(index);
+  async queuePlay(index = 0, options?: { strict?: boolean }): Promise<StatusSnapshot> {
+    return this.queueCoordinator.play(index, options);
   }
 
   async queueNext(): Promise<StatusSnapshot> {

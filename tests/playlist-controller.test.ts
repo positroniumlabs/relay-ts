@@ -192,4 +192,39 @@ describe('PlaylistController', () => {
     await controller.next();
     expect(started.at(-1)).toEqual({ id: 'file:two.mp4', index: 1 });
   });
+
+  it('fails immediately on strict play without skipping entries or calling stopAll', async () => {
+    const { controller, started, stops } = setup({
+      channels: ['alpha', 'beta'],
+      failOffline: ['alpha'],
+    });
+    await expect(controller.play('mix', 0, undefined, { strict: true })).rejects.toThrow(
+      '@alpha ist offline',
+    );
+    expect(started).toHaveLength(0);
+    expect(stops).toHaveLength(0);
+  });
+
+  it('fails strictly on tune without skipping or stopping the active stream', async () => {
+    const { controller, started, stops } = setup({
+      channels: ['alpha', 'beta'],
+      failOffline: ['beta'],
+    });
+    await controller.play('mix', 0);
+    await expect(controller.tune('beta')).rejects.toThrow('@beta ist offline');
+    expect(started).toEqual([{ id: 'alpha', index: 0 }]);
+    expect(stops).toHaveLength(0);
+    expect(controller.current?.index).toBe(0);
+  });
+
+  it('lists all skipped entries when non-strict play exhausts every channel', async () => {
+    const { controller, stops } = setup({
+      channels: ['alpha', 'beta'],
+      failOffline: ['alpha', 'beta'],
+    });
+    await expect(controller.play('mix')).rejects.toThrow(
+      /@beta ist offline \(2 Einträge übersprungen: alpha, beta\)/,
+    );
+    expect(stops).toHaveLength(1);
+  });
 });
