@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Auto-generated from docs/openapi.json (v0.77.0) via npm run api:types.
+// Auto-generated from docs/openapi.json (v0.78.0) via npm run api:types.
 // Do not edit manually.
 
 export type ApiSchema_Error = {
@@ -339,6 +339,51 @@ export type ApiSchema_Settings = {
   chat?: {
     api_url?: string;
     api_key?: string;
+  };
+  chatbot?: {
+    enabled?: boolean;
+    output_mode?: "overlay" | "chat" | "both";
+    overlay_duration_seconds?: number;
+    dry_run?: boolean;
+    allowlist_enabled?: boolean;
+    allowlist_channels?: Array<string>;
+    broadcast_id?: string;
+    currency_name?: string;
+    command_prefix?: string;
+    daily_quota_budget?: number;
+    points_per_interval?: number;
+    interval_minutes?: number;
+    points_per_message?: number;
+    message_award_cooldown_seconds?: number;
+    subscriber_multiplier?: number;
+    user_cooldown_seconds?: number;
+    global_cooldown_seconds?: number;
+    gamble?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      win_chance_percent?: number;
+      jackpot_chance_percent?: number;
+    };
+    slots?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      symbols?: Array<string>;
+      two_of_kind_multiplier?: number;
+      three_of_kind_multiplier?: number;
+      jackpot_symbol?: string;
+      jackpot_multiplier?: number;
+    };
+    heist?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      join_seconds?: number;
+      cooldown_seconds?: number;
+      success_chance_percent?: number;
+      payout_multiplier?: number;
+    };
   };
   streaming?: {
     title_template?: string;
@@ -747,6 +792,51 @@ export type ApiSchema_SettingsUpdate = {
     api_url?: string;
     api_key?: string;
   };
+  chatbot?: {
+    enabled?: boolean;
+    output_mode?: "overlay" | "chat" | "both";
+    overlay_duration_seconds?: number;
+    dry_run?: boolean;
+    allowlist_enabled?: boolean;
+    allowlist_channels?: Array<string>;
+    broadcast_id?: string;
+    currency_name?: string;
+    command_prefix?: string;
+    daily_quota_budget?: number;
+    points_per_interval?: number;
+    interval_minutes?: number;
+    points_per_message?: number;
+    message_award_cooldown_seconds?: number;
+    subscriber_multiplier?: number;
+    user_cooldown_seconds?: number;
+    global_cooldown_seconds?: number;
+    gamble?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      win_chance_percent?: number;
+      jackpot_chance_percent?: number;
+    };
+    slots?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      symbols?: Array<string>;
+      two_of_kind_multiplier?: number;
+      three_of_kind_multiplier?: number;
+      jackpot_symbol?: string;
+      jackpot_multiplier?: number;
+    };
+    heist?: {
+      enabled?: boolean;
+      min_bet?: number;
+      max_bet?: number;
+      join_seconds?: number;
+      cooldown_seconds?: number;
+      success_chance_percent?: number;
+      payout_multiplier?: number;
+    };
+  };
   streaming?: {
     title_template?: string;
     global_key_enabled?: boolean;
@@ -1061,6 +1151,14 @@ export type ApiPath =
   | "/api/automations/:id/webhook"
   | "/api/chat/analytics"
   | "/api/chat/test"
+  | "/api/chatbot/leaderboard"
+  | "/api/chatbot/logs"
+  | "/api/chatbot/settings"
+  | "/api/chatbot/start"
+  | "/api/chatbot/status"
+  | "/api/chatbot/stop"
+  | "/api/chatbot/test-toast"
+  | "/api/chatbot/users/:channelId"
   | "/api/countdown"
   | "/api/countdown/adjust"
   | "/api/countdown/cancel"

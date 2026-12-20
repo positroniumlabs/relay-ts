@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RELAY Restreamer API",
-    "version": "0.77.0",
+    "version": "0.78.0",
     "description": "HTTP-API des RELAY-Restreamers. Authentifizierung per Session-Cookie, Bearer-API-Token oder Basic Auth. Secrets werden in Antworten durch *_set-Flags ersetzt."
   },
   "servers": [
@@ -63,6 +63,10 @@
     {
       "name": "youtube",
       "description": "YouTube-Verbindung und Broadcasts"
+    },
+    {
+      "name": "chatbot",
+      "description": "YouTube-Chatbot (InnerTube, Punkte, Spiele und Overlay-Chatfenster)"
     }
   ],
   "security": [
@@ -11910,6 +11914,334 @@
         }
       }
     },
+    "/api/chatbot/status": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Chatbot-Status, Quota, Heist-State und aktuelle Einstellungen abrufen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/start": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "YouTube-Chatbot (InnerTube-Reader) starten",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "video_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/stop": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "YouTube-Chatbot stoppen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/settings": {
+      "put": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Chatbot-Einstellungen speichern und anwenden",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/leaderboard": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Punkte-Leaderboard abrufen",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/users/:channelId": {
+      "patch": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Punktestand eines Zuschauers setzen oder anpassen",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "points": {
+                    "type": "integer"
+                  },
+                  "delta": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/logs": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Letzte Chatbot-Aktivitäten und Ausgaben abrufen",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/test-toast": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Test-Nachricht im Chatbot-Overlay-Chatfenster anzeigen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/countdown": {
       "get": {
         "tags": [
@@ -14352,7 +14684,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.77.0"
+            "example": "0.78.0"
           }
         }
       },
@@ -14464,7 +14796,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.77.0"
+            "example": "0.78.0"
           },
           "uptime_seconds": {
             "type": "number"
@@ -15890,6 +16222,336 @@
               "api_key": {
                 "default": "",
                 "type": "string"
+              }
+            }
+          },
+          "chatbot": {
+            "default": {
+              "enabled": false,
+              "output_mode": "overlay",
+              "overlay_duration_seconds": 6,
+              "dry_run": false,
+              "allowlist_enabled": true,
+              "allowlist_channels": [],
+              "broadcast_id": "",
+              "currency_name": "Coins",
+              "command_prefix": "!",
+              "daily_quota_budget": 6000,
+              "points_per_interval": 10,
+              "interval_minutes": 5,
+              "points_per_message": 0,
+              "message_award_cooldown_seconds": 60,
+              "subscriber_multiplier": 1.5,
+              "user_cooldown_seconds": 15,
+              "global_cooldown_seconds": 2,
+              "gamble": {
+                "enabled": true,
+                "min_bet": 10,
+                "max_bet": 10000,
+                "win_chance_percent": 48,
+                "jackpot_chance_percent": 2
+              },
+              "slots": {
+                "enabled": true,
+                "min_bet": 10,
+                "max_bet": 10000,
+                "symbols": [
+                  "🍒",
+                  "🍋",
+                  "🔔",
+                  "⭐",
+                  "💎"
+                ],
+                "two_of_kind_multiplier": 1.5,
+                "three_of_kind_multiplier": 5,
+                "jackpot_symbol": "💎",
+                "jackpot_multiplier": 10
+              },
+              "heist": {
+                "enabled": true,
+                "min_bet": 50,
+                "max_bet": 5000,
+                "join_seconds": 60,
+                "cooldown_seconds": 300,
+                "success_chance_percent": 55,
+                "payout_multiplier": 2
+              }
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "output_mode": {
+                "default": "overlay",
+                "type": "string",
+                "enum": [
+                  "overlay",
+                  "chat",
+                  "both"
+                ]
+              },
+              "overlay_duration_seconds": {
+                "default": 6,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 30
+              },
+              "dry_run": {
+                "default": false,
+                "type": "boolean"
+              },
+              "allowlist_enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "allowlist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "broadcast_id": {
+                "default": "",
+                "type": "string",
+                "maxLength": 64
+              },
+              "currency_name": {
+                "default": "Coins",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "command_prefix": {
+                "default": "!",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4
+              },
+              "daily_quota_budget": {
+                "default": 6000,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "points_per_interval": {
+                "default": 10,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "interval_minutes": {
+                "default": 5,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              },
+              "points_per_message": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "message_award_cooldown_seconds": {
+                "default": 60,
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600
+              },
+              "subscriber_multiplier": {
+                "default": 1.5,
+                "type": "number",
+                "minimum": 1,
+                "maximum": 10
+              },
+              "user_cooldown_seconds": {
+                "default": 15,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "global_cooldown_seconds": {
+                "default": 2,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              },
+              "gamble": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 10,
+                  "max_bet": 10000,
+                  "win_chance_percent": 48,
+                  "jackpot_chance_percent": 2
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "win_chance_percent": {
+                    "default": 48,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "jackpot_chance_percent": {
+                    "default": 2,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 50
+                  }
+                }
+              },
+              "slots": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 10,
+                  "max_bet": 10000,
+                  "symbols": [
+                    "🍒",
+                    "🍋",
+                    "🔔",
+                    "⭐",
+                    "💎"
+                  ],
+                  "two_of_kind_multiplier": 1.5,
+                  "three_of_kind_multiplier": 5,
+                  "jackpot_symbol": "💎",
+                  "jackpot_multiplier": 10
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "symbols": {
+                    "default": [
+                      "🍒",
+                      "🍋",
+                      "🔔",
+                      "⭐",
+                      "💎"
+                    ],
+                    "minItems": 2,
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16
+                    }
+                  },
+                  "two_of_kind_multiplier": {
+                    "default": 1.5,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "three_of_kind_multiplier": {
+                    "default": 5,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "jackpot_symbol": {
+                    "default": "💎",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16
+                  },
+                  "jackpot_multiplier": {
+                    "default": 10,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1000
+                  }
+                }
+              },
+              "heist": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 50,
+                  "max_bet": 5000,
+                  "join_seconds": 60,
+                  "cooldown_seconds": 300,
+                  "success_chance_percent": 55,
+                  "payout_multiplier": 2
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 5000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "join_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 300
+                  },
+                  "cooldown_seconds": {
+                    "default": 300,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "success_chance_percent": {
+                    "default": 55,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "payout_multiplier": {
+                    "default": 2,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
               }
             }
           },
@@ -18747,6 +19409,336 @@
               "api_key": {
                 "default": "",
                 "type": "string"
+              }
+            }
+          },
+          "chatbot": {
+            "default": {
+              "enabled": false,
+              "output_mode": "overlay",
+              "overlay_duration_seconds": 6,
+              "dry_run": false,
+              "allowlist_enabled": true,
+              "allowlist_channels": [],
+              "broadcast_id": "",
+              "currency_name": "Coins",
+              "command_prefix": "!",
+              "daily_quota_budget": 6000,
+              "points_per_interval": 10,
+              "interval_minutes": 5,
+              "points_per_message": 0,
+              "message_award_cooldown_seconds": 60,
+              "subscriber_multiplier": 1.5,
+              "user_cooldown_seconds": 15,
+              "global_cooldown_seconds": 2,
+              "gamble": {
+                "enabled": true,
+                "min_bet": 10,
+                "max_bet": 10000,
+                "win_chance_percent": 48,
+                "jackpot_chance_percent": 2
+              },
+              "slots": {
+                "enabled": true,
+                "min_bet": 10,
+                "max_bet": 10000,
+                "symbols": [
+                  "🍒",
+                  "🍋",
+                  "🔔",
+                  "⭐",
+                  "💎"
+                ],
+                "two_of_kind_multiplier": 1.5,
+                "three_of_kind_multiplier": 5,
+                "jackpot_symbol": "💎",
+                "jackpot_multiplier": 10
+              },
+              "heist": {
+                "enabled": true,
+                "min_bet": 50,
+                "max_bet": 5000,
+                "join_seconds": 60,
+                "cooldown_seconds": 300,
+                "success_chance_percent": 55,
+                "payout_multiplier": 2
+              }
+            },
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "output_mode": {
+                "default": "overlay",
+                "type": "string",
+                "enum": [
+                  "overlay",
+                  "chat",
+                  "both"
+                ]
+              },
+              "overlay_duration_seconds": {
+                "default": 6,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 30
+              },
+              "dry_run": {
+                "default": false,
+                "type": "boolean"
+              },
+              "allowlist_enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "allowlist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "broadcast_id": {
+                "default": "",
+                "type": "string",
+                "maxLength": 64
+              },
+              "currency_name": {
+                "default": "Coins",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "command_prefix": {
+                "default": "!",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4
+              },
+              "daily_quota_budget": {
+                "default": 6000,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "points_per_interval": {
+                "default": 10,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "interval_minutes": {
+                "default": 5,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              },
+              "points_per_message": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "message_award_cooldown_seconds": {
+                "default": 60,
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600
+              },
+              "subscriber_multiplier": {
+                "default": 1.5,
+                "type": "number",
+                "minimum": 1,
+                "maximum": 10
+              },
+              "user_cooldown_seconds": {
+                "default": 15,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "global_cooldown_seconds": {
+                "default": 2,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              },
+              "gamble": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 10,
+                  "max_bet": 10000,
+                  "win_chance_percent": 48,
+                  "jackpot_chance_percent": 2
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "win_chance_percent": {
+                    "default": 48,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "jackpot_chance_percent": {
+                    "default": 2,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 50
+                  }
+                }
+              },
+              "slots": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 10,
+                  "max_bet": 10000,
+                  "symbols": [
+                    "🍒",
+                    "🍋",
+                    "🔔",
+                    "⭐",
+                    "💎"
+                  ],
+                  "two_of_kind_multiplier": 1.5,
+                  "three_of_kind_multiplier": 5,
+                  "jackpot_symbol": "💎",
+                  "jackpot_multiplier": 10
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "symbols": {
+                    "default": [
+                      "🍒",
+                      "🍋",
+                      "🔔",
+                      "⭐",
+                      "💎"
+                    ],
+                    "minItems": 2,
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16
+                    }
+                  },
+                  "two_of_kind_multiplier": {
+                    "default": 1.5,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "three_of_kind_multiplier": {
+                    "default": 5,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "jackpot_symbol": {
+                    "default": "💎",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16
+                  },
+                  "jackpot_multiplier": {
+                    "default": 10,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1000
+                  }
+                }
+              },
+              "heist": {
+                "default": {
+                  "enabled": true,
+                  "min_bet": 50,
+                  "max_bet": 5000,
+                  "join_seconds": 60,
+                  "cooldown_seconds": 300,
+                  "success_chance_percent": 55,
+                  "payout_multiplier": 2
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "min_bet": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "max_bet": {
+                    "default": 5000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "join_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 300
+                  },
+                  "cooldown_seconds": {
+                    "default": 300,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "success_chance_percent": {
+                    "default": 55,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "payout_multiplier": {
+                    "default": 2,
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
               }
             }
           },
