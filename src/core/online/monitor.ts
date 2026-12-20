@@ -37,9 +37,13 @@ export interface OnlineMonitorOptions {
   maxUncachedPerPoll?: number;
   /**
    * Optional guard to skip automatic background polls while the instance is
-   * fully idle (e.g. Auto-Live off and no connected dashboard).
+   * fully idle (e.g. Auto-Live off and no connected dashboard). For TikTok
+   * monitoring with explicitly `monitored`/`preferred` streamers, only unmarked
+   * uncached scrapes are paused so watched streamers stay refreshed slowly.
    */
   shouldThrottle?: () => boolean;
+  /** Returns cumulative live seconds in the last 7 days for prioritization. */
+  getRuntimeSeconds?: (streamerId: string) => number;
 }
 
 const TIKTOK_POLL_CONCURRENCY = 2;
@@ -147,6 +151,8 @@ export class OnlineMonitor {
   private wafCooldownUntil = 0;
   private wafStrikeCount = 0;
   private uncachedCursor = 0;
+  private unmarkedCursor = 0;
+  private lastCheckedAt = new Map<string, number>();
   private apiLiveSkipUntil = 0;
 
   constructor(options: OnlineMonitorOptions) {
@@ -252,11 +258,20 @@ export class OnlineMonitor {
   }
 
   private async runPoll(generation: number, force = false): Promise<void> {
-    if (!force && this.options.shouldThrottle?.()) {
+    const throttled = !force && Boolean(this.options.shouldThrottle?.());
+    if (this.options.settings.online.provider === 'tiktok') {
+      if (throttled) {
+        const hasWatched = Boolean(
+          this.options.listStreamers?.().some(
+            (s) => s.enabled && (s.monitored || s.preferred),
+          ),
+        );
+        if (!hasWatched) return;
+      }
+      await this.pollTikTok(generation, { monitoredOnly: throttled });
       return;
     }
-    if (this.options.settings.online.provider === 'tiktok') {
-      await this.pollTikTok(generation);
+    if (throttled) {
       return;
     }
     const { source_url, api_key } = this.options.settings.online;
@@ -285,7 +300,10 @@ export class OnlineMonitor {
    * Checks every enabled streamer via TikTok's api-live endpoint. Failures
    * keep the previous status for that handle instead of flipping to offline.
    */
-  private async pollTikTok(generation: number): Promise<void> {
+  private async pollTikTok(
+    generation: number,
+    options: { monitoredOnly?: boolean } = {},
+  ): Promise<void> {
     const listStreamers = this.options.listStreamers;
     if (!listStreamers) return;
     const streamers = listStreamers().filter(
@@ -305,7 +323,8 @@ export class OnlineMonitor {
       (this.options.cookiesFile ? readCookieHeader(this.options.cookiesFile) : null);
     const previous = new Map(this.statuses);
     const checked = new Map<string, boolean>();
-    const requestDelayMs =
+    const nowMs = Date.now();
+    let requestDelayMs =
       streamers.length > TIKTOK_UNCACHED_THROTTLE_THRESHOLD
         ? (this.options.requestDelayMs ?? TIKTOK_LARGE_LIST_DELAY_MS)
         : streamers.length > TIKTOK_PACING_THRESHOLD
@@ -330,6 +349,7 @@ export class OnlineMonitor {
             const handle = normalizeHandle(streamer.tiktok);
             if (!handle || !following.rooms.has(handle)) continue;
             checked.set(handle, true);
+            this.lastCheckedAt.set(handle, nowMs);
             const roomId = following.rooms.get(handle);
             if (roomId) {
               this.options.roomCache?.rememberRoomId(handle, roomId);
@@ -342,8 +362,7 @@ export class OnlineMonitor {
     }
 
     // Partition remaining handles: cached roomIds always poll via webcast.tiktok.com,
-    // while uncached www.tiktok.com checks are prioritized (preferred first) and
-    // capped via round-robin on large lists to avoid triggering Akamai WAF.
+    // while uncached www.tiktok.com checks are paced carefully across the cycle.
     const cachedQueue: Array<{ streamer: StreamerConfig; handle: string; cachedRoomId: string }> = [];
     const uncachedPool: Array<{ streamer: StreamerConfig; handle: string }> = [];
     for (const streamer of streamers) {
@@ -357,25 +376,81 @@ export class OnlineMonitor {
       }
     }
 
+    const runtimeOf = (s: StreamerConfig): number => this.options.getRuntimeSeconds?.(s.id) ?? 0;
+    const comparePriority = (
+      a: { streamer: StreamerConfig },
+      b: { streamer: StreamerConfig },
+    ): number => {
+      if (Boolean(a.streamer.preferred) !== Boolean(b.streamer.preferred)) {
+        return a.streamer.preferred ? -1 : 1;
+      }
+      const rtDiff = runtimeOf(b.streamer) - runtimeOf(a.streamer);
+      if (rtDiff !== 0) return rtDiff;
+      const prioDiff = (a.streamer.priority ?? 0) - (b.streamer.priority ?? 0);
+      if (prioDiff !== 0) return prioDiff;
+      return a.streamer.id.localeCompare(b.streamer.id);
+    };
+
+    const monitoredLimit = Math.max(1, this.options.settings.online.monitored_limit ?? 50);
+    const cycleMinutes = Math.max(1, this.options.settings.online.monitored_cycle_minutes ?? 10);
+    const intervalSec = Math.max(10, this.options.settings.online.interval ?? 60);
+    const hasExplicitMonitored = streamers.some((s) => Boolean(s.monitored));
+
     let selectedUncached = uncachedPool;
-    const maxUncached = this.options.maxUncachedPerPoll ?? TIKTOK_DEFAULT_MAX_UNCACHED_PER_POLL;
-    if (
-      streamers.length > TIKTOK_UNCACHED_THROTTLE_THRESHOLD &&
-      uncachedPool.length > maxUncached &&
-      maxUncached > 0
-    ) {
-      const preferred = uncachedPool.filter((entry) => entry.streamer.preferred);
-      const nonPreferred = uncachedPool.filter((entry) => !entry.streamer.preferred);
-      const chosen = preferred.slice(0, maxUncached);
-      const remaining = maxUncached - chosen.length;
-      if (remaining > 0 && nonPreferred.length > 0) {
-        const start = this.uncachedCursor % nonPreferred.length;
-        for (let i = 0; i < Math.min(remaining, nonPreferred.length); i += 1) {
-          chosen.push(nonPreferred[(start + i) % nonPreferred.length]!);
-        }
-        this.uncachedCursor = (start + Math.min(remaining, nonPreferred.length)) % nonPreferred.length;
+    if (hasExplicitMonitored || options.monitoredOnly) {
+      const watchedPool = uncachedPool
+        .filter((entry) => entry.streamer.preferred || entry.streamer.monitored)
+        .sort(comparePriority)
+        .slice(0, monitoredLimit);
+      const unmarkedPool = uncachedPool.filter(
+        (entry) => !entry.streamer.preferred && !entry.streamer.monitored,
+      );
+
+      // Spread watched uncached checks evenly over `monitored_cycle_minutes`.
+      const perCycle =
+        watchedPool.length > 0
+          ? Math.max(1, Math.ceil((watchedPool.length * intervalSec) / (cycleMinutes * 60)))
+          : 0;
+      const orderedWatched = [...watchedPool].sort(
+        (a, b) =>
+          (this.lastCheckedAt.get(a.handle) ?? 0) - (this.lastCheckedAt.get(b.handle) ?? 0) ||
+          comparePriority(a, b),
+      );
+      const chosen = orderedWatched.slice(0, perCycle);
+
+      if (chosen.length > 1 && this.options.requestDelayMs === undefined) {
+        requestDelayMs = Math.min(12_000, Math.floor((intervalSec * 1000) / chosen.length));
+      }
+
+      // Allow at most 1 gentle round-robin check for unmarked streamers when not idle-throttled.
+      if (!options.monitoredOnly && unmarkedPool.length > 0) {
+        const start = this.unmarkedCursor % unmarkedPool.length;
+        chosen.push(unmarkedPool[start]!);
+        this.unmarkedCursor = (start + 1) % unmarkedPool.length;
       }
       selectedUncached = chosen;
+    } else {
+      const maxUncached = this.options.maxUncachedPerPoll ?? TIKTOK_DEFAULT_MAX_UNCACHED_PER_POLL;
+      if (
+        streamers.length > TIKTOK_UNCACHED_THROTTLE_THRESHOLD &&
+        uncachedPool.length > maxUncached &&
+        maxUncached > 0
+      ) {
+        const preferred = uncachedPool
+          .filter((entry) => entry.streamer.preferred)
+          .sort(comparePriority);
+        const nonPreferred = uncachedPool.filter((entry) => !entry.streamer.preferred);
+        const chosen = preferred.slice(0, maxUncached);
+        const remaining = maxUncached - chosen.length;
+        if (remaining > 0 && nonPreferred.length > 0) {
+          const start = this.uncachedCursor % nonPreferred.length;
+          for (let i = 0; i < Math.min(remaining, nonPreferred.length); i += 1) {
+            chosen.push(nonPreferred[(start + i) % nonPreferred.length]!);
+          }
+          this.uncachedCursor = (start + Math.min(remaining, nonPreferred.length)) % nonPreferred.length;
+        }
+        selectedUncached = chosen;
+      }
     }
 
     const workQueue: Array<{
@@ -464,6 +539,7 @@ export class OnlineMonitor {
           this.wafStrikeCount = 0;
         }
         const hit = parseRoomInfoPayload(result.payload, handle);
+        this.lastCheckedAt.set(handle, Date.now());
         if (hit) {
           checked.set(handle, hit.live);
           if (!hit.live) {

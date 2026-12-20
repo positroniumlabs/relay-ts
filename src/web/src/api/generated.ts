@@ -111,6 +111,7 @@ export type ApiSchema_Streamer = {
   quality?: "best" | "1080p" | "720p" | "480p" | "360p";
   auto_start?: boolean;
   preferred?: boolean;
+  monitored?: boolean;
   priority?: number;
   enabled?: boolean;
   own_stream?: boolean;
@@ -157,6 +158,7 @@ export type ApiSchema_StreamerUpdate = {
   quality?: "best" | "1080p" | "720p" | "480p" | "360p";
   auto_start?: boolean;
   preferred?: boolean;
+  monitored?: boolean;
   priority?: number;
   enabled?: boolean;
   own_stream?: boolean;
@@ -323,6 +325,8 @@ export type ApiSchema_Settings = {
     source_url?: string;
     api_key?: string;
     interval?: number;
+    monitored_limit?: number;
+    monitored_cycle_minutes?: number;
     auto_switch_preferred?: boolean;
     preferred_auto_mode?: "off" | "assist" | "semi" | "full";
     preempt_higher_priority?: boolean;
@@ -728,6 +732,8 @@ export type ApiSchema_SettingsUpdate = {
     source_url?: string;
     api_key?: string;
     interval?: number;
+    monitored_limit?: number;
+    monitored_cycle_minutes?: number;
     auto_switch_preferred?: boolean;
     preferred_auto_mode?: "off" | "assist" | "semi" | "full";
     preempt_higher_priority?: boolean;

@@ -14622,6 +14622,10 @@
             "default": false,
             "type": "boolean"
           },
+          "monitored": {
+            "default": false,
+            "type": "boolean"
+          },
           "priority": {
             "default": 0,
             "type": "integer",
@@ -14832,6 +14836,9 @@
             "type": "boolean"
           },
           "preferred": {
+            "type": "boolean"
+          },
+          "monitored": {
             "type": "boolean"
           },
           "priority": {
@@ -15805,6 +15812,18 @@
                 "type": "integer",
                 "minimum": 10,
                 "maximum": 3600
+              },
+              "monitored_limit": {
+                "default": 50,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "monitored_cycle_minutes": {
+                "default": 10,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
               },
               "auto_switch_preferred": {
                 "default": false,
@@ -18650,6 +18669,18 @@
                 "type": "integer",
                 "minimum": 10,
                 "maximum": 3600
+              },
+              "monitored_limit": {
+                "default": 50,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "monitored_cycle_minutes": {
+                "default": 10,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
               },
               "auto_switch_preferred": {
                 "default": false,

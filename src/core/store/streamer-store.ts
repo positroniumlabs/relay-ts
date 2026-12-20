@@ -28,7 +28,9 @@ export interface StreamerView {
   quality: StreamerConfig['quality'];
   auto_start: boolean;
   preferred: boolean;
+  monitored: boolean;
   priority: number;
+  runtime_7d_seconds: number;
   enabled: boolean;
   own_stream: boolean;
   group: string;
@@ -283,6 +285,7 @@ export class StreamerStore {
     activeId: string | null = null,
     online: boolean | null = null,
     accounts?: { getById(id: string): { label: string } | null },
+    runtime7dSeconds = 0,
   ): StreamerView {
     const key = resolveStreamKey(streamer);
     const tiktokAccount = streamer.tiktok_account ?? '';
@@ -294,7 +297,9 @@ export class StreamerStore {
       quality: streamer.quality,
       auto_start: streamer.auto_start,
       preferred: streamer.preferred,
+      monitored: Boolean(streamer.monitored),
       priority: streamer.priority,
+      runtime_7d_seconds: runtime7dSeconds,
       enabled: streamer.enabled,
       own_stream: streamer.own_stream,
       group: streamer.group ?? '',

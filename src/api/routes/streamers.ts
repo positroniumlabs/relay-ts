@@ -67,6 +67,21 @@ function auditAccountChange(
   });
 }
 
+/** Enforces `settings.online.monitored_limit` when enabling `monitored: true`. */
+function assertMonitoredLimit(ctx: ApiContext, body: unknown, existingId?: string): void {
+  const monitored = (body as { monitored?: unknown } | null)?.monitored;
+  if (monitored !== true) return;
+  const existing = existingId ? ctx.store.get(existingId) : undefined;
+  if (existing?.monitored) return;
+  const limit = ctx.supervisor.currentSettings.online.monitored_limit ?? 50;
+  const currentCount = ctx.store.list().filter((item) => item.monitored).length;
+  if (currentCount >= limit) {
+    throw new ValidationError(
+      `Maximal ${limit} Streamer können gleichzeitig als „Besonders überwacht“ markiert werden.`,
+    );
+  }
+}
+
 export async function registerStreamerRoutes(app: FastifyInstance, ctx: ApiContext): Promise<void> {
   app.get('/api/streamers', async () => ({ streamers: ctx.supervisor.streamersView() }));
 
@@ -88,6 +103,7 @@ export async function registerStreamerRoutes(app: FastifyInstance, ctx: ApiConte
 
   app.post('/api/streamers', async (request, reply) => {
     assertTikTokAccount(ctx, request.body);
+    assertMonitoredLimit(ctx, request.body);
     const streamer = ctx.store.create(request.body);
     auditAccountChange(ctx, request, streamer.id, '', streamer.tiktok_account ?? '');
     ctx.supervisor.notifyStreamersChanged();
@@ -171,6 +187,7 @@ export async function registerStreamerRoutes(app: FastifyInstance, ctx: ApiConte
   app.put('/api/streamers/:id', async (request) => {
     const { id } = request.params as { id: string };
     assertTikTokAccount(ctx, request.body);
+    assertMonitoredLimit(ctx, request.body, id);
     const previous = ctx.store.get(id)?.tiktok_account ?? '';
     const streamer = ctx.store.update(id, request.body);
     auditAccountChange(

@@ -13,6 +13,8 @@ interface OnlineModel {
   assist_fallback_offline_minutes?: number;
   source_url: string;
   interval: number;
+  monitored_limit?: number;
+  monitored_cycle_minutes?: number;
   api_key_set: boolean;
 }
 
@@ -125,6 +127,34 @@ onMounted(() => {
           <label for="online-interval">Prüfintervall (Sekunden)</label>
           <input id="online-interval" v-model.number="online.interval" type="number" min="10" max="3600" />
         </div>
+        <template v-if="online.provider === 'tiktok'">
+          <div class="field">
+            <label for="online-monitored-limit">Überwachte Streamer (Limit)</label>
+            <input
+              id="online-monitored-limit"
+              v-model.number="online.monitored_limit"
+              type="number"
+              min="1"
+              max="500"
+            />
+            <p class="field-hint">
+              Obergrenze für gezielt überwachte Streamer (Standard: 50).
+            </p>
+          </div>
+          <div class="field">
+            <label for="online-monitored-cycle">Überwachungs-Zyklus (Minuten)</label>
+            <input
+              id="online-monitored-cycle"
+              v-model.number="online.monitored_cycle_minutes"
+              type="number"
+              min="1"
+              max="120"
+            />
+            <p class="field-hint">
+              Verteilt alle uncached überwachten Streamer gleichmäßig über dieses Fenster (z. B. 50 in 10 Min. ≈ 1 Check alle 12 s).
+            </p>
+          </div>
+        </template>
       </div>
     </div>
   </section>

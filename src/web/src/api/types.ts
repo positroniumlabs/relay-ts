@@ -323,7 +323,9 @@ export interface Streamer {
   quality: StreamQuality;
   auto_start: boolean;
   preferred: boolean;
+  monitored?: boolean;
   priority: number;
+  runtime_7d_seconds?: number;
   enabled: boolean;
   own_stream: boolean;
   group?: string;
@@ -1020,6 +1022,8 @@ export interface OnlineSettings {
   source_url: string;
   api_key_set: boolean;
   interval: number;
+  monitored_limit?: number;
+  monitored_cycle_minutes?: number;
   auto_switch_preferred: boolean;
   preferred_auto_mode?: PreferredAutoMode;
   preempt_higher_priority?: boolean;
@@ -1560,6 +1564,8 @@ export interface SettingsUpdate {
     account_id: string;
     source_url: string;
     interval: number;
+    monitored_limit?: number;
+    monitored_cycle_minutes?: number;
     auto_switch_preferred?: boolean;
     preferred_auto_mode?: PreferredAutoMode;
     preempt_higher_priority?: boolean;
@@ -1831,6 +1837,7 @@ export interface StreamerInput {
   quality: StreamQuality;
   auto_start: boolean;
   preferred: boolean;
+  monitored?: boolean;
   priority: number;
   enabled: boolean;
   own_stream: boolean;

@@ -31,6 +31,7 @@ import type {
 } from '../events.js';
 import type { SettingsService } from '../store/settings-service.js';
 import type { StreamerStore, StreamerView } from '../store/streamer-store.js';
+import { StreamerRuntimeStore } from '../store/streamer-runtime-store.js';
 import { DelayBuffer } from '../relay/delay-buffer.js';
 import { MpegTsRelay } from '../relay/relay-server.js';
 import type { ResolvedStream } from '../source/tiktok.js';
@@ -167,6 +168,9 @@ export class Supervisor {
   private statusTicks = 0;
   private readonly playlistController: PlaylistController;
   private readonly queue: QueueController;
+  private readonly runtimeStore: StreamerRuntimeStore;
+  private runtimeTrackedStreamerId: string | null = null;
+  private runtimeTrackedSinceMs: number | null = null;
   private readonly queueCoordinator: QueuePlaybackCoordinator;
   private readonly playbackService: PlaybackService;
   private lastPlaybackSignature = '';
@@ -261,6 +265,10 @@ export class Supervisor {
       },
     });
     this.stateMachine = new SupervisorStateMachine('idle', deps.logger);
+    this.runtimeStore = new StreamerRuntimeStore(
+      join(deps.config.paths.dataDir, 'streamer-stats.json'),
+      deps.logger,
+    );
     this.queue = new QueueController({
       path: join(deps.config.paths.dataDir, 'queue.json'),
       dataDir: deps.config.paths.dataDir,
@@ -403,8 +411,28 @@ export class Supervisor {
     });
   }
 
+  private syncRuntimeTracking(): void {
+    const now = Date.now();
+    const shouldTrack = this.state === 'live' && Boolean(this.activeStreamer?.id);
+    const currentId = shouldTrack ? this.activeStreamer!.id : null;
+    if (this.runtimeTrackedStreamerId && this.runtimeTrackedSinceMs !== null) {
+      const elapsedSec = (now - this.runtimeTrackedSinceMs) / 1000;
+      if (elapsedSec >= 1) {
+        this.runtimeStore.recordSeconds(this.runtimeTrackedStreamerId, elapsedSec, new Date(now));
+        this.runtimeTrackedSinceMs = currentId === this.runtimeTrackedStreamerId ? now : null;
+      } else if (currentId !== this.runtimeTrackedStreamerId) {
+        this.runtimeTrackedSinceMs = null;
+      }
+    }
+    if (currentId !== this.runtimeTrackedStreamerId) {
+      this.runtimeTrackedStreamerId = currentId;
+      this.runtimeTrackedSinceMs = currentId ? now : null;
+    }
+  }
+
   private transitionTo(next: StreamState, reason = ''): void {
     this.stateMachine.transition(next, reason);
+    this.syncRuntimeTracking();
     this.syncOverlayContext();
   }
 
@@ -425,7 +453,10 @@ export class Supervisor {
       get settings() { return host.settings; },
       get state() { return host.state; },
       get activeStreamer() { return host.activeStreamer; },
-      set activeStreamer(value) { host.activeStreamer = value; },
+      set activeStreamer(value) {
+        host.activeStreamer = value;
+        host.syncRuntimeTracking();
+      },
       get startingStreamerId() { return host.startingStreamerId; },
       set startingStreamerId(value) { host.startingStreamerId = value; },
       get activeTitle() { return host.activeTitle; },
@@ -455,6 +486,7 @@ export class Supervisor {
       reencodeSource: host.reencodeSource.bind(host),
       buildStatus: host.buildStatus.bind(host),
       buildQueueSnapshot: host.buildQueueSnapshot.bind(host),
+      getRuntimeSeconds: (streamerId) => host.runtimeStore.getSeconds(streamerId, 7),
       activeSceneName: host.activeSceneName.bind(host),
       isAssistModeActive: host.isAssistModeActive.bind(host),
       getAutoLiveRuntimeContext: host.getAutoLiveRuntimeContext.bind(host),
@@ -1279,6 +1311,7 @@ export class Supervisor {
 
   /** Persists the active queue video position (throttled by the status timer). */
   private persistMediaProgress(): void {
+    this.syncRuntimeTracking();
     this.media.persistProgress(this.queue, this.playlistController.current?.playlist.id);
   }
 
@@ -1461,6 +1494,7 @@ export class Supervisor {
     this.shuttingDown = true;
     this.shutdownCountdown.dispose();
     this.persistMediaProgress();
+    this.runtimeStore.dispose();
     this.autoSwitch.dispose();
     this.online.stop();
     this.earnings?.stop();
@@ -1855,6 +1889,7 @@ export class Supervisor {
       this.deps.store,
       this.startingStreamerId,
       this.deps.tiktokAccounts,
+      this.runtimeStore.getAllTotals(7),
     );
   }
 

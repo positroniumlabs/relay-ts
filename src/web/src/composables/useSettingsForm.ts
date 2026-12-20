@@ -88,6 +88,8 @@ export function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.earnings.gift_poll_interval ??= 4;
   settings.multiview ??= { max_slots: 4, keep_pip_on_switch: true };
   settings.multiview.keep_pip_on_switch ??= true;
+  settings.online.monitored_limit ??= 50;
+  settings.online.monitored_cycle_minutes ??= 10;
   return settings;
 }
 

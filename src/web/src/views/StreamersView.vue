@@ -52,6 +52,10 @@ const groupCounts = computed<Record<string, number>>(() => {
   return counts;
 });
 
+const monitoredCount = computed(() =>
+  store.streamers.filter((s) => Boolean(s.monitored)).length,
+);
+
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase();
   let list = store.streamers;
@@ -82,6 +86,13 @@ function onlineClass(streamer: Streamer): string {
   if (streamer.status.online === true) return 'is-online';
   if (streamer.status.online === false) return 'is-offline';
   return 'is-unknown';
+}
+
+function formatRuntime7d(seconds?: number): string {
+  if (!seconds || seconds < 60) return '';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
 function keyLabel(streamer: Streamer): string {
@@ -335,6 +346,13 @@ onMounted(() => {
           Ohne Gruppe
           <span class="chip-count">{{ groupCounts.ungrouped }}</span>
         </button>
+        <span
+          v-if="monitoredCount > 0"
+          class="badge tone-success badge-xs"
+          title="Als „Besonders überwacht“ markierte Streamer"
+        >
+          Überwacht: {{ monitoredCount }}
+        </span>
       </div>
 
       <div class="toolbar">
@@ -404,12 +422,20 @@ onMounted(() => {
                 <div class="cell-title">
                   {{ streamer.name }}
                   <span v-if="streamer.preferred" class="badge tone-info badge-xs">Bevorzugt</span>
+                  <span v-if="streamer.monitored" class="badge tone-success badge-xs">Überwacht</span>
                   <span v-if="streamer.auto_start" class="badge tone-neutral badge-xs">Auto-Start</span>
                   <span
                     v-if="streamer.preferred || streamer.auto_start"
                     class="badge tone-neutral badge-xs"
                   >
                     Prio {{ streamer.priority }}
+                  </span>
+                  <span
+                    v-if="formatRuntime7d(streamer.runtime_7d_seconds)"
+                    class="badge tone-neutral badge-xs"
+                    title="Live-Laufzeit der letzten 7 Tage"
+                  >
+                    7T {{ formatRuntime7d(streamer.runtime_7d_seconds) }}
                   </span>
                   <span v-if="!streamer.enabled" class="badge tone-muted badge-xs">Deaktiviert</span>
                 </div>

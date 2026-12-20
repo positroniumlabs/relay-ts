@@ -40,6 +40,7 @@ interface StreamerForm {
   quality: StreamQuality;
   auto_start: boolean;
   preferred: boolean;
+  monitored: boolean;
   priority: number;
   enabled: boolean;
   own_stream: boolean;
@@ -59,6 +60,7 @@ const form = reactive<StreamerForm>({
   quality: source?.quality ?? 'best',
   auto_start: source?.auto_start ?? false,
   preferred: source?.preferred ?? false,
+  monitored: source?.monitored ?? false,
   priority: source?.priority ?? 0,
   enabled: source?.enabled ?? true,
   own_stream: source?.own_stream ?? false,
@@ -128,6 +130,7 @@ function buildBody(): StreamerInput {
     quality: form.quality,
     auto_start: form.auto_start,
     preferred: form.preferred,
+    monitored: form.monitored,
     priority: Number.isFinite(form.priority)
       ? Math.min(999, Math.max(0, Math.trunc(form.priority)))
       : 0,
@@ -321,6 +324,10 @@ function submit(): void {
             <label class="checkbox">
               <input v-model="form.preferred" type="checkbox" />
               <span>Bevorzugt</span>
+            </label>
+            <label class="checkbox">
+              <input v-model="form.monitored" type="checkbox" />
+              <span>Besonders überwacht</span>
             </label>
             <label class="checkbox">
               <input v-model="form.own_stream" type="checkbox" />

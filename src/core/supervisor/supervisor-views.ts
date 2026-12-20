@@ -41,12 +41,19 @@ export function buildStreamersView(
   store: StreamerStore,
   startingStreamerId: string | null = null,
   accounts?: { getById(id: string): { label: string } | null },
+  runtimeTotals?: Map<string, number>,
 ): StreamerView[] {
   return streamers.map((streamer) => {
     const monitor = online.isOnline(streamer);
     const isStarting = streamer.id === startingStreamerId;
     const isStreamOnline = (streamer.id === activeStreamerId && isLive) || isStarting ? true : monitor;
-    const view = store.view(streamer, activeStreamerId, isStreamOnline, accounts);
+    const view = store.view(
+      streamer,
+      activeStreamerId,
+      isStreamOnline,
+      accounts,
+      runtimeTotals?.get(streamer.id) ?? 0,
+    );
     if (isStarting) {
       view.status.active = true;
     }

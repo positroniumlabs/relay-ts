@@ -534,4 +534,103 @@ describe('OnlineMonitor', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('paces explicitly monitored streamers across monitored_cycle_minutes sorted by preferred, 7d runtime, and least recently checked', async () => {
+    const requestedHandles: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        const handle = url.searchParams.get('uniqueId') ?? '';
+        requestedHandles.push(handle);
+        return { ok: true, status: 200, text: async () => JSON.stringify(offlinePayload(handle)) };
+      }),
+    );
+
+    const runtime = new Map([
+      ['low_rt', 120],
+      ['high_rt', 7200],
+      ['mid_rt', 1800],
+    ]);
+    const list: StreamerConfig[] = [
+      { ...streamer('low_rt'), monitored: true, priority: 0 },
+      { ...streamer('high_rt'), monitored: true, priority: 5 },
+      { ...streamer('mid_rt'), monitored: true, priority: 1 },
+      { ...streamer('extra_over_limit'), monitored: true, priority: 9 },
+      streamer('unmarked_1'),
+      streamer('unmarked_2'),
+    ];
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({
+        provider: 'tiktok',
+        interval: 60,
+        monitored_limit: 3,
+        monitored_cycle_minutes: 3,
+      }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => list,
+      requestDelayMs: 0,
+      getRuntimeSeconds: (id) => runtime.get(id) ?? 0,
+    });
+
+    try {
+      // Cycle 1: 3 watched streamers over 3 min at 60s interval -> 1 watched (highest runtime) + 1 gentle unmarked check.
+      await monitor.checkNow();
+      expect(requestedHandles).toEqual(['high_rt', 'unmarked_1']);
+
+      // Cycle 2: next least-recently-checked watched (mid_rt) + next unmarked (unmarked_2).
+      requestedHandles.length = 0;
+      await monitor.checkNow();
+      expect(requestedHandles).toEqual(['mid_rt', 'unmarked_2']);
+
+      // Cycle 3: last watched within limit (low_rt), extra_over_limit stays excluded.
+      requestedHandles.length = 0;
+      await monitor.checkNow();
+      expect(requestedHandles).toEqual(['low_rt', 'unmarked_1']);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps polling monitored streamers gently while skipping unmarked checks when idle-throttled', async () => {
+    const requestedHandles: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        const handle = url.searchParams.get('uniqueId') ?? '';
+        requestedHandles.push(handle);
+        return { ok: true, status: 200, text: async () => JSON.stringify(offlinePayload(handle)) };
+      }),
+    );
+
+    const list: StreamerConfig[] = [
+      { ...streamer('watched'), monitored: true },
+      streamer('unmarked'),
+    ];
+    const monitor = new OnlineMonitor({
+      settings: settingsWith({
+        provider: 'tiktok',
+        interval: 60,
+        monitored_limit: 50,
+        monitored_cycle_minutes: 10,
+      }),
+      logger,
+      onStatuses: () => {},
+      listStreamers: () => list,
+      requestDelayMs: 0,
+      shouldThrottle: () => true,
+    });
+
+    try {
+      monitor.start();
+      await monitor.whenIdle();
+      expect(requestedHandles).toEqual(['watched']);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -288,6 +288,8 @@ export function buildSectionPayload(
           account_id: current.online.account_id.trim(),
           source_url: current.online.source_url.trim(),
           interval: toNumber(current.online.interval, 30),
+          monitored_limit: toNumber(current.online.monitored_limit ?? 50, 50),
+          monitored_cycle_minutes: toNumber(current.online.monitored_cycle_minutes ?? 10, 10),
           ...(secrets.onlineApiKey.trim() ? { api_key: secrets.onlineApiKey.trim() } : {}),
         },
       };

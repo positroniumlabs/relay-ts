@@ -237,6 +237,7 @@ describe('TokTracker recent_gifts extraction & combo tracker', () => {
         quality: 'best',
         auto_start: true,
         preferred: false,
+        monitored: false,
         priority: 1,
         enabled: true,
         own_stream: false,

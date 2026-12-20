@@ -65,6 +65,7 @@ export interface SupervisorWiringHost {
   queue: QueueController;
   overlayMediaStore: OverlayMediaStore;
   mediaAlertStore: MediaAlertStore;
+  getRuntimeSeconds?(streamerId: string): number;
 
   bufferMaxBytes(settings: Settings): number;
   handleSourceExit(code: number | null, signal: NodeJS.Signals | null): void;
@@ -450,6 +451,7 @@ export async function createSupervisorSubsystems(
       host.state === 'idle' &&
       !isAutoLiveEnabled(host.settings) &&
       !host.deps.bus.hasObservers(),
+    getRuntimeSeconds: (streamerId) => host.getRuntimeSeconds?.(streamerId) ?? 0,
   });
 
   const earningsHistory = new EarningsHistoryStore(
