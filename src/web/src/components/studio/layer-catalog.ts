@@ -1419,7 +1419,7 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
       width: 35,
       height: 30,
       opacity: 1,
-      text: 'CHATBOT · LIVE',
+      text: 'Chatbot',
       subtext: '',
       speed: 90,
       separator: '   •   ',

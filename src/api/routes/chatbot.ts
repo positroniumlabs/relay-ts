@@ -78,7 +78,8 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
         parsed.error.issues[0]?.message ?? 'Ungültige Chatbot-Einstellungen.',
       );
     }
-    ctx.settingsService.update({ chatbot: parsed.data });
+    const { next, previous } = ctx.settingsService.update({ chatbot: parsed.data });
+    await ctx.supervisor.applySettings(next, previous);
     await chatbot.applySettings();
     return {
       settings: ctx.settingsService.get().chatbot,

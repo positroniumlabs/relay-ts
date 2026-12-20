@@ -146,6 +146,7 @@ export interface LayerRenderContext {
   chatMessages?: readonly ChatMessage[];
   /** Active chatbot messages (overlay/both mode) for `chatbot` Pro layers. */
   chatbotMessages?: readonly ChatbotToastInput[];
+  chatbotOverlayEnabled?: boolean;
   /** Currently active gift alert for `gift_alerts` Pro layers. */
   activeGiftAlert?: ActiveGiftAlert | null;
   /** Icon resolver for active gift alert cards. */
@@ -316,8 +317,8 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
     if (!active) return false;
     if (!active.event.is_test && active.event.coins < layer.gift_min_coins) return false;
   }
-  if (layer.kind === 'chatbot' && !ctx.forceVisibleInStudio) {
-    if (!ctx.chatbotMessages || ctx.chatbotMessages.length === 0) return false;
+  if (layer.kind === 'chatbot' && !ctx.forceVisibleInStudio && ctx.chatbotOverlayEnabled === false) {
+    if (!ctx.chatbotMessages?.length) return false;
   }
   if (ctx.forceVisibleInStudio) return true;
   switch (layer.visible_when) {

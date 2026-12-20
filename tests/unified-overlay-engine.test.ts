@@ -248,6 +248,52 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
     expect(totalBytes).toBeGreaterThanOrEqual(3 * 1280 * 720 * 4);
   });
 
+  it.each(['fallback', 'Pro layer'])('keeps the %s Chatbot panel visible after answers expire', (mode) => {
+    const layer = OverlayLayerSchema.parse({
+      id: 'chatbot-panel',
+      kind: 'chatbot',
+      x: 60,
+      y: 60,
+      width: 35,
+      height: 30,
+      animation: { enter: 'none' },
+      style: { bg_color: '#0d1119@0.94' },
+    });
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      chatbot: { ...DEFAULT_SETTINGS.chatbot, enabled: true },
+      video: { ...DEFAULT_SETTINGS.video, resolution: '1280x720' as const },
+      overlays: {
+        ...DEFAULT_SETTINGS.overlays,
+        layers: mode === 'Pro layer' ? [layer] : [],
+      },
+    };
+    const engine = new UnifiedOverlayEngine({ settings, overlays: settings.overlays, logger });
+    const idle = engine.renderFrame(1000);
+    const panelAlpha = (550 * 1280 + 850) * 4 + 3;
+    expect(idle[panelAlpha]).toBeGreaterThan(0);
+    expect(engine.renderFrame(1500)).toBe(idle);
+
+    engine.triggerChatbotToast({
+      id: 'points-reply',
+      command: 'points',
+      triggeredBy: 'Viewer',
+      text: 'Du hast 100 Coins.',
+      durationMs: 2000,
+      priority: 'info',
+    }, 2000);
+    expect(engine.renderFrame(2000).equals(idle)).toBe(false);
+    const expired = engine.renderFrame(4000);
+    expect(expired.equals(idle)).toBe(true);
+    expect(engine.renderFrame(4500)).toBe(expired);
+
+    engine.updateConfig({
+      ...settings,
+      chatbot: { ...settings.chatbot, output_mode: 'chat' },
+    }, settings.overlays);
+    expect(engine.renderFrame(4500)[panelAlpha]).toBe(0);
+  });
+
   it('offloads Skia rendering to a worker thread via SharedArrayBuffer and applies live updates', async () => {
     const store = new OverlayMediaStore(makeTempDir(), logger);
     const textLayer = OverlayLayerSchema.parse({

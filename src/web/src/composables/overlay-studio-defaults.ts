@@ -153,7 +153,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       kind === 'progress_bar'
         ? 'Ziel'
         : isChatbot
-          ? 'CHATBOT · LIVE'
+          ? 'Chatbot'
           : isGiftAlert
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
@@ -174,7 +174,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     show_goal_bar: kind === 'earnings_hud',
     queue_max_entries: 5,
     chat_style: 'bubbles',
-    chat_max_lines: 8,
+    chat_max_lines: isChatbot ? 4 : 8,
     chat_show_timestamps: false,
     chat_show_tiers: true,
     chat_show_stats: false,
@@ -210,7 +210,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 'rgba(15,23,42,0.92)'
               : isHud
                 ? 'rgba(12,15,22,0.64)'
-                : '#0f172a@0.82',
+                : isChatbot ? '#0d1119@0.94' : '#0f172a@0.82',
       bg_gradient_end: '',
       bg_gradient_direction: 'diagonal',
       border_color: isVideoFrame || isVideo
@@ -230,7 +230,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       border_radius:
         isVideo || kind === 'ticker'
           ? 0
-          : isVideoFrame ||
+          : isChatbot
+            ? 3
+            : isVideoFrame ||
               kind === 'earnings_hud' ||
     kind === 'match_hud' ||kind === 'queue_hud' ||
               kind === 'shutdown_countdown'
@@ -260,22 +262,26 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       font_size:
         kind === 'shutdown_countdown'
           ? 24
-          : isVideoFrame || isMedia || isHud
+          : isVideoFrame || isMedia || isHud || isChatbot
             ? 16
             : isGiftAlert
               ? 22
               : isChat
                 ? 20
                 : 24,
-      subtext_size: 16,
+      subtext_size: isChatbot ? 12 : 16,
       font_weight: 'bold',
       align: 'left',
       vertical_align: 'middle',
       line_gap: 4,
       text_shadow: false,
-      padding: isVideo || isMedia ? 0 : isChat ? 12 : 14,
+      padding: isVideo || isMedia ? 0 : isChat || isChatbot ? 12 : 14,
     },
-    animation: { enter: isVideo || isChat || isGiftAlert ? 'none' : 'fade', enter_ms: isVideo || isChat || isGiftAlert ? 0 : 250, loop: 'none' },
+    animation: {
+      enter: isVideo || isChat || isChatbot || isGiftAlert ? 'none' : 'fade',
+      enter_ms: isVideo || isChat || isChatbot || isGiftAlert ? 0 : 250,
+      loop: 'none',
+    },
   };
 }
 

@@ -29,7 +29,7 @@ const SAMPLE_CHATBOT_MESSAGES: readonly ChatbotToastInput[] = [
   },
 ];
 
-function drawChatbotLayer(
+export function drawChatbotLayer(
   ctx: SKRSContext2D,
   w: number,
   h: number,
@@ -37,64 +37,73 @@ function drawChatbotLayer(
   messages: readonly ChatbotToastInput[],
   headerOverride: string,
 ): void {
-  drawLayerBackground(ctx, w, h, layer, 0);
-  const pad = Math.max(8, layer.style.padding || 12);
-  const headerH = Math.max(22, Math.round((layer.style.subtext_size || 13) + 12));
-  const title = headerOverride.trim() || 'CHATBOT · LIVE';
-  const accentParsed = parseColor(layer.style.accent_color || '#3b82f6');
-  const accent = rgba({ ...accentParsed, a: 1 });
-  const textColor = rgba({ ...parseColor(layer.style.text_color || '#f8fafc'), a: 1 });
-  const tagSize = Math.max(10, Math.round((layer.style.subtext_size || 13) * 0.85));
-  const fontSize = Math.max(11, Math.round(layer.style.font_size || 15));
-  const lineH = Math.round(fontSize * 1.32);
+  drawLayerBackground(ctx, w, h, layer);
+  const pad = Math.max(6, Math.min(layer.style.padding, w / 8));
+  const contentW = w - pad * 2;
+  const fontSize = Math.max(11, layer.style.font_size);
+  const labelSize = Math.max(10, layer.style.subtext_size);
+  const lineHeight = Math.ceil(fontSize * 1.35);
+  const headerH = Math.min(h, Math.ceil(labelSize + pad * 1.5));
+  const accent = parseColor(layer.style.accent_color);
+  const accentColor = rgba(accent);
+  const mutedColor = rgba(parseColor(layer.style.subtext_color));
+  const textColor = rgba(parseColor(layer.style.text_color));
+  const title = headerOverride.trim() || 'Chatbot';
 
   ctx.save();
-  ctx.fillStyle = rgba({ ...accentParsed, a: 0.16 });
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.fillStyle = rgba({ ...accent, a: 0.15 });
   ctx.fillRect(0, 0, w, headerH);
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, 3, h);
-
-  ctx.font = `700 ${Math.max(10, Math.round(tagSize))}px sans-serif`;
-  ctx.fillStyle = '#93c5fd';
+  ctx.fillStyle = rgba({ ...accent, a: 0.45 });
+  ctx.fillRect(0, headerH - 1, w, 1);
+  ctx.fillStyle = messages.length > 0 ? accentColor : mutedColor;
+  ctx.beginPath();
+  ctx.arc(pad + 3, headerH / 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, pad, Math.round(headerH / 2));
+  ctx.font = `700 ${labelSize}px ${overlayFontFamily()}`;
+  ctx.fillStyle = textColor;
+  ctx.fillText(title, pad + 14, headerH / 2, Math.max(1, contentW - 14));
 
-  const maxLines = Math.max(1, Math.min(8, layer.chat_max_lines || 4));
-  const visible = messages.slice(-maxLines);
-  const innerW = Math.max(60, w - pad * 2);
+  if (messages.length === 0 && h - headerH >= lineHeight + pad) {
+    ctx.fillStyle = mutedColor;
+    ctx.font = `500 ${fontSize}px ${overlayFontFamily()}`;
+    ctx.fillText('Warte auf Chatbefehle …', pad, headerH + (h - headerH) / 2, contentW);
+  }
 
   ctx.textBaseline = 'top';
-  let cursorY = headerH + Math.max(6, Math.round(pad * 0.65));
-  for (const entry of visible) {
-    if (cursorY + tagSize + lineH > h - 4) break;
-    const cmdLabel = entry.command.toUpperCase().replace(/_/g, ' ');
-    ctx.font = `700 ${tagSize}px sans-serif`;
-    ctx.fillStyle = accent;
-    ctx.fillText(cmdLabel, pad, cursorY);
-    cursorY += tagSize + 3;
+  const gap = Math.max(4, Math.round(pad / 2));
+  let y = headerH + gap;
+  for (const entry of messages.slice(-layer.chat_max_lines).reverse()) {
+    const rowInset = gap + 3;
+    const labelH = labelSize + gap;
+    const availableLines = Math.floor((h - y - gap * 3 - labelH) / lineHeight);
+    if (availableLines < 1) break;
+    const messageW = Math.max(1, contentW - rowInset * 2);
+    ctx.font = `500 ${fontSize}px ${overlayFontFamily()}`;
+    const lines = wrapText(ctx, entry.text, messageW, Math.min(3, availableLines));
+    const rowHeight = labelH + lines.length * lineHeight + gap * 2;
 
-    ctx.font = `500 ${fontSize}px sans-serif`;
+    ctx.fillStyle = rgba({ ...accent, a: 0.09 });
+    ctx.fillRect(pad, y, contentW, rowHeight);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(pad, y, 2, rowHeight);
+    ctx.font = `700 ${labelSize}px ${overlayFontFamily()}`;
+    ctx.fillText(
+      entry.command.replace(/_/g, ' ').toUpperCase(),
+      pad + rowInset,
+      y + gap,
+      messageW,
+    );
+    ctx.font = `500 ${fontSize}px ${overlayFontFamily()}`;
     ctx.fillStyle = textColor;
-    const words = entry.text.split(/\s+/).filter(Boolean);
-    const lines: string[] = [];
-    let current = '';
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (ctx.measureText(candidate).width <= innerW) {
-        current = candidate;
-      } else {
-        if (current) lines.push(current);
-        current = word;
-        if (lines.length >= 2) break;
-      }
-    }
-    if (current && lines.length < 3) lines.push(current);
-    for (const line of lines) {
-      if (cursorY + lineH > h - 4) break;
-      ctx.fillText(line, pad, cursorY);
-      cursorY += lineH;
-    }
-    cursorY += 8;
+    lines.forEach((line, index) => {
+      ctx.fillText(line, pad + rowInset, y + gap + labelH + index * lineHeight, messageW);
+    });
+    y += rowHeight + gap;
   }
   ctx.restore();
 }
@@ -967,7 +976,7 @@ export class MultiLayerRenderer {
         layer.kind === 'chatbot'
           ? (ctx.chatbotMessages && ctx.chatbotMessages.length > 0
               ? ctx.chatbotMessages
-              : ctx.forceVisibleInStudio
+              : ctx.forceVisibleInStudio && ctx.sample
                 ? SAMPLE_CHATBOT_MESSAGES
                 : [])
           : [];
