@@ -1,0 +1,111 @@
+import pino from 'pino';
+import { describe, expect, it, vi } from 'vitest';
+import { ChatBotSender, truncateChatMessage } from '../src/core/chatbot/sender.js';
+import { DEFAULT_CHATBOT_CONFIG, type ChatbotConfig } from '../src/core/chatbot/types.js';
+import { YouTubeApiError } from '../src/core/youtube/client.js';
+import { YouTubeQuotaTracker } from '../src/core/youtube/quota-tracker.js';
+
+const logger = pino({ level: 'silent' });
+
+describe('truncateChatMessage', () => {
+  it('truncates by Unicode codepoints without splitting emoji surrogate pairs', () => {
+    const text = '💎'.repeat(210);
+    const out = truncateChatMessage(text, 200);
+    expect(Array.from(out).length).toBe(200);
+    expect(out.endsWith('…')).toBe(true);
+  });
+});
+
+describe('ChatBotSender', () => {
+  it('logs replies in dry_run mode without consuming quota or calling API', async () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
+    const insertMock = vi.fn();
+
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: tracker,
+      getConfig: () => ({ ...DEFAULT_CHATBOT_CONFIG, dryRun: true, dailyQuotaBudget: 40 }),
+      getTarget: async () => ({ accessToken: 'tok', liveChatId: 'chat-1' }),
+      insertMessageImpl: insertMock,
+      now: () => nowMs,
+    });
+
+    sender.enqueue({ text: 'Hallo Test', priority: 'game', command: 'gamble', triggeredBy: 'Alice' });
+    await sender.flush();
+
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(tracker.status().used_today).toBe(0);
+    expect(sender.getStats().dry_run_count).toBe(1);
+    expect(sender.getLogs(1)[0]?.direction).toBe('dry_run');
+  });
+
+  it('sends highest priority first, tracks sent message IDs, and enforces daily_quota_budget', async () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
+    const sent: string[] = [];
+    const seenIds: string[] = [];
+
+    const insertMock = vi.fn(async (_t: string, _c: string, text: string) => {
+      sent.push(text);
+      return { id: `yt-msg-${sent.length}`, publishedAt: null };
+    });
+
+    const config: ChatbotConfig = {
+      ...DEFAULT_CHATBOT_CONFIG,
+      dryRun: false,
+      globalCooldownSeconds: 0,
+      dailyQuotaBudget: 40, // allows exactly 2 messages (2 x 20 units)
+    };
+
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: tracker,
+      getConfig: () => config,
+      getTarget: async () => ({ accessToken: 'tok', liveChatId: 'chat-1' }),
+      insertMessageImpl: insertMock,
+      onSentMessageId: (id) => seenIds.push(id),
+      now: () => nowMs,
+    });
+
+    sender.enqueue({ text: 'low-info', priority: 'info', command: 'points', triggeredBy: 'A' });
+    sender.enqueue({ text: 'mid-game', priority: 'game', command: 'slots', triggeredBy: 'B' });
+    sender.enqueue({ text: 'top-heist', priority: 'heist_result', command: 'heist_result', triggeredBy: 'heist' });
+    await sender.flush();
+
+    expect(sent).toEqual(['top-heist', 'mid-game']);
+    expect(seenIds).toEqual(['yt-msg-1', 'yt-msg-2']);
+    expect(sender.wasSentByBot('yt-msg-1')).toBe(true);
+    expect(tracker.status().used_today).toBe(40);
+    expect(sender.getStats()).toMatchObject({
+      sent_today: 2,
+      quota_used_today: 40,
+      dropped_budget: 1,
+    });
+  });
+
+  it('halts sends after YouTube returns quota_exceeded', async () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
+    const insertMock = vi.fn(async () => {
+      throw new YouTubeApiError('Limit erreicht', 'quota_exceeded', 429);
+    });
+
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: tracker,
+      getConfig: () => ({ ...DEFAULT_CHATBOT_CONFIG, dryRun: false, globalCooldownSeconds: 0, dailyQuotaBudget: 6000 }),
+      getTarget: async () => ({ accessToken: 'tok', liveChatId: 'chat-1' }),
+      insertMessageImpl: insertMock,
+      now: () => nowMs,
+    });
+
+    sender.enqueue({ text: 'msg-1', priority: 'game', command: 'gamble', triggeredBy: 'A' });
+    sender.enqueue({ text: 'msg-2', priority: 'game', command: 'gamble', triggeredBy: 'B' });
+    await sender.flush();
+
+    expect(insertMock).toHaveBeenCalledTimes(1);
+    expect(tracker.status().exhausted).toBe(true);
+    expect(sender.getStats().dropped_budget).toBe(1);
+  });
+});

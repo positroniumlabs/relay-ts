@@ -870,6 +870,58 @@ export const MultiViewSettingsSchema = z.object({
   keep_pip_on_switch: z.boolean().default(true),
 });
 
+export const ChatbotGambleSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  min_bet: z.number().int().min(1).max(1_000_000).default(10),
+  max_bet: z.number().int().min(1).max(1_000_000).default(10_000),
+  win_chance_percent: z.number().int().min(1).max(100).default(48),
+  jackpot_chance_percent: z.number().int().min(0).max(50).default(2),
+});
+
+export const ChatbotSlotsSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  min_bet: z.number().int().min(1).max(1_000_000).default(10),
+  max_bet: z.number().int().min(1).max(1_000_000).default(10_000),
+  symbols: z.array(z.string().min(1).max(16)).min(2).max(12).default(['🍒', '🍋', '🔔', '⭐', '💎']),
+  two_of_kind_multiplier: z.number().min(1).max(100).default(1.5),
+  three_of_kind_multiplier: z.number().min(1).max(500).default(5),
+  jackpot_symbol: z.string().min(1).max(16).default('💎'),
+  jackpot_multiplier: z.number().min(1).max(1000).default(10),
+});
+
+export const ChatbotHeistSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  min_bet: z.number().int().min(1).max(1_000_000).default(50),
+  max_bet: z.number().int().min(1).max(1_000_000).default(5_000),
+  join_seconds: z.number().int().min(5).max(300).default(60),
+  cooldown_seconds: z.number().int().min(0).max(3600).default(300),
+  success_chance_percent: z.number().int().min(1).max(100).default(55),
+  payout_multiplier: z.number().min(1).max(100).default(2),
+});
+
+export const ChatbotSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
+  overlay_duration_seconds: z.number().int().min(2).max(30).default(6),
+  dry_run: z.boolean().default(false),
+  allowlist_enabled: z.boolean().default(true),
+  allowlist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
+  broadcast_id: z.string().trim().max(64).default(''),
+  currency_name: z.string().trim().min(1).max(32).default('Coins'),
+  command_prefix: z.string().trim().min(1).max(4).default('!'),
+  daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
+  points_per_interval: z.number().int().min(0).max(10_000).default(10),
+  interval_minutes: z.number().int().min(1).max(120).default(5),
+  points_per_message: z.number().int().min(0).max(1_000).default(0),
+  message_award_cooldown_seconds: z.number().int().min(5).max(3600).default(60),
+  subscriber_multiplier: z.number().min(1).max(10).default(1.5),
+  user_cooldown_seconds: z.number().int().min(0).max(600).default(15),
+  global_cooldown_seconds: z.number().int().min(0).max(60).default(2),
+  gamble: ChatbotGambleSettingsSchema.default(ChatbotGambleSettingsSchema.parse({})),
+  slots: ChatbotSlotsSettingsSchema.default(ChatbotSlotsSettingsSchema.parse({})),
+  heist: ChatbotHeistSettingsSchema.default(ChatbotHeistSettingsSchema.parse({})),
+});
+
 const SettingsFields = z.object({
   delay_buffer: DelayBufferSettingsSchema.default(DelayBufferSettingsSchema.parse({})),
   video: VideoSettingsSchema.default(VideoSettingsSchema.parse({})),
@@ -883,6 +935,7 @@ const SettingsFields = z.object({
   startup: StartupSettingsSchema.default(StartupSettingsSchema.parse({})),
   online: OnlineSettingsSchema.default(OnlineSettingsSchema.parse({})),
   chat: ChatSettingsSchema.default(ChatSettingsSchema.parse({})),
+  chatbot: ChatbotSettingsSchema.default(ChatbotSettingsSchema.parse({})),
   streaming: StreamingSettingsSchema.default(StreamingSettingsSchema.parse({})),
   earnings: EarningsSettingsSchema.default(EarningsSettingsSchema.parse({})),
   overlays: OverlaysSettingsSchema.default(OverlaysSettingsSchema.parse({})),
@@ -919,6 +972,7 @@ export const StreamersFileSchema = z
 
 export type StreamerConfig = z.infer<typeof StreamerSchema>;
 export type SoundboardSettings = z.infer<typeof SoundboardSettingsSchema>;
+export type ChatbotSettings = z.infer<typeof ChatbotSettingsSchema>;
 export type PlaylistConfig = z.infer<typeof PlaylistSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
 export type SinkSettings = z.infer<typeof SinkSettingsSchema>;

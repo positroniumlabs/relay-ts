@@ -14,6 +14,7 @@ export async function registerSettingsRoutes(app: FastifyInstance, ctx: ApiConte
   app.put('/api/settings', async (request) => {
     const { previous, next } = ctx.settingsService.update(request.body);
     await ctx.supervisor.applySettings(next, previous);
+    await ctx.chatbot?.applySettings();
     return ctx.settingsService.sanitized();
   });
 }

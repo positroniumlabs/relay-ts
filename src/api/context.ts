@@ -7,6 +7,7 @@ import type { Supervisor } from '../core/supervisor/supervisor.js';
 import type { TelegramAuthStore } from '../core/telegram/auth-store.js';
 import type { TelegramBot } from '../core/telegram/bot.js';
 import type { YouTubeAuthService } from '../core/youtube/service.js';
+import type { ChatBotService } from '../core/chatbot/service.js';
 import type { AuthSessionStore } from './session-store.js';
 import type { TotpStore } from './totp-store.js';
 import type { AuditLogStore } from '../core/audit-log.js';
@@ -35,6 +36,7 @@ export interface ApiContext {
   telegramAuth?: TelegramAuthStore;
   telegramBot?: TelegramBot | null;
   youtubeAuth?: YouTubeAuthService;
+  chatbot?: ChatBotService;
   scenes?: SceneStore;
   program?: { store: ProgramPlanStore; engine: ProgramEngine; controller?: ProgramController };
   webhooks?: WebhookDispatcher;

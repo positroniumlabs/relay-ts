@@ -1,0 +1,802 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { api, errorMessage } from '@/src/api/client';
+import type {
+  ChatbotLogEntry,
+  ChatbotSettings,
+  ChatbotStatusResponse,
+  ChatbotUserRecord,
+} from '@/src/api/chatbot';
+import { pushToast } from '@/src/composables/useToast';
+
+const loading = ref(true);
+const saving = ref(false);
+const acting = ref(false);
+const status = ref<ChatbotStatusResponse | null>(null);
+const form = ref<ChatbotSettings | null>(null);
+const allowlistText = ref('');
+const manualVideoId = ref('');
+const searchQuery = ref('');
+const leaderboard = ref<ChatbotUserRecord[]>([]);
+const logs = ref<ChatbotLogEntry[]>([]);
+const errorText = ref('');
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+const readerLabel = computed(() => {
+  const s = status.value?.reader_state ?? 'stopped';
+  switch (s) {
+    case 'connected':
+      return 'Verbunden (InnerTube)';
+    case 'connecting':
+      return 'Verbinde…';
+    case 'degraded':
+      return 'Eingeschränkt';
+    case 'ended':
+      return 'Chat beendet';
+    default:
+      return 'Gestoppt';
+  }
+});
+
+const readerClass = computed(() => {
+  const s = status.value?.reader_state ?? 'stopped';
+  if (s === 'connected') return 'ok';
+  if (s === 'connecting') return 'warn';
+  if (s === 'degraded') return 'bad';
+  return 'muted';
+});
+
+const quotaPercent = computed(() => {
+  const budget = status.value?.sender.daily_quota_budget ?? 0;
+  const used = status.value?.sender.quota_used_today ?? 0;
+  if (budget <= 0) return 0;
+  return Math.min(100, Math.round((used / budget) * 100));
+});
+
+const modeBadge = computed(() => {
+  const mode = status.value?.output_mode ?? form.value?.output_mode ?? 'overlay';
+  if (mode === 'overlay') return 'Overlay · 0 Units';
+  if (mode === 'chat') return 'YouTube-Chat · 20 Units/Msg';
+  return 'Overlay + Chat';
+});
+
+function syncAllowlistText(channels: string[]) {
+  allowlistText.value = channels.join('\n');
+}
+
+function parseAllowlistText(): string[] {
+  return allowlistText.value
+    .split(/[\n,;]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+async function refreshAll(updateForm = false) {
+  try {
+    const [st, lb, lg] = await Promise.all([
+      api.chatbot.status(),
+      api.chatbot.leaderboard(50, searchQuery.value),
+      api.chatbot.logs(40),
+    ]);
+    status.value = st;
+    leaderboard.value = lb.items;
+    logs.value = lg.items;
+    if (updateForm || !form.value) {
+      form.value = structuredClone(st.settings);
+      syncAllowlistText(st.settings.allowlist_channels);
+    }
+    errorText.value = '';
+  } catch (err) {
+    errorText.value = errorMessage(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function saveSettings() {
+  if (!form.value) return;
+  saving.value = true;
+  try {
+    const payload: ChatbotSettings = {
+      ...form.value,
+      allowlist_channels: parseAllowlistText(),
+    };
+    const res = await api.chatbot.saveSettings(payload);
+    form.value = structuredClone(res.settings);
+    syncAllowlistText(res.settings.allowlist_channels);
+    status.value = res.status;
+    pushToast('Chatbot-Einstellungen gespeichert.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function startBot() {
+  acting.value = true;
+  try {
+    status.value = await api.chatbot.start(manualVideoId.value.trim() || undefined);
+    pushToast('Chatbot gestartet.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    acting.value = false;
+  }
+}
+
+async function stopBot() {
+  acting.value = true;
+  try {
+    status.value = await api.chatbot.stop();
+    pushToast('Chatbot gestoppt.', 'info');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    acting.value = false;
+  }
+}
+
+async function triggerTestToast() {
+  try {
+    await api.chatbot.testToast();
+    pushToast('Test-Nachricht im Overlay-Chatfenster angezeigt.', 'success');
+    await refreshAll();
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  }
+}
+
+async function adjustPoints(user: ChatbotUserRecord, delta: number) {
+  try {
+    await api.chatbot.adjustUser(user.channel_id, {
+      display_name: user.display_name,
+      delta,
+    });
+    await refreshAll();
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  }
+}
+
+function directionLabel(dir: ChatbotLogEntry['direction']): string {
+  switch (dir) {
+    case 'overlay':
+      return 'OVERLAY';
+    case 'out':
+      return 'CHAT';
+    case 'dry_run':
+      return 'DRY-RUN';
+    default:
+      return 'VERWORFEN';
+  }
+}
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString('de-DE', { hour12: false });
+}
+
+onMounted(async () => {
+  await refreshAll(true);
+  pollTimer = setInterval(() => {
+    if (document.hidden) return;
+    void refreshAll(false);
+  }, 4000);
+});
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer);
+});
+</script>
+
+<template>
+  <section class="chatbot-view">
+    <header class="view-head">
+      <div>
+        <h1>YouTube-Chatbot</h1>
+        <p class="muted">
+          InnerTube liest den Live-Chat mit <strong>0 API-Units</strong>. Standardmäßig erscheinen
+          Ergebnisse im kompakten Chatbot-Overlay-Fenster (ebenfalls <strong>0 Units</strong>, ohne
+          zusätzliche CPU-Dauerlast).
+        </p>
+      </div>
+      <div class="head-actions">
+        <span class="pill" :class="readerClass">{{ readerLabel }}</span>
+        <span class="pill accent">{{ modeBadge }}</span>
+      </div>
+    </header>
+
+    <div v-if="errorText" class="card err-banner">{{ errorText }}</div>
+
+    <div v-if="loading && !form" class="card muted">Lade Chatbot-Status…</div>
+
+    <template v-else-if="form && status">
+      <!-- Status & Steuerung -->
+      <div class="grid-2">
+        <article class="card">
+          <h2>Steuerung</h2>
+          <div class="kv-grid">
+            <div>
+              <span class="kv-label">Aktive Video-ID</span>
+              <strong>{{ status.video_id || '—' }}</strong>
+            </div>
+            <div>
+              <span class="kv-label">Nachrichten gelesen</span>
+              <strong>{{ status.messages_read }}</strong>
+            </div>
+            <div>
+              <span class="kv-label">Commands verarbeitet</span>
+              <strong>{{ status.commands_handled }}</strong>
+            </div>
+            <div>
+              <span class="kv-label">Overlay-Ausgaben</span>
+              <strong>{{ status.overlay_toasts_sent }}</strong>
+            </div>
+            <div>
+              <span class="kv-label">Heist-Status</span>
+              <strong>
+                {{
+                  status.heist.phase === 'recruiting'
+                    ? `Läuft (${status.heist.participants} / ${status.heist.totalPool} ${status.currency_name})`
+                    : status.heist.phase === 'cooldown'
+                      ? 'Cooldown'
+                      : 'Bereit'
+                }}
+              </strong>
+            </div>
+            <div>
+              <span class="kv-label">Zuschauer im Store</span>
+              <strong>{{ status.users_count }}</strong>
+            </div>
+          </div>
+
+          <div class="row-actions">
+            <input
+              v-model="manualVideoId"
+              class="hw-input"
+              placeholder="Video-ID für Test (leer = aktiver Broadcast)"
+            />
+            <button
+              class="hw-btn primary"
+              :disabled="acting"
+              @click="startBot"
+            >
+              Starten
+            </button>
+            <button
+              class="hw-btn"
+              :disabled="acting || status.reader_state === 'stopped'"
+              @click="stopBot"
+            >
+              Stoppen
+            </button>
+            <button class="hw-btn" @click="triggerTestToast">
+              Test im Overlay
+            </button>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>YouTube-API-Quota</h2>
+          <p class="muted small">
+            Im Modus <strong>Overlay</strong> werden 0 Units verbraucht. Erst in <em>Chat</em> oder
+            <em>Overlay + Chat</em> kostet jede gesendete Antwort 20 Units.
+          </p>
+          <div class="kv-grid">
+            <div>
+              <span class="kv-label">Chatbot heute</span>
+              <strong>{{ status.sender.quota_used_today }} / {{ status.sender.daily_quota_budget }} Units</strong>
+            </div>
+            <div>
+              <span class="kv-label">Gesamt-Projekt</span>
+              <strong>{{ status.youtube_quota.used_today }} / {{ status.youtube_quota.daily_quota_limit }} Units</strong>
+            </div>
+            <div>
+              <span class="kv-label">Gesendet / Verworfen</span>
+              <strong>{{ status.sender.sent_today }} / {{ status.sender.dropped_budget + status.sender.dropped_queue }}</strong>
+            </div>
+            <div>
+              <span class="kv-label">Dry-Run-Antworten</span>
+              <strong>{{ status.sender.dry_run_count }}</strong>
+            </div>
+          </div>
+          <div class="meter">
+            <div class="meter-fill" :style="{ width: `${quotaPercent}%` }" />
+          </div>
+        </article>
+      </div>
+
+      <!-- Grundeinstellungen & Allow-List -->
+      <div class="grid-2">
+        <article class="card">
+          <h2>Grundeinstellungen</h2>
+          <div class="form-grid">
+            <label class="toggle-row">
+              <input v-model="form.enabled" type="checkbox" />
+              <span>Chatbot aktiviert</span>
+            </label>
+            <label class="toggle-row">
+              <input v-model="form.dry_run" type="checkbox" />
+              <span>Dry-Run (Chat-Antworten nur protokollieren)</span>
+            </label>
+
+            <label>
+              <span>Ausgabemodus</span>
+              <select v-model="form.output_mode" class="hw-input">
+                <option value="overlay">Overlay-Chatfenster (0 Units · Standard)</option>
+                <option value="both">Overlay + YouTube-Chat</option>
+                <option value="chat">Nur YouTube-Chat (20 Units/Msg)</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Währungsname</span>
+              <input v-model="form.currency_name" class="hw-input" maxlength="32" />
+            </label>
+
+            <label>
+              <span>Command-Prefix</span>
+              <input v-model="form.command_prefix" class="hw-input" maxlength="4" />
+            </label>
+
+            <label>
+              <span>Broadcast-/Video-ID (optional)</span>
+              <input v-model="form.broadcast_id" class="hw-input" placeholder="Leer = aktiver RELAY-Broadcast" />
+            </label>
+
+            <label>
+              <span>Overlay-Anzeigedauer (s)</span>
+              <input v-model.number="form.overlay_duration_seconds" type="number" min="2" max="30" class="hw-input" />
+            </label>
+
+            <label>
+              <span>Chatbot-Tagesbudget (Units)</span>
+              <input v-model.number="form.daily_quota_budget" type="number" min="0" max="100000" step="100" class="hw-input" />
+            </label>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Test-Allow-List</h2>
+          <label class="toggle-row">
+            <input v-model="form.allowlist_enabled" type="checkbox" />
+            <span>Nur erlaubte Kanäle / Tester zulassen</span>
+          </label>
+          <p class="muted small">
+            Solange aktiv, erhalten nur gelistete YouTube-Channel-IDs (<code>UC…</code>) oder
+            <code>@Handles</code> Punkte und können Commands ausführen. Zum Live-Betrieb einfach
+            abschalten.
+          </p>
+          <textarea
+            v-model="allowlistText"
+            class="hw-input textarea"
+            rows="6"
+            placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;@DeinHandle"
+          />
+        </article>
+      </div>
+
+      <!-- Punkte & Spiele -->
+      <article class="card">
+        <h2>Punkte &amp; Spiele</h2>
+        <div class="form-grid cols-4">
+          <label>
+            <span>Punkte / Intervall</span>
+            <input v-model.number="form.points_per_interval" type="number" min="0" class="hw-input" />
+          </label>
+          <label>
+            <span>Intervall (Min.)</span>
+            <input v-model.number="form.interval_minutes" type="number" min="1" class="hw-input" />
+          </label>
+          <label>
+            <span>User-Cooldown (s)</span>
+            <input v-model.number="form.user_cooldown_seconds" type="number" min="0" class="hw-input" />
+          </label>
+          <label>
+            <span>Member-Multiplikator</span>
+            <input v-model.number="form.subscriber_multiplier" type="number" min="1" max="10" step="0.1" class="hw-input" />
+          </label>
+        </div>
+
+        <div class="games-grid">
+          <div class="game-box">
+            <label class="toggle-row">
+              <input v-model="form.gamble.enabled" type="checkbox" />
+              <strong>!gamble / !roulette</strong>
+            </label>
+            <div class="form-grid">
+              <label><span>Min</span><input v-model.number="form.gamble.min_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>Max</span><input v-model.number="form.gamble.max_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>Gewinnchance %</span><input v-model.number="form.gamble.win_chance_percent" type="number" min="1" max="100" class="hw-input" /></label>
+              <label><span>Jackpot %</span><input v-model.number="form.gamble.jackpot_chance_percent" type="number" min="0" max="50" class="hw-input" /></label>
+            </div>
+          </div>
+
+          <div class="game-box">
+            <label class="toggle-row">
+              <input v-model="form.slots.enabled" type="checkbox" />
+              <strong>!slots</strong>
+            </label>
+            <div class="form-grid">
+              <label><span>Min</span><input v-model.number="form.slots.min_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>Max</span><input v-model.number="form.slots.max_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>2 Gleiche ×</span><input v-model.number="form.slots.two_of_kind_multiplier" type="number" min="1" step="0.1" class="hw-input" /></label>
+              <label><span>Jackpot ×</span><input v-model.number="form.slots.jackpot_multiplier" type="number" min="1" step="0.5" class="hw-input" /></label>
+            </div>
+          </div>
+
+          <div class="game-box">
+            <label class="toggle-row">
+              <input v-model="form.heist.enabled" type="checkbox" />
+              <strong>!heist</strong>
+            </label>
+            <div class="form-grid">
+              <label><span>Min</span><input v-model.number="form.heist.min_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>Max</span><input v-model.number="form.heist.max_bet" type="number" min="1" class="hw-input" /></label>
+              <label><span>Beitritt (s)</span><input v-model.number="form.heist.join_seconds" type="number" min="5" max="300" class="hw-input" /></label>
+              <label><span>Cooldown (s)</span><input v-model.number="form.heist.cooldown_seconds" type="number" min="0" max="3600" class="hw-input" /></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="save-bar">
+          <button class="hw-btn primary" :disabled="saving" @click="saveSettings">
+            {{ saving ? 'Speichere…' : 'Einstellungen speichern' }}
+          </button>
+        </div>
+      </article>
+
+      <!-- Leaderboard & Protokoll -->
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head-row">
+            <h2>Leaderboard ({{ status.currency_name }})</h2>
+            <input
+              v-model="searchQuery"
+              class="hw-input compact"
+              placeholder="Suchen…"
+              @input="refreshAll(false)"
+            />
+          </div>
+          <div v-if="leaderboard.length === 0" class="muted small">
+            Noch keine Zuschauer mit Punkten. Startet klassisch bei 0.
+          </div>
+          <table v-else class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Zuschauer</th>
+                <th class="num">{{ status.currency_name }}</th>
+                <th class="num">W/L</th>
+                <th class="num">Aktion</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(u, i) in leaderboard" :key="u.channel_id">
+                <td>{{ i + 1 }}</td>
+                <td>
+                  <div>{{ u.display_name }}</div>
+                  <div class="muted tiny">{{ u.channel_id }}</div>
+                </td>
+                <td class="num"><strong>{{ u.points }}</strong></td>
+                <td class="num">{{ u.wins }}/{{ u.losses }}</td>
+                <td class="num">
+                  <button class="hw-btn sm" @click="adjustPoints(u, 100)">+100</button>
+                  <button class="hw-btn sm" @click="adjustPoints(u, -100)">-100</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </article>
+
+        <article class="card">
+          <h2>Letzte Aktivitäten</h2>
+          <div v-if="logs.length === 0" class="muted small">Noch keine Bot-Ausgaben.</div>
+          <ul v-else class="log-list">
+            <li v-for="(entry, idx) in logs" :key="`${entry.at_ms}-${idx}`" class="log-item">
+              <div class="log-meta">
+                <span class="pill tiny-pill" :class="entry.direction === 'dropped' ? 'bad' : 'accent'">
+                  {{ directionLabel(entry.direction) }}
+                </span>
+                <span class="muted tiny">{{ formatTime(entry.at_ms) }} · {{ entry.command }}</span>
+              </div>
+              <div class="log-text">{{ entry.text }}</div>
+              <div v-if="entry.reason" class="tiny err-text">Grund: {{ entry.reason }}</div>
+            </li>
+          </ul>
+        </article>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.chatbot-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.view-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.view-head h1 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+
+.view-head p {
+  margin: 0;
+  max-width: 72ch;
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.card {
+  background: var(--surface, #141923);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+  border-radius: var(--radius-card, 3px);
+  padding: 14px 16px;
+}
+
+.card h2 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.card-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.card-head-row h2 {
+  margin: 0;
+}
+
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.kv-label {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted, #94a3b8);
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.row-actions .hw-input {
+  flex: 1 1 220px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.form-grid.cols-4 {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
+.toggle-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.games-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.game-box {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.14));
+  border-radius: var(--radius-control, 3px);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hw-input {
+  background: var(--input-bg, #0d1119);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-radius: var(--radius-control, 3px);
+  color: var(--text, #f1f5f9);
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.hw-input.compact {
+  max-width: 180px;
+}
+
+.textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+.hw-btn {
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: var(--radius-control, 3px);
+  color: #f8fafc;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.hw-btn.primary {
+  background: var(--accent, #3b82f6);
+  border-color: var(--accent, #3b82f6);
+}
+
+.hw-btn.sm {
+  padding: 3px 6px;
+  font-size: 0.72rem;
+  margin-left: 4px;
+}
+
+.hw-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.save-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.meter {
+  height: 6px;
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: var(--radius-pill, 3px);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  background: var(--accent, #3b82f6);
+}
+
+.pill {
+  font-size: 0.75rem;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill, 3px);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.pill.ok {
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.pill.warn {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.pill.bad {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.pill.accent {
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.5);
+}
+
+.tiny-pill {
+  font-size: 0.65rem;
+  padding: 1px 5px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  text-align: left;
+}
+
+.data-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.log-item {
+  border-left: 2px solid var(--accent, #3b82f6);
+  padding-left: 8px;
+}
+
+.log-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.log-text {
+  font-size: 0.82rem;
+}
+
+.muted {
+  color: var(--text-muted, #94a3b8);
+}
+
+.small {
+  font-size: 0.8rem;
+}
+
+.tiny {
+  font-size: 0.7rem;
+}
+
+.err-banner {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+.err-text {
+  color: #fca5a5;
+}
+</style>

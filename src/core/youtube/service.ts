@@ -183,6 +183,40 @@ export class YouTubeAuthService {
     return this.quota.status();
   }
 
+  quotaTracker(): YouTubeQuotaTracker {
+    return this.quota;
+  }
+
+  /** Returns the most recently associated RELAY-managed broadcast ID, if any. */
+  activeBroadcastId(): string | null {
+    for (const entry of this.activeBroadcastByKey.values()) {
+      if (entry?.broadcastId) return entry.broadcastId;
+    }
+    return null;
+  }
+
+  /**
+   * Resolves an access token and cached/fetched `activeLiveChatId` for posting
+   * messages to a YouTube Live Chat (1 quota unit on cache miss).
+   */
+  async resolveLiveChatTarget(
+    broadcastId: string,
+  ): Promise<{ accessToken: string; liveChatId: string } | null> {
+    if (!broadcastId) return null;
+    const accessToken = await this.oauth.accessToken();
+    let liveChatId = this.broadcastMgr.liveChatIdCache.get(broadcastId) ?? null;
+    if (!liveChatId) {
+      const { fetchActiveLiveChatId } = await import('./client.js');
+      liveChatId = await fetchActiveLiveChatId(accessToken, broadcastId);
+      this.quota.recordQuota(1);
+      if (liveChatId) {
+        this.broadcastMgr.liveChatIdCache.set(broadcastId, liveChatId);
+      }
+    }
+    if (!liveChatId) return null;
+    return { accessToken, liveChatId };
+  }
+
   begin(redirectUriOverride?: string): { url: string } {
     return this.oauth.begin(redirectUriOverride);
   }

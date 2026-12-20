@@ -75,6 +75,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'YouTube & Auto-Live', section: 'studio' },
   },
   {
+    path: '/chatbot',
+    name: 'chatbot',
+    component: () => import('@/src/views/ChatbotView.vue'),
+    meta: { title: 'Chatbot', section: 'studio' },
+  },
+  {
     path: '/overlays',
     name: 'overlays',
     component: () => import('@/src/views/OverlaysView.vue'),

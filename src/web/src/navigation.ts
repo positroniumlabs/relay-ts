@@ -108,6 +108,7 @@ export const SECTIONS: NavSection[] = [
     ],
     tabs: [
       { label: 'YouTube & Auto-Live', to: '/youtube' },
+      { label: 'Chatbot', to: '/chatbot' },
       { label: 'Overlays & Szenen', to: '/overlays' },
       { label: 'Screens & Audio', to: '/screens' },
     ],

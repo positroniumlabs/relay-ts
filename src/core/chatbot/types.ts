@@ -1,0 +1,161 @@
+export type ChatMessageKind = 'text' | 'super_chat' | 'membership';
+
+export interface YouTubeInnerTubeMessage {
+  id: string;
+  kind: ChatMessageKind;
+  channelId: string;
+  displayName: string;
+  text: string;
+  isOwner: boolean;
+  isModerator: boolean;
+  isSponsor: boolean;
+  publishedAtMs: number;
+  superChatAmount?: string;
+}
+
+export interface ChatbotGambleConfig {
+  enabled: boolean;
+  minBet: number;
+  maxBet: number;
+  /** Roll 1..100; roll >= (101 - winChancePercent) wins 2x. */
+  winChancePercent: number;
+  /** Roll >= (101 - jackpotChancePercent) wins 3x. Must be <= winChancePercent. */
+  jackpotChancePercent: number;
+}
+
+export interface ChatbotSlotsConfig {
+  enabled: boolean;
+  minBet: number;
+  maxBet: number;
+  symbols: string[];
+  twoOfKindMultiplier: number;
+  threeOfKindMultiplier: number;
+  jackpotSymbol: string;
+  jackpotMultiplier: number;
+}
+
+export interface ChatbotHeistConfig {
+  enabled: boolean;
+  minBet: number;
+  maxBet: number;
+  joinSeconds: number;
+  cooldownSeconds: number;
+  successChancePercent: number;
+  payoutMultiplier: number;
+}
+
+export type ChatbotOutputMode = 'overlay' | 'chat' | 'both';
+
+export interface ChatbotConfig {
+  enabled: boolean;
+  /** Default `overlay`: 0 YouTube API units/day. `chat` sends via Data API (20 units/msg). */
+  outputMode: ChatbotOutputMode;
+  overlayDurationSeconds: number;
+  dryRun: boolean;
+  allowlistEnabled: boolean;
+  /** Allowed YouTube channel IDs (UC...) or @handles (case-insensitive). */
+  allowlistChannels: string[];
+  /** Optional broadcast/video ID override (empty = active RELAY broadcast). */
+  broadcastId: string;
+  currencyName: string;
+  commandPrefix: string;
+  dailyQuotaBudget: number;
+  pointsPerInterval: number;
+  intervalMinutes: number;
+  pointsPerMessage: number;
+  messageAwardCooldownSeconds: number;
+  subscriberMultiplier: number;
+  userCooldownSeconds: number;
+  globalCooldownSeconds: number;
+  gamble: ChatbotGambleConfig;
+  slots: ChatbotSlotsConfig;
+  heist: ChatbotHeistConfig;
+}
+
+export interface ChatbotToastInput {
+  id: string;
+  command: string;
+  triggeredBy: string;
+  text: string;
+  durationMs: number;
+  priority: ChatBotPriority;
+}
+
+export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
+  enabled: false,
+  outputMode: 'overlay',
+  overlayDurationSeconds: 6,
+  dryRun: false,
+  allowlistEnabled: true,
+  allowlistChannels: [],
+  broadcastId: '',
+  currencyName: 'Coins',
+  commandPrefix: '!',
+  dailyQuotaBudget: 6_000,
+  pointsPerInterval: 10,
+  intervalMinutes: 5,
+  pointsPerMessage: 0,
+  messageAwardCooldownSeconds: 60,
+  subscriberMultiplier: 1.5,
+  userCooldownSeconds: 15,
+  globalCooldownSeconds: 2,
+  gamble: {
+    enabled: true,
+    minBet: 10,
+    maxBet: 10_000,
+    winChancePercent: 48,
+    jackpotChancePercent: 2,
+  },
+  slots: {
+    enabled: true,
+    minBet: 10,
+    maxBet: 10_000,
+    symbols: ['🍒', '🍋', '🔔', '⭐', '💎'],
+    twoOfKindMultiplier: 1.5,
+    threeOfKindMultiplier: 5,
+    jackpotSymbol: '💎',
+    jackpotMultiplier: 10,
+  },
+  heist: {
+    enabled: true,
+    minBet: 50,
+    maxBet: 5_000,
+    joinSeconds: 60,
+    cooldownSeconds: 300,
+    successChancePercent: 55,
+    payoutMultiplier: 2,
+  },
+};
+
+export const YOUTUBE_LIVE_CHAT_INSERT_COST = 20;
+export const YOUTUBE_CHAT_MAX_LENGTH = 200;
+
+export type ChatBotPriority = 'heist_result' | 'mod' | 'game' | 'info';
+
+export type InnerTubeReaderState = 'stopped' | 'connecting' | 'connected' | 'degraded' | 'ended';
+
+/**
+ * Checks whether a chat author is allowed under the configured test allowlist.
+ * When `allowlistEnabled` is false, everyone is allowed.
+ * Entries may be YouTube channel IDs (`UC...`) or `@handle` / display names (case-insensitive).
+ */
+export function isChannelAllowed(
+  config: Pick<ChatbotConfig, 'allowlistEnabled' | 'allowlistChannels'>,
+  author: Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>,
+): boolean {
+  if (!config.allowlistEnabled) return true;
+  if (config.allowlistChannels.length === 0) return false;
+
+  const channelId = author.channelId.trim().toLowerCase();
+  const displayName = author.displayName.trim().toLowerCase();
+  const displayWithoutAt = displayName.startsWith('@') ? displayName.slice(1) : displayName;
+
+  for (const rawEntry of config.allowlistChannels) {
+    const entry = rawEntry.trim().toLowerCase();
+    if (!entry) continue;
+    if (entry === channelId) return true;
+    const entryWithoutAt = entry.startsWith('@') ? entry.slice(1) : entry;
+    if (entryWithoutAt && entryWithoutAt === displayWithoutAt) return true;
+  }
+  return false;
+}

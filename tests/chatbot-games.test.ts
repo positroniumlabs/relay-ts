@@ -1,0 +1,183 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { describe, expect, it } from 'vitest';
+import {
+  ChatBotGameEngine,
+  parseBetAmount,
+  type OutboundReply,
+} from '../src/core/chatbot/games.js';
+import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
+import { DEFAULT_CHATBOT_CONFIG, type ChatbotConfig, type YouTubeInnerTubeMessage } from '../src/core/chatbot/types.js';
+
+const logger = pino({ level: 'silent' });
+
+function makeConfig(overrides: Partial<ChatbotConfig> = {}): ChatbotConfig {
+  return {
+    ...DEFAULT_CHATBOT_CONFIG,
+    enabled: true,
+    dryRun: true,
+    allowlistEnabled: false,
+    userCooldownSeconds: 0,
+    ...overrides,
+  };
+}
+
+function makeMsg(
+  text: string,
+  overrides: Partial<YouTubeInnerTubeMessage> = {},
+): YouTubeInnerTubeMessage {
+  return {
+    id: `m-${Math.random()}`,
+    kind: 'text',
+    channelId: 'UC_ALICE',
+    displayName: 'Alice',
+    text,
+    isOwner: false,
+    isModerator: false,
+    isSponsor: false,
+    publishedAtMs: 1_000_000,
+    ...overrides,
+  };
+}
+
+function createHarness(rngValues: number[], configOverrides: Partial<ChatbotConfig> = {}) {
+  const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-games-')), 'points.json');
+  const store = new ChatbotPointsStore(path, logger);
+  const replies: OutboundReply[] = [];
+  let rngIdx = 0;
+  let clockMs = 1_000_000;
+  const config = makeConfig(configOverrides);
+
+  const engine = new ChatBotGameEngine({
+    store,
+    getConfig: () => config,
+    emitReply: (r) => replies.push(r),
+    random: () => rngValues[rngIdx++ % rngValues.length] ?? 0,
+    now: () => clockMs,
+  });
+
+  return {
+    store,
+    replies,
+    engine,
+    config,
+    advanceMs: (ms: number) => {
+      clockMs += ms;
+    },
+  };
+}
+
+describe('parseBetAmount', () => {
+  it('supports integers, all, half, and percentages', () => {
+    expect(parseBetAmount('100', 500, 10, 1000, 'Coins')).toEqual({ ok: true, amount: 100 });
+    expect(parseBetAmount('all', 500, 10, 1000, 'Coins')).toEqual({ ok: true, amount: 500 });
+    expect(parseBetAmount('all', 2000, 10, 1000, 'Coins')).toEqual({ ok: true, amount: 1000 });
+    expect(parseBetAmount('half', 500, 10, 1000, 'Coins')).toEqual({ ok: true, amount: 250 });
+    expect(parseBetAmount('50%', 400, 10, 1000, 'Coins')).toEqual({ ok: true, amount: 200 });
+    expect(parseBetAmount('5', 500, 10, 1000, 'Coins').ok).toBe(false);
+    expect(parseBetAmount('900', 500, 10, 1000, 'Coins').ok).toBe(false);
+  });
+});
+
+describe('ChatBotGameEngine', () => {
+  it('handles !gamble loss, win, and jackpot deterministically', () => {
+    // roll = floor(rng * 100) + 1 => 0.1 -> 11 (loss), 0.7 -> 71 (win), 0.99 -> 100 (jackpot)
+    const h = createHarness([0.1, 0.7, 0.99], { currencyName: 'Sterne' });
+    h.store.setPoints('UC_ALICE', 'Alice', 100);
+
+    h.engine.handleMessage(makeMsg('!gamble 50'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(50);
+    expect(h.replies.at(-1)?.text).toContain('Verloren');
+    expect(h.replies.at(-1)?.text).toContain('Sterne');
+
+    h.engine.handleMessage(makeMsg('!roulette 50'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(100);
+    expect(h.replies.at(-1)?.text).toContain('Gewonnen');
+
+    h.engine.handleMessage(makeMsg('!gamble 50'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(200);
+    expect(h.replies.at(-1)?.text).toContain('JACKPOT');
+  });
+
+  it('handles !slots for 2-of-a-kind, 3-of-a-kind, jackpot, and loss', () => {
+    // symbols: ['🍒', '🍋', '🔔', '⭐', '💎'] (len 5)
+    // indices: [0,0,1] -> 2-kind (1.5x); [4,4,4] -> jackpot (10x); [0,1,2] -> loss
+    const h = createHarness([0.0, 0.0, 0.25, 0.99, 0.99, 0.99, 0.0, 0.25, 0.5]);
+    h.store.setPoints('UC_ALICE', 'Alice', 100);
+
+    h.engine.handleMessage(makeMsg('!slots 20'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(110);
+    expect(h.replies.at(-1)?.text).toContain('2 Gleiche');
+
+    h.engine.handleMessage(makeMsg('!slots 10'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(200);
+    expect(h.replies.at(-1)?.text).toContain('JACKPOT');
+
+    h.engine.handleMessage(makeMsg('!slots 50'));
+    expect(h.store.getPoints('UC_ALICE')).toBe(150);
+    expect(h.replies.at(-1)?.text).toContain('Leider nichts');
+  });
+
+  it('batches !heist joins silently, emits one result, enforces cooldown, and refunds on shutdown', () => {
+    // Bob wins (0.1 < 0.55), Alice loses (0.9 >= 0.55)
+    const h = createHarness([0.9, 0.1]);
+    h.store.setPoints('UC_ALICE', 'Alice', 200);
+    h.store.setPoints('UC_BOB', 'Bob', 200);
+
+    h.engine.handleMessage(makeMsg('!heist 100', { channelId: 'UC_ALICE', displayName: 'Alice' }));
+    h.engine.handleMessage(makeMsg('!heist 100', { channelId: 'UC_BOB', displayName: 'Bob' }));
+    // Only 1 announcement sent during recruiting (Bob joined silently).
+    expect(h.replies).toHaveLength(1);
+    expect(h.engine.getHeistSnapshot()).toMatchObject({ phase: 'recruiting', participants: 2, totalPool: 200 });
+
+    // Points are not deducted yet.
+    expect(h.store.getPoints('UC_ALICE')).toBe(200);
+    expect(h.store.getPoints('UC_BOB')).toBe(200);
+
+    h.engine.resolveHeistNow();
+    expect(h.replies).toHaveLength(2);
+    expect(h.replies[1]?.text).toContain('1/2 geschafft');
+    expect(h.replies[1]?.text).toContain('Bob +100');
+    expect(h.store.getPoints('UC_ALICE')).toBe(100);
+    expect(h.store.getPoints('UC_BOB')).toBe(300);
+    expect(h.engine.getHeistSnapshot().phase).toBe('cooldown');
+
+    // During cooldown, new heist is blocked.
+    h.engine.handleMessage(makeMsg('!heist 100', { channelId: 'UC_BOB', displayName: 'Bob' }));
+    expect(h.replies[2]?.text).toContain('Nächster Heist');
+
+    // Shutdown during recruiting leaves balances untouched.
+    h.advanceMs(400_000);
+    h.engine.handleMessage(makeMsg('!heist 100', { channelId: 'UC_BOB', displayName: 'Bob' }));
+    expect(h.engine.getHeistSnapshot().phase).toBe('recruiting');
+    h.engine.shutdown();
+    expect(h.engine.getHeistSnapshot().phase).toBe('idle');
+    expect(h.store.getPoints('UC_BOB')).toBe(300);
+  });
+
+  it('restricts !addpoints and !setpoints to owner/moderator', () => {
+    const h = createHarness([0.5]);
+    h.store.setPoints('UC_ALICE', 'Alice', 50);
+
+    // Regular user ignored.
+    expect(h.engine.handleMessage(makeMsg('!addpoints Alice 100'))).toBe(false);
+    expect(h.store.getPoints('UC_ALICE')).toBe(50);
+
+    // Mod allowed.
+    expect(
+      h.engine.handleMessage(
+        makeMsg('!addpoints Alice 100', { channelId: 'UC_MOD', displayName: 'Mod', isModerator: true }),
+      ),
+    ).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(150);
+
+    expect(
+      h.engine.handleMessage(
+        makeMsg('!setpoints Alice 20', { channelId: 'UC_OWNER', displayName: 'Owner', isOwner: true }),
+      ),
+    ).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(20);
+  });
+});

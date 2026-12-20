@@ -1,0 +1,360 @@
+import type { Logger } from 'pino';
+import type { ChatbotSettings } from '../config/schema.js';
+import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
+import type { YouTubeQuotaStatus } from '../youtube/service-types.js';
+import { ChatBotGameEngine, type HeistSnapshot, type OutboundReply } from './games.js';
+import { InnerTubeChatReader } from './innertube-reader.js';
+import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
+import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
+import {
+  isChannelAllowed,
+  type ChatbotConfig,
+  type ChatbotToastInput,
+  type InnerTubeReaderState,
+  type YouTubeInnerTubeMessage,
+} from './types.js';
+
+export interface ChatBotServiceLogEntry extends Omit<ChatBotLogEntry, 'direction'> {
+  direction: 'out' | 'dropped' | 'dry_run' | 'overlay';
+}
+
+export interface ChatBotServiceStatus {
+  enabled: boolean;
+  output_mode: ChatbotConfig['outputMode'];
+  dry_run: boolean;
+  reader_state: InnerTubeReaderState;
+  reader_detail: string | null;
+  video_id: string | null;
+  allowlist_enabled: boolean;
+  allowlist_channels: string[];
+  currency_name: string;
+  users_count: number;
+  messages_read: number;
+  commands_handled: number;
+  overlay_toasts_sent: number;
+  heist: HeistSnapshot;
+  sender: ChatBotSenderStats;
+  youtube_quota: YouTubeQuotaStatus;
+}
+
+export interface ChatBotServiceOptions {
+  pointsPath: string;
+  logger: Logger;
+  quotaTracker: YouTubeQuotaTracker;
+  getSettings: () => ChatbotSettings;
+  resolveActiveBroadcastId?: () => string | null;
+  resolveLiveChatTarget?: (
+    videoId: string,
+  ) => Promise<{ accessToken: string; liveChatId: string } | null>;
+  emitOverlayToast?: (toast: ChatbotToastInput) => void;
+  now?: () => number;
+  fetchImpl?: typeof fetch;
+}
+
+const RECENT_ECHO_TEXT_TTL_MS = 15_000;
+const MAX_SERVICE_LOGS = 100;
+
+/** Converts persisted YAML/Zod snake_case settings to internal camelCase runtime config. */
+export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
+  return {
+    enabled: settings.enabled,
+    outputMode: settings.output_mode,
+    overlayDurationSeconds: settings.overlay_duration_seconds,
+    dryRun: settings.dry_run,
+    allowlistEnabled: settings.allowlist_enabled,
+    allowlistChannels: settings.allowlist_channels,
+    broadcastId: settings.broadcast_id,
+    currencyName: settings.currency_name,
+    commandPrefix: settings.command_prefix,
+    dailyQuotaBudget: settings.daily_quota_budget,
+    pointsPerInterval: settings.points_per_interval,
+    intervalMinutes: settings.interval_minutes,
+    pointsPerMessage: settings.points_per_message,
+    messageAwardCooldownSeconds: settings.message_award_cooldown_seconds,
+    subscriberMultiplier: settings.subscriber_multiplier,
+    userCooldownSeconds: settings.user_cooldown_seconds,
+    globalCooldownSeconds: settings.global_cooldown_seconds,
+    gamble: {
+      enabled: settings.gamble.enabled,
+      minBet: settings.gamble.min_bet,
+      maxBet: settings.gamble.max_bet,
+      winChancePercent: settings.gamble.win_chance_percent,
+      jackpotChancePercent: settings.gamble.jackpot_chance_percent,
+    },
+    slots: {
+      enabled: settings.slots.enabled,
+      minBet: settings.slots.min_bet,
+      maxBet: settings.slots.max_bet,
+      symbols: settings.slots.symbols,
+      twoOfKindMultiplier: settings.slots.two_of_kind_multiplier,
+      threeOfKindMultiplier: settings.slots.three_of_kind_multiplier,
+      jackpotSymbol: settings.slots.jackpot_symbol,
+      jackpotMultiplier: settings.slots.jackpot_multiplier,
+    },
+    heist: {
+      enabled: settings.heist.enabled,
+      minBet: settings.heist.min_bet,
+      maxBet: settings.heist.max_bet,
+      joinSeconds: settings.heist.join_seconds,
+      cooldownSeconds: settings.heist.cooldown_seconds,
+      successChancePercent: settings.heist.success_chance_percent,
+      payoutMultiplier: settings.heist.payout_multiplier,
+    },
+  };
+}
+
+/**
+ * Orchestrates InnerTube reading (0 API units), points, games (Gamble/Slots/Heist),
+ * overlay toast delivery (0 API units), and budget-guarded YouTube chat sending.
+ */
+export class ChatBotService {
+  readonly store: ChatbotPointsStore;
+  readonly games: ChatBotGameEngine;
+  readonly sender: ChatBotSender;
+
+  private readonly now: () => number;
+  private readonly serviceLogs: ChatBotServiceLogEntry[] = [];
+  private readonly recentSentTexts = new Map<string, number>();
+
+  private reader: InnerTubeChatReader | null = null;
+  private activeVideoId: string | null = null;
+  private readerState: InnerTubeReaderState = 'stopped';
+  private readerDetail: string | null = null;
+  private messagesRead = 0;
+  private commandsHandled = 0;
+  private overlayToastsSent = 0;
+  private toastSeq = 0;
+
+  constructor(private readonly options: ChatBotServiceOptions) {
+    this.now = options.now ?? (() => Date.now());
+    this.store = new ChatbotPointsStore(options.pointsPath, options.logger);
+    this.sender = new ChatBotSender({
+      logger: options.logger,
+      quotaTracker: options.quotaTracker,
+      getConfig: () => this.config(),
+      getTarget: async () => {
+        if (!this.activeVideoId || !this.options.resolveLiveChatTarget) return null;
+        return this.options.resolveLiveChatTarget(this.activeVideoId);
+      },
+      now: this.now,
+    });
+    this.games = new ChatBotGameEngine({
+      store: this.store,
+      getConfig: () => this.config(),
+      emitReply: (reply) => this.handleReply(reply),
+      now: this.now,
+    });
+  }
+
+  config(): ChatbotConfig {
+    return toChatbotConfig(this.options.getSettings());
+  }
+
+  status(): ChatBotServiceStatus {
+    const cfg = this.config();
+    return {
+      enabled: cfg.enabled,
+      output_mode: cfg.outputMode,
+      dry_run: cfg.dryRun,
+      reader_state: this.readerState,
+      reader_detail: this.readerDetail,
+      video_id: this.activeVideoId,
+      allowlist_enabled: cfg.allowlistEnabled,
+      allowlist_channels: cfg.allowlistChannels,
+      currency_name: cfg.currencyName,
+      users_count: this.store.size(),
+      messages_read: this.messagesRead,
+      commands_handled: this.commandsHandled,
+      overlay_toasts_sent: this.overlayToastsSent,
+      heist: this.games.getHeistSnapshot(),
+      sender: this.sender.getStats(),
+      youtube_quota: this.options.quotaTracker.status(),
+    };
+  }
+
+  logs(limit = 50): ChatBotServiceLogEntry[] {
+    const merged: ChatBotServiceLogEntry[] = [
+      ...this.serviceLogs,
+      ...this.sender.getLogs(limit),
+    ];
+    merged.sort((a, b) => b.at_ms - a.at_ms);
+    return merged.slice(0, Math.max(1, limit));
+  }
+
+  leaderboard(limit = 25, query = ''): ChatbotUserRecord[] {
+    return this.store.leaderboard(limit, query);
+  }
+
+  adjustUserPoints(channelId: string, displayName: string, delta: number): ChatbotUserRecord {
+    return this.store.adjustPoints(channelId, displayName, delta, this.now());
+  }
+
+  setUserPoints(channelId: string, displayName: string, points: number): ChatbotUserRecord {
+    return this.store.setPoints(channelId, displayName, points, this.now());
+  }
+
+  /** Sends a test toast to the RELAY overlay (0 YouTube API units). */
+  testToast(customText?: string): ChatbotToastInput {
+    const cfg = this.config();
+    const text =
+      customText?.trim() ||
+      `Chatbot Test: [💎|💎|💎] JACKPOT! +100 ${cfg.currencyName} (Overlay-Modus · 0 Units)`;
+    const toast: ChatbotToastInput = {
+      id: `chatbot-test-${++this.toastSeq}`,
+      command: 'test',
+      triggeredBy: 'Dashboard',
+      text,
+      durationMs: Math.max(2, cfg.overlayDurationSeconds) * 1000,
+      priority: 'info',
+    };
+    this.emitOverlayToast(toast);
+    return toast;
+  }
+
+  /** Starts reading the live chat for `videoId` (or configured/active broadcast). */
+  async start(videoIdOverride?: string): Promise<ChatBotServiceStatus> {
+    const cfg = this.config();
+    const videoId =
+      videoIdOverride?.trim() ||
+      cfg.broadcastId.trim() ||
+      this.options.resolveActiveBroadcastId?.() ||
+      '';
+    if (!videoId) {
+      throw new Error('Keine aktive YouTube-Broadcast-/Video-ID gefunden.');
+    }
+
+    if (this.reader && this.activeVideoId === videoId) {
+      return this.status();
+    }
+
+    await this.stop();
+    this.activeVideoId = videoId;
+    this.readerDetail = null;
+    this.readerState = 'connecting';
+
+    this.reader = new InnerTubeChatReader({
+      videoId,
+      logger: this.options.logger.child({ module: 'innertube' }),
+      now: this.now,
+      fetchImpl: this.options.fetchImpl,
+      onMessage: (msg) => this.handleIncomingMessage(msg),
+      onStateChange: (state, detail) => {
+        this.readerState = state;
+        this.readerDetail = detail ?? null;
+      },
+    });
+    this.reader.start();
+    this.options.logger.info(
+      { videoId, outputMode: cfg.outputMode, allowlistEnabled: cfg.allowlistEnabled },
+      'YouTube-Chatbot gestartet (InnerTube)',
+    );
+    return this.status();
+  }
+
+  async stop(): Promise<void> {
+    this.games.shutdown();
+    this.sender.stop();
+    if (this.reader) {
+      const reader = this.reader;
+      this.reader = null;
+      await reader.stop();
+    }
+    this.activeVideoId = null;
+    this.readerState = 'stopped';
+    this.readerDetail = null;
+  }
+
+  /** Reconciles running state after settings updates. */
+  async applySettings(): Promise<void> {
+    const cfg = this.config();
+    if (!cfg.enabled) {
+      await this.stop();
+      return;
+    }
+    const targetVideoId = cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
+    if (targetVideoId && targetVideoId !== this.activeVideoId) {
+      await this.start(targetVideoId);
+    }
+  }
+
+  async shutdown(): Promise<void> {
+    await this.stop();
+    await this.store.flush();
+  }
+
+  private handleIncomingMessage(message: YouTubeInnerTubeMessage): void {
+    const cfg = this.config();
+    if (!cfg.enabled) return;
+    if (this.isEcho(message)) return;
+
+    this.messagesRead += 1;
+
+    if (!isChannelAllowed(cfg, message)) {
+      return;
+    }
+
+    const multiplier = message.isSponsor || message.isOwner ? cfg.subscriberMultiplier : 1;
+    this.store.recordActivity(message.channelId, message.displayName, {
+      nowMs: this.now(),
+      intervalMs: Math.max(1, cfg.intervalMinutes) * 60_000,
+      pointsPerInterval: cfg.pointsPerInterval,
+      pointsPerMessage: cfg.pointsPerMessage,
+      messageAwardCooldownMs: Math.max(1, cfg.messageAwardCooldownSeconds) * 1000,
+      multiplier,
+    });
+
+    if (this.games.handleMessage(message)) {
+      this.commandsHandled += 1;
+    }
+  }
+
+  private isEcho(message: YouTubeInnerTubeMessage): boolean {
+    if (this.sender.wasSentByBot(message.id)) return true;
+    const nowMs = this.now();
+    for (const [text, expiresAt] of this.recentSentTexts) {
+      if (expiresAt < nowMs) this.recentSentTexts.delete(text);
+    }
+    const normalized = message.text.trim();
+    if (message.isOwner && normalized && this.recentSentTexts.has(normalized)) {
+      return true;
+    }
+    return false;
+  }
+
+  private handleReply(reply: OutboundReply): void {
+    const cfg = this.config();
+    const useOverlay = cfg.outputMode === 'overlay' || cfg.outputMode === 'both';
+    const useChat = cfg.outputMode === 'chat' || cfg.outputMode === 'both';
+
+    if (useOverlay) {
+      this.emitOverlayToast({
+        id: `chatbot-${++this.toastSeq}`,
+        command: reply.command,
+        triggeredBy: reply.triggeredBy,
+        text: reply.text,
+        durationMs: Math.max(2, cfg.overlayDurationSeconds) * 1000,
+        priority: reply.priority,
+      });
+    }
+
+    if (useChat) {
+      this.recentSentTexts.set(reply.text.trim(), this.now() + RECENT_ECHO_TEXT_TTL_MS);
+      this.sender.enqueue(reply);
+    }
+  }
+
+  private emitOverlayToast(toast: ChatbotToastInput): void {
+    this.overlayToastsSent += 1;
+    this.options.emitOverlayToast?.(toast);
+    this.serviceLogs.push({
+      at_ms: this.now(),
+      direction: 'overlay',
+      command: toast.command,
+      triggered_by: toast.triggeredBy,
+      text: toast.text,
+    });
+    if (this.serviceLogs.length > MAX_SERVICE_LOGS) {
+      this.serviceLogs.shift();
+    }
+  }
+}

@@ -55,6 +55,7 @@ import {
   type EarningsSnapshot,
 } from '../earnings/monitor.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
+import type { ChatbotToastInput } from '../chatbot/types.js';
 import type { TikTokRoomCache } from '../source/live-cache.js';
 
 export interface OverlayRuntimeDeps {
@@ -395,6 +396,10 @@ export class OverlayRuntime {
     };
     this.chatEngine?.setLastGift(this.lastGift);
     return this.chatEngine?.triggerGiftAlert(event) ?? false;
+  }
+
+  triggerChatbotToast(toast: ChatbotToastInput): void {
+    this.chatEngine?.triggerChatbotToast(toast);
   }
 
   getMediaLiveState(): OverlayMediaLiveState {

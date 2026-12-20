@@ -5,6 +5,7 @@ import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi
 import type { Logger } from 'pino';
 import type { Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
+import type { ChatbotToastInput } from '../chatbot/types.js';
 import type { StreamState } from '../events.js';
 import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
@@ -149,6 +150,7 @@ export class UnifiedOverlayEngine {
   private readonly giftAlerts = new GiftAlertQueue();
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
+  private chatbotMessages: Array<{ toast: ChatbotToastInput; expiresAtMs: number }> = [];
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
@@ -639,6 +641,123 @@ export class UnifiedOverlayEngine {
     return accepted;
   }
 
+  triggerChatbotToast(toast: ChatbotToastInput, nowMs = Date.now()): void {
+    const durationMs = Math.max(2000, Math.min(60_000, toast.durationMs || 6000));
+    const normalized: ChatbotToastInput = { ...toast, durationMs };
+    if (this.worker) {
+      this.postWorker({ type: 'triggerChatbotToast', toast: normalized, nowMs });
+    }
+    this.chatbotMessages.push({ toast: normalized, expiresAtMs: nowMs + durationMs });
+    if (this.chatbotMessages.length > 4) {
+      this.chatbotMessages.splice(0, this.chatbotMessages.length - 4);
+    }
+    this.dirty = true;
+  }
+
+  private advanceChatbotToast(nowMs: number): void {
+    if (this.chatbotMessages.length === 0) return;
+    const before = this.chatbotMessages.length;
+    this.chatbotMessages = this.chatbotMessages.filter((entry) => entry.expiresAtMs > nowMs);
+    if (this.chatbotMessages.length !== before) {
+      this.dirty = true;
+    }
+  }
+
+  private drawChatbotToast(ctx: SKRSContext2D, _nowMs: number): void {
+    if (this.chatbotMessages.length === 0) return;
+
+    // Dedicated compact chat-log window rendered directly in the existing Skia pass
+    // (no extra worker/pipe, no per-frame fade loop -> ~0% extra CPU).
+    const scale = Math.max(0.65, Math.min(1.5, this.width / 1280));
+    const padX = Math.round(14 * scale);
+    const padY = Math.round(10 * scale);
+    const headerH = Math.round(24 * scale);
+    const panelW = Math.min(Math.round(this.width * 0.42), Math.round(460 * scale));
+    const fontSize = Math.round(15 * scale);
+    const tagSize = Math.round(11 * scale);
+    const lineH = Math.round(20 * scale);
+    const entryGap = Math.round(8 * scale);
+    const innerW = Math.max(120, panelW - padX * 2 - Math.round(6 * scale));
+
+    ctx.save();
+    ctx.font = `500 ${fontSize}px sans-serif`;
+
+    const renderedEntries = this.chatbotMessages.map((entry) => {
+      const words = entry.toast.text.split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let current = '';
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (ctx.measureText(candidate).width <= innerW) {
+          current = candidate;
+        } else {
+          if (current) lines.push(current);
+          current = word;
+          if (lines.length >= 2) break;
+        }
+      }
+      if (current && lines.length < 3) lines.push(current);
+      if (lines.length === 0) lines.push(entry.toast.text);
+      return {
+        command: entry.toast.command.toUpperCase().replace(/_/g, ' '),
+        lines,
+      };
+    });
+
+    let bodyH = 0;
+    for (let i = 0; i < renderedEntries.length; i++) {
+      bodyH += Math.round(14 * scale) + renderedEntries[i]!.lines.length * lineH;
+      if (i < renderedEntries.length - 1) bodyH += entryGap;
+    }
+
+    const panelH = headerH + padY * 2 + bodyH;
+    const x = Math.round(this.width - panelW - 24 * scale);
+    const y = Math.round(this.height - panelH - 24 * scale);
+    const radius = Math.round(3 * scale);
+
+    ctx.fillStyle = 'rgba(13, 17, 25, 0.90)';
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.48)';
+    ctx.lineWidth = Math.max(1, Math.round(1 * scale));
+    ctx.beginPath();
+    ctx.roundRect(x, y, panelW, panelH, radius);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header strip
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.16)';
+    ctx.fillRect(x, y, panelW, headerH);
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(x, y, Math.max(3, Math.round(3 * scale)), panelH);
+
+    ctx.font = `700 ${Math.round(11 * scale)}px sans-serif`;
+    ctx.fillStyle = '#93c5fd';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CHATBOT · LIVE', x + padX, y + Math.round(headerH / 2));
+
+    // Entries (newest at bottom)
+    ctx.textBaseline = 'top';
+    let cursorY = y + headerH + padY;
+    for (let i = 0; i < renderedEntries.length; i++) {
+      const entry = renderedEntries[i]!;
+      ctx.font = `700 ${tagSize}px sans-serif`;
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillText(entry.command, x + padX, cursorY);
+      cursorY += Math.round(14 * scale);
+
+      ctx.font = `500 ${fontSize}px sans-serif`;
+      ctx.fillStyle = '#f8fafc';
+      for (const line of entry.lines) {
+        ctx.fillText(line, x + padX, cursorY);
+        cursorY += lineH;
+      }
+      if (i < renderedEntries.length - 1) {
+        cursorY += entryGap;
+      }
+    }
+
+    ctx.restore();
+  }
+
   private async ensureGiftIcon(url: string): Promise<void> {
     if (this.giftIconCache.has(url) || this.giftIconInFlight.has(url)) return;
     this.giftIconInFlight.add(url);
@@ -814,6 +933,7 @@ export class UnifiedOverlayEngine {
 
   renderFrame(nowMs = Date.now()): Buffer {
     this.advanceTriggerState(nowMs);
+    this.advanceChatbotToast(nowMs);
     const effectiveGiftCfg = resolveEffectiveGiftAlertConfig(this.overlays);
     if (effectiveGiftCfg && this.giftAlerts.advance(nowMs, effectiveGiftCfg)) {
       this.dirty = true;
@@ -921,6 +1041,11 @@ export class UnifiedOverlayEngine {
         if (left < fadeMs) fadeAlpha = Math.min(fadeAlpha, left / fadeMs);
       }
       this.drawAlertItem(alert, asset, nowMs, startedAtMs, Math.max(0, Math.min(1, fadeAlpha)));
+    }
+
+    // Active Chatbot chat window (0 YouTube API units, dirty-cached -> ~0% extra CPU)
+    if (this.chatbotMessages.length > 0) {
+      this.drawChatbotToast(ctx, nowMs);
     }
 
     this.cachedFrame = this.canvas.data();

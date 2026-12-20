@@ -37,6 +37,7 @@ import { ensureDir } from './utils/fs.js';
 import { ValidationError } from './utils/errors.js';
 import { YouTubeAuthStore } from './core/youtube/auth-store.js';
 import { YouTubeAuthService } from './core/youtube/service.js';
+import { ChatBotService } from './core/chatbot/service.js';
 import { resolveRelayIngestKey } from './core/youtube/ingest.js';
 import { YouTubeBroadcastStore } from './core/youtube/broadcast-store.js';
 import { createLogger, type LogEntry, secretRedactor } from './utils/logger.js';
@@ -665,6 +666,16 @@ async function main(): Promise<void> {
   });
   automationsRef = automations;
 
+  const chatbot = new ChatBotService({
+    pointsPath: join(config.paths.dataDir, 'chatbot-points.json'),
+    logger: logger.child({ module: 'chatbot' }),
+    quotaTracker: youtubeAuth.quotaTracker(),
+    getSettings: () => settingsService.get().chatbot,
+    resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(),
+    resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
+    emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
+  });
+
   const app = await buildServer({
     config,
     logger,
@@ -680,6 +691,7 @@ async function main(): Promise<void> {
     telegramAuth,
     telegramBot,
     youtubeAuth,
+    chatbot,
     scenes,
     program: { store: programStore, engine: programEngine, controller: programController },
     webhooks,
@@ -691,6 +703,9 @@ async function main(): Promise<void> {
 
   programController.start();
   await automations.start();
+  void chatbot.applySettings().catch((err) => {
+    logger.warn({ err: toErrorMessage(err) }, 'Chatbot konnte beim Start nicht initialisiert werden');
+  });
   telegramBot?.start();
 
   try {
@@ -729,6 +744,7 @@ async function main(): Promise<void> {
       await app.close();
       programController.stop();
       automations.stop();
+      await chatbot.shutdown();
       await telegramBot?.stop();
       youtubeAuth.dispose();
       await supervisor.shutdown();

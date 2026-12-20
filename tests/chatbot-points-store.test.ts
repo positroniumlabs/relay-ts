@@ -1,0 +1,111 @@
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { describe, expect, it } from 'vitest';
+import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
+import { isChannelAllowed } from '../src/core/chatbot/types.js';
+
+const logger = pino({ level: 'silent' });
+
+describe('ChatbotPointsStore', () => {
+  it('persists records with mode 0600, keys by channelId, and coalesces rapid writes without data loss', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
+    const store = new ChatbotPointsStore(path, logger);
+
+    store.setPoints('UC_A', 'Alice', 100, 1000);
+    store.adjustPoints('UC_A', 'AliceRenamed', 50, 2000);
+    store.setPoints('UC_B', 'Bob', 25, 3000);
+    await store.flush();
+
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const disk = JSON.parse(readFileSync(path, 'utf8'));
+    expect(disk.users).toHaveLength(2);
+
+    const reloaded = new ChatbotPointsStore(path, logger);
+    expect(reloaded.get('UC_A')).toMatchObject({
+      channel_id: 'UC_A',
+      display_name: 'AliceRenamed',
+      points: 150,
+    });
+    expect(reloaded.leaderboard(2).map((u) => u.channel_id)).toEqual(['UC_A', 'UC_B']);
+    expect(reloaded.leaderboard(5, 'bob').map((u) => u.channel_id)).toEqual(['UC_B']);
+    expect(reloaded.findByIdentifier('@alicerenamed')?.channel_id).toBe('UC_A');
+  });
+
+  it('awards interval and optional per-message points with multiplier and tracks game stats', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
+    const store = new ChatbotPointsStore(path, logger);
+
+    const first = store.recordActivity('UC_1', 'Tester', {
+      nowMs: 100_000,
+      intervalMs: 300_000,
+      pointsPerInterval: 10,
+      pointsPerMessage: 2,
+      messageAwardCooldownMs: 60_000,
+      multiplier: 1.5,
+    });
+    // First message earns both interval (15) and message (3) bonus.
+    expect(first).toBe(18);
+
+    // Immediate second message earns 0.
+    const second = store.recordActivity('UC_1', 'Tester', {
+      nowMs: 120_000,
+      intervalMs: 300_000,
+      pointsPerInterval: 10,
+      pointsPerMessage: 2,
+      messageAwardCooldownMs: 60_000,
+      multiplier: 1.5,
+    });
+    expect(second).toBe(0);
+
+    // After message cooldown (60s) but before interval (300s).
+    const third = store.recordActivity('UC_1', 'Tester', {
+      nowMs: 170_000,
+      intervalMs: 300_000,
+      pointsPerInterval: 10,
+      pointsPerMessage: 2,
+      messageAwardCooldownMs: 60_000,
+      multiplier: 1.5,
+    });
+    expect(third).toBe(3);
+
+    const afterWin = store.recordGameResult('UC_1', 'Tester', 10, 10, 180_000);
+    expect(afterWin).toMatchObject({ points: 31, games_played: 1, wins: 1, losses: 0, total_wagered: 10 });
+
+    const afterBigLoss = store.recordGameResult('UC_1', 'Tester', 50, -50, 190_000);
+    expect(afterBigLoss).toMatchObject({ points: 0, games_played: 2, wins: 1, losses: 1, total_wagered: 60 });
+  });
+
+  it('handles corrupt JSON gracefully', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
+    writeFileSync(path, '{bad-json');
+    const store = new ChatbotPointsStore(path, logger);
+    expect(store.size()).toBe(0);
+  });
+});
+
+describe('isChannelAllowed', () => {
+  it('allows everyone when allowlist is disabled', () => {
+    expect(
+      isChannelAllowed(
+        { allowlistEnabled: false, allowlistChannels: [] },
+        { channelId: 'UC_ANY', displayName: 'Anyone' },
+      ),
+    ).toBe(true);
+  });
+
+  it('restricts to matching channel IDs or handles when allowlist is enabled', () => {
+    const cfg = { allowlistEnabled: true, allowlistChannels: ['UC_ALLOWED', '@Tester'] };
+    expect(isChannelAllowed(cfg, { channelId: 'UC_ALLOWED', displayName: 'Other' })).toBe(true);
+    expect(isChannelAllowed(cfg, { channelId: 'uc_allowed', displayName: 'Other' })).toBe(true);
+    expect(isChannelAllowed(cfg, { channelId: 'UC_OTHER', displayName: 'tester' })).toBe(true);
+    expect(isChannelAllowed(cfg, { channelId: 'UC_BLOCKED', displayName: 'Stranger' })).toBe(false);
+    expect(
+      isChannelAllowed(
+        { allowlistEnabled: true, allowlistChannels: [] },
+        { channelId: 'UC_ALLOWED', displayName: 'Tester' },
+      ),
+    ).toBe(false);
+  });
+});

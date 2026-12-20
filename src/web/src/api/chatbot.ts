@@ -1,0 +1,148 @@
+import { request } from './http.js';
+
+export type ChatbotOutputMode = 'overlay' | 'chat' | 'both';
+
+export interface ChatbotGambleSettings {
+  enabled: boolean;
+  min_bet: number;
+  max_bet: number;
+  win_chance_percent: number;
+  jackpot_chance_percent: number;
+}
+
+export interface ChatbotSlotsSettings {
+  enabled: boolean;
+  min_bet: number;
+  max_bet: number;
+  symbols: string[];
+  two_of_kind_multiplier: number;
+  three_of_kind_multiplier: number;
+  jackpot_symbol: string;
+  jackpot_multiplier: number;
+}
+
+export interface ChatbotHeistSettings {
+  enabled: boolean;
+  min_bet: number;
+  max_bet: number;
+  join_seconds: number;
+  cooldown_seconds: number;
+  success_chance_percent: number;
+  payout_multiplier: number;
+}
+
+export interface ChatbotSettings {
+  enabled: boolean;
+  output_mode: ChatbotOutputMode;
+  overlay_duration_seconds: number;
+  dry_run: boolean;
+  allowlist_enabled: boolean;
+  allowlist_channels: string[];
+  broadcast_id: string;
+  currency_name: string;
+  command_prefix: string;
+  daily_quota_budget: number;
+  points_per_interval: number;
+  interval_minutes: number;
+  points_per_message: number;
+  message_award_cooldown_seconds: number;
+  subscriber_multiplier: number;
+  user_cooldown_seconds: number;
+  global_cooldown_seconds: number;
+  gamble: ChatbotGambleSettings;
+  slots: ChatbotSlotsSettings;
+  heist: ChatbotHeistSettings;
+}
+
+export interface ChatbotStatusResponse {
+  enabled: boolean;
+  output_mode: ChatbotOutputMode;
+  dry_run: boolean;
+  reader_state: 'stopped' | 'connecting' | 'connected' | 'degraded' | 'ended';
+  reader_detail: string | null;
+  video_id: string | null;
+  allowlist_enabled: boolean;
+  allowlist_channels: string[];
+  currency_name: string;
+  users_count: number;
+  messages_read: number;
+  commands_handled: number;
+  overlay_toasts_sent: number;
+  heist: {
+    phase: 'idle' | 'recruiting' | 'cooldown';
+    participants: number;
+    totalPool: number;
+    endsAtMs: number | null;
+  };
+  sender: {
+    sent_today: number;
+    quota_used_today: number;
+    daily_quota_budget: number;
+    dropped_budget: number;
+    dropped_queue: number;
+    queue_depth: number;
+    dry_run_count: number;
+    reset_date_pt: string;
+  };
+  youtube_quota: {
+    used_today: number;
+    auto_update_used_today: number;
+    auto_update_daily_limit: number;
+    daily_quota_limit: number;
+    exhausted: boolean;
+    reset_date_pt: string;
+  };
+  settings: ChatbotSettings;
+}
+
+export interface ChatbotUserRecord {
+  channel_id: string;
+  display_name: string;
+  points: number;
+  messages: number;
+  games_played: number;
+  wins: number;
+  losses: number;
+  total_wagered: number;
+  last_seen_at: number;
+}
+
+export interface ChatbotLogEntry {
+  at_ms: number;
+  direction: 'out' | 'dropped' | 'dry_run' | 'overlay';
+  command: string;
+  triggered_by: string;
+  text: string;
+  reason?: string;
+}
+
+export const chatbot = {
+  status: () => request<ChatbotStatusResponse>('/api/chatbot/status'),
+  start: (videoId?: string) =>
+    request<ChatbotStatusResponse>('/api/chatbot/start', {
+      method: 'POST',
+      body: videoId ? { video_id: videoId } : {},
+    }),
+  stop: () => request<ChatbotStatusResponse>('/api/chatbot/stop', { method: 'POST' }),
+  saveSettings: (settings: ChatbotSettings) =>
+    request<{ settings: ChatbotSettings; status: ChatbotStatusResponse }>('/api/chatbot/settings', {
+      method: 'PUT',
+      body: settings,
+    }),
+  leaderboard: (limit = 50, q = '') =>
+    request<{ items: ChatbotUserRecord[]; currency_name: string }>(
+      `/api/chatbot/leaderboard?limit=${encodeURIComponent(String(limit))}&q=${encodeURIComponent(q)}`,
+    ),
+  adjustUser: (channelId: string, body: { points?: number; delta?: number; display_name?: string }) =>
+    request<{ user: ChatbotUserRecord }>(`/api/chatbot/users/${encodeURIComponent(channelId)}`, {
+      method: 'PATCH',
+      body,
+    }),
+  logs: (limit = 50) =>
+    request<{ items: ChatbotLogEntry[] }>(`/api/chatbot/logs?limit=${encodeURIComponent(String(limit))}`),
+  testToast: (text?: string) =>
+    request<{ ok: boolean }>('/api/chatbot/test-toast', {
+      method: 'POST',
+      body: text ? { text } : {},
+    }),
+};

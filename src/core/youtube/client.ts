@@ -317,6 +317,41 @@ export async function listLiveChatMessages(
   });
 }
 
+export interface InsertedLiveChatMessage {
+  id: string;
+  publishedAt: string | null;
+}
+
+/**
+ * Posts a plain-text message to an active YouTube Live Chat (`liveChatMessages.insert`).
+ * Costs 20 quota units per call.
+ */
+export async function insertLiveChatMessage(
+  accessToken: string,
+  liveChatId: string,
+  messageText: string,
+): Promise<InsertedLiveChatMessage> {
+  const response = await request<{ id?: string; snippet?: { publishedAt?: string } }>(
+    accessToken,
+    '/liveChat/messages',
+    { part: 'snippet' },
+    {
+      method: 'POST',
+      body: {
+        snippet: {
+          liveChatId,
+          type: 'textMessageEvent',
+          textMessageDetails: { messageText },
+        },
+      },
+    },
+  );
+  return {
+    id: response.id ?? '',
+    publishedAt: response.snippet?.publishedAt ?? null,
+  };
+}
+
 export interface ThumbnailItem {
   url?: string;
   width?: number;

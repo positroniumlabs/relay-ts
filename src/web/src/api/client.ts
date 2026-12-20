@@ -11,6 +11,7 @@ import { overlays, overlayMedia, overlayAlerts, scenes, chat } from './studio.js
 import { screens, pause } from './screens.js';
 import { automations, program } from './automation.js';
 import { youtube } from './youtube.js';
+import { chatbot } from './chatbot.js';
 import { soundboard } from './soundboard.js';
 import { status, settings, system, webhooks, logs, audit } from './system.js';
 export type { StatusApi, SettingsApi } from './system.js';
@@ -39,6 +40,7 @@ export const api = {
   pause,
   countdown,
   youtube,
+  chatbot,
   discovery,
   playback,
   automations,

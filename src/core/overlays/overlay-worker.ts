@@ -4,6 +4,7 @@ import { loadImage } from '@napi-rs/canvas';
 import pino from 'pino';
 import type { Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
+import type { ChatbotToastInput } from '../chatbot/types.js';
 import type { StreamState } from '../events.js';
 import type { ChatQueueInput, ChatEarningsCard } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
@@ -111,6 +112,7 @@ export type OverlayWorkerInboundMessage =
   | { type: 'triggerAlert'; requestId: number; alert: MediaAlertEntry; asset: OverlayMediaAsset }
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
+  | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
   | { type: 'stop' };
 
 class WorkerMediaStore {
@@ -371,6 +373,9 @@ if (parentPort && workerData) {
         port.postMessage({ type: 'giftAlertResult', requestId: msg.requestId, accepted });
         break;
       }
+      case 'triggerChatbotToast':
+        engine.triggerChatbotToast(msg.toast, msg.nowMs);
+        break;
       case 'stop':
         stopped = true;
         if (renderTimer) clearTimeout(renderTimer);

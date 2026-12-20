@@ -1847,6 +1847,10 @@ export class Supervisor {
     this.overlayLayers.triggerGiftAlert(event);
   }
 
+  triggerChatbotToast(toast: import('../chatbot/types.js').ChatbotToastInput): void {
+    this.overlayLayers.triggerChatbotToast(toast);
+  }
+
   triggerTestGiftAlert(input?: {
     streamer?: string;
     user?: string;
