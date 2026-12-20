@@ -274,24 +274,30 @@ describe('UnifiedOverlayEngine (#55 & Underlay/Overlay Split)', () => {
     expect(idle[panelAlpha]).toBeGreaterThan(0);
     expect(engine.renderFrame(1500)).toBe(idle);
 
-    engine.triggerChatbotToast({
+    const toast = {
       id: 'points-reply',
       command: 'points',
       triggeredBy: 'Viewer',
       text: 'Du hast 100 Coins.',
       durationMs: 2000,
       priority: 'info',
-    }, 2000);
+    } as const;
+    engine.triggerChatbotToast(toast, 2000);
     expect(engine.renderFrame(2000).equals(idle)).toBe(false);
     const expired = engine.renderFrame(4000);
     expect(expired.equals(idle)).toBe(true);
     expect(engine.renderFrame(4500)).toBe(expired);
 
+    engine.triggerChatbotToast({ ...toast, durationMs: 0 }, 5000);
+    const persistent = engine.renderFrame(5000);
+    expect(persistent.equals(idle)).toBe(false);
+    expect(engine.renderFrame(70_000)).toBe(persistent);
+
     engine.updateConfig({
       ...settings,
       chatbot: { ...settings.chatbot, output_mode: 'chat' },
     }, settings.overlays);
-    expect(engine.renderFrame(4500)[panelAlpha]).toBe(0);
+    expect(engine.renderFrame(70_000)[panelAlpha]).toBe(0);
   });
 
   it('offloads Skia rendering to a worker thread via SharedArrayBuffer and applies live updates', async () => {

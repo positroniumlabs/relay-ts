@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ChatbotSettingsSchema } from '../../core/config/schema.js';
+import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import { AppError, ValidationError, toErrorMessage } from '../../utils/errors.js';
 import type { ApiContext } from '../context.js';
 
@@ -13,10 +14,10 @@ const StartBodySchema = z
 const AdjustUserBodySchema = z
   .object({
     display_name: z.string().trim().min(1).max(128).optional(),
-    points: z.number().int().min(0).max(100_000_000).optional(),
-    delta: z.number().int().min(-100_000_000).max(100_000_000).optional(),
+    points: z.number().int().min(0).max(MAX_CHATBOT_POINT_ADJUSTMENT).optional(),
+    delta: z.number().int().min(-MAX_CHATBOT_POINT_ADJUSTMENT).max(MAX_CHATBOT_POINT_ADJUSTMENT).optional(),
   })
-  .refine((data) => data.points !== undefined || data.delta !== undefined, {
+  .refine((data) => (data.points !== undefined) !== (data.delta !== undefined), {
     message: 'Entweder points oder delta muss gesetzt sein.',
   });
 
@@ -110,6 +111,9 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
       throw new ValidationError(parsed.error.issues[0]?.message ?? 'Ungültige Punkte-Angabe.');
     }
     const existing = chatbot.store.get(channelId);
+    if (!existing && !isYouTubeChannelId(channelId)) {
+      throw new ValidationError('Für neue Zuschauer ist eine YouTube-Kanal-ID (UC…) erforderlich.');
+    }
     const displayName = parsed.data.display_name ?? existing?.display_name ?? channelId;
     const updated =
       parsed.data.points !== undefined

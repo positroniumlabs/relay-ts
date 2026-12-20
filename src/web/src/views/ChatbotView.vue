@@ -8,6 +8,7 @@ import type {
   ChatbotUserRecord,
 } from '@/src/api/chatbot';
 import { pushToast } from '@/src/composables/useToast';
+import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js';
 
 const loading = ref(true);
 const saving = ref(false);
@@ -17,6 +18,21 @@ const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
 const manualVideoId = ref('');
 const searchQuery = ref('');
+const pointsChannelId = ref('');
+const pointsDisplayName = ref('');
+const pointsAmount = ref<number | ''>('');
+const pointsAmountInput = ref<HTMLInputElement | null>(null);
+const pointsAction = ref<'add' | 'remove' | 'set'>('add');
+const savingPoints = ref(false);
+const pointsCommand = computed(() => `${status.value?.settings?.command_prefix ?? form.value?.command_prefix ?? '!'}addpoints`);
+const minPointsAmount = computed(() => pointsAction.value === 'set' ? 0 : 1);
+const canSavePoints = computed(() =>
+  pointsChannelId.value.trim().length > 0 &&
+  typeof pointsAmount.value === 'number' &&
+  Number.isInteger(pointsAmount.value) &&
+  pointsAmount.value >= minPointsAmount.value &&
+  pointsAmount.value <= MAX_CHATBOT_POINT_ADJUSTMENT,
+);
 const leaderboard = ref<ChatbotUserRecord[]>([]);
 const logs = ref<ChatbotLogEntry[]>([]);
 const errorText = ref('');
@@ -148,15 +164,30 @@ async function triggerTestToast() {
   }
 }
 
-async function adjustPoints(user: ChatbotUserRecord, delta: number) {
+function selectPointsUser(user: ChatbotUserRecord) {
+  pointsChannelId.value = user.channel_id;
+  pointsDisplayName.value = '';
+  pointsAmountInput.value?.focus();
+}
+
+async function savePoints() {
+  const amount = pointsAmount.value;
+  if (savingPoints.value || !canSavePoints.value || typeof amount !== 'number') return;
+  savingPoints.value = true;
   try {
-    await api.chatbot.adjustUser(user.channel_id, {
-      display_name: user.display_name,
-      delta,
+    const { user } = await api.chatbot.adjustUser(pointsChannelId.value.trim(), {
+      display_name: pointsDisplayName.value.trim() || undefined,
+      ...(pointsAction.value === 'set'
+        ? { points: amount }
+        : { delta: pointsAction.value === 'add' ? amount : -amount }),
     });
+    pointsAmount.value = '';
+    pushToast(`${user.display_name} hat jetzt ${user.points} ${status.value?.currency_name ?? 'Punkte'}.`, 'success');
     await refreshAll();
   } catch (err) {
     pushToast(errorMessage(err), 'error');
+  } finally {
+    savingPoints.value = false;
   }
 }
 
@@ -352,8 +383,8 @@ onBeforeUnmount(() => {
             </label>
 
             <label>
-              <span>Overlay-Anzeigedauer (s)</span>
-              <input v-model.number="form.overlay_duration_seconds" type="number" min="2" max="30" class="hw-input" />
+              <span>Antworten im Overlay (Sekunden, 0 = dauerhaft)</span>
+              <input v-model.number="form.overlay_duration_seconds" type="number" min="0" max="30" class="hw-input" />
             </label>
 
             <label>
@@ -457,7 +488,7 @@ onBeforeUnmount(() => {
       <div class="grid-2">
         <article class="card">
           <div class="card-head-row">
-            <h2>Leaderboard ({{ status.currency_name }})</h2>
+            <h2>Punkteverwaltung</h2>
             <input
               v-model="searchQuery"
               class="hw-input compact"
@@ -465,8 +496,48 @@ onBeforeUnmount(() => {
               @input="refreshAll(false)"
             />
           </div>
+          <form class="points-form" @submit.prevent="savePoints">
+            <fieldset class="form-grid" :disabled="savingPoints">
+              <label>
+                <span>YouTube-Kanal-ID</span>
+                <input v-model.trim="pointsChannelId" class="hw-input" placeholder="UC…" maxlength="128" required @input="pointsDisplayName = ''" />
+              </label>
+              <label>
+                <span>Anzeigename (optional)</span>
+                <input v-model.trim="pointsDisplayName" class="hw-input" maxlength="128" />
+              </label>
+              <label>
+                <span>Aktion</span>
+                <select v-model="pointsAction" class="hw-input">
+                  <option value="add">Hinzufügen</option>
+                  <option value="remove">Abziehen</option>
+                  <option value="set">Punktestand setzen</option>
+                </select>
+              </label>
+              <label>
+                <span>Anzahl {{ status.currency_name }}</span>
+                <input
+                  ref="pointsAmountInput"
+                  v-model.number="pointsAmount"
+                  class="hw-input"
+                  type="number"
+                  :min="minPointsAmount"
+                  :max="MAX_CHATBOT_POINT_ADJUSTMENT"
+                  step="1"
+                  required
+                />
+              </label>
+            </fieldset>
+            <button type="submit" class="hw-btn primary" :disabled="savingPoints || !canSavePoints">
+              {{ savingPoints ? 'Speichere…' : 'Punkte speichern' }}
+            </button>
+          </form>
+          <p class="muted small">
+            Kanalinhaber und Moderatoren können im Chat
+            <code>{{ pointsCommand }} &lt;Kanal-ID oder Anzeigename&gt; &lt;Anzahl&gt;</code> verwenden.
+          </p>
           <div v-if="leaderboard.length === 0" class="muted small">
-            Noch keine Zuschauer mit Punkten. Startet klassisch bei 0.
+            {{ searchQuery.trim() ? 'Keine Zuschauer gefunden.' : 'Noch keine Zuschauer erfasst.' }}
           </div>
           <table v-else class="data-table">
             <thead>
@@ -488,8 +559,7 @@ onBeforeUnmount(() => {
                 <td class="num"><strong>{{ u.points }}</strong></td>
                 <td class="num">{{ u.wins }}/{{ u.losses }}</td>
                 <td class="num">
-                  <button class="hw-btn sm" @click="adjustPoints(u, 100)">+100</button>
-                  <button class="hw-btn sm" @click="adjustPoints(u, -100)">-100</button>
+                  <button type="button" class="hw-btn sm" :disabled="savingPoints" @click="selectPointsUser(u)">Auswählen</button>
                 </td>
               </tr>
             </tbody>
@@ -518,6 +588,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.points-form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.points-form fieldset {
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
 .chatbot-test-preview {
   display: block;
   max-width: 100%;

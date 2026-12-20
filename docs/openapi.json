@@ -16306,7 +16306,7 @@
               "overlay_duration_seconds": {
                 "default": 6,
                 "type": "integer",
-                "minimum": 2,
+                "minimum": 0,
                 "maximum": 30
               },
               "dry_run": {
@@ -19494,7 +19494,7 @@
               "overlay_duration_seconds": {
                 "default": 6,
                 "type": "integer",
-                "minimum": 2,
+                "minimum": 0,
                 "maximum": 30
               },
               "dry_run": {

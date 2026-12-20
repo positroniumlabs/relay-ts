@@ -197,7 +197,7 @@ export class ChatbotPointsStore {
     return { ...record };
   }
 
-  /** Finds a user by channel ID or case-insensitive display name (with or without `@`). */
+  /** Finds a user by channel ID or unique case-insensitive display name. */
   findByIdentifier(identifier: string): ChatbotUserRecord | undefined {
     const trimmed = identifier.trim();
     if (!trimmed) return undefined;
@@ -205,11 +205,14 @@ export class ChatbotPointsStore {
     if (direct) return { ...direct };
 
     const normalized = trimmed.replace(/^@/, '').toLowerCase();
+    let match: ChatbotUserRecord | undefined;
     for (const user of this.users.values()) {
-      const name = user.display_name.replace(/^@/, '').toLowerCase();
-      if (name === normalized) return { ...user };
+      const name = user.display_name.trim().replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase();
+      if (name !== normalized) continue;
+      if (match) return undefined;
+      match = user;
     }
-    return undefined;
+    return match ? { ...match } : undefined;
   }
 
   leaderboard(limit = 10, query = ''): ChatbotUserRecord[] {

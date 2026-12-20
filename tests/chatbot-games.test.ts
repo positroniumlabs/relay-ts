@@ -180,4 +180,26 @@ describe('ChatBotGameEngine', () => {
     ).toBe(true);
     expect(h.store.getPoints('UC_ALICE')).toBe(20);
   });
+  it('credits new channel IDs and rejects ambiguous names and invalid amounts', () => {
+    const h = createHarness([]);
+    const mod = { channelId: 'UC_MOD', displayName: 'Mod', isModerator: true };
+    const newChannel = 'UC' + 'a'.repeat(22);
+
+    expect(h.engine.handleMessage(makeMsg(`!addpoints ${newChannel} 125`))).toBe(false);
+    expect(h.store.get(newChannel)).toBeUndefined();
+    expect(h.engine.handleMessage(makeMsg(`!addpoints ${newChannel} +125`, mod))).toBe(true);
+    expect(h.store.getPoints(newChannel)).toBe(125);
+
+    h.store.setPoints('UC_ALICE', 'Alice Live', 50);
+    h.engine.handleMessage(makeMsg('!punktegeben @Alice Live 25', mod));
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+
+    h.store.setPoints('UC_OTHER', 'Alice Live', 10);
+    h.engine.handleMessage(makeMsg('!addpoints Alice Live 200', mod));
+    h.engine.handleMessage(makeMsg(`!addpoints ${newChannel} 100000001`, mod));
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+    expect(h.store.getPoints('UC_OTHER')).toBe(10);
+    expect(h.store.getPoints(newChannel)).toBe(125);
+  });
+
 });

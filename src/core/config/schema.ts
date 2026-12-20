@@ -903,7 +903,7 @@ export const ChatbotHeistSettingsSchema = z.object({
 export const ChatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
-  overlay_duration_seconds: z.number().int().min(2).max(30).default(6),
+  overlay_duration_seconds: z.number().int().min(0).max(30).default(6),
   dry_run: z.boolean().default(false),
   allowlist_enabled: z.boolean().default(true),
   allowlist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),

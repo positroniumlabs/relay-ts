@@ -204,7 +204,7 @@ export class ChatBotService {
       command: 'test',
       triggeredBy: 'Dashboard',
       text,
-      durationMs: Math.max(2, cfg.overlayDurationSeconds) * 1000,
+      durationMs: (cfg.overlayDurationSeconds || 6) * 1000,
       priority: 'info',
     };
     this.emitOverlayToast(toast);
@@ -332,7 +332,7 @@ export class ChatBotService {
         command: reply.command,
         triggeredBy: reply.triggeredBy,
         text: reply.text,
-        durationMs: Math.max(2, cfg.overlayDurationSeconds) * 1000,
+        durationMs: cfg.overlayDurationSeconds * 1000,
         priority: reply.priority,
       });
     }

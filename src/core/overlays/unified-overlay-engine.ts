@@ -169,7 +169,7 @@ export class UnifiedOverlayEngine {
   private readonly giftAlerts = new GiftAlertQueue();
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
-  private chatbotMessages: Array<{ toast: ChatbotToastInput; expiresAtMs: number }> = [];
+  private chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }> = [];
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
@@ -665,12 +665,12 @@ export class UnifiedOverlayEngine {
   }
 
   triggerChatbotToast(toast: ChatbotToastInput, nowMs = Date.now()): void {
-    const durationMs = Math.max(2000, Math.min(60_000, toast.durationMs || 6000));
+    const durationMs = toast.durationMs === 0 ? 0 : Math.max(1000, Math.min(60_000, toast.durationMs || 6000));
     const normalized: ChatbotToastInput = { ...toast, durationMs };
     if (this.worker) {
       this.postWorker({ type: 'triggerChatbotToast', toast: normalized, nowMs });
     }
-    this.chatbotMessages.push({ toast: normalized, expiresAtMs: nowMs + durationMs });
+    this.chatbotMessages.push({ toast: normalized, receivedAtMs: nowMs });
     if (this.chatbotMessages.length > 4) {
       this.chatbotMessages.splice(0, this.chatbotMessages.length - 4);
     }
@@ -680,7 +680,9 @@ export class UnifiedOverlayEngine {
   private advanceChatbotToast(nowMs: number): void {
     if (this.chatbotMessages.length === 0) return;
     const before = this.chatbotMessages.length;
-    this.chatbotMessages = this.chatbotMessages.filter((entry) => entry.expiresAtMs > nowMs);
+    this.chatbotMessages = this.chatbotMessages.filter(
+      ({ toast, receivedAtMs }) => toast.durationMs === 0 || receivedAtMs + toast.durationMs > nowMs,
+    );
     if (this.chatbotMessages.length !== before) {
       this.dirty = true;
     }

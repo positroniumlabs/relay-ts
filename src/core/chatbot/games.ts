@@ -1,3 +1,4 @@
+import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import type { ChatBotPriority, ChatbotConfig, YouTubeInnerTubeMessage } from './types.js';
 
@@ -187,6 +188,7 @@ export class ChatBotGameEngine {
       case 'heist':
         return this.handleHeist(message, args[0], config);
       case 'addpoints':
+      case 'punktegeben':
         if (!isPrivileged) return false;
         return this.handleModAdjust(message, args, 'add', config);
       case 'setpoints':
@@ -505,34 +507,46 @@ export class ChatBotGameEngine {
     mode: 'add' | 'set',
     config: ChatbotConfig,
   ): boolean {
-    const targetIdentifier = args[0];
-    const rawAmount = args[1];
-    if (!targetIdentifier || !rawAmount || !/^-?\d+$/.test(rawAmount)) {
-      this.reply(
-        `@${message.displayName} Nutzung: ${config.commandPrefix}${mode}points <User> <Zahl>`,
-        'mod',
-        `${mode}points`,
-        message.displayName,
-      );
-      return true;
-    }
-
-    const target = this.options.store.findByIdentifier(targetIdentifier);
-    if (!target) {
-      this.reply(
-        `@${message.displayName} User "${targetIdentifier}" nicht gefunden.`,
-        'mod',
-        `${mode}points`,
-        message.displayName,
-      );
-      return true;
-    }
-
+    const targetIdentifier = args.slice(0, -1).join(' ');
+    const rawAmount = args.at(-1) ?? '';
     const amount = Number(rawAmount);
+    const minAmount = mode === 'add' ? -MAX_CHATBOT_POINT_ADJUSTMENT : 0;
+    if (
+      !targetIdentifier ||
+      !/^[+-]?\d+$/.test(rawAmount) ||
+      !Number.isSafeInteger(amount) ||
+      amount < minAmount ||
+      amount > MAX_CHATBOT_POINT_ADJUSTMENT
+    ) {
+      this.reply(
+        `@${message.displayName} Nutzung: ${config.commandPrefix}${mode}points <Kanal-ID oder Anzeigename> <Anzahl>`,
+        'mod',
+        `${mode}points`,
+        message.displayName,
+      );
+      return true;
+    }
+
+    const isChannelId = isYouTubeChannelId(targetIdentifier);
+    const target = isChannelId
+      ? this.options.store.get(targetIdentifier)
+      : this.options.store.findByIdentifier(targetIdentifier);
+    if (!target && !isChannelId) {
+      this.reply(
+        `@${message.displayName} „${targetIdentifier}“ fehlt oder ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
+        'mod',
+        `${mode}points`,
+        message.displayName,
+      );
+      return true;
+    }
+
+    const channelId = target?.channel_id ?? targetIdentifier;
+    const displayName = target?.display_name ?? channelId;
     const updated =
       mode === 'add'
-        ? this.options.store.adjustPoints(target.channel_id, target.display_name, amount, this.now())
-        : this.options.store.setPoints(target.channel_id, target.display_name, amount, this.now());
+        ? this.options.store.adjustPoints(channelId, displayName, amount, this.now())
+        : this.options.store.setPoints(channelId, displayName, amount, this.now());
 
     this.reply(
       `@${updated.display_name} hat jetzt ${updated.points} ${config.currencyName}.`,
