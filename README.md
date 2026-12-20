@@ -523,7 +523,7 @@ Die Beispiele verwenden das Standardpräfix `!`. Kanalinhaber und Moderatoren st
 | Duell | `!duell @Name 100` | `!annehmen` durch den eingeladenen Zuschauer binnen 60 Sekunden |
 | Gemeinschaftsziel | `!zielstart 1000` | `!spenden 50`, Stand mit `!ziel` |
 
-`!rundeabbruch` beendet eine Schätzrunde, ein Quiz oder eine Verlosung. `!zielabbruch` gibt offene Zusagen frei. Punkte für das Gemeinschaftsziel werden bei Erreichen des Ziels gebucht. Unter **Punkte-Shop und Zielbelohnung** kannst du Soundboard-Sounds und Overlay-Alerts anbieten. Mit `!shop` und `!shop 2` sehen Zuschauer die Angebote, mit `!einlösen <Name>` lösen sie eines ein. Ein Gemeinschaftsziel kann zusätzlich eine Szene aktivieren.
+`!rundeabbruch` beendet eine Schätzrunde, ein Quiz oder eine Verlosung. `!zielabbruch` gibt offene Zusagen frei. Punkte für das Gemeinschaftsziel werden bei Erreichen des Ziels gebucht. Unter **Punkte-Shop und Zielbelohnung** kannst du Soundboard-Sounds und Overlay-Alerts anbieten. Mit `!shop` und `!shop 2` sehen Zuschauer die Angebote, mit `!einlösen <Name oder Kürzel>` lösen sie eines ein. Ein optionales Kürzel wird in der Shop-Liste neben dem Namen angezeigt. Ein Gemeinschaftsziel kann zusätzlich eine Szene aktivieren.
 
 Die **Punkteverwaltung** zeigt beim Auswählen eines Zuschauers seine letzten 100 Buchungen. Der Verlauf wird zusammen mit den Punkteständen gespeichert und beginnt ab Einführung der Funktion. Fehlgeschlagene oder beim Neustart noch offene Belohnungsbuchungen werden erstattet.
 

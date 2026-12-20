@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
+import { MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../../../../core/config/schema.js';
 import { api, errorMessage } from '@/src/api/client';
 import type { ChatbotStatusResponse } from '@/src/api/chatbot';
@@ -147,10 +148,13 @@ onMounted(loadTargets);
 
     <details>
       <summary>Punkte-Shop und Zielbelohnung</summary>
-      <p class="hint">Im Chat mit <code>{{ prefix }}shop</code> anzeigen und mit <code>{{ prefix }}einlösen &lt;Name&gt;</code> nutzen.</p>
+      <p class="hint">Im Chat mit <code>{{ prefix }}shop</code> anzeigen und mit <code>{{ prefix }}einlösen &lt;Name oder Kürzel&gt;</code> nutzen. Artikelnamen dürfen Umlaute und Leerzeichen enthalten.</p>
       <p v-if="targetError" class="hint">{{ targetError }}</p>
       <div v-for="(item, index) in config.shop" :key="index" class="editor">
-        <label>Artikelname <input v-model.trim="item.name" maxlength="24" /></label>
+        <label>Artikelname <input v-model.trim="item.name" :maxlength="MAX_CHATBOT_SHOP_NAME_LENGTH" /></label>
+        <label>Kürzel (optional)
+          <input v-model.trim="item.alias" :maxlength="MAX_CHATBOT_SHOP_ALIAS_LENGTH" placeholder="z. B. ls" />
+        </label>
         <label>Typ
           <select v-model="item.kind" @change="item.target_id = ''">
             <option value="sound">Sound</option><option value="alert">Overlay-Alert</option>
@@ -167,7 +171,7 @@ onMounted(loadTargets);
         <button type="button" class="btn btn-ghost" @click="config.shop.splice(index, 1)">Artikel entfernen</button>
       </div>
       <button type="button" class="btn btn-ghost" :disabled="config.shop.length >= 30"
-        @click="config.shop.push({ name: '', kind: 'sound', target_id: '', price: 100, cooldown_seconds: 30 })">Artikel hinzufügen</button>
+        @click="config.shop.push({ name: '', alias: '', kind: 'sound', target_id: '', price: 100, cooldown_seconds: 30 })">Artikel hinzufügen</button>
       <div v-if="config.goal_reward" class="editor">
         <label>Zielbelohnung
           <select v-model="config.goal_reward.kind" @change="config.goal_reward.target_id = ''">

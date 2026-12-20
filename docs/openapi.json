@@ -16789,7 +16789,15 @@
                         },
                         "name": {
                           "type": "string",
-                          "pattern": "^[a-z0-9_-]{1,24}$"
+                          "minLength": 1,
+                          "maxLength": 32,
+                          "pattern": "^[^\\p{Cc}]+$"
+                        },
+                        "alias": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 12,
+                          "pattern": "^[a-z0-9_-]*$"
                         },
                         "price": {
                           "type": "integer",
@@ -20134,7 +20142,15 @@
                         },
                         "name": {
                           "type": "string",
-                          "pattern": "^[a-z0-9_-]{1,24}$"
+                          "minLength": 1,
+                          "maxLength": 32,
+                          "pattern": "^[^\\p{Cc}]+$"
+                        },
+                        "alias": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 12,
+                          "pattern": "^[a-z0-9_-]*$"
                         },
                         "price": {
                           "type": "integer",

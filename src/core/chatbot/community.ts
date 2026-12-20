@@ -1,3 +1,4 @@
+import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
 import type { ChatbotPointsStore } from './points-store.js';
@@ -135,7 +136,7 @@ export class ChatbotCommunity {
         return true;
       case 'einloesen':
       case 'einlösen':
-        this.redeem(message, args[0]?.toLowerCase());
+        this.redeem(message, args.join(' '));
         return true;
       default:
         return this.customCommand(command, message);
@@ -440,26 +441,30 @@ export class ChatbotCommunity {
   private listShop(rawPage: string | undefined): void {
     if (!this.canReply('shop')) return;
     const { shop } = this.options.getSettings();
-    const pageSize = 3;
+    const pageSize = 2;
     const pages = Math.ceil(shop.length / pageSize);
     const page = integer(rawPage, 1, pages) ?? 1;
     const entries = shop.slice((page - 1) * pageSize, page * pageSize)
-      .map((item) => `${item.name} (${item.price})`).join(', ');
+      .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${item.price})`).join(', ');
     const prefix = this.options.getConfig().commandPrefix;
     const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}shop <Seite>` : '';
-    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}einlösen <Name>` : 'Der Shop ist leer.');
+    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}einlösen <Name/Kürzel>` : 'Der Shop ist leer.');
   }
 
-  private redeem(message: Viewer, name: string | undefined): void {
+  private redeem(message: Viewer, name: string): void {
     if (!this.canReply('shop-redeem', 2)) return;
-    const item = this.options.getSettings().shop.find((entry) => entry.name === name);
+    const key = chatbotShopNameKey(name);
+    const item = key && this.options.getSettings().shop.find(
+      (entry) => entry.alias === key || chatbotShopNameKey(entry.name) === key,
+    );
     if (!item) {
       this.reply('shop', `Artikel nicht gefunden. Übersicht: ${this.options.getConfig().commandPrefix}shop`, message);
       return;
     }
-    if (!this.canReply(`shop:${item.name}`, item.cooldown_seconds)) return;
+    const cooldownKey = `shop:${chatbotShopNameKey(item.name)}`;
+    if (!this.canReply(cooldownKey, item.cooldown_seconds)) return;
     if (this.options.store.getPoints(message.channelId) < item.price) {
-      this.cooldowns.delete(`shop:${item.name}`);
+      this.cooldowns.delete(cooldownKey);
       this.reply('shop', `@${message.displayName} · Zu wenig ${this.options.getConfig().currencyName}.`);
       return;
     }
@@ -469,7 +474,7 @@ export class ChatbotCommunity {
     this.trackReward(item, booking, () => {
       this.reply('shop', `@${message.displayName} hat „${item.name}“ eingelöst.`);
     }, () => {
-      this.cooldowns.delete(`shop:${item.name}`);
+      this.cooldowns.delete(cooldownKey);
       this.reply('shop', `@${message.displayName} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);
     });
   }

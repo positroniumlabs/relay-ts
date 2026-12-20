@@ -1,3 +1,4 @@
+import { chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../shared/chatbot-shop.js';
 import { DEFAULT_DELAY_MIB, requiredDelayMiB } from '../../shared/compositor-budget.js';
 import { z } from 'zod';
 
@@ -927,7 +928,14 @@ export const ChatbotCommunitySettingsSchema = z.object({
   })).max(12).default([]),
   shop: z.array(ChatbotRewardSchema.extend({
     kind: z.enum(['sound', 'alert']),
-    name: ChatbotCommandNameSchema,
+    name: z.string().trim().normalize()
+      .min(1, 'Bitte gib einen Artikelnamen ein.')
+      .max(MAX_CHATBOT_SHOP_NAME_LENGTH, `Artikelnamen dürfen höchstens ${MAX_CHATBOT_SHOP_NAME_LENGTH} Zeichen lang sein.`)
+      .regex(/^[^\p{Cc}]+$/u, 'Der Artikelname muss in einer Zeile stehen.'),
+    alias: z.string().trim().toLowerCase()
+      .max(MAX_CHATBOT_SHOP_ALIAS_LENGTH, `Kürzel dürfen höchstens ${MAX_CHATBOT_SHOP_ALIAS_LENGTH} Zeichen lang sein.`)
+      .regex(/^[a-z0-9_-]*$/, 'Kürzel dürfen nur A–Z, Ziffern, Bindestrich und Unterstrich enthalten.')
+      .default(''),
     price: z.number().int().min(1).max(1_000_000),
     cooldown_seconds: z.number().int().min(5).max(3600).default(30),
   })).max(30).default([]),
@@ -936,9 +944,14 @@ export const ChatbotCommunitySettingsSchema = z.object({
   ({ commands }) => commands.every(({ name }) => !CHATBOT_BUILT_INS.has(name)),
   { path: ['commands'], message: 'Ein eigener Befehl verwendet einen reservierten Namen.' },
 ).refine(
-  ({ commands, shop }) => new Set(commands.map(({ name }) => name)).size === commands.length &&
-    new Set(shop.map(({ name }) => name)).size === shop.length,
-  { message: 'Befehls- und Artikelnamen müssen in ihrer Liste eindeutig sein.' },
+  ({ commands }) => new Set(commands.map(({ name }) => name)).size === commands.length,
+  { path: ['commands'], message: 'Befehlsnamen müssen eindeutig sein.' },
+).refine(
+  ({ shop }) => {
+    const keys = shop.flatMap(({ name, alias }) => [chatbotShopNameKey(name), alias].filter(Boolean));
+    return new Set(keys).size === keys.length;
+  },
+  { path: ['shop'], message: 'Artikelnamen und Kürzel müssen im Shop eindeutig sein und dürfen sich nicht überschneiden.' },
 );
 
 export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSchema>;

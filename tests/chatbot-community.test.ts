@@ -17,7 +17,10 @@ function setup() {
   const store = new ChatbotPointsStore(join(dir, 'points.json'), pino({ level: 'silent' }));
   const replies: OutboundReply[] = [];
   const settings = ChatbotCommunitySettingsSchema.parse({
-    shop: [{ kind: 'sound', name: 'applaus', target_id: 'sound-1', price: 30 }],
+    shop: [
+      { kind: 'sound', name: 'applaus', target_id: 'sound-1', price: 30 },
+      { kind: 'sound', name: 'Lücker Laugh!', alias: 'LL', target_id: 'sound-2', price: 20 },
+    ],
     commands: [{ name: 'regeln', text: 'Fair bleiben', output: 'both' }],
     timers: [{ text: 'Willkommen', interval_minutes: 1 }],
   });
@@ -102,6 +105,40 @@ describe('Chatbot community', () => {
     expect(store.getPoints('Alice')).toBe(55);
     expect(store.getPoints('Bob')).toBe(95);
     expect(bot.status().goal).toBeNull();
+  });
+
+  it('lists display names as entered and redeems Unicode names with spaces case-insensitively', async () => {
+    const { say, store, replies, runReward } = setup();
+    store.setPoints('Alice', 'Alice', 100);
+    say('Alice', '!shop');
+    expect(replies.at(-1)?.text).toContain('Lücker Laugh!');
+    say('Alice', '!einlösen LU\u0308CKER   LAUGH!');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runReward).toHaveBeenCalledWith(expect.objectContaining({ target_id: 'sound-2' }));
+    expect(store.getPoints('Alice')).toBe(80);
+
+    const article = { kind: 'sound', target_id: 'sound-2', price: 20 };
+    expect(ChatbotCommunitySettingsSchema.safeParse({
+      shop: [{ ...article, name: 'Lücker Laugh!' }, { ...article, name: 'lücker  laugh!' }],
+    }).success).toBe(false);
+  });
+
+  it('lists optional aliases and shares the cooldown with the full article name', async () => {
+    const { say, store, replies, runReward } = setup();
+    store.setPoints('Alice', 'Alice', 100);
+    say('Alice', '!shop');
+    expect(replies.at(-1)?.text).toContain('Lücker Laugh! [ll]');
+    say('Alice', '!einlösen LL');
+    await vi.advanceTimersByTimeAsync(2000);
+    say('Alice', '!einlösen Lücker Laugh!');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runReward).toHaveBeenCalledTimes(1);
+    expect(store.getPoints('Alice')).toBe(80);
+
+    const article = { kind: 'sound', target_id: 'sound-2', price: 20 };
+    expect(ChatbotCommunitySettingsSchema.safeParse({
+      shop: [{ ...article, name: 'LL' }, { ...article, name: 'Lücker Laugh!', alias: ' ll ' }],
+    }).success).toBe(false);
   });
 
   it('refunds failed rewards and starts timers only during an active connection', async () => {

@@ -399,6 +399,7 @@ export type ApiSchema_Settings = {
         kind: "sound" | "alert";
         target_id: string;
         name: string;
+        alias?: string;
         price: number;
         cooldown_seconds?: number;
       }>;
@@ -874,6 +875,7 @@ export type ApiSchema_SettingsUpdate = {
         kind: "sound" | "alert";
         target_id: string;
         name: string;
+        alias?: string;
         price: number;
         cooldown_seconds?: number;
       }>;
