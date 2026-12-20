@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RELAY Restreamer API",
-    "version": "0.78.0",
+    "version": "0.78.1",
     "description": "HTTP-API des RELAY-Restreamers. Authentifizierung per Session-Cookie, Bearer-API-Token oder Basic Auth. Secrets werden in Antworten durch *_set-Flags ersetzt."
   },
   "servers": [
@@ -3872,6 +3872,7 @@
                                 "queue_hud",
                                 "match_hud",
                                 "chat",
+                                "chatbot",
                                 "gift_alerts"
                               ]
                             },
@@ -6401,6 +6402,7 @@
                                 "queue_hud",
                                 "match_hud",
                                 "chat",
+                                "chatbot",
                                 "gift_alerts"
                               ]
                             },
@@ -7503,6 +7505,7 @@
                                 "queue_hud",
                                 "match_hud",
                                 "chat",
+                                "chatbot",
                                 "gift_alerts"
                               ]
                             },
@@ -14684,7 +14687,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.78.0"
+            "example": "0.78.1"
           }
         }
       },
@@ -14796,7 +14799,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.78.0"
+            "example": "0.78.1"
           },
           "uptime_seconds": {
             "type": "number"
@@ -17196,6 +17199,7 @@
                         "queue_hud",
                         "match_hud",
                         "chat",
+                        "chatbot",
                         "gift_alerts"
                       ]
                     },
@@ -20383,6 +20387,7 @@
                         "queue_hud",
                         "match_hud",
                         "chat",
+                        "chatbot",
                         "gift_alerts"
                       ]
                     },
