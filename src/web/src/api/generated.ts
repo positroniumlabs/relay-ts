@@ -357,6 +357,30 @@ export type ApiSchema_Settings = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    command_aliases?: {
+      points?: string;
+      top?: string;
+      give?: string;
+      gamble?: string;
+      slots?: string;
+      heist?: string;
+      addpoints?: string;
+      setpoints?: string;
+      schaetzenstart?: string;
+      tipp?: string;
+      verlosungstart?: string;
+      los?: string;
+      antwort?: string;
+      rundeabbruch?: string;
+      duell?: string;
+      annehmen?: string;
+      zielstart?: string;
+      zielabbruch?: string;
+      spenden?: string;
+      ziel?: string;
+      shop?: string;
+      einloesen?: string;
+    };
     daily_quota_budget?: number;
     points_per_interval?: number;
     interval_minutes?: number;
@@ -365,6 +389,7 @@ export type ApiSchema_Settings = {
     subscriber_multiplier?: number;
     user_cooldown_seconds?: number;
     global_cooldown_seconds?: number;
+    chat_queue_overflow_threshold?: number;
     gamble?: {
       enabled?: boolean;
       min_bet?: number;
@@ -841,6 +866,30 @@ export type ApiSchema_SettingsUpdate = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    command_aliases?: {
+      points?: string;
+      top?: string;
+      give?: string;
+      gamble?: string;
+      slots?: string;
+      heist?: string;
+      addpoints?: string;
+      setpoints?: string;
+      schaetzenstart?: string;
+      tipp?: string;
+      verlosungstart?: string;
+      los?: string;
+      antwort?: string;
+      rundeabbruch?: string;
+      duell?: string;
+      annehmen?: string;
+      zielstart?: string;
+      zielabbruch?: string;
+      spenden?: string;
+      ziel?: string;
+      shop?: string;
+      einloesen?: string;
+    };
     daily_quota_budget?: number;
     points_per_interval?: number;
     interval_minutes?: number;
@@ -849,6 +898,7 @@ export type ApiSchema_SettingsUpdate = {
     subscriber_multiplier?: number;
     user_cooldown_seconds?: number;
     global_cooldown_seconds?: number;
+    chat_queue_overflow_threshold?: number;
     gamble?: {
       enabled?: boolean;
       min_bet?: number;

@@ -38,6 +38,7 @@ export interface ChatBotServiceStatus {
   messages_read: number;
   commands_handled: number;
   overlay_toasts_sent: number;
+  overflowed_to_overlay: number;
   heist: HeistSnapshot;
   community: ReturnType<ChatbotCommunity['status']>;
   sender: ChatBotSenderStats;
@@ -85,6 +86,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     broadcastId: settings.broadcast_id,
     currencyName: settings.currency_name,
     commandPrefix: settings.command_prefix,
+    commandAliases: settings.command_aliases,
     dailyQuotaBudget: settings.daily_quota_budget,
     pointsPerInterval: settings.points_per_interval,
     intervalMinutes: settings.interval_minutes,
@@ -93,6 +95,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     subscriberMultiplier: settings.subscriber_multiplier,
     userCooldownSeconds: settings.user_cooldown_seconds,
     globalCooldownSeconds: settings.global_cooldown_seconds,
+    chatQueueOverflowThreshold: settings.chat_queue_overflow_threshold,
     gamble: {
       enabled: settings.gamble.enabled,
       minBet: settings.gamble.min_bet,
@@ -145,6 +148,7 @@ export class ChatBotService {
   private messagesRead = 0;
   private commandsHandled = 0;
   private overlayToastsSent = 0;
+  private overflowedToOverlay = 0;
   private toastSeq = 0;
   private lastLeaderboardKey = '';
 
@@ -172,6 +176,9 @@ export class ChatBotService {
         return this.options.resolveLiveChatTarget(this.activeVideoId);
       },
       sendNightbotMessage: (text, chatId) => this.nightbot.sendMessage(text, chatId),
+      onBeforeSend: (text) => {
+        this.recentSentTexts.set(text.trim(), this.now() + RECENT_ECHO_TEXT_TTL_MS);
+      },
       now: this.now,
     });
     this.games = new ChatBotGameEngine({
@@ -212,6 +219,7 @@ export class ChatBotService {
       messages_read: this.messagesRead,
       commands_handled: this.commandsHandled,
       overlay_toasts_sent: this.overlayToastsSent,
+      overflowed_to_overlay: this.overflowedToOverlay,
       heist: this.games.getHeistSnapshot(),
       community: this.community.status(),
       sender: this.sender.getStats(),
@@ -411,19 +419,33 @@ export class ChatBotService {
     const cfg = this.config();
     if (!cfg.enabled || !this.activeVideoId) return;
     const mode = reply.outputMode ?? cfg.outputMode;
-    const useOverlay = mode === 'overlay' || mode === 'both';
-    const useChat = mode === 'chat' || mode === 'both';
+    let useOverlay = mode === 'overlay' || mode === 'both';
+    let useChat = mode === 'chat' || mode === 'both';
+
+    const threshold = cfg.chatQueueOverflowThreshold;
+    const isDeferrable = reply.priority === 'info' || reply.priority === 'game';
+    let overflowedToOverlay = false;
+    if (useChat && threshold > 0 && isDeferrable && this.sender.queueDepth() >= threshold) {
+      useChat = false;
+      useOverlay = true;
+      overflowedToOverlay = true;
+      this.overflowedToOverlay += 1;
+    }
 
     if (useOverlay) {
-      this.emitOverlayToast({
-        id: `chatbot-${++this.toastSeq}`,
-        command: reply.command,
-        triggeredBy: reply.triggeredBy,
-        text: reply.text,
-        durationMs: cfg.overlayDurationSeconds * 1000,
-        forceOverlay: reply.outputMode === 'overlay' || reply.outputMode === 'both',
-        priority: reply.priority,
-      });
+      this.emitOverlayToast(
+        {
+          id: `chatbot-${++this.toastSeq}`,
+          command: reply.command,
+          triggeredBy: reply.triggeredBy,
+          text: reply.text,
+          durationMs: cfg.overlayDurationSeconds * 1000,
+          forceOverlay:
+            reply.outputMode === 'overlay' || reply.outputMode === 'both' || overflowedToOverlay,
+          priority: reply.priority,
+        },
+        overflowedToOverlay ? 'queue_overflow_overlay' : undefined,
+      );
     }
 
     if (useChat) {
@@ -432,7 +454,7 @@ export class ChatBotService {
     }
   }
 
-  private emitOverlayToast(toast: ChatbotToastInput): void {
+  private emitOverlayToast(toast: ChatbotToastInput, reason?: string): void {
     this.overlayToastsSent += 1;
     this.options.emitOverlayToast?.(toast);
     this.serviceLogs.push({
@@ -441,6 +463,7 @@ export class ChatBotService {
       command: toast.command,
       triggered_by: toast.triggeredBy,
       text: toast.text,
+      ...(reason ? { reason } : {}),
     });
     if (this.serviceLogs.length > MAX_SERVICE_LOGS) {
       this.serviceLogs.shift();

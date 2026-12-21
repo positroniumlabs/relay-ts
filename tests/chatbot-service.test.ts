@@ -245,4 +245,78 @@ describe('ChatBotService', () => {
     expect(svcWithReader.status().messages_read).toBe(1);
     expect(svcWithReader.store.get('UC_NIGHTBOT')).toBeUndefined();
   });
+
+  it('overflows info/game replies to the overlay when chat queue reaches threshold while keeping heist/mod in chat', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-overflow-'));
+    const quota = new YouTubeQuotaTracker({ now: () => 1_766_268_000_000, dailyCreditLimit: () => 0 });
+    const toasts: ChatbotToastInput[] = [];
+    const settings = makeSettings({
+      output_mode: 'chat',
+      chat_provider: 'nightbot',
+      allowlist_enabled: false,
+      chat_queue_overflow_threshold: 2,
+      global_cooldown_seconds: 5,
+    });
+
+    const svc = new ChatBotService({
+      pointsPath: join(dir, 'points.json'),
+      nightbotAuthPath: join(dir, 'nightbot-auth.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      emitOverlayToast: (t) => toasts.push(t),
+      now: () => 1_766_268_000_000,
+    });
+
+    // Inject active video ID via reader start with no-op fetch
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 500 }));
+    const svcWithFetch = new ChatBotService({
+      pointsPath: join(dir, 'points-2.json'),
+      nightbotAuthPath: join(dir, 'nightbot-auth.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      emitOverlayToast: (t) => toasts.push(t),
+      now: () => 1_766_268_000_000,
+      fetchImpl: fetchMock,
+    });
+    await svcWithFetch.start('vid-overflow');
+
+    svcWithFetch.store.setPoints('UC_1', 'U1', 100);
+    svcWithFetch.store.setPoints('UC_2', 'U2', 100);
+    svcWithFetch.store.setPoints('UC_3', 'U3', 100);
+
+    // First 2 info replies enter the chat queue
+    svcWithFetch.games.handleMessage({
+      id: 'q1', kind: 'text', channelId: 'UC_1', displayName: 'U1', text: '!points',
+      isOwner: false, isModerator: false, isSponsor: false, publishedAtMs: 1_766_268_001_000,
+    });
+    svcWithFetch.games.handleMessage({
+      id: 'q2', kind: 'text', channelId: 'UC_2', displayName: 'U2', text: '!points',
+      isOwner: false, isModerator: false, isSponsor: false, publishedAtMs: 1_766_268_002_000,
+    });
+    expect(svcWithFetch.sender.queueDepth()).toBe(2);
+    expect(toasts).toHaveLength(0);
+
+    // 3rd info reply overflows to overlay with forceOverlay=true
+    svcWithFetch.games.handleMessage({
+      id: 'q3', kind: 'text', channelId: 'UC_3', displayName: 'U3', text: '!points',
+      isOwner: false, isModerator: false, isSponsor: false, publishedAtMs: 1_766_268_003_000,
+    });
+    expect(svcWithFetch.sender.queueDepth()).toBe(2);
+    expect(svcWithFetch.status().overflowed_to_overlay).toBe(1);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ forceOverlay: true, command: 'points' });
+
+    // Mod command is NOT deferred to overlay even when queue is at threshold
+    svcWithFetch.games.handleMessage({
+      id: 'q4', kind: 'text', channelId: 'UC_MOD', displayName: 'Mod', text: '!addpoints U1 10',
+      isOwner: false, isModerator: true, isSponsor: false, publishedAtMs: 1_766_268_004_000,
+    });
+    expect(svcWithFetch.sender.queueDepth()).toBe(3);
+    expect(svcWithFetch.status().overflowed_to_overlay).toBe(1);
+
+    await svcWithFetch.shutdown();
+    await svc.shutdown();
+  });
 });

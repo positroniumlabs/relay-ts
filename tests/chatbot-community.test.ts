@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatbotCommunity } from '../src/core/chatbot/community.js';
 import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
 import { DEFAULT_CHATBOT_CONFIG, type YouTubeInnerTubeMessage } from '../src/core/chatbot/types.js';
-import { ChatbotCommunitySettingsSchema } from '../src/core/config/schema.js';
+import { ChatbotCommunitySettingsSchema, ChatbotSettingsSchema } from '../src/core/config/schema.js';
 import type { OutboundReply } from '../src/core/chatbot/games.js';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -165,5 +165,72 @@ describe('Chatbot community', () => {
     const length = replies.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(replies).toHaveLength(length);
+  });
+
+  it('supports renamed community commands and validates alias conflicts in ChatbotSettingsSchema', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-community-alias-'));
+    const store = new ChatbotPointsStore(join(dir, 'points.json'), pino({ level: 'silent' }));
+    const replies: OutboundReply[] = [];
+    const settings = ChatbotSettingsSchema.parse({
+      command_aliases: {
+        duell: 'kampf',
+        annehmen: 'ok',
+        shop: 'laden',
+        einloesen: 'kaufen',
+      },
+      community: {
+        commands: [{ name: 'duell', text: 'Neuer Custom-Command auf altem Namen' }],
+        shop: [{ kind: 'sound', name: 'horn', target_id: 's1', price: 10 }],
+      },
+    });
+    const bot = new ChatbotCommunity({
+      store,
+      getConfig: () => ({
+        ...DEFAULT_CHATBOT_CONFIG,
+        commandAliases: settings.command_aliases,
+      }),
+      getSettings: () => settings.community,
+      emitReply: (r) => replies.push(r),
+      runReward: async () => {},
+      now: Date.now,
+      random: () => 0.2,
+    });
+    cleanup.push(async () => {
+      await bot.stop();
+      await store.flush();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    store.setPoints('UC_A', 'Alice', 100);
+    store.setPoints('UC_B', 'Bob', 100);
+
+    // Custom command can reuse old built-in name once renamed
+    expect(bot.handleMessage({
+      id: 'm1', kind: 'text', channelId: 'UC_A', displayName: 'Alice',
+      text: '!duell', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+    })).toBe(true);
+    expect(replies.at(-1)?.text).toBe('Neuer Custom-Command auf altem Namen');
+
+    // Renamed duel & accept commands work and mention renamed accept command
+    expect(bot.handleMessage({
+      id: 'm2', kind: 'text', channelId: 'UC_A', displayName: 'Alice',
+      text: '!kampf Bob 25', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+    })).toBe(true);
+    expect(replies.at(-1)?.text).toContain('!ok');
+    expect(bot.handleMessage({
+      id: 'm3', kind: 'text', channelId: 'UC_B', displayName: 'Bob',
+      text: '!ok', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+    })).toBe(true);
+    expect(store.getPoints('UC_A')).toBe(125);
+    expect(store.getPoints('UC_B')).toBe(75);
+
+    // Duplicate or colliding aliases are rejected by schema
+    expect(ChatbotSettingsSchema.safeParse({
+      command_aliases: { gamble: 'spiel', slots: 'spiel' },
+    }).success).toBe(false);
+    expect(ChatbotSettingsSchema.safeParse({
+      command_aliases: { shop: 'laden' },
+      community: { commands: [{ name: 'laden', text: 'x' }] },
+    }).success).toBe(false);
   });
 });

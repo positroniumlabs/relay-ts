@@ -16590,6 +16590,7 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "command_aliases": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
               "interval_minutes": 5,
@@ -16598,6 +16599,7 @@
               "subscriber_multiplier": 1.5,
               "user_cooldown_seconds": 15,
               "global_cooldown_seconds": 2,
+              "chat_queue_overflow_threshold": 3,
               "gamble": {
                 "enabled": true,
                 "min_bet": 10,
@@ -16732,6 +16734,78 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "command_aliases": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "string"
+                  },
+                  "top": {
+                    "type": "string"
+                  },
+                  "give": {
+                    "type": "string"
+                  },
+                  "gamble": {
+                    "type": "string"
+                  },
+                  "slots": {
+                    "type": "string"
+                  },
+                  "heist": {
+                    "type": "string"
+                  },
+                  "addpoints": {
+                    "type": "string"
+                  },
+                  "setpoints": {
+                    "type": "string"
+                  },
+                  "schaetzenstart": {
+                    "type": "string"
+                  },
+                  "tipp": {
+                    "type": "string"
+                  },
+                  "verlosungstart": {
+                    "type": "string"
+                  },
+                  "los": {
+                    "type": "string"
+                  },
+                  "antwort": {
+                    "type": "string"
+                  },
+                  "rundeabbruch": {
+                    "type": "string"
+                  },
+                  "duell": {
+                    "type": "string"
+                  },
+                  "annehmen": {
+                    "type": "string"
+                  },
+                  "zielstart": {
+                    "type": "string"
+                  },
+                  "zielabbruch": {
+                    "type": "string"
+                  },
+                  "spenden": {
+                    "type": "string"
+                  },
+                  "ziel": {
+                    "type": "string"
+                  },
+                  "shop": {
+                    "type": "string"
+                  },
+                  "einloesen": {
+                    "type": "string"
+                  }
+                }
+              },
               "daily_quota_budget": {
                 "default": 6000,
                 "type": "integer",
@@ -16779,6 +16853,12 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 60
+              },
+              "chat_queue_overflow_threshold": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50
               },
               "gamble": {
                 "default": {
@@ -16970,7 +17050,7 @@
                       "properties": {
                         "name": {
                           "type": "string",
-                          "pattern": "^[a-z0-9_-]{1,24}$"
+                          "pattern": "^[a-z0-9äöüß_-]{1,24}$"
                         },
                         "text": {
                           "type": "string",
@@ -19998,6 +20078,7 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "command_aliases": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
               "interval_minutes": 5,
@@ -20006,6 +20087,7 @@
               "subscriber_multiplier": 1.5,
               "user_cooldown_seconds": 15,
               "global_cooldown_seconds": 2,
+              "chat_queue_overflow_threshold": 3,
               "gamble": {
                 "enabled": true,
                 "min_bet": 10,
@@ -20140,6 +20222,78 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "command_aliases": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "string"
+                  },
+                  "top": {
+                    "type": "string"
+                  },
+                  "give": {
+                    "type": "string"
+                  },
+                  "gamble": {
+                    "type": "string"
+                  },
+                  "slots": {
+                    "type": "string"
+                  },
+                  "heist": {
+                    "type": "string"
+                  },
+                  "addpoints": {
+                    "type": "string"
+                  },
+                  "setpoints": {
+                    "type": "string"
+                  },
+                  "schaetzenstart": {
+                    "type": "string"
+                  },
+                  "tipp": {
+                    "type": "string"
+                  },
+                  "verlosungstart": {
+                    "type": "string"
+                  },
+                  "los": {
+                    "type": "string"
+                  },
+                  "antwort": {
+                    "type": "string"
+                  },
+                  "rundeabbruch": {
+                    "type": "string"
+                  },
+                  "duell": {
+                    "type": "string"
+                  },
+                  "annehmen": {
+                    "type": "string"
+                  },
+                  "zielstart": {
+                    "type": "string"
+                  },
+                  "zielabbruch": {
+                    "type": "string"
+                  },
+                  "spenden": {
+                    "type": "string"
+                  },
+                  "ziel": {
+                    "type": "string"
+                  },
+                  "shop": {
+                    "type": "string"
+                  },
+                  "einloesen": {
+                    "type": "string"
+                  }
+                }
+              },
               "daily_quota_budget": {
                 "default": 6000,
                 "type": "integer",
@@ -20187,6 +20341,12 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 60
+              },
+              "chat_queue_overflow_threshold": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50
               },
               "gamble": {
                 "default": {
@@ -20378,7 +20538,7 @@
                       "properties": {
                         "name": {
                           "type": "string",
-                          "pattern": "^[a-z0-9_-]{1,24}$"
+                          "pattern": "^[a-z0-9äöüß_-]{1,24}$"
                         },
                         "text": {
                           "type": "string",

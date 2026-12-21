@@ -11,6 +11,12 @@ import type {
 import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { pushToast } from '@/src/composables/useToast';
+import {
+  CHATBOT_BUILT_IN_COMMANDS,
+  getBuiltInCommandName,
+  type ChatbotBuiltInCommandId,
+  type ChatbotCommandAliases,
+} from '../../../shared/chatbot-commands.js';
 import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js';
 
 const loading = ref(true);
@@ -40,7 +46,13 @@ const pointsAmount = ref<number | ''>('');
 const pointsAmountInput = ref<HTMLInputElement | null>(null);
 const pointsAction = ref<'add' | 'remove' | 'set'>('add');
 const savingPoints = ref(false);
-const pointsCommand = computed(() => `${status.value?.settings?.command_prefix ?? form.value?.command_prefix ?? '!'}addpoints`);
+const activePrefix = computed(() => status.value?.settings?.command_prefix ?? form.value?.command_prefix ?? '!');
+const activeAliases = computed(() => form.value?.command_aliases ?? status.value?.settings?.command_aliases);
+function cmdLabel(id: ChatbotBuiltInCommandId): string {
+  return `${activePrefix.value}${getBuiltInCommandName(id, activeAliases.value)}`;
+}
+const pointsCommand = computed(() => cmdLabel('addpoints'));
+const giveCommand = computed(() => cmdLabel('give'));
 const minPointsAmount = computed(() => pointsAction.value === 'set' ? 0 : 1);
 const canSavePoints = computed(() =>
   pointsChannelId.value.trim().length > 0 &&
@@ -143,7 +155,10 @@ async function refreshAll(updateForm = false) {
     leaderboard.value = lb.items;
     logs.value = lg.items;
     if (updateForm || !form.value) {
-      form.value = structuredClone(st.settings);
+      form.value = {
+        ...structuredClone(st.settings),
+        command_aliases: { ...(st.settings.command_aliases ?? {}) },
+      };
       syncAllowlistText(st.settings.allowlist_channels);
     }
     errorText.value = '';
@@ -154,16 +169,36 @@ async function refreshAll(updateForm = false) {
   }
 }
 
+function cleanAliases(raw: ChatbotCommandAliases): ChatbotCommandAliases {
+  const out: ChatbotCommandAliases = {};
+  for (const def of CHATBOT_BUILT_IN_COMMANDS) {
+    const val = raw[def.id]?.trim().toLowerCase() ?? '';
+    if (val && val !== def.defaultName) {
+      out[def.id] = val;
+    }
+  }
+  return out;
+}
+
+function resetCommandAliases() {
+  if (!form.value) return;
+  form.value.command_aliases = {};
+}
+
 async function saveSettings() {
   if (!form.value) return;
   saving.value = true;
   try {
     const payload: ChatbotSettings = {
       ...form.value,
+      command_aliases: cleanAliases(form.value.command_aliases ?? {}),
       allowlist_channels: parseAllowlistText(),
     };
     const res = await api.chatbot.saveSettings(payload);
-    form.value = structuredClone(res.settings);
+    form.value = {
+      ...structuredClone(res.settings),
+      command_aliases: { ...(res.settings.command_aliases ?? {}) },
+    };
     syncAllowlistText(res.settings.allowlist_channels);
     status.value = res.status;
     pushToast('Chatbot-Einstellungen gespeichert.', 'success');
@@ -469,6 +504,10 @@ onBeforeUnmount(() => {
               <strong>{{ status.sender.sent_today }} / {{ status.sender.dropped_budget + status.sender.dropped_queue }}</strong>
             </div>
             <div>
+              <span class="kv-label">Queue / Overlay-Ausweich</span>
+              <strong>{{ status.sender.queue_depth }} / {{ status.overflowed_to_overlay }}</strong>
+            </div>
+            <div>
               <span class="kv-label">Dry-Run-Antworten</span>
               <strong>{{ status.sender.dry_run_count }}</strong>
             </div>
@@ -533,6 +572,18 @@ onBeforeUnmount(() => {
             <label>
               <span>Chatbot-Tagesbudget (Units)</span>
               <input v-model.number="form.daily_quota_budget" type="number" min="0" max="100000" step="100" class="hw-input" />
+            </label>
+
+            <label>
+              <span>Queue → Overlay ab (0 = aus)</span>
+              <input
+                v-model.number="form.chat_queue_overflow_threshold"
+                type="number"
+                min="0"
+                max="50"
+                class="hw-input"
+                title="Leitet Info-/Spielantworten automatisch ins Overlay um, sobald so viele Nachrichten in der Chat-Queue warten"
+              />
             </label>
           </div>
         </article>
@@ -664,7 +715,7 @@ onBeforeUnmount(() => {
           <div class="game-box">
             <label class="toggle-row">
               <input v-model="form.gamble.enabled" type="checkbox" />
-              <strong>!gamble / !roulette</strong>
+              <strong>{{ cmdLabel('gamble') }}</strong>
             </label>
             <div class="form-grid">
               <label><span>Min</span><input v-model.number="form.gamble.min_bet" type="number" min="1" class="hw-input" /></label>
@@ -677,7 +728,7 @@ onBeforeUnmount(() => {
           <div class="game-box">
             <label class="toggle-row">
               <input v-model="form.slots.enabled" type="checkbox" />
-              <strong>!slots</strong>
+              <strong>{{ cmdLabel('slots') }}</strong>
             </label>
             <div class="form-grid">
               <label><span>Min</span><input v-model.number="form.slots.min_bet" type="number" min="1" class="hw-input" /></label>
@@ -690,7 +741,7 @@ onBeforeUnmount(() => {
           <div class="game-box">
             <label class="toggle-row">
               <input v-model="form.heist.enabled" type="checkbox" />
-              <strong>!heist</strong>
+              <strong>{{ cmdLabel('heist') }}</strong>
             </label>
             <div class="form-grid">
               <label><span>Min</span><input v-model.number="form.heist.min_bet" type="number" min="1" class="hw-input" /></label>
@@ -701,9 +752,36 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <details class="alias-panel">
+          <summary>Chat-Commands umbenennen</summary>
+          <div class="alias-head">
+            <p class="muted small">
+              Leeres Feld = Standardname (inkl. bisheriger Standard-Aliase). Eingetragene Namen ersetzen den Standardbefehl.
+            </p>
+            <button type="button" class="hw-btn sm" @click="resetCommandAliases">
+              Alle zurücksetzen
+            </button>
+          </div>
+          <div class="form-grid cols-4">
+            <label v-for="def in CHATBOT_BUILT_IN_COMMANDS" :key="def.id">
+              <span>{{ def.label }}</span>
+              <div class="prefix-input">
+                <span class="prefix-tag">{{ form.command_prefix }}</span>
+                <input
+                  v-model.trim="form.command_aliases[def.id]"
+                  class="hw-input"
+                  maxlength="24"
+                  :placeholder="def.defaultName"
+                />
+              </div>
+            </label>
+          </div>
+        </details>
+
         <ChatbotCommunityCard
           v-model="form.community"
           :prefix="status.settings?.command_prefix ?? form.command_prefix"
+          :aliases="form.command_aliases"
           :connected="status.enabled && status.reader_state === 'connected'"
           :status="status.community"
           @quiz-started="refreshAll()"
@@ -767,7 +845,7 @@ onBeforeUnmount(() => {
           <p class="muted small">
             Kanalinhaber und Moderatoren können im Chat
             <code>{{ pointsCommand }} &lt;Kanal-ID oder Anzeigename&gt; &lt;Anzahl&gt;</code> verwenden.
-            Zuschauer können mit <code>{{ status.settings?.command_prefix ?? form.command_prefix }}give &lt;Name&gt; &lt;Anzahl&gt;</code> eigene Punkte verschenken.
+            Zuschauer können mit <code>{{ giveCommand }} &lt;Name&gt; &lt;Anzahl&gt;</code> eigene Punkte verschenken.
           </p>
           <details v-if="pointsHistory" open>
             <summary>Punkteverlauf</summary>
@@ -1144,5 +1222,52 @@ onBeforeUnmount(() => {
 
 .err-text {
   color: #fca5a5;
+}
+
+.alias-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+  border-radius: var(--radius-card, 3px);
+}
+
+.alias-panel summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.alias-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block: 8px 10px;
+}
+
+.alias-head p {
+  margin: 0;
+}
+
+.prefix-input {
+  display: flex;
+  align-items: center;
+}
+
+.prefix-tag {
+  padding: 6px 8px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-right: 0;
+  border-radius: var(--radius-control, 3px) 0 0 var(--radius-control, 3px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  color: var(--text-muted, #94a3b8);
+}
+
+.prefix-input .hw-input {
+  flex: 1;
+  min-width: 0;
+  border-radius: 0 var(--radius-control, 3px) var(--radius-control, 3px) 0;
 }
 </style>

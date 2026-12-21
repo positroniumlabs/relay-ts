@@ -1,6 +1,13 @@
+import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
-import type { ChatBotPriority, ChatbotConfig, ChatbotOutputMode, YouTubeInnerTubeMessage } from './types.js';
+import {
+  formatMention,
+  type ChatBotPriority,
+  type ChatbotConfig,
+  type ChatbotOutputMode,
+  type YouTubeInnerTubeMessage,
+} from './types.js';
 
 export interface OutboundReply {
   text: string;
@@ -172,26 +179,25 @@ export class ChatBotGameEngine {
     const args = parts.slice(1);
     if (!command) return false;
 
+    const resolved = resolveBuiltInCommand(command, config.commandAliases);
+    if (!resolved) return false;
+
     const isPrivileged = message.isOwner || message.isModerator;
 
-    switch (command) {
+    switch (resolved) {
       case 'points':
-      case 'punkte':
         return this.handlePoints(message, config);
       case 'top':
-      case 'leaderboard':
         return this.handleTop(message, config);
       case 'give':
         return this.handleGive(message, args, config);
       case 'gamble':
-      case 'roulette':
         return this.handleGamble(message, args[0], config);
       case 'slots':
         return this.handleSlots(message, args[0], config);
       case 'heist':
         return this.handleHeist(message, args[0], config);
       case 'addpoints':
-      case 'punktegeben':
         if (!isPrivileged) return false;
         return this.handleModAdjust(message, args, 'add', config);
       case 'setpoints':
@@ -225,7 +231,7 @@ export class ChatBotGameEngine {
     if (!this.checkUserCooldown(message.channelId, config)) return true;
     const balance = this.options.store.getPoints(message.channelId);
     this.reply(
-      `@${message.displayName} Du hast ${balance} ${config.currencyName}.`,
+      `${formatMention(message.displayName)} Du hast ${balance} ${config.currencyName}.`,
       'info',
       'points',
       message.displayName,
@@ -264,7 +270,7 @@ export class ChatBotGameEngine {
       amount > MAX_CHATBOT_POINT_ADJUSTMENT
     ) {
       this.reply(
-        `@${message.displayName} Nutzung: ${config.commandPrefix}give <Name> <Anzahl>`,
+        `${formatMention(message.displayName)} Nutzung: ${config.commandPrefix}${getBuiltInCommandName('give', config.commandAliases)} <Name> <Anzahl>`,
         'info',
         'give',
         message.displayName,
@@ -275,7 +281,7 @@ export class ChatBotGameEngine {
     const lookup = this.options.store.lookupIdentifier(targetIdentifier);
     if (lookup.status === 'not_found') {
       this.reply(
-        `@${message.displayName} „${targetIdentifier}“ ist nicht in der Datenbank.`,
+        `${formatMention(message.displayName)} „${targetIdentifier}“ ist nicht in der Datenbank.`,
         'info',
         'give',
         message.displayName,
@@ -284,7 +290,7 @@ export class ChatBotGameEngine {
     }
     if (lookup.status === 'ambiguous') {
       this.reply(
-        `@${message.displayName} „${targetIdentifier}“ ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
+        `${formatMention(message.displayName)} „${targetIdentifier}“ ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
         'info',
         'give',
         message.displayName,
@@ -293,7 +299,7 @@ export class ChatBotGameEngine {
     }
     if (lookup.user.channel_id === message.channelId) {
       this.reply(
-        `@${message.displayName} Du kannst dir selbst keine ${config.currencyName} geben.`,
+        `${formatMention(message.displayName)} Du kannst dir selbst keine ${config.currencyName} geben.`,
         'info',
         'give',
         message.displayName,
@@ -317,12 +323,12 @@ export class ChatBotGameEngine {
             : transfer.reason === 'self'
               ? `Du kannst dir selbst keine ${config.currencyName} geben.`
               : 'Ungültige Anzahl.';
-      this.reply(`@${message.displayName} ${reasonText}`, 'info', 'give', message.displayName);
+      this.reply(`${formatMention(message.displayName)} ${reasonText}`, 'info', 'give', message.displayName);
       return true;
     }
 
     this.reply(
-      `@${transfer.from.display_name} gibt ${amount} ${config.currencyName} an ${transfer.to.display_name} (Stand: ${transfer.from.points} / ${transfer.to.points}).`,
+      `${formatMention(transfer.from.display_name)} gibt ${amount} ${config.currencyName} an ${formatMention(transfer.to.display_name)} (Stand: ${transfer.from.points} / ${transfer.to.points}).`,
       'info',
       'give',
       message.displayName,
@@ -347,7 +353,7 @@ export class ChatBotGameEngine {
       config.currencyName,
     );
     if (!parsed.ok) {
-      this.reply(`@${message.displayName} ${parsed.reason}`, 'game', 'gamble', message.displayName);
+      this.reply(`${formatMention(message.displayName)} ${parsed.reason}`, 'game', 'gamble', message.displayName);
       return true;
     }
 
@@ -377,7 +383,7 @@ export class ChatBotGameEngine {
       'gamble',
     );
     this.reply(
-      `@${message.displayName} [🎲 ${roll}] ${outcome} ${config.currencyName} (Stand: ${updated.points})`,
+      `${formatMention(message.displayName)} [🎲 ${roll}] ${outcome} ${config.currencyName} (Stand: ${updated.points})`,
       'game',
       'gamble',
       message.displayName,
@@ -402,7 +408,7 @@ export class ChatBotGameEngine {
       config.currencyName,
     );
     if (!parsed.ok) {
-      this.reply(`@${message.displayName} ${parsed.reason}`, 'game', 'slots', message.displayName);
+      this.reply(`${formatMention(message.displayName)} ${parsed.reason}`, 'game', 'slots', message.displayName);
       return true;
     }
 
@@ -444,7 +450,7 @@ export class ChatBotGameEngine {
           ? `${netDelta}`
           : '±0';
     this.reply(
-      `@${message.displayName} [${r1}|${r2}|${r3}] ${label}! ${deltaText} ${config.currencyName} (Stand: ${updated.points})`,
+      `${formatMention(message.displayName)} [${r1}|${r2}|${r3}] ${label}! ${deltaText} ${config.currencyName} (Stand: ${updated.points})`,
       'game',
       'slots',
       message.displayName,
@@ -464,7 +470,7 @@ export class ChatBotGameEngine {
       const waitSec = Math.ceil((this.heistCooldownUntilMs - nowMs) / 1000);
       if (this.checkUserCooldown(message.channelId, config)) {
         this.reply(
-          `@${message.displayName} Nächster Heist in ${waitSec}s.`,
+          `${formatMention(message.displayName)} Nächster Heist in ${waitSec}s.`,
           'game',
           'heist',
           message.displayName,
@@ -487,7 +493,7 @@ export class ChatBotGameEngine {
     );
     if (!parsed.ok) {
       if (this.checkUserCooldown(message.channelId, config)) {
-        this.reply(`@${message.displayName} ${parsed.reason}`, 'game', 'heist', message.displayName);
+        this.reply(`${formatMention(message.displayName)} ${parsed.reason}`, 'game', 'heist', message.displayName);
       }
       return true;
     }
@@ -514,7 +520,7 @@ export class ChatBotGameEngine {
         timer,
       };
       this.reply(
-        `Heist gestartet von @${message.displayName}! Macht mit: ${config.commandPrefix}heist <Einsatz> (${Math.round(joinMs / 1000)}s).`,
+        `Heist gestartet von ${formatMention(message.displayName)}! Macht mit: ${config.commandPrefix}${getBuiltInCommandName('heist', config.commandAliases)} <Einsatz> (${Math.round(joinMs / 1000)}s).`,
         'heist_result',
         'heist',
         message.displayName,
@@ -610,8 +616,9 @@ export class ChatBotGameEngine {
       amount < minAmount ||
       amount > MAX_CHATBOT_POINT_ADJUSTMENT
     ) {
+      const cmdName = getBuiltInCommandName(mode === 'add' ? 'addpoints' : 'setpoints', config.commandAliases);
       this.reply(
-        `@${message.displayName} Nutzung: ${config.commandPrefix}${mode}points <Kanal-ID oder Anzeigename> <Anzahl>`,
+        `${formatMention(message.displayName)} Nutzung: ${config.commandPrefix}${cmdName} <Kanal-ID oder Anzeigename> <Anzahl>`,
         'mod',
         `${mode}points`,
         message.displayName,
@@ -625,7 +632,7 @@ export class ChatBotGameEngine {
       : this.options.store.findByIdentifier(targetIdentifier);
     if (!target && !isChannelId) {
       this.reply(
-        `@${message.displayName} „${targetIdentifier}“ fehlt oder ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
+        `${formatMention(message.displayName)} „${targetIdentifier}“ fehlt oder ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
         'mod',
         `${mode}points`,
         message.displayName,
@@ -641,7 +648,7 @@ export class ChatBotGameEngine {
         : this.options.store.setPoints(channelId, displayName, amount, this.now());
 
     this.reply(
-      `@${updated.display_name} hat jetzt ${updated.points} ${config.currencyName}.`,
+      `${formatMention(updated.display_name)} hat jetzt ${updated.points} ${config.currencyName}.`,
       'mod',
       `${mode}points`,
       message.displayName,

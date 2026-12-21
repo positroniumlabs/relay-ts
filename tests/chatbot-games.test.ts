@@ -245,4 +245,50 @@ describe('ChatBotGameEngine', () => {
     expect(h.replies.at(-1)?.text).toContain('mehrdeutig');
     expect(h.store.getPoints('UC_ALICE')).toBe(75);
   });
+
+  it('avoids double @@ when YouTube display names already start with @', () => {
+    const h = createHarness([0.7]);
+    h.store.setPoints('UC_HANDLE', '@MaxHandle', 100);
+    h.store.setPoints('UC_TARGET', '@AnnaHandle', 20);
+
+    h.engine.handleMessage(makeMsg('!points', { channelId: 'UC_HANDLE', displayName: '@MaxHandle' }));
+    expect(h.replies.at(-1)?.text.startsWith('@MaxHandle ')).toBe(true);
+    expect(h.replies.at(-1)?.text).not.toContain('@@');
+
+    h.engine.handleMessage(makeMsg('!gamble 20', { channelId: 'UC_HANDLE', displayName: '@MaxHandle' }));
+    expect(h.replies.at(-1)?.text.startsWith('@MaxHandle ')).toBe(true);
+    expect(h.replies.at(-1)?.text).not.toContain('@@');
+
+    h.engine.handleMessage(makeMsg('!give AnnaHandle 10', { channelId: 'UC_HANDLE', displayName: '@MaxHandle' }));
+    expect(h.replies.at(-1)?.text).toContain('@MaxHandle gibt 10 Coins an @AnnaHandle');
+    expect(h.replies.at(-1)?.text).not.toContain('@@');
+  });
+
+  it('supports renamed commands and uses the configured name in usage hints', () => {
+    const h = createHarness([0.7], {
+      commandAliases: { gamble: 'zocken', give: 'schenken', heist: 'raub' },
+    });
+    h.store.setPoints('UC_ALICE', 'Alice', 200);
+    h.store.setPoints('UC_BOB', 'Bob', 50);
+
+    // Old names stop matching once renamed
+    expect(h.engine.handleMessage(makeMsg('!gamble 20'))).toBe(false);
+    expect(h.engine.handleMessage(makeMsg('!roulette 20'))).toBe(false);
+    expect(h.engine.handleMessage(makeMsg('!give Bob 10'))).toBe(false);
+
+    // Renamed commands work and usage hints use the renamed command
+    expect(h.engine.handleMessage(makeMsg('!zocken 20'))).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(220);
+
+    expect(h.engine.handleMessage(makeMsg('!schenken Bob'))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('Nutzung: !schenken');
+
+    expect(h.engine.handleMessage(makeMsg('!schenken Bob 20'))).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(200);
+    expect(h.store.getPoints('UC_BOB')).toBe(70);
+
+    expect(h.engine.handleMessage(makeMsg('!raub 50'))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('!raub <Einsatz>');
+    h.engine.shutdown();
+  });
 });

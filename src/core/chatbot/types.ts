@@ -1,3 +1,5 @@
+import type { ChatbotCommandAliases } from '../../shared/chatbot-commands.js';
+
 export type ChatMessageKind = 'text' | 'super_chat' | 'membership';
 
 export interface YouTubeInnerTubeMessage {
@@ -69,6 +71,7 @@ export interface ChatbotConfig {
   broadcastId: string;
   currencyName: string;
   commandPrefix: string;
+  commandAliases: ChatbotCommandAliases;
   dailyQuotaBudget: number;
   pointsPerInterval: number;
   intervalMinutes: number;
@@ -77,6 +80,7 @@ export interface ChatbotConfig {
   subscriberMultiplier: number;
   userCooldownSeconds: number;
   globalCooldownSeconds: number;
+  chatQueueOverflowThreshold: number;
   gamble: ChatbotGambleConfig;
   slots: ChatbotSlotsConfig;
   heist: ChatbotHeistConfig;
@@ -111,6 +115,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   broadcastId: '',
   currencyName: 'Coins',
   commandPrefix: '!',
+  commandAliases: {},
   dailyQuotaBudget: 6_000,
   pointsPerInterval: 10,
   intervalMinutes: 5,
@@ -119,6 +124,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   subscriberMultiplier: 1.5,
   userCooldownSeconds: 15,
   globalCooldownSeconds: 2,
+  chatQueueOverflowThreshold: 3,
   gamble: {
     enabled: true,
     minBet: 10,
@@ -159,6 +165,12 @@ export interface ChatbotLeaderboardEntry {
 }
 
 export type InnerTubeReaderState = 'stopped' | 'connecting' | 'connected' | 'degraded' | 'ended';
+
+/** Formats a YouTube display name or @handle as a single-`@` mention without `@@`. */
+export function formatMention(displayName: string): string {
+  const clean = displayName.trim().replace(/^@+/, '');
+  return clean ? `@${clean}` : '@YouTube';
+}
 
 /**
  * Checks whether a chat author is allowed under the configured test allowlist.

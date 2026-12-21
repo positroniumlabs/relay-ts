@@ -1,3 +1,9 @@
+import {
+  CHATBOT_BUILT_IN_COMMANDS,
+  CHATBOT_COMMAND_NAME_REGEX,
+  getBuiltInCommandTriggers,
+  type ChatbotBuiltInCommandId,
+} from '../../shared/chatbot-commands.js';
 import { chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../shared/chatbot-shop.js';
 import { DEFAULT_DELAY_MIB, requiredDelayMiB } from '../../shared/compositor-budget.js';
 import { z } from 'zod';
@@ -910,18 +916,24 @@ export const ChatbotNightbotSettingsSchema = z.object({
   redirect_uri: z.string().trim().max(512).default(''),
   chat_id: z.string().trim().max(128).default(''),
 });
-const ChatbotCommandNameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,24}$/);
+const ChatbotCommandNameSchema = z.string().trim().toLowerCase().regex(CHATBOT_COMMAND_NAME_REGEX);
 const ChatbotRewardSchema = z.object({
   kind: z.enum(['sound', 'alert', 'scene']),
   target_id: z.string().trim().min(1).max(128),
 });
 
-const CHATBOT_BUILT_INS = new Set([
-  'points', 'punkte', 'top', 'leaderboard', 'give', 'gamble', 'roulette', 'slots', 'heist',
-  'addpoints', 'punktegeben', 'setpoints', 'rundeabbruch', 'tipp', 'antwort',
-  'verlosungstart', 'los', 'duell', 'annehmen', 'zielstart', 'zielabbruch',
-  'spenden', 'ziel', 'shop', 'einloesen',
-]);
+const ChatbotAliasValueSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine(
+    (val) => val === '' || CHATBOT_COMMAND_NAME_REGEX.test(val),
+    'Befehlsname darf nur Kleinbuchstaben (inkl. äöüß), Ziffern, _ und - enthalten (max. 24 Zeichen).',
+  );
+const ChatbotCommandAliasesShape = Object.fromEntries(
+  CHATBOT_BUILT_IN_COMMANDS.map((c) => [c.id, ChatbotAliasValueSchema.optional()]),
+) as Record<ChatbotBuiltInCommandId, z.ZodOptional<typeof ChatbotAliasValueSchema>>;
+export const ChatbotCommandAliasesSchema = z.object(ChatbotCommandAliasesShape).default({});
 
 export const ChatbotCommunitySettingsSchema = z.object({
   commands: z.array(z.object({
@@ -949,9 +961,6 @@ export const ChatbotCommunitySettingsSchema = z.object({
   })).max(30).default([]),
   goal_reward: ChatbotRewardSchema.nullable().default(null),
 }).refine(
-  ({ commands }) => commands.every(({ name }) => !CHATBOT_BUILT_INS.has(name)),
-  { path: ['commands'], message: 'Ein eigener Befehl verwendet einen reservierten Namen.' },
-).refine(
   ({ commands }) => new Set(commands.map(({ name }) => name)).size === commands.length,
   { path: ['commands'], message: 'Befehlsnamen müssen eindeutig sein.' },
 ).refine(
@@ -976,6 +985,7 @@ export const ChatbotSettingsSchema = z.object({
   broadcast_id: z.string().trim().max(64).default(''),
   currency_name: z.string().trim().min(1).max(32).default('Coins'),
   command_prefix: z.string().trim().min(1).max(4).default('!'),
+  command_aliases: ChatbotCommandAliasesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
   points_per_interval: z.number().int().min(0).max(10_000).default(10),
   interval_minutes: z.number().int().min(1).max(120).default(5),
@@ -984,10 +994,35 @@ export const ChatbotSettingsSchema = z.object({
   subscriber_multiplier: z.number().min(1).max(10).default(1.5),
   user_cooldown_seconds: z.number().int().min(0).max(600).default(15),
   global_cooldown_seconds: z.number().int().min(0).max(60).default(2),
+  chat_queue_overflow_threshold: z.number().int().min(0).max(50).default(3),
   gamble: ChatbotGambleSettingsSchema.default(ChatbotGambleSettingsSchema.parse({})),
   slots: ChatbotSlotsSettingsSchema.default(ChatbotSlotsSettingsSchema.parse({})),
   heist: ChatbotHeistSettingsSchema.default(ChatbotHeistSettingsSchema.parse({})),
   community: ChatbotCommunitySettingsSchema.default(ChatbotCommunitySettingsSchema.parse({})),
+}).superRefine((data, ctx) => {
+  const activeBuiltIns = new Set<string>();
+  for (const def of CHATBOT_BUILT_IN_COMMANDS) {
+    for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
+      if (activeBuiltIns.has(trigger)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['command_aliases', def.id],
+          message: `Befehlsname „${trigger}“ wird bereits von einem anderen System-Befehl verwendet.`,
+        });
+      }
+      activeBuiltIns.add(trigger);
+    }
+  }
+  for (let i = 0; i < data.community.commands.length; i += 1) {
+    const custom = data.community.commands[i]!;
+    if (activeBuiltIns.has(custom.name)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['community', 'commands', i, 'name'],
+        message: `Der eigene Befehl „${custom.name}“ überschneidet sich mit einem System-Befehl.`,
+      });
+    }
+  }
 });
 
 const SettingsFields = z.object({

@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
+import {
+  getBuiltInCommandName,
+  type ChatbotBuiltInCommandId,
+  type ChatbotCommandAliases,
+} from '../../../../shared/chatbot-commands.js';
 import { MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../../../../core/config/schema.js';
 import { api, errorMessage } from '@/src/api/client';
@@ -8,9 +13,13 @@ import { pushToast } from '@/src/composables/useToast';
 
 const props = defineProps<{
   prefix: string;
+  aliases?: ChatbotCommandAliases;
   connected: boolean;
   status: ChatbotStatusResponse['community'];
 }>();
+function cmd(id: ChatbotBuiltInCommandId): string {
+  return `${props.prefix}${getBuiltInCommandName(id, props.aliases)}`;
+}
 const emit = defineEmits<{ quizStarted: [] }>();
 const config = defineModel<ChatbotCommunitySettings>({ required: true });
 type RewardKind = NonNullable<ChatbotCommunitySettings['goal_reward']>['kind'];
@@ -81,17 +90,17 @@ onMounted(loadTargets);
       </p>
       <dl class="command-list">
         <dt>Schätzrunde</dt>
-        <dd><code>{{ prefix }}schätzenstart 45 100 1 50</code> (Sekunden, Gewinn, Minimum, Maximum) · <code>{{ prefix }}tipp 25</code></dd>
+        <dd><code>{{ cmd('schaetzenstart') }} 45 100 1 50</code> (Sekunden, Gewinn, Minimum, Maximum) · <code>{{ cmd('tipp') }} 25</code></dd>
         <dt>Verlosung</dt>
-        <dd><code>{{ prefix }}verlosungstart 45 100</code> (Sekunden, Gewinn, optional Preisname) · <code>{{ prefix }}los</code></dd>
+        <dd><code>{{ cmd('verlosungstart') }} 45 100</code> (Sekunden, Gewinn, optional Preisname) · <code>{{ cmd('los') }}</code></dd>
         <dt>Duell</dt>
-        <dd><code>{{ prefix }}duell @Name 100</code> · <code>{{ prefix }}annehmen</code></dd>
+        <dd><code>{{ cmd('duell') }} @Name 100</code> · <code>{{ cmd('annehmen') }}</code></dd>
         <dt>Gemeinschaftsziel</dt>
-        <dd><code>{{ prefix }}zielstart 1000</code> · <code>{{ prefix }}spenden 50</code> · <code>{{ prefix }}ziel</code></dd>
+        <dd><code>{{ cmd('zielstart') }} 1000</code> · <code>{{ cmd('spenden') }} 50</code> · <code>{{ cmd('ziel') }}</code></dd>
       </dl>
       <p class="hint">
         Kanalinhaber und Moderatoren starten Schätzrunden, Verlosungen und Gemeinschaftsziele.
-        Abbrechen mit <code>{{ prefix }}rundeabbruch</code> oder <code>{{ prefix }}zielabbruch</code>.
+        Abbrechen mit <code>{{ cmd('rundeabbruch') }}</code> oder <code>{{ cmd('zielabbruch') }}</code>.
         Zusagen werden bei Zielerreichung abgebucht.
       </p>
     </section>
@@ -112,7 +121,7 @@ onMounted(loadTargets);
         <label>Bonus für die schnellste richtige Antwort
           <input v-model.number="quiz.fastest_bonus" type="number" min="0" max="1000000" required />
         </label>
-        <p class="hint wide">Teilnahme mit <code>{{ prefix }}antwort B</code>. Frage und Antworten zusammen maximal 135 Zeichen. Die richtige Antwort erscheint erst bei der Auflösung.</p>
+        <p class="hint wide">Teilnahme mit <code>{{ cmd('antwort') }} B</code>. Frage und Antworten zusammen maximal 135 Zeichen. Die richtige Antwort erscheint erst bei der Auflösung.</p>
         <button type="submit" class="btn btn-primary" :disabled="quizStarting || !connected || Boolean(status?.round)">Quiz starten</button>
       </form>
     </details>
@@ -148,7 +157,7 @@ onMounted(loadTargets);
 
     <details>
       <summary>Punkte-Shop und Zielbelohnung</summary>
-      <p class="hint">Im Chat mit <code>{{ prefix }}shop</code> anzeigen und mit <code>{{ prefix }}einlösen &lt;Name oder Kürzel&gt;</code> nutzen. Artikelnamen dürfen Umlaute und Leerzeichen enthalten.</p>
+      <p class="hint">Im Chat mit <code>{{ cmd('shop') }}</code> anzeigen und mit <code>{{ cmd('einloesen') }} &lt;Name oder Kürzel&gt;</code> nutzen. Artikelnamen dürfen Umlaute und Leerzeichen enthalten.</p>
       <p v-if="targetError" class="hint">{{ targetError }}</p>
       <div v-for="(item, index) in config.shop" :key="index" class="editor">
         <label>Artikelname <input v-model.trim="item.name" :maxlength="MAX_CHATBOT_SHOP_NAME_LENGTH" /></label>

@@ -48,6 +48,7 @@ export interface ChatBotSenderOptions {
   getConfig: () => ChatbotConfig;
   getTarget: () => Promise<{ accessToken: string; liveChatId: string } | null>;
   sendNightbotMessage?: (text: string, chatId?: string) => Promise<void>;
+  onBeforeSend?: (text: string) => void;
   onSentMessageId?: (messageId: string) => void;
   insertMessageImpl?: typeof insertLiveChatMessage;
   now?: () => number;
@@ -109,6 +110,10 @@ export class ChatBotSender {
 
   wasSentByBot(messageId: string): boolean {
     return this.sentIds.has(messageId);
+  }
+
+  queueDepth(): number {
+    return this.queue.length;
   }
 
   getStats(): ChatBotSenderStats {
@@ -341,25 +346,50 @@ export class ChatBotSender {
       return;
     }
 
+    // Coalesce consecutive low-priority `info` replies within YouTube's 200-char limit
+    // so Nightbot's 5-second rate limit delivers multiple answers in one message.
+    let combinedText = item.text;
+    let bundledCount = 1;
+    if (item.priority === 'info') {
+      while (bundledCount < 3) {
+        const nextIdx = this.queue.findIndex(
+          (queued) =>
+            queued.priority === 'info' &&
+            Array.from(`${combinedText} · ${queued.text}`).length <= YOUTUBE_CHAT_MAX_LENGTH,
+        );
+        if (nextIdx < 0) break;
+        const nextItem = this.queue.splice(nextIdx, 1)[0]!;
+        combinedText = `${combinedText} · ${nextItem.text}`;
+        bundledCount += 1;
+      }
+    }
+    const dispatchItem: OutboundReply =
+      bundledCount > 1 ? { ...item, text: combinedText } : item;
+
     this.draining = true;
     try {
-      await this.options.sendNightbotMessage(item.text, config.nightbot.chatId || undefined);
+      this.options.onBeforeSend?.(dispatchItem.text);
+      await this.options.sendNightbotMessage(
+        dispatchItem.text,
+        config.nightbot.chatId || undefined,
+      );
       this.lastSendAtMs = this.now();
       this.sentToday += 1;
       this.recordLog({
         at_ms: this.lastSendAtMs,
         direction: 'out',
-        command: item.command,
-        triggered_by: item.triggeredBy,
-        text: item.text,
+        command: dispatchItem.command,
+        triggered_by: dispatchItem.triggeredBy,
+        text: dispatchItem.text,
+        ...(bundledCount > 1 ? { reason: `bundled:${bundledCount}` } : {}),
       });
     } catch (error) {
       if (
         error instanceof NightbotApiError &&
         error.statusCode === 429 &&
-        !this.retriedItems.has(item)
+        !this.retriedItems.has(dispatchItem)
       ) {
-        this.retriedItems.add(item);
+        this.retriedItems.add(dispatchItem);
         const retryWaitMs = Math.max(NIGHTBOT_MIN_SEND_INTERVAL_MS, error.retryAfterMs ?? NIGHTBOT_MIN_SEND_INTERVAL_MS);
         const minIntervalMs = Math.max(
           Math.max(0, config.globalCooldownSeconds) * 1000,
@@ -367,7 +397,7 @@ export class ChatBotSender {
         );
         this.lastSendAtMs = this.now() + Math.max(0, retryWaitMs - minIntervalMs);
         if (this.queue.length < MAX_QUEUE_SIZE) {
-          this.queue.push(item);
+          this.queue.push(dispatchItem);
           return;
         }
       }
@@ -378,15 +408,15 @@ export class ChatBotSender {
             ? error.message
             : String(error);
       this.options.logger.warn(
-        { err: reason, command: item.command },
+        { err: reason, command: dispatchItem.command },
         'Chatbot failed to send Nightbot message',
       );
       this.recordLog({
         at_ms: this.now(),
         direction: 'dropped',
-        command: item.command,
-        triggered_by: item.triggeredBy,
-        text: item.text,
+        command: dispatchItem.command,
+        triggered_by: dispatchItem.triggeredBy,
+        text: dispatchItem.text,
         reason,
       });
     } finally {

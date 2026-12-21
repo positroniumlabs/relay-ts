@@ -1,3 +1,4 @@
+import type { ChatbotCommandAliases } from '../../../shared/chatbot-commands.js';
 import type { ChatbotCommunitySettings } from '../../../core/config/schema.js';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { request } from './http.js';
@@ -69,6 +70,7 @@ export interface ChatbotSettings {
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;
+  command_aliases: ChatbotCommandAliases;
   daily_quota_budget: number;
   points_per_interval: number;
   interval_minutes: number;
@@ -77,6 +79,7 @@ export interface ChatbotSettings {
   subscriber_multiplier: number;
   user_cooldown_seconds: number;
   global_cooldown_seconds: number;
+  chat_queue_overflow_threshold: number;
   gamble: ChatbotGambleSettings;
   slots: ChatbotSlotsSettings;
   heist: ChatbotHeistSettings;
@@ -98,6 +101,7 @@ export interface ChatbotStatusResponse {
   messages_read: number;
   commands_handled: number;
   overlay_toasts_sent: number;
+  overflowed_to_overlay: number;
   heist: {
     phase: 'idle' | 'recruiting' | 'cooldown';
     participants: number;

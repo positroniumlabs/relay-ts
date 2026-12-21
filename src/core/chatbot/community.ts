@@ -1,8 +1,9 @@
+import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
 import type { ChatbotPointsStore } from './points-store.js';
-import type { ChatbotConfig, ChatbotToastInput, YouTubeInnerTubeMessage } from './types.js';
+import { formatMention, type ChatbotConfig, type ChatbotToastInput, type YouTubeInnerTubeMessage } from './types.js';
 
 type Reward = NonNullable<ChatbotCommunitySettings['goal_reward']>;
 type Viewer = Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>;
@@ -83,29 +84,31 @@ export class ChatbotCommunity {
   }
 
   handleMessage(message: YouTubeInnerTubeMessage): boolean {
-    const { commandPrefix } = this.options.getConfig();
+    const config = this.options.getConfig();
+    const { commandPrefix } = config;
     const text = message.text.trim();
     if (!text.startsWith(commandPrefix)) return false;
     const [rawCommand, ...args] = text.slice(commandPrefix.length).trim().split(/\s+/);
     const command = rawCommand?.toLowerCase();
+    const resolved = resolveBuiltInCommand(command, config.commandAliases);
     const admin = message.isOwner || message.isModerator;
-    switch (command) {
-      case 'schätzenstart':
+    switch (resolved) {
+      case 'schaetzenstart':
       case 'verlosungstart':
         if (!admin) return false;
-        this.startRound(command, args);
+        this.startRound(resolved, args);
         return true;
       case 'rundeabbruch':
         if (!admin) return false;
         if (this.round) {
           this.cancelRound();
-          this.reply(command, 'Die Runde wurde abgebrochen.');
+          this.reply(command ?? resolved, 'Die Runde wurde abgebrochen.');
         }
         return true;
       case 'tipp':
       case 'antwort':
       case 'los':
-        this.enterRound(command, args[0], message);
+        this.enterRound(resolved, args[0], message);
         return true;
       case 'duell':
         this.challenge(message, args);
@@ -122,20 +125,19 @@ export class ChatbotCommunity {
         if (this.goal) {
           this.goal = undefined;
           this.updateOverlay();
-          this.reply(command, 'Gemeinschaftsziel abgebrochen. Zusagen wurden freigegeben.');
+          this.reply(command ?? resolved, 'Gemeinschaftsziel abgebrochen. Zusagen wurden freigegeben.');
         }
         return true;
       case 'spenden':
         this.pledge(message, args[0]);
         return true;
       case 'ziel':
-        if (this.canReply('ziel')) this.reply(command, this.goalText());
+        if (this.canReply('ziel')) this.reply(command ?? resolved, this.goalText());
         return true;
       case 'shop':
         this.listShop(args[0]);
         return true;
       case 'einloesen':
-      case 'einlösen':
         this.redeem(message, args.join(' '));
         return true;
       default:
@@ -152,14 +154,15 @@ export class ChatbotCommunity {
     choices: string[];
   }): void {
     const [a, b, c] = input.choices;
-    const prefix = this.options.getConfig().commandPrefix;
+    const cfg = this.options.getConfig();
+    const antwortCmd = getBuiltInCommandName('antwort', cfg.commandAliases);
     this.openRound('quizstart', input.seconds, {
       kind: 'quiz',
       answer: 'ABC'.indexOf(input.answer),
       prize: input.prize,
       fastestBonus: input.fastestBonus ?? 0,
       prizeLabel: '',
-      announcement: `Quiz: ${input.question} · A: ${a} · B: ${b} · C: ${c} · ${prefix}antwort A/B/C`,
+      announcement: `Quiz: ${input.question} · A: ${a} · B: ${b} · C: ${c} · ${cfg.commandPrefix}${antwortCmd} A/B/C`,
     });
   }
 
@@ -232,11 +235,13 @@ export class ChatbotCommunity {
     return true;
   }
 
-  private startRound(command: 'schätzenstart' | 'verlosungstart', args: string[]): void {
-    const prefix = this.options.getConfig().commandPrefix;
+  private startRound(command: 'schaetzenstart' | 'verlosungstart', args: string[]): void {
+    const cfg = this.options.getConfig();
+    const prefix = cfg.commandPrefix;
+    const cmdLabel = getBuiltInCommandName(command, cfg.commandAliases);
     const duration = integer(args[0], 5, 300);
     const prize = integer(args[1], 0, PRIZE_LIMIT);
-    const guessing = command === 'schätzenstart';
+    const guessing = command === 'schaetzenstart';
     const min = guessing ? integer(args[2], -PRIZE_LIMIT, PRIZE_LIMIT) : 0;
     const max = guessing ? integer(args[3], -PRIZE_LIMIT, PRIZE_LIMIT) : 1;
     if (
@@ -244,19 +249,21 @@ export class ChatbotCommunity {
       max <= min || (guessing && args.length !== 4)
     ) {
       const usage = guessing ? ' <Minimum> <Maximum>' : ' [Preis]';
-      this.reply(command, `Nutzung: ${prefix}${command} <Sekunden 5–300> <Punkte>${usage}`);
+      this.reply(cmdLabel, `Nutzung: ${prefix}${cmdLabel} <Sekunden 5–300> <Punkte>${usage}`);
       return;
     }
     const prizeLabel = guessing ? '' : args.slice(2).join(' ').slice(0, 60);
-    this.openRound(command, duration, {
+    const tippCmd = getBuiltInCommandName('tipp', cfg.commandAliases);
+    const losCmd = getBuiltInCommandName('los', cfg.commandAliases);
+    this.openRound(cmdLabel, duration, {
       kind: guessing ? 'schätzen' : 'verlosung',
       answer: guessing ? min + Math.floor(this.random() * (max - min + 1)) : 0,
       prize,
       fastestBonus: 0,
       prizeLabel,
       announcement: guessing
-        ? `Schätzrunde: Welche Zahl zwischen ${min} und ${max} ist gesucht? ${prefix}tipp <Zahl>`
-        : `Verlosung${prizeLabel ? ` · ${prizeLabel}` : ''}! Mit ${prefix}los teilnehmen.`,
+        ? `Schätzrunde: Welche Zahl zwischen ${min} und ${max} ist gesucht? ${prefix}${tippCmd} <Zahl>`
+        : `Verlosung${prizeLabel ? ` · ${prizeLabel}` : ''}! Mit ${prefix}${losCmd} teilnehmen.`,
     });
   }
 
@@ -281,7 +288,7 @@ export class ChatbotCommunity {
     }
   }
 
-  private enterRound(command: string, rawValue: string | undefined, message: Viewer): void {
+  private enterRound(command: 'tipp' | 'antwort' | 'los', rawValue: string | undefined, message: Viewer): void {
     const round = this.round;
     if (!round || round.deadline <= this.options.now() || round.entries.size >= ENTRY_LIMIT) return;
     const expected = round.kind === 'schätzen' ? 'tipp' : round.kind === 'quiz' ? 'antwort' : 'los';
@@ -356,7 +363,9 @@ export class ChatbotCommunity {
       stake: bet.amount,
       expiresAt: now() + 60_000,
     });
-    this.reply('duell', `@${target.display_name} · Duell gegen ${message.displayName} um ${bet.amount} ${getConfig().currencyName}. ${getConfig().commandPrefix}annehmen (60 s)`);
+    const cfg = getConfig();
+    const acceptCmd = getBuiltInCommandName('annehmen', cfg.commandAliases);
+    this.reply('duell', `${formatMention(target.display_name)} · Duell gegen ${formatMention(message.displayName)} um ${bet.amount} ${cfg.currencyName}. ${cfg.commandPrefix}${acceptCmd} (60 s)`);
   }
 
   private accept(message: Viewer): void {
@@ -378,13 +387,16 @@ export class ChatbotCommunity {
 
   private startGoal(rawTarget: string | undefined): void {
     const target = integer(rawTarget, 1, PRIZE_LIMIT);
+    const cfg = this.options.getConfig();
     if (this.goal || !target) {
-      this.reply('ziel', this.goal ? this.goalText() : `Nutzung: ${this.options.getConfig().commandPrefix}zielstart <Zielbetrag>`);
+      const startCmd = getBuiltInCommandName('zielstart', cfg.commandAliases);
+      this.reply('ziel', this.goal ? this.goalText() : `Nutzung: ${cfg.commandPrefix}${startCmd} <Zielbetrag>`);
       return;
     }
     this.goal = { target, total: 0, entries: new Map() };
     this.updateOverlay();
-    this.reply('ziel', `${this.goalText()} · ${this.options.getConfig().commandPrefix}spenden <Anzahl>. Abbuchung bei Zielerreichung.`);
+    const spendenCmd = getBuiltInCommandName('spenden', cfg.commandAliases);
+    this.reply('ziel', `${this.goalText()} · ${cfg.commandPrefix}${spendenCmd} <Anzahl>. Abbuchung bei Zielerreichung.`);
   }
 
   private goalText(): string {
@@ -446,9 +458,12 @@ export class ChatbotCommunity {
     const page = integer(rawPage, 1, pages) ?? 1;
     const entries = shop.slice((page - 1) * pageSize, page * pageSize)
       .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${item.price})`).join(', ');
-    const prefix = this.options.getConfig().commandPrefix;
-    const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}shop <Seite>` : '';
-    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}einlösen <Name/Kürzel>` : 'Der Shop ist leer.');
+    const cfg = this.options.getConfig();
+    const prefix = cfg.commandPrefix;
+    const shopCmd = getBuiltInCommandName('shop', cfg.commandAliases);
+    const redeemCmd = getBuiltInCommandName('einloesen', cfg.commandAliases);
+    const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}${shopCmd} <Seite>` : '';
+    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}${redeemCmd} <Name/Kürzel>` : 'Der Shop ist leer.');
   }
 
   private redeem(message: Viewer, name: string): void {
@@ -458,24 +473,26 @@ export class ChatbotCommunity {
       (entry) => entry.alias === key || chatbotShopNameKey(entry.name) === key,
     );
     if (!item) {
-      this.reply('shop', `Artikel nicht gefunden. Übersicht: ${this.options.getConfig().commandPrefix}shop`, message);
+      const cfg = this.options.getConfig();
+      const shopCmd = getBuiltInCommandName('shop', cfg.commandAliases);
+      this.reply('shop', `Artikel nicht gefunden. Übersicht: ${cfg.commandPrefix}${shopCmd}`, message);
       return;
     }
     const cooldownKey = `shop:${chatbotShopNameKey(item.name)}`;
     if (!this.canReply(cooldownKey, item.cooldown_seconds)) return;
     if (this.options.store.getPoints(message.channelId) < item.price) {
       this.cooldowns.delete(cooldownKey);
-      this.reply('shop', `@${message.displayName} · Zu wenig ${this.options.getConfig().currencyName}.`);
+      this.reply('shop', `${formatMention(message.displayName)} · Zu wenig ${this.options.getConfig().currencyName}.`);
       return;
     }
     const booking = this.options.store.reserveReward(
       [{ ...viewerOf(message), amount: item.price }], 'shop', this.options.now(),
     );
     this.trackReward(item, booking, () => {
-      this.reply('shop', `@${message.displayName} hat „${item.name}“ eingelöst.`);
+      this.reply('shop', `${formatMention(message.displayName)} hat „${item.name}“ eingelöst.`);
     }, () => {
       this.cooldowns.delete(cooldownKey);
-      this.reply('shop', `@${message.displayName} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);
+      this.reply('shop', `${formatMention(message.displayName)} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);
     });
   }
 

@@ -151,4 +151,40 @@ describe('ChatBotSender', () => {
     expect(tracker.status().used_today).toBe(0);
     expect(sender.getStats()).toMatchObject({ sent_today: 1, quota_used_today: 0 });
   });
+
+  it('coalesces consecutive info messages up to 200 chars in Nightbot mode', async () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
+    const sent: string[] = [];
+    const seenBeforeSend: string[] = [];
+
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: tracker,
+      getConfig: () => ({
+        ...DEFAULT_CHATBOT_CONFIG,
+        chatProvider: 'nightbot',
+        dryRun: false,
+        globalCooldownSeconds: 0,
+      }),
+      getTarget: async () => null,
+      onBeforeSend: (text) => seenBeforeSend.push(text),
+      sendNightbotMessage: async (text) => {
+        sent.push(text);
+      },
+      now: () => nowMs,
+    });
+
+    sender.enqueue({ text: '@Alice Du hast 100 Coins.', priority: 'info', command: 'points', triggeredBy: 'Alice' });
+    sender.enqueue({ text: '@Bob Du hast 50 Coins.', priority: 'info', command: 'points', triggeredBy: 'Bob' });
+    sender.enqueue({ text: '@Cara [🎲 70] Gewonnen!', priority: 'game', command: 'gamble', triggeredBy: 'Cara' });
+    await sender.flush();
+
+    expect(sent).toEqual([
+      '@Cara [🎲 70] Gewonnen!',
+      '@Alice Du hast 100 Coins. · @Bob Du hast 50 Coins.',
+    ]);
+    expect(seenBeforeSend).toEqual(sent);
+    expect(sender.getLogs(1)[0]?.reason).toBe('bundled:2');
+  });
 });
