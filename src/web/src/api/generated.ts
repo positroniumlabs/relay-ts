@@ -368,6 +368,7 @@ export type ApiSchema_Settings = {
       claim?: boolean;
       announce?: boolean;
       max_bet?: number;
+      bet_cutoff_minutes?: number;
       gift_coins?: number;
       claim_seconds?: number;
       claim_points?: number;
@@ -899,6 +900,7 @@ export type ApiSchema_SettingsUpdate = {
       claim?: boolean;
       announce?: boolean;
       max_bet?: number;
+      bet_cutoff_minutes?: number;
       gift_coins?: number;
       claim_seconds?: number;
       claim_points?: number;

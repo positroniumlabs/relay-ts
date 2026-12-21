@@ -781,11 +781,12 @@ onBeforeUnmount(() => {
             </label>
             <label><input v-model="form.restream.announce" type="checkbox" /> Quellenwechsel ansagen</label>
             <label>Max. PK-Einsatz<input v-model.number="form.restream.max_bet" type="number" min="1" max="1000000" /></label>
+            <label>PK-Annahmeschwelle (Min, 0 = aus)<input v-model.number="form.restream.bet_cutoff_minutes" type="number" min="0" max="60" step="0.5" /></label>
             <label>Geschenk ab (TikTok-Coins)<input v-model.number="form.restream.gift_coins" type="number" min="1" max="1000000" /></label>
             <label>Teilnahme (Sekunden)<input v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
             <label>Punkte pro Person<input v-model.number="form.restream.claim_points" type="number" min="1" max="100000" /></label>
           </div>
-          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2 auf die Gegenseite. Ein Tipp pro 1:1-Match mit Match-ID im TokTracker-Feed. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Nullstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
+          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TokTracker-Feed; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Nullstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
           <p class="muted small">Große Geschenke im TokTracker-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
         </details>
 

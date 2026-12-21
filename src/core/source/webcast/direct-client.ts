@@ -336,17 +336,43 @@ export class DirectWebcastClient {
     const hostById = new Map((cached?.hosts ?? []).map((h) => [h.userId, h]));
     const scoreById = new Map<string, number>();
     for (const team of event.teams) {
-      const score = Number.isFinite(team.score) ? Math.max(0, Math.round(team.score)) : 0;
-      scoreById.set(team.hostUserId, score);
+      const directScore = Number.isFinite(team.score) ? Math.max(0, Math.round(team.score)) : 0;
+      const gifterScore =
+        directScore > 0
+          ? directScore
+          : team.topGifters.reduce(
+              (sum, g) => sum + (Number.isFinite(g.score) && g.score > 0 ? Math.round(g.score) : 0),
+              0,
+            );
+      scoreById.set(team.hostUserId, gifterScore);
     }
 
     const participants: Array<{ username: string; displayName: string | null; score: number }> = [];
     if (cached?.hosts.length) {
+      const seenIds = new Set<string>();
       for (const h of cached.hosts) {
+        seenIds.add(h.userId);
         participants.push({
           username: h.username,
           displayName: h.displayName,
           score: scoreById.get(h.userId) ?? 0,
+        });
+      }
+      // Include late-joining hosts present in event.teams if their handle is already known.
+      for (const team of event.teams) {
+        if (seenIds.has(team.hostUserId)) continue;
+        const known = this.knownUsers.get(team.hostUserId);
+        if (!known?.username) continue;
+        seenIds.add(team.hostUserId);
+        cached.hosts.push({
+          userId: team.hostUserId,
+          username: known.username,
+          displayName: known.displayName,
+        });
+        participants.push({
+          username: known.username,
+          displayName: known.displayName,
+          score: scoreById.get(team.hostUserId) ?? 0,
         });
       }
     } else {

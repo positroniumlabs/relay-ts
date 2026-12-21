@@ -210,3 +210,159 @@ it('recovers from transient idle/reconnect resets, handles skewed timestamps, an
   expect(bot.store.getPoints('a')).toBe(110);
   await bot.shutdown();
 });
+
+it('enforces configurable PK bet cutoff minutes while settling earlier bets', async () => {
+  const { bot, bridge, say, match, messages, settings } = setup();
+  bot.setUserPoints('b', 'b', 100);
+  settings.restream.bet_cutoff_minutes = 2;
+
+  const now = Date.now();
+  const earlyMatch = {
+    ...match,
+    battle_id: 'b-cutoff-1',
+    started_at: new Date(now - 60_000).toISOString(),
+    ends_at: new Date(now + 240_000).toISOString(),
+    duration_seconds: 300,
+    updated_at_ms: now,
+  };
+  bridge.match(earlyMatch);
+  expect(messages.some((m) => m.includes('Annahme bis 2 Min.'))).toBe(true);
+
+  // Within cutoff (1 min elapsed < 2 min): bet is accepted
+  say('?pk 1 40', 'a');
+  expect(bot.store.getPoints('a')).toBe(60);
+
+  // Advance 60s -> 2 min elapsed >= 2 min cutoff: new bet is rejected
+  vi.advanceTimersByTime(60_000);
+  bridge.match({ ...earlyMatch, updated_at_ms: Date.now() });
+  say('?pk 2 20', 'b');
+  expect(bot.store.getPoints('b')).toBe(100);
+  expect(messages.some((m) => m.includes('PK-Wettannahme geschlossen (nur bis 2 Min. im Match).'))).toBe(
+    true,
+  );
+
+  // Earlier bet still wins 2x when the match finishes
+  bridge.match({
+    ...earlyMatch,
+    status: 'finished',
+    active: false,
+    outcome: 'won',
+    updated_at_ms: Date.now(),
+  });
+  expect(bot.store.getPoints('a')).toBe(140);
+  expect(bot.store.getPoints('b')).toBe(100);
+  await bot.shutdown();
+});
+
+it('suppresses PK announcement when match already passed cutoff and uses detection time without started_at', async () => {
+  const { bot, bridge, say, match, messages, settings } = setup();
+  settings.restream.bet_cutoff_minutes = 1.5;
+
+  const now = Date.now();
+  bridge.match({
+    ...match,
+    battle_id: 'b-cutoff-late',
+    started_at: new Date(now - 100_000).toISOString(),
+    ends_at: new Date(now + 200_000).toISOString(),
+    duration_seconds: 300,
+    updated_at_ms: now,
+  });
+  expect(messages.some((m) => m.includes('PK: 1 ='))).toBe(false);
+
+  say('?pk 1 20', 'a');
+  expect(bot.store.getPoints('a')).toBe(100);
+  expect(
+    messages.some((m) => m.includes('PK-Wettannahme geschlossen (nur bis 1,5 Min. im Match).')),
+  ).toBe(true);
+
+  // Without started_at/ends_at, detection time starts the 1.5-min betting window
+  messages.length = 0;
+  bridge.match({
+    ...match,
+    battle_id: 'b-cutoff-fallback',
+    started_at: null,
+    ends_at: null,
+    duration_seconds: null,
+    updated_at_ms: Date.now(),
+  });
+  expect(messages.some((m) => m.includes('PK: 1 ='))).toBe(true);
+  say('?pk 1 25', 'a');
+  expect(bot.store.getPoints('a')).toBe(75);
+
+  vi.advanceTimersByTime(90_000);
+  bot.setUserPoints('b', 'b', 100);
+  say('?pk 2 25', 'b');
+  expect(bot.store.getPoints('b')).toBe(100);
+  await bot.shutdown();
+});
+
+it('announces 4-player matches, pins side numbers across score sorting, and settles winner or tie', async () => {
+  const { bot, bridge, say, match, messages } = setup();
+  bot.setUserPoints('b', 'b', 100);
+  bot.setUserPoints('c', 'c', 100);
+
+  const fourPlayer = {
+    ...match,
+    battle_id: 'b-4p-bet',
+    mode: 'team' as const,
+    updated_at_ms: Date.now(),
+    self: { username: 'alice', display_name: 'Alice', score: 10 },
+    challenger: { username: 'bob', display_name: 'Bob', score: 20 },
+    opponents: [
+      { username: 'bob', display_name: 'Bob', score: 20 },
+      { username: 'carol', display_name: 'Carol', score: 30 },
+      { username: 'dave', display_name: 'Dave', score: 5 },
+    ],
+    outcome: 'losing' as const,
+  };
+  bridge.match(fourPlayer);
+  expect(
+    messages.some((m) =>
+      m.includes('PK: 1 = @alice, 2 = @bob, 3 = @carol, 4 = @dave. ?pk <1–4> <Einsatz> · Gewinn 2×'),
+    ),
+  ).toBe(true);
+
+  say('?pk 3 40', 'a'); // Carol = Side 3
+  say('?pk 4 30', 'b'); // Dave = Side 4
+  say('?pk 5 10', 'c'); // Invalid side 5
+  expect(bot.store.getPoints('a')).toBe(60);
+  expect(bot.store.getPoints('b')).toBe(70);
+  expect(bot.store.getPoints('c')).toBe(100);
+
+  // TokTracker re-sorts opponents by live score descending: Dave now first, Carol last
+  bridge.match({
+    ...fourPlayer,
+    status: 'finished',
+    active: false,
+    updated_at_ms: Date.now(),
+    self: { username: 'alice', display_name: 'Alice', score: 100 },
+    challenger: { username: 'dave', display_name: 'Dave', score: 200 },
+    opponents: [
+      { username: 'dave', display_name: 'Dave', score: 200 },
+      { username: 'carol', display_name: 'Carol', score: 500 },
+      { username: 'bob', display_name: 'Bob', score: 150 },
+    ],
+  });
+  expect(bot.store.getPoints('a')).toBe(140); // Carol (Side 3) won -> 60 + 80 = 140
+  expect(bot.store.getPoints('b')).toBe(70);
+
+  // Tie at rank #1 refunds bets cleanly
+  bridge.match({ ...fourPlayer, battle_id: 'b-4p-tie', updated_at_ms: Date.now() });
+  say('?pk 1 20', 'c');
+  expect(bot.store.getPoints('c')).toBe(80);
+  bridge.match({
+    ...fourPlayer,
+    battle_id: 'b-4p-tie',
+    status: 'finished',
+    active: false,
+    updated_at_ms: Date.now(),
+    self: { username: 'alice', display_name: 'Alice', score: 300 },
+    opponents: [
+      { username: 'bob', display_name: 'Bob', score: 300 },
+      { username: 'carol', display_name: 'Carol', score: 100 },
+      { username: 'dave', display_name: 'Dave', score: 0 },
+    ],
+  });
+  expect(bot.store.getPoints('c')).toBe(100);
+  await bot.shutdown();
+});

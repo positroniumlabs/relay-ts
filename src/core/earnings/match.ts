@@ -704,12 +704,24 @@ export class MatchStateTracker {
       return false;
     }
 
-    // 3. Auto priority: prefer fresh webcast over TokTracker within stale grace window
+    // 3. Auto priority: prefer fresh webcast over TokTracker within stale grace window,
+    //    unless TokTracker already has more participants or non-zero scores while Webcast is stuck at 0.
+    const currentScoreTotal =
+      (this.current.self?.score ?? 0) +
+      this.current.opponents.reduce((sum, opp) => sum + opp.score, 0);
+    const incomingScoreTotal =
+      (incoming.self?.score ?? 0) + incoming.opponents.reduce((sum, opp) => sum + opp.score, 0);
+    const tokTrackerHasRicherState =
+      incoming.source === 'toktracker' &&
+      incoming.active &&
+      (incoming.opponents.length > this.current.opponents.length ||
+        (currentScoreTotal === 0 && incomingScoreTotal > 0));
     if (
       this.sourceMode === 'auto' &&
       incoming.source === 'toktracker' &&
       this.current.source === 'webcast' &&
       this.current.active &&
+      !tokTrackerHasRicherState &&
       nowMs - this.lastWebcastMs < this.webcastStaleGraceMs
     ) {
       return false;
@@ -752,23 +764,35 @@ export class MatchStateTracker {
     if (
       this.current.battle_id &&
       incoming.battle_id &&
-      this.current.battle_id === incoming.battle_id &&
-      incoming.source === this.current.source
+      this.current.battle_id === incoming.battle_id
     ) {
-      if (incomingTs < this.current.updated_at_ms) {
-        return false;
-      }
-      // Never regress scores within the exact same battle & timestamp window
-      const curSelf = this.current.self?.score ?? 0;
-      const newSelf = incoming.self?.score ?? 0;
-      const curOpp = this.current.opponents.reduce((s, p) => s + p.score, 0);
-      const newOpp = incoming.opponents.reduce((s, p) => s + p.score, 0);
+      // Never let a 0-score or fewer-participant active Webcast heartbeat clobber a richer TokTracker snapshot
       if (
-        incoming.status === this.current.status &&
-        incomingTs === this.current.updated_at_ms &&
-        newSelf <= curSelf && newOpp <= curOpp
+        incoming.source === 'webcast' &&
+        this.current.source === 'toktracker' &&
+        this.current.active &&
+        incoming.status === 'active' &&
+        ((incomingScoreTotal === 0 && currentScoreTotal > 0) ||
+          incoming.opponents.length < this.current.opponents.length)
       ) {
         return false;
+      }
+      if (incoming.source === this.current.source) {
+        if (incomingTs < this.current.updated_at_ms) {
+          return false;
+        }
+        // Never regress scores within the exact same battle & timestamp window
+        const curSelf = this.current.self?.score ?? 0;
+        const newSelf = incoming.self?.score ?? 0;
+        const curOpp = this.current.opponents.reduce((s, p) => s + p.score, 0);
+        const newOpp = incoming.opponents.reduce((s, p) => s + p.score, 0);
+        if (
+          incoming.status === this.current.status &&
+          incomingTs === this.current.updated_at_ms &&
+          newSelf <= curSelf && newOpp <= curOpp
+        ) {
+          return false;
+        }
       }
     }
 

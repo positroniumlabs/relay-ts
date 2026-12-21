@@ -983,6 +983,7 @@ const RestreamSchema = z.object({
   claim: z.boolean().default(false),
   announce: z.boolean().default(false),
   max_bet: z.number().int().min(1).max(1000000).default(5000),
+  bet_cutoff_minutes: z.number().min(0).max(60).default(0),
   gift_coins: z.number().int().min(1).max(1000000).default(1000),
   claim_seconds: z.number().int().min(10).max(300).default(30),
   claim_points: z.number().int().min(1).max(100000).default(25),

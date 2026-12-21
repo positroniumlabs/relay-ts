@@ -370,4 +370,136 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(zombieTracker.applyUpdate({ ...stale11Min, streamer_id: 's1', source: 'toktracker' }, undefined, nowMs)).toBe(false);
     expect(zombieTracker.getSnapshot().active).toBe(false);
   });
+
+  it('lets TokTracker override 0-score or partial Webcast immediately and blocks 0-score Webcast regression', () => {
+    const tracker = new MatchStateTracker({
+      sourceMode: 'auto',
+      webcastStaleGraceMs: 30_000,
+    });
+    tracker.reset('s1');
+
+    // Initial Webcast event with only 2 participants and 0:0 scores
+    expect(
+      tracker.applyUpdate(
+        {
+          ...emptyMatchSnapshot('s1', 'webcast'),
+          active: true,
+          source: 'webcast',
+          battle_id: 'b-4p',
+          status: 'active',
+          mode: '1v1',
+          updated_at_ms: 10_000,
+          self: { username: 'alice', display_name: 'Alice', score: 0 },
+          challenger: { username: 'bob', display_name: 'Bob', score: 0 },
+          opponents: [{ username: 'bob', display_name: 'Bob', score: 0 }],
+        },
+        undefined,
+        10_000,
+      ),
+    ).toBe(true);
+
+    // 2.5 s later, TokTracker delivers all 4 participants and live scores -> must override immediately
+    expect(
+      tracker.applyUpdate(
+        {
+          ...emptyMatchSnapshot('s1', 'toktracker'),
+          active: true,
+          source: 'toktracker',
+          battle_id: 'b-4p',
+          status: 'active',
+          mode: 'team',
+          updated_at_ms: 12_500,
+          self: { username: 'alice', display_name: 'Alice', score: 420 },
+          challenger: { username: 'bob', display_name: 'Bob', score: 150 },
+          opponents: [
+            { username: 'bob', display_name: 'Bob', score: 150 },
+            { username: 'carol', display_name: 'Carol', score: 80 },
+            { username: 'dave', display_name: 'Dave', score: 60 },
+          ],
+          outcome: 'winning',
+        },
+        undefined,
+        12_500,
+      ),
+    ).toBe(true);
+    expect(tracker.getSnapshot().opponents).toHaveLength(3);
+    expect(tracker.getSnapshot().self?.score).toBe(420);
+
+    // A 0-score Webcast heartbeat for the same battle must NOT clobber TokTracker back to 0
+    expect(
+      tracker.applyUpdate(
+        {
+          ...emptyMatchSnapshot('s1', 'webcast'),
+          active: true,
+          source: 'webcast',
+          battle_id: 'b-4p',
+          status: 'active',
+          mode: 'team',
+          updated_at_ms: 13_000,
+          self: { username: 'alice', display_name: 'Alice', score: 0 },
+          challenger: { username: 'bob', display_name: 'Bob', score: 0 },
+          opponents: [
+            { username: 'bob', display_name: 'Bob', score: 0 },
+            { username: 'carol', display_name: 'Carol', score: 0 },
+            { username: 'dave', display_name: 'Dave', score: 0 },
+          ],
+        },
+        undefined,
+        13_000,
+      ),
+    ).toBe(false);
+    expect(tracker.getSnapshot().self?.score).toBe(420);
+  });
+
+  it('includes late-joining known hosts and topGifters score fallback in DirectWebcastClient', () => {
+    const events: Array<{ self?: { score: number } | null; opponents: Array<{ username: string; score: number }> }> = [];
+    const client = new DirectWebcastClient({
+      handle: 'alice',
+      roomId: 'room-4p',
+      logger: pino({ level: 'silent' }),
+      onMatchEvent: (evt) => events.push(evt),
+    });
+
+    (client as any).handleLiveEvent({
+      type: 'chat',
+      user: { userId: '4', uniqueId: 'dave', nickname: 'Dave', profilePictureUrl: '' },
+      comment: 'hi',
+      emotes: [],
+      timestamp: 500,
+    });
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: 'b-late',
+      status: 'started',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 1_000,
+      hosts: [
+        { user: { userId: '1', uniqueId: 'alice', nickname: 'Alice', profilePictureUrl: '' } },
+        { user: { userId: '2', uniqueId: 'bob', nickname: 'Bob', profilePictureUrl: '' } },
+        { user: { userId: '3', uniqueId: 'carol', nickname: 'Carol', profilePictureUrl: '' } },
+      ],
+    });
+    (client as any).handleLiveEvent({
+      type: 'battleScore',
+      battleId: 'b-late',
+      reason: 'scoreUpdate',
+      timestamp: 2_000,
+      teams: [
+        {
+          hostUserId: '1',
+          score: 0,
+          topGifters: [{ user: { userId: '99', uniqueId: 'g', nickname: 'G', profilePictureUrl: '' }, score: 333 }],
+        },
+        { hostUserId: '2', score: 120, topGifters: [] },
+        { hostUserId: '3', score: 90, topGifters: [] },
+        { hostUserId: '4', score: 50, topGifters: [] },
+      ],
+    });
+
+    expect(events).toHaveLength(2);
+    expect(events[1]?.self?.score).toBe(333);
+    expect(events[1]?.opponents).toHaveLength(3);
+    expect(events[1]?.opponents.map((o) => o.username)).toEqual(['bob', 'carol', 'dave']);
+  });
 });

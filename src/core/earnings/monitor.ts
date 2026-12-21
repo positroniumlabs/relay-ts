@@ -910,6 +910,10 @@ export class EarningsMonitor {
     this.snapshot = next;
     this.emit();
     if (this.snapshot.configured && this.snapshot.enabled && active) void this.poll();
+    if (!sameStreamer && this.battleRequest) {
+      this.battleRequest.abort();
+      this.battleRequest = undefined;
+    }
     if (this.battleTimer && active) void this.pollBattles();
   }
 
