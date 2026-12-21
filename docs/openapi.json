@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RELAY Restreamer API",
-    "version": "0.80.13",
+    "version": "0.80.14",
     "description": "HTTP-API des RELAY-Restreamers. Authentifizierung per Session-Cookie, Bearer-API-Token oder Basic Auth. Secrets werden in Antworten durch *_set-Flags ersetzt."
   },
   "servers": [
@@ -15054,7 +15054,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.80.13"
+            "example": "0.80.14"
           }
         }
       },
@@ -15166,7 +15166,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.80.13"
+            "example": "0.80.14"
           },
           "uptime_seconds": {
             "type": "number"
@@ -17052,21 +17052,6 @@
                   "slots": {
                     "type": "string"
                   },
-                  "raid": {
-                    "type": "string"
-                  },
-                  "daily": {
-                    "type": "string"
-                  },
-                  "streak": {
-                    "type": "string"
-                  },
-                  "vote": {
-                    "type": "string"
-                  },
-                  "wort": {
-                    "type": "string"
-                  },
                   "heist": {
                     "type": "string"
                   },
@@ -17137,6 +17122,21 @@
                     "type": "string"
                   },
                   "claim": {
+                    "type": "string"
+                  },
+                  "raid": {
+                    "type": "string"
+                  },
+                  "daily": {
+                    "type": "string"
+                  },
+                  "streak": {
+                    "type": "string"
+                  },
+                  "vote": {
+                    "type": "string"
+                  },
+                  "wort": {
                     "type": "string"
                   }
                 }
@@ -20851,21 +20851,6 @@
                   "slots": {
                     "type": "string"
                   },
-                  "raid": {
-                    "type": "string"
-                  },
-                  "daily": {
-                    "type": "string"
-                  },
-                  "streak": {
-                    "type": "string"
-                  },
-                  "vote": {
-                    "type": "string"
-                  },
-                  "wort": {
-                    "type": "string"
-                  },
                   "heist": {
                     "type": "string"
                   },
@@ -20936,6 +20921,21 @@
                     "type": "string"
                   },
                   "claim": {
+                    "type": "string"
+                  },
+                  "raid": {
+                    "type": "string"
+                  },
+                  "daily": {
+                    "type": "string"
+                  },
+                  "streak": {
+                    "type": "string"
+                  },
+                  "vote": {
+                    "type": "string"
+                  },
+                  "wort": {
                     "type": "string"
                   }
                 }

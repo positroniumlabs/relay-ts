@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Auto-generated from docs/openapi.json (v0.80.13) via npm run api:types.
+// Auto-generated from docs/openapi.json (v0.80.14) via npm run api:types.
 // Do not edit manually.
 
 export type ApiSchema_Error = {
@@ -400,11 +400,6 @@ export type ApiSchema_Settings = {
       give?: string;
       gamble?: string;
       slots?: string;
-      raid?: string;
-      daily?: string;
-      streak?: string;
-      vote?: string;
-      wort?: string;
       heist?: string;
       addpoints?: string;
       setpoints?: string;
@@ -429,6 +424,11 @@ export type ApiSchema_Settings = {
       next?: string;
       wette?: string;
       claim?: string;
+      raid?: string;
+      daily?: string;
+      streak?: string;
+      vote?: string;
+      wort?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -958,11 +958,6 @@ export type ApiSchema_SettingsUpdate = {
       give?: string;
       gamble?: string;
       slots?: string;
-      raid?: string;
-      daily?: string;
-      streak?: string;
-      vote?: string;
-      wort?: string;
       heist?: string;
       addpoints?: string;
       setpoints?: string;
@@ -987,6 +982,11 @@ export type ApiSchema_SettingsUpdate = {
       next?: string;
       wette?: string;
       claim?: string;
+      raid?: string;
+      daily?: string;
+      streak?: string;
+      vote?: string;
+      wort?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
