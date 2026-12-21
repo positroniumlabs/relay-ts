@@ -542,7 +542,11 @@ export class MatchStateTracker {
       const newSelf = incoming.self?.score ?? 0;
       const curOpp = this.current.opponents.reduce((s, p) => s + p.score, 0);
       const newOpp = incoming.opponents.reduce((s, p) => s + p.score, 0);
-      if (incomingTs === this.current.updated_at_ms && newSelf <= curSelf && newOpp <= curOpp) {
+      if (
+        incoming.status === this.current.status &&
+        incomingTs === this.current.updated_at_ms &&
+        newSelf <= curSelf && newOpp <= curOpp
+      ) {
         return false;
       }
     }

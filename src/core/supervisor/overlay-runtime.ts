@@ -59,6 +59,7 @@ import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/type
 import type { TikTokRoomCache } from '../source/live-cache.js';
 
 export interface OverlayRuntimeDeps {
+  onBotMatch?: (snapshot: MatchSnapshot) => void;
   settings: Settings;
   overlays: OverlayManager;
   earnings: EarningsMonitor;
@@ -154,6 +155,7 @@ export class OverlayRuntime {
       sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
       onChange: (snapshot) => {
         this.match = snapshot;
+        deps.onBotMatch?.(snapshot);
         this.chatEngine?.setMatch(snapshot);
       },
     });
@@ -295,7 +297,7 @@ export class OverlayRuntime {
   }
 
   isMatchEnabled(): boolean {
-    return isMatchOverlayEnabled(this.settings.overlays.layers);
+    return (this.settings.chatbot?.enabled && this.settings.chatbot.restream.wette) || isMatchOverlayEnabled(this.settings.overlays.layers);
   }
 
   beginMatchRequest(): MatchEpochToken {

@@ -1,0 +1,147 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ChatBotService } from '../src/core/chatbot/service.js';
+import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
+import { ChatbotSettingsSchema } from '../src/core/config/schema.js';
+import { MatchStateTracker, sampleMatchSnapshot, emptyMatchSnapshot } from '../src/core/earnings/match.js';
+import { YouTubeQuotaTracker } from '../src/core/youtube/quota-tracker.js';
+
+afterEach(() => vi.useRealTimers());
+function setup() {
+  vi.useFakeTimers();
+  const logger = pino({ level: 'silent' });
+  const pointsPath = join(mkdtempSync(join(tmpdir(), 'relay-pk-')), 'points.json');
+  const settings = ChatbotSettingsSchema.parse({
+    enabled: true,
+    command_prefix: '?',
+    command_aliases: { wette: 'pk' },
+    user_cooldown_seconds: 0,
+    restream: { wette: true, claim: true, announce: true, next: true },
+  });
+  const messages: string[] = [];
+  const current = { kind: 'file' as const, id: 'a', channel: 'file:a', label: 'Film A' };
+  const bot = new ChatBotService({
+    pointsPath,
+    logger,
+    getSettings: () => settings,
+    quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+    playback: () => ({
+      source: 'queue',
+      playing: true,
+      paused: false,
+      position_seconds: null,
+      duration_seconds: null,
+      current,
+      next: { ...current, label: 'Film B' },
+      loop: 'off',
+      queue_index: 0,
+      held: false,
+      updated_at: '',
+    }),
+    emitOverlayToast: (t) => messages.push(t.text),
+  });
+  Object.assign(bot, { activeVideoId: 'video', readerState: 'connected' });
+  const bridge = bot.restream;
+  const say = (text: string, channelId = 'a') =>
+    bridge.handleMessage({
+      text,
+      channelId,
+      displayName: channelId,
+      id: text,
+      kind: 'text',
+      isModerator: false,
+      isOwner: false,
+      isSponsor: false,
+      publishedAtMs: Date.now(),
+    });
+  bot.setUserPoints('a', 'a', 100);
+  const match = sampleMatchSnapshot();
+  return { bot, bridge, say, match, messages, logger, pointsPath, settings };
+}
+
+it('reserves once and settles winners and losers once despite duplicate finals', async () => {
+  const { bot, bridge, say, match } = setup();
+  bot.setUserPoints('b', 'b', 100);
+  const tracker = new MatchStateTracker({ onChange: m => bridge.match(m) });
+  tracker.reset(match.streamer_id);
+  tracker.applyUpdate(match);
+  say('?pk 1 101');
+  say('?pk 1 40');
+  say('?pk 2 50');
+  say('?pk 2 20', 'b');
+  expect(bot.store.getPoints('a')).toBe(60);
+  const end = { ...match, status: 'finished' as const, active: false, outcome: 'won' as const };
+  tracker.applyUpdate(end);
+  expect(bot.store.getPoints('a')).toBe(140);
+  bridge.match(end);
+  expect(bot.store.getPoints('a')).toBe(140);
+  expect(bot.store.getPoints('b')).toBe(80);
+  await bot.shutdown();
+});
+
+it.each(['timeout', 'stop', 'reset', 'tie', 'disable', 'missing', 'zero'])(
+  'refunds on %s',
+  async (reason) => {
+    const { bot, bridge, say, match, settings } = setup();
+    bridge.match(match);
+    say('?pk 1 40');
+    expect(bot.store.getPoints('a')).toBe(60);
+    if (reason === 'timeout') vi.advanceTimersByTime(136000);
+    if (reason === 'stop') await bot.stop();
+    if (reason === 'reset') bridge.match(emptyMatchSnapshot());
+    if (reason === 'tie') bridge.match({ ...match, status: 'finished', outcome: 'tie' });
+    if (reason === 'zero')
+      bridge.match({
+        ...match,
+        status: 'finished',
+        outcome: 'won',
+        opponents: [{ ...match.opponents[0]!, score: 0 }],
+      });
+    if (reason === 'missing') bridge.match({ ...match, status: 'finished', opponents: [] });
+    if (reason === 'disable') {
+      settings.restream.wette = false;
+      bridge.reconcile();
+    }
+    expect(bot.store.getPoints('a')).toBe(100);
+    await bot.shutdown();
+  },
+);
+
+it('recovers persisted open bets exactly once after a crash', async () => {
+  const { bot, bridge, say, match, logger, pointsPath } = setup();
+  bridge.match(match);
+  say('?pk 2 30');
+  await bot.store.flush();
+  const recovered = new ChatbotPointsStore(pointsPath, logger);
+  expect(recovered.getPoints('a')).toBe(100);
+  await recovered.flush();
+  expect(new ChatbotPointsStore(pointsPath, logger).getPoints('a')).toBe(100);
+});
+
+it('ignores test gifts and duplicate claims, paying once at close', async () => {
+  const { bot, bridge, say, messages } = setup();
+  bridge.gift({ id: 'test', coins: 1000, is_test: true });
+  bridge.gift({ id: 'small', coins: 999 });
+  expect(messages).toHaveLength(0);
+  bridge.gift({ id: 'gift', coins: 1000 });
+  say('?claim');
+  say('?claim');
+  expect(bot.store.getPoints('a')).toBe(100);
+  vi.advanceTimersByTime(30000);
+  bridge.gift({ id: 'gift', coins: 1000 });
+  expect(messages).toHaveLength(2);
+  expect(bot.store.getPoints('a')).toBe(125);
+  await bot.shutdown();
+});
+
+it('announces a source once and answers next from playback', async () => {
+  const { bot, bridge, say, messages } = setup();
+  bridge.reconcile();
+  vi.advanceTimersByTime(6000);
+  say('?next');
+  expect(messages).toEqual(['Jetzt live: Film A', 'Als Nächstes: Film B']);
+  await bot.shutdown();
+});

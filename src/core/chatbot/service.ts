@@ -1,3 +1,5 @@
+import { RestreamBridge } from './restream.js';
+import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import type { ChatbotCommunitySettings, ChatbotSettings } from '../config/schema.js';
@@ -47,6 +49,9 @@ export interface ChatBotServiceStatus {
 }
 
 export interface ChatBotServiceOptions {
+  playback?: () => PlaybackState;
+  queue?: () => QueueSnapshot;
+  relayStatus?: () => StatusSnapshot;
   pointsPath: string;
   nightbotAuthPath?: string;
   nightbotRedirectUri?: string;
@@ -130,6 +135,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
  * overlay toast delivery (0 API units), and budget-guarded YouTube chat sending.
  */
 export class ChatBotService {
+  readonly restream: RestreamBridge;
   readonly store: ChatbotPointsStore;
   readonly games: ChatBotGameEngine;
   readonly community: ChatbotCommunity;
@@ -157,6 +163,9 @@ export class ChatBotService {
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
       onBalanceChange: () => this.publishLeaderboard(),
     });
+    this.restream = new RestreamBridge(options, this.store,
+      () => Boolean(this.activeVideoId && this.readerState !== 'ended' && options.getSettings().enabled),
+      (reply) => this.handleReply(reply), this.now);
     const nightbotAuthPath =
       options.nightbotAuthPath ?? join(dirname(options.pointsPath), 'nightbot-auth.json');
     this.nightbot = new NightbotClient({
@@ -254,7 +263,11 @@ export class ChatBotService {
     const key = JSON.stringify(top);
     if (!force && key === this.lastLeaderboardKey) return;
     this.lastLeaderboardKey = key;
-    this.options.emitLeaderboard?.(top);
+    try {
+      this.options.emitLeaderboard?.(top);
+    } catch (err) {
+      this.options.logger.warn({ err }, 'Leaderboard update failed');
+    }
   }
 
   adjustUserPoints(channelId: string, displayName: string, delta: number): ChatbotUserRecord {
@@ -316,6 +329,7 @@ export class ChatBotService {
       onMessage: (msg) => this.handleIncomingMessage(msg),
       onStateChange: (state, detail) => {
         this.readerState = state;
+        if (state === 'connected' || state === 'ended') this.restream.reconcile(state === 'ended');
         this.readerDetail = detail ?? null;
         this.community.updateTimers(this.config().enabled && state === 'connected');
       },
@@ -334,6 +348,7 @@ export class ChatBotService {
 
   private async stopLocked(): Promise<void> {
     this.activeVideoId = null;
+    this.restream.reconcile(true);
     this.games.shutdown();
     const communityStopped = this.community.stop();
     this.sender.stop();
@@ -359,6 +374,7 @@ export class ChatBotService {
       if (targetVideoId && targetVideoId !== this.activeVideoId) {
         await this.startLocked(targetVideoId);
       } else {
+        this.restream.reconcile();
         this.community.updateTimers(this.readerState === 'connected', true);
         this.community.updateOverlay();
       }
@@ -393,7 +409,7 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (this.games.handleMessage(message) || this.community.handleMessage(message)) {
+    if (this.restream.handleMessage(message) || this.games.handleMessage(message) || this.community.handleMessage(message)) {
       this.commandsHandled += 1;
     }
   }

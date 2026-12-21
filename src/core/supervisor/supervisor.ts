@@ -106,6 +106,8 @@ import {
 } from './shutdown-countdown.js';
 
 export interface SupervisorDeps {
+  onBotMatch?: (snapshot: import('../earnings/match.js').MatchSnapshot) => void;
+  onBotGift?: (event: GiftAlertEvent) => void;
   config: LoadedConfig;
   settingsService: SettingsService;
   store: StreamerStore;

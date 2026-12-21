@@ -170,6 +170,8 @@ async function main(): Promise<void> {
   });
 
   const supervisor = new Supervisor({
+    onBotMatch: (snapshot) => chatbotRef?.restream.match(snapshot),
+    onBotGift: (gift) => chatbotRef?.restream.gift(gift),
     config,
     settingsService,
     store,
@@ -673,6 +675,9 @@ async function main(): Promise<void> {
   automationsRef = automations;
 
   const chatbot = new ChatBotService({
+    playback: () => supervisor.buildPlaybackState(),
+    relayStatus: () => supervisor.buildStatus(),
+    queue: () => supervisor.buildQueueSnapshot(),
     pointsPath: join(config.paths.dataDir, 'chatbot-points.json'),
     nightbotAuthPath: join(config.paths.dataDir, 'nightbot-auth.json'),
     nightbotRedirectUri: config.server.publicUrl

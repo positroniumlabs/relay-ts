@@ -478,11 +478,13 @@ export async function createSupervisorSubsystems(
     giftMatchAll: () =>
       Boolean(resolveEffectiveGiftAlertConfig(host.settings.overlays)?.match_all_streamers),
     onGiftAlert: (event) => {
+      host.deps.onBotGift?.(event);
       host.triggerGiftAlert(event);
     },
   });
 
   const overlayRuntime = new OverlayRuntime({
+    onBotMatch: host.deps.onBotMatch,
     settings: host.settings,
     overlays,
     earnings,

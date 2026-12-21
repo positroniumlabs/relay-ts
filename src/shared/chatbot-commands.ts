@@ -21,6 +21,13 @@ export const CHATBOT_BUILT_IN_COMMANDS = [
   { id: 'ziel', defaultName: 'ziel', legacyAliases: [], label: 'Ziel-Stand', group: 'community' },
   { id: 'shop', defaultName: 'shop', legacyAliases: [], label: 'Shop anzeigen', group: 'community' },
   { id: 'einloesen', defaultName: 'einlösen', legacyAliases: ['einloesen'], label: 'Shop einlösen', group: 'community' },
+  { id: 'streamer', defaultName: 'streamer', legacyAliases: [], label: 'Aktuelle Quelle', group: 'restream' },
+  { id: 'uptime', defaultName: 'uptime', legacyAliases: [], label: 'Streamdauer', group: 'restream' },
+  { id: 'zuschauer', defaultName: 'zuschauer', legacyAliases: [], label: 'TikTok-Zuschauer', group: 'restream' },
+  { id: 'queue', defaultName: 'queue', legacyAliases: [], label: 'Regie-Queue', group: 'restream' },
+  { id: 'next', defaultName: 'next', legacyAliases: [], label: 'Nächster Eintrag', group: 'restream' },
+  { id: 'wette', defaultName: 'wette', legacyAliases: [], label: 'PK-Wette', group: 'restream' },
+  { id: 'claim', defaultName: 'claim', legacyAliases: [], label: 'Coin-Regen', group: 'restream' },
 ] as const;
 
 export type ChatbotBuiltInCommandId = (typeof CHATBOT_BUILT_IN_COMMANDS)[number]['id'];

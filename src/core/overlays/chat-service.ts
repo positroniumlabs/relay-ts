@@ -87,11 +87,13 @@ export class ChatService {
     const layers = this.options.settings.overlays.layers ?? [];
     const hasProChat = layers.some((layer) => layer.enabled && layer.kind === 'chat');
     const matchMode = resolveMatchSourceMode(layers);
+    const bot = this.options.settings.chatbot;
+    const wantsViewers = bot?.enabled && bot.restream.zuschauer;
     const wantsMatchWebcast =
       Boolean(this.options.onMatchEvent) &&
-      isMatchOverlayEnabled(layers) &&
+      (isMatchOverlayEnabled(layers) || (bot?.enabled && bot.restream.wette)) &&
       matchMode !== 'toktracker';
-    if (!this.config.enabled && !hasProChat && !wantsMatchWebcast) return;
+    if (!this.config.enabled && !hasProChat && !wantsMatchWebcast && !wantsViewers) return;
 
     this.stopped = false;
     this.pollInFlight = false;
@@ -123,7 +125,7 @@ export class ChatService {
     if (!this.config.enabled && !hasProChat) {
       this.options.logger.info(
         { streamer: this.options.streamer.id },
-        'Webcast-Client für Match-Overlay aktiv (Chat-Panel deaktiviert)',
+        'Webcast-Client für Live-Daten aktiv (Chat-Panel deaktiviert)',
       );
       return;
     }

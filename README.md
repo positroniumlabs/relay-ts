@@ -511,6 +511,12 @@ for full setup, quota, and automation details.
 
 ## YouTube-Chatbot
 
+Unter **Chatbot → Restream & TikTok** lassen sich die folgenden Funktionen einzeln aktivieren. Sie sind anfangs ausgeschaltet und verwenden den gewählten Ausgabemodus, das Präfix und die Befehlsnamen des Bots.
+
+- `!streamer`, `!uptime`, `!zuschauer`, `!queue` und `!next` zeigen die aktuelle Quelle, die Streamdauer, die TikTok-Zuschauerzahl, bis zu fünf Queue-Einträge und den nächsten Programmpunkt. Die optionale Ansage nennt die erste aktive Quelle und folgende Wechsel.
+- Für PK-Wetten die Einnahmen mit einem TokTracker-Feed mit Match-ID und Ergebnissen aktivieren. Bei 1:1-Matches setzt `!wette 1 50` einmalig 50 Punkte auf die eigene Seite, `!wette 2 50` auf die Gegenseite. Der Einsatz wird sofort reserviert. Gewinner erhalten das Doppelte. Gleichstand, unvollständige Daten (auch Nullstände), Quellenwechsel, Abschalten und Neustart führen zur Erstattung. Fehlt das Ergebnis 30 Sekunden nach dem geplanten Ende, wird ebenfalls erstattet. Ohne Zeitangaben gilt eine Matchdauer von fünf Minuten ab Erkennung.
+- Ein neues Geschenk aus dem TokTracker-Geschenkfeed ab 1.000 TikTok-Coins öffnet standardmäßig 30 Sekunden lang den Coin-Regen. Mit `!claim` erhält jeder teilnehmende Kanal am Ende einmalig 25 Punkte. Weitere Geschenke während des Fensters starten keine zweite Runde. Schwelle, Dauer und Punkte sind einstellbar.
+
 Unter **Chatbot** kannst du den Ausgabemodus, die Test-Allow-List und die Punktevergabe einstellen. Neue Befehle und Timer übernehmen auf Wunsch den globalen Ausgabemodus oder senden gezielt ans Overlay, in den YouTube-Chat oder an beide. Timer laufen bei verbundener Chat-Lesung. YouTube-Ausgaben nutzen das Chatbot-Quota-Budget.
 
 Die Beispiele verwenden das Standardpräfix `!`. Kanalinhaber und Moderatoren starten Schätzrunden, Verlosungen und Gemeinschaftsziele. Das Quiz startet im Dashboard, damit die richtige Antwort erst bei der Auflösung sichtbar wird.

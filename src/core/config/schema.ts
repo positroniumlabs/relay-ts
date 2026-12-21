@@ -973,6 +973,21 @@ export const ChatbotCommunitySettingsSchema = z.object({
 
 export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSchema>;
 
+const RestreamSchema = z.object({
+  streamer: z.boolean().default(false),
+  uptime: z.boolean().default(false),
+  zuschauer: z.boolean().default(false),
+  queue: z.boolean().default(false),
+  next: z.boolean().default(false),
+  wette: z.boolean().default(false),
+  claim: z.boolean().default(false),
+  announce: z.boolean().default(false),
+  max_bet: z.number().int().min(1).max(1000000).default(5000),
+  gift_coins: z.number().int().min(1).max(1000000).default(1000),
+  claim_seconds: z.number().int().min(10).max(300).default(30),
+  claim_points: z.number().int().min(1).max(100000).default(25),
+});
+
 export const ChatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
@@ -985,6 +1000,7 @@ export const ChatbotSettingsSchema = z.object({
   broadcast_id: z.string().trim().max(64).default(''),
   currency_name: z.string().trim().min(1).max(32).default('Coins'),
   command_prefix: z.string().trim().min(1).max(4).default('!'),
+  restream: RestreamSchema.default(RestreamSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
   points_per_interval: z.number().int().min(0).max(10_000).default(10),
@@ -1002,6 +1018,7 @@ export const ChatbotSettingsSchema = z.object({
 }).superRefine((data, ctx) => {
   const activeBuiltIns = new Set<string>();
   for (const def of CHATBOT_BUILT_IN_COMMANDS) {
+
     for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
       if (activeBuiltIns.has(trigger)) {
         ctx.addIssue({
@@ -1015,7 +1032,10 @@ export const ChatbotSettingsSchema = z.object({
   }
   for (let i = 0; i < data.community.commands.length; i += 1) {
     const custom = data.community.commands[i]!;
-    if (activeBuiltIns.has(custom.name)) {
+    const inactiveDefault = CHATBOT_BUILT_IN_COMMANDS.some((def) =>
+      def.group === 'restream' && !data.restream[def.id] &&
+      !data.command_aliases[def.id] && def.defaultName === custom.name);
+    if (activeBuiltIns.has(custom.name) && !inactiveDefault) {
       ctx.addIssue({
         code: 'custom',
         path: ['community', 'commands', i, 'name'],

@@ -357,6 +357,20 @@ export type ApiSchema_Settings = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    restream?: {
+      streamer?: boolean;
+      uptime?: boolean;
+      zuschauer?: boolean;
+      queue?: boolean;
+      next?: boolean;
+      wette?: boolean;
+      claim?: boolean;
+      announce?: boolean;
+      max_bet?: number;
+      gift_coins?: number;
+      claim_seconds?: number;
+      claim_points?: number;
+    };
     command_aliases?: {
       points?: string;
       top?: string;
@@ -380,6 +394,13 @@ export type ApiSchema_Settings = {
       ziel?: string;
       shop?: string;
       einloesen?: string;
+      streamer?: string;
+      uptime?: string;
+      zuschauer?: string;
+      queue?: string;
+      next?: string;
+      wette?: string;
+      claim?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -866,6 +887,20 @@ export type ApiSchema_SettingsUpdate = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    restream?: {
+      streamer?: boolean;
+      uptime?: boolean;
+      zuschauer?: boolean;
+      queue?: boolean;
+      next?: boolean;
+      wette?: boolean;
+      claim?: boolean;
+      announce?: boolean;
+      max_bet?: number;
+      gift_coins?: number;
+      claim_seconds?: number;
+      claim_points?: number;
+    };
     command_aliases?: {
       points?: string;
       top?: string;
@@ -889,6 +924,13 @@ export type ApiSchema_SettingsUpdate = {
       ziel?: string;
       shop?: string;
       einloesen?: string;
+      streamer?: string;
+      uptime?: string;
+      zuschauer?: string;
+      queue?: string;
+      next?: string;
+      wette?: string;
+      claim?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;

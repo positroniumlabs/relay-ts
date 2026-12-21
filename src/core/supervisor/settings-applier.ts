@@ -83,7 +83,10 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
     (next.soundboard.enabled &&
       (previous.soundboard.ducking !== next.soundboard.ducking ||
         previous.soundboard.duck_db !== next.soundboard.duck_db));
-  const chatChanged = JSON.stringify(previous.chat) !== JSON.stringify(next.chat);
+  const botChatNeeds = (s: Settings) => s.chatbot?.enabled
+    ? [s.chatbot.restream.zuschauer, s.chatbot.restream.wette] : [false, false];
+  const chatChanged = JSON.stringify(previous.chat) !== JSON.stringify(next.chat) ||
+    JSON.stringify(botChatNeeds(previous)) !== JSON.stringify(botChatNeeds(next));
   const sinkTimeoutChanged =
     previous.sink.rw_timeout_seconds !== next.sink.rw_timeout_seconds;
   const youtubeRtmpChanged = previous.youtube.rtmp_url !== next.youtube.rtmp_url;

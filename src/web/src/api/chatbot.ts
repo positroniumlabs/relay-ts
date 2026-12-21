@@ -70,6 +70,9 @@ export interface ChatbotSettings {
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;
+  restream: Record<'streamer' | 'uptime' | 'zuschauer' | 'queue' | 'next' | 'wette' | 'claim' | 'announce', boolean> & {
+    max_bet: number; gift_coins: number; claim_seconds: number; claim_points: number;
+  };
   command_aliases: ChatbotCommandAliases;
   daily_quota_budget: number;
   points_per_interval: number;

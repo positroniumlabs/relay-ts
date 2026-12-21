@@ -36,6 +36,7 @@ const pointsHistory = ref<ChatbotPointEntry[] | null>(null);
 let historyController: AbortController | undefined;
 const pointReasons: Record<string, string> = {
   activity: 'Chat-Aktivität', addpoints: 'Moderation', setpoints: 'Stand gesetzt',
+  pk_bet: 'PK-Einsatz', pk_win: 'PK-Auszahlung', coin_rain: 'Coin-Regen',
   give_out: 'Abgegeben (!give)', give_in: 'Erhalten (!give)',
   game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
   schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
@@ -751,6 +752,22 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+
+        <details class="alias-panel">
+          <summary>Restream &amp; TikTok</summary>
+          <div class="form-grid cols-4">
+            <label v-for="id in (['streamer','uptime','zuschauer','queue','next','wette','claim'] as const)" :key="id">
+              <input v-model="form.restream[id]" type="checkbox" /> {{ cmdLabel(id) }}
+            </label>
+            <label><input v-model="form.restream.announce" type="checkbox" /> Quellenwechsel ansagen</label>
+            <label>Max. PK-Einsatz<input v-model.number="form.restream.max_bet" type="number" min="1" max="1000000" /></label>
+            <label>Geschenk ab (TikTok-Coins)<input v-model.number="form.restream.gift_coins" type="number" min="1" max="1000000" /></label>
+            <label>Teilnahme (Sekunden)<input v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
+            <label>Punkte pro Person<input v-model.number="form.restream.claim_points" type="number" min="1" max="100000" /></label>
+          </div>
+          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2 auf die Gegenseite. Ein Tipp pro 1:1-Match mit Match-ID im TokTracker-Feed. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Nullstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
+          <p class="muted small">Große Geschenke im TokTracker-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
+        </details>
 
         <details class="alias-panel">
           <summary>Chat-Commands umbenennen</summary>

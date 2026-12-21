@@ -16590,6 +16590,20 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "restream": {
+                "streamer": false,
+                "uptime": false,
+                "zuschauer": false,
+                "queue": false,
+                "next": false,
+                "wette": false,
+                "claim": false,
+                "announce": false,
+                "max_bet": 5000,
+                "gift_coins": 1000,
+                "claim_seconds": 30,
+                "claim_points": 25
+              },
               "command_aliases": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
@@ -16734,6 +16748,81 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "restream": {
+                "default": {
+                  "streamer": false,
+                  "uptime": false,
+                  "zuschauer": false,
+                  "queue": false,
+                  "next": false,
+                  "wette": false,
+                  "claim": false,
+                  "announce": false,
+                  "max_bet": 5000,
+                  "gift_coins": 1000,
+                  "claim_seconds": 30,
+                  "claim_points": 25
+                },
+                "type": "object",
+                "properties": {
+                  "streamer": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "uptime": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "zuschauer": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "queue": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "next": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "wette": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "claim": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "announce": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "max_bet": {
+                    "default": 5000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "gift_coins": {
+                    "default": 1000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "claim_seconds": {
+                    "default": 30,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 300
+                  },
+                  "claim_points": {
+                    "default": 25,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  }
+                }
+              },
               "command_aliases": {
                 "default": {},
                 "type": "object",
@@ -16802,6 +16891,27 @@
                     "type": "string"
                   },
                   "einloesen": {
+                    "type": "string"
+                  },
+                  "streamer": {
+                    "type": "string"
+                  },
+                  "uptime": {
+                    "type": "string"
+                  },
+                  "zuschauer": {
+                    "type": "string"
+                  },
+                  "queue": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "wette": {
+                    "type": "string"
+                  },
+                  "claim": {
                     "type": "string"
                   }
                 }
@@ -20078,6 +20188,20 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "restream": {
+                "streamer": false,
+                "uptime": false,
+                "zuschauer": false,
+                "queue": false,
+                "next": false,
+                "wette": false,
+                "claim": false,
+                "announce": false,
+                "max_bet": 5000,
+                "gift_coins": 1000,
+                "claim_seconds": 30,
+                "claim_points": 25
+              },
               "command_aliases": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
@@ -20222,6 +20346,81 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "restream": {
+                "default": {
+                  "streamer": false,
+                  "uptime": false,
+                  "zuschauer": false,
+                  "queue": false,
+                  "next": false,
+                  "wette": false,
+                  "claim": false,
+                  "announce": false,
+                  "max_bet": 5000,
+                  "gift_coins": 1000,
+                  "claim_seconds": 30,
+                  "claim_points": 25
+                },
+                "type": "object",
+                "properties": {
+                  "streamer": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "uptime": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "zuschauer": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "queue": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "next": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "wette": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "claim": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "announce": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "max_bet": {
+                    "default": 5000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "gift_coins": {
+                    "default": 1000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "claim_seconds": {
+                    "default": 30,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 300
+                  },
+                  "claim_points": {
+                    "default": 25,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  }
+                }
+              },
               "command_aliases": {
                 "default": {},
                 "type": "object",
@@ -20290,6 +20489,27 @@
                     "type": "string"
                   },
                   "einloesen": {
+                    "type": "string"
+                  },
+                  "streamer": {
+                    "type": "string"
+                  },
+                  "uptime": {
+                    "type": "string"
+                  },
+                  "zuschauer": {
+                    "type": "string"
+                  },
+                  "queue": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "wette": {
+                    "type": "string"
+                  },
+                  "claim": {
                     "type": "string"
                   }
                 }
