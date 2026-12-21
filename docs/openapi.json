@@ -12228,6 +12228,30 @@
         }
       }
     },
+    "/api/chatbot/poll": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Live-Abstimmung mit gespeicherter Frage und drei Antworten starten",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chatbot/quiz": {
       "post": {
         "tags": [
@@ -16593,6 +16617,29 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "minigames": {
+                "raid": false,
+                "raid_hp": 500,
+                "raid_max": 200,
+                "raid_seconds": 60,
+                "daily": false,
+                "streak": false,
+                "daily_points": 50,
+                "streak_bonus": 5,
+                "vote": false,
+                "vote_seconds": 60,
+                "question": "Was spielen wir als Nächstes?",
+                "choices": [
+                  "Musik",
+                  "Quiz",
+                  "Gaming"
+                ],
+                "wort": false,
+                "word_minutes": 15,
+                "word_seconds": 30,
+                "word_points": 100,
+                "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
+              },
               "restream": {
                 "streamer": false,
                 "uptime": false,
@@ -16776,6 +16823,134 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "minigames": {
+                "default": {
+                  "raid": false,
+                  "raid_hp": 500,
+                  "raid_max": 200,
+                  "raid_seconds": 60,
+                  "daily": false,
+                  "streak": false,
+                  "daily_points": 50,
+                  "streak_bonus": 5,
+                  "vote": false,
+                  "vote_seconds": 60,
+                  "question": "Was spielen wir als Nächstes?",
+                  "choices": [
+                    "Musik",
+                    "Quiz",
+                    "Gaming"
+                  ],
+                  "wort": false,
+                  "word_minutes": 15,
+                  "word_seconds": 30,
+                  "word_points": 100,
+                  "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
+                },
+                "type": "object",
+                "properties": {
+                  "raid": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "raid_hp": {
+                    "default": 500,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1000000
+                  },
+                  "raid_max": {
+                    "default": 200,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "raid_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 300
+                  },
+                  "daily": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "streak": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "daily_points": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "streak_bonus": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "vote": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "vote_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 600
+                  },
+                  "question": {
+                    "default": "Was spielen wir als Nächstes?",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50
+                  },
+                  "choices": {
+                    "default": [
+                      "Musik",
+                      "Quiz",
+                      "Gaming"
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    }
+                  },
+                  "wort": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "word_minutes": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  },
+                  "word_seconds": {
+                    "default": 30,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 120
+                  },
+                  "word_points": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "words": {
+                    "default": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm",
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              },
               "restream": {
                 "default": {
                   "streamer": false,
@@ -16875,6 +17050,21 @@
                     "type": "string"
                   },
                   "slots": {
+                    "type": "string"
+                  },
+                  "raid": {
+                    "type": "string"
+                  },
+                  "daily": {
+                    "type": "string"
+                  },
+                  "streak": {
+                    "type": "string"
+                  },
+                  "vote": {
+                    "type": "string"
+                  },
+                  "wort": {
                     "type": "string"
                   },
                   "heist": {
@@ -20226,6 +20416,29 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "minigames": {
+                "raid": false,
+                "raid_hp": 500,
+                "raid_max": 200,
+                "raid_seconds": 60,
+                "daily": false,
+                "streak": false,
+                "daily_points": 50,
+                "streak_bonus": 5,
+                "vote": false,
+                "vote_seconds": 60,
+                "question": "Was spielen wir als Nächstes?",
+                "choices": [
+                  "Musik",
+                  "Quiz",
+                  "Gaming"
+                ],
+                "wort": false,
+                "word_minutes": 15,
+                "word_seconds": 30,
+                "word_points": 100,
+                "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
+              },
               "restream": {
                 "streamer": false,
                 "uptime": false,
@@ -20409,6 +20622,134 @@
                 "minLength": 1,
                 "maxLength": 4
               },
+              "minigames": {
+                "default": {
+                  "raid": false,
+                  "raid_hp": 500,
+                  "raid_max": 200,
+                  "raid_seconds": 60,
+                  "daily": false,
+                  "streak": false,
+                  "daily_points": 50,
+                  "streak_bonus": 5,
+                  "vote": false,
+                  "vote_seconds": 60,
+                  "question": "Was spielen wir als Nächstes?",
+                  "choices": [
+                    "Musik",
+                    "Quiz",
+                    "Gaming"
+                  ],
+                  "wort": false,
+                  "word_minutes": 15,
+                  "word_seconds": 30,
+                  "word_points": 100,
+                  "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
+                },
+                "type": "object",
+                "properties": {
+                  "raid": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "raid_hp": {
+                    "default": 500,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1000000
+                  },
+                  "raid_max": {
+                    "default": 200,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "raid_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 300
+                  },
+                  "daily": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "streak": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "daily_points": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "streak_bonus": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "vote": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "vote_seconds": {
+                    "default": 60,
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 600
+                  },
+                  "question": {
+                    "default": "Was spielen wir als Nächstes?",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50
+                  },
+                  "choices": {
+                    "default": [
+                      "Musik",
+                      "Quiz",
+                      "Gaming"
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    }
+                  },
+                  "wort": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "word_minutes": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  },
+                  "word_seconds": {
+                    "default": 30,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 120
+                  },
+                  "word_points": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "words": {
+                    "default": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm",
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              },
               "restream": {
                 "default": {
                   "streamer": false,
@@ -20508,6 +20849,21 @@
                     "type": "string"
                   },
                   "slots": {
+                    "type": "string"
+                  },
+                  "raid": {
+                    "type": "string"
+                  },
+                  "daily": {
+                    "type": "string"
+                  },
+                  "streak": {
+                    "type": "string"
+                  },
+                  "vote": {
+                    "type": "string"
+                  },
+                  "wort": {
                     "type": "string"
                   },
                   "heist": {

@@ -973,6 +973,31 @@ export const ChatbotCommunitySettingsSchema = z.object({
 
 export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSchema>;
 
+const MinigamesSchema = z.object({
+  raid: z.boolean().default(false),
+  raid_hp: z.number().int().min(2).max(1000000).default(500),
+  raid_max: z.number().int().min(1).max(100000).default(200),
+  raid_seconds: z.number().int().min(15).max(300).default(60),
+  daily: z.boolean().default(false),
+  streak: z.boolean().default(false),
+  daily_points: z.number().int().min(1).max(100000).default(50),
+  streak_bonus: z.number().int().min(0).max(10000).default(5),
+  vote: z.boolean().default(false),
+  vote_seconds: z.number().int().min(15).max(600).default(60),
+  question: z.string().trim().min(1).max(50).default('Was spielen wir als Nächstes?'),
+  choices: z.array(z.string().trim().min(1).max(20)).length(3)
+    .refine(items => new Set(items.map(item => item.toLowerCase())).size === 3, 'Bitte drei unterschiedliche Antworten eingeben.')
+    .default(['Musik', 'Quiz', 'Gaming']),
+  wort: z.boolean().default(false),
+  word_minutes: z.number().int().min(1).max(1440).default(15),
+  word_seconds: z.number().int().min(10).max(120).default(30),
+  word_points: z.number().int().min(1).max(100000).default(100),
+  words: z.string().max(2000).trim().refine(value =>
+    value.split(/[\s,]+/).every(word => /^[a-zäöüß]{3,24}$/i.test(word) && new Set(word.toLowerCase()).size > 1),
+    'Bitte Wörter mit 3–24 Buchstaben und mindestens zwei verschiedenen Buchstaben eingeben.')
+    .default('Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm'),
+}).refine(data => !data.raid || data.raid_max < data.raid_hp, 'Der maximale Einsatz muss unter den Boss-HP liegen.');
+
 const RestreamSchema = z.object({
   streamer: z.boolean().default(false),
   uptime: z.boolean().default(false),
@@ -1004,6 +1029,7 @@ export const ChatbotSettingsSchema = z.object({
   broadcast_id: z.string().trim().max(64).default(''),
   currency_name: z.string().trim().min(1).max(32).default('Coins'),
   command_prefix: z.string().trim().min(1).max(4).default('!'),
+  minigames: MinigamesSchema.default(MinigamesSchema.parse({})),
   restream: RestreamSchema.default(RestreamSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
@@ -1022,7 +1048,10 @@ export const ChatbotSettingsSchema = z.object({
 }).superRefine((data, ctx) => {
   const activeBuiltIns = new Set<string>();
   for (const def of CHATBOT_BUILT_IN_COMMANDS) {
-
+    // Older configurations can already use these names for other commands.
+    if (def.group === 'minigames' && !data.minigames[def.id] && !data.command_aliases[def.id] &&
+        CHATBOT_BUILT_IN_COMMANDS.some(previous => previous.group !== 'minigames' &&
+          data.command_aliases[previous.id] === def.defaultName)) continue;
     for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
       if (activeBuiltIns.has(trigger)) {
         ctx.addIssue({
@@ -1037,7 +1066,8 @@ export const ChatbotSettingsSchema = z.object({
   for (let i = 0; i < data.community.commands.length; i += 1) {
     const custom = data.community.commands[i]!;
     const inactiveDefault = CHATBOT_BUILT_IN_COMMANDS.some((def) =>
-      def.group === 'restream' && !data.restream[def.id] &&
+      ((def.group === 'restream' && !data.restream[def.id]) ||
+       (def.group === 'minigames' && !data.minigames[def.id] && !Object.values(data.command_aliases).includes(custom.name))) &&
       !data.command_aliases[def.id] && def.defaultName === custom.name);
     if (activeBuiltIns.has(custom.name) && !inactiveDefault) {
       ctx.addIssue({

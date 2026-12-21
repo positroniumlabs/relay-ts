@@ -11,6 +11,8 @@ export interface ChatbotUserRecord {
   wins: number;
   losses: number;
   total_wagered: number;
+  daily_day?: number;
+  daily_streak?: number;
   last_seen_at: number;
   last_interval_award_at: number;
   last_message_award_at: number;
@@ -23,6 +25,7 @@ export interface ChatbotPointEntry {
   reason: string;
 }
 
+const berlinDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' });
 const POINT_HISTORY_LIMIT = 100;
 
 interface RewardDebit {
@@ -99,6 +102,8 @@ export class ChatbotPointsStore {
           wins: sanitizeNonNegativeInt(user.wins),
           losses: sanitizeNonNegativeInt(user.losses),
           total_wagered: sanitizeNonNegativeInt(user.total_wagered),
+          daily_day: sanitizeNonNegativeInt(user.daily_day),
+          daily_streak: sanitizeNonNegativeInt(user.daily_streak),
           last_seen_at: sanitizeNonNegativeInt(user.last_seen_at),
           last_interval_award_at: sanitizeNonNegativeInt(user.last_interval_award_at),
           last_message_award_at: sanitizeNonNegativeInt(user.last_message_award_at),
@@ -205,6 +210,23 @@ export class ChatbotPointsStore {
     this.scheduleSave();
     this.notifyBalanceChange();
     return { ...record };
+  }
+
+  dailyBonus(channelId: string, name: string, now: number, base: number, bonus: number, claim: boolean) {
+    const record = this.ensureUser(channelId, name, now);
+    // Compare Berlin calendar days independently of daylight saving transitions.
+    const date = berlinDate.format(now);
+    const day = Date.parse(date) / 86_400_000;
+    const last = record.daily_day ?? -Infinity;
+    let streak = day - last <= 1 ? record.daily_streak ?? 0 : 0;
+    let points = 0;
+    if (claim && day > last) {
+      points = base + Math.min(streak, 6) * bonus;
+      record.daily_day = day;
+      record.daily_streak = ++streak;
+      this.adjustPoints(channelId, name, points, now, 'daily');
+    }
+    return { streak, points };
   }
 
   adjustPoints(

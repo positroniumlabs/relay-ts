@@ -73,6 +73,12 @@ export interface ChatbotSettings {
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;
+  minigames: {
+    raid: boolean; raid_hp: number; raid_max: number; raid_seconds: number;
+    daily: boolean; streak: boolean; daily_points: number; streak_bonus: number;
+    vote: boolean; vote_seconds: number; question: string; choices: string[];
+    wort: boolean; word_minutes: number; word_seconds: number; word_points: number; words: string;
+  };
   restream: Record<'streamer' | 'uptime' | 'zuschauer' | 'queue' | 'next' | 'wette' | 'claim' | 'announce', boolean> & {
     max_bet: number; bet_cutoff_minutes: number; gift_coins: number; claim_seconds: number; claim_points: number;
   };
@@ -191,6 +197,7 @@ export const chatbot = {
       `/api/chatbot/users/${encodeURIComponent(channelId)}/history`,
       { signal },
     ),
+  startPoll: () => request<{ started: boolean }>('/api/chatbot/poll', { method: 'POST' }),
   startQuiz: (body: { seconds: number; prize: number; fastest_bonus: number; answer: 'A' | 'B' | 'C'; question: string; choices: string[] }) =>
     request<ChatbotStatusResponse['community']>('/api/chatbot/quiz', { method: 'POST', body }),
   logs: (limit = 50) =>

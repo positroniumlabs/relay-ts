@@ -511,6 +511,13 @@ for full setup, quota, and automation details.
 
 ## YouTube-Chatbot
 
+Unter **Chatbot → Punkte & Spiele** sind die folgenden Spiele einzeln zuschaltbar und anfangs ausgeschaltet. Für die Live-Anzeige im Overlay die Chatbot-Ebene einblenden. Bei Chat-Ausgabe sendet der Bot für Raid, Abstimmung und Rätsel jeweils eine Startmeldung und ein gemeinsames Ergebnis.
+
+- **Bosskampf** startet mit dem ersten gültigen Einsatz, etwa `!raid 50`. Pro Kanal ist ein Angriff möglich. Jeder Punkt zieht dem Boss einen HP ab. Bei einem Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf geht der Einsatz verloren. Wird der Raid deaktiviert oder der Bot gestoppt, werden die Einsätze erstattet.
+- **Tagesbonus** mit `!daily` ab Mitternacht in Berlin abholen. `!streak` zeigt die Serie. Standardmäßig gibt es 50 Punkte plus 5 pro Folgetag bis maximal 80 Punkte ab Tag 7. Ein ausgelassener Tag setzt die Serie zurück.
+- **Live-Abstimmung** mit Frage und drei Antworten speichern und bei verbundenem Bot über „Abstimmung starten“ öffnen. Pro Kanal zählt die erste gültige Stimme (`!vote 1`, `!vote 2` oder `!vote 3`). Die Regie entscheidet über die Umsetzung.
+- **Buchstabensalat** mischt in einstellbaren Abständen ein Wort aus der eigenen Liste. Wer zuerst mit dem richtigen Wort antwortet, etwa `!wort Kamera`, gewinnt die eingestellten Punkte.
+
 Unter **Chatbot → Restream & TikTok** lassen sich die folgenden Funktionen einzeln aktivieren. Sie sind anfangs ausgeschaltet und verwenden den gewählten Ausgabemodus, das Präfix und die Befehlsnamen des Bots.
 
 - `!streamer`, `!uptime`, `!zuschauer`, `!queue` und `!next` zeigen die aktuelle Quelle, die Streamdauer, die TikTok-Zuschauerzahl, bis zu fünf Queue-Einträge und den nächsten Programmpunkt. Die optionale Ansage nennt die erste aktive Quelle und folgende Wechsel.

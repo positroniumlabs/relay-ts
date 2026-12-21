@@ -155,6 +155,18 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     return { items: chatbot.store.pointHistory(channelId) };
   });
 
+  app.post('/api/chatbot/poll', async () => {
+    const chatbot = requireChatbot(ctx);
+    const { enabled, reader_state } = chatbot.status();
+    if (!enabled || reader_state !== 'connected') {
+      throw new AppError('chatbot_not_connected', 'Der Chatbot ist noch nicht mit dem Livechat verbunden.', 409);
+    }
+    if (!chatbot.minigames.startPoll()) {
+      throw new AppError('poll_unavailable', 'Abstimmungen sind deaktiviert oder es läuft bereits eine Abstimmung.', 409);
+    }
+    return { started: true };
+  });
+
   app.post('/api/chatbot/quiz', async (request) => {
     const chatbot = requireChatbot(ctx);
     const parsed = QuizBodySchema.safeParse(request.body);

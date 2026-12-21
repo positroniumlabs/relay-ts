@@ -360,6 +360,25 @@ export type ApiSchema_Settings = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    minigames?: {
+      raid?: boolean;
+      raid_hp?: number;
+      raid_max?: number;
+      raid_seconds?: number;
+      daily?: boolean;
+      streak?: boolean;
+      daily_points?: number;
+      streak_bonus?: number;
+      vote?: boolean;
+      vote_seconds?: number;
+      question?: string;
+      choices?: Array<string>;
+      wort?: boolean;
+      word_minutes?: number;
+      word_seconds?: number;
+      word_points?: number;
+      words?: string;
+    };
     restream?: {
       streamer?: boolean;
       uptime?: boolean;
@@ -381,6 +400,11 @@ export type ApiSchema_Settings = {
       give?: string;
       gamble?: string;
       slots?: string;
+      raid?: string;
+      daily?: string;
+      streak?: string;
+      vote?: string;
+      wort?: string;
       heist?: string;
       addpoints?: string;
       setpoints?: string;
@@ -894,6 +918,25 @@ export type ApiSchema_SettingsUpdate = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    minigames?: {
+      raid?: boolean;
+      raid_hp?: number;
+      raid_max?: number;
+      raid_seconds?: number;
+      daily?: boolean;
+      streak?: boolean;
+      daily_points?: number;
+      streak_bonus?: number;
+      vote?: boolean;
+      vote_seconds?: number;
+      question?: string;
+      choices?: Array<string>;
+      wort?: boolean;
+      word_minutes?: number;
+      word_seconds?: number;
+      word_points?: number;
+      words?: string;
+    };
     restream?: {
       streamer?: boolean;
       uptime?: boolean;
@@ -915,6 +958,11 @@ export type ApiSchema_SettingsUpdate = {
       give?: string;
       gamble?: string;
       slots?: string;
+      raid?: string;
+      daily?: string;
+      streak?: string;
+      vote?: string;
+      wort?: string;
       heist?: string;
       addpoints?: string;
       setpoints?: string;
@@ -1322,6 +1370,7 @@ export type ApiPath =
   | "/api/chatbot/nightbot/oauth/start"
   | "/api/chatbot/nightbot/test"
   | "/api/chatbot/nightbot/token"
+  | "/api/chatbot/poll"
   | "/api/chatbot/quiz"
   | "/api/chatbot/settings"
   | "/api/chatbot/start"

@@ -66,6 +66,12 @@ export const chatbotRoutes: RouteDoc[] = [
   },
   {
     method: 'post',
+    path: '/api/chatbot/poll',
+    tag: 'chatbot',
+    summary: 'Live-Abstimmung mit gespeicherter Frage und drei Antworten starten',
+  },
+  {
+    method: 'post',
     path: '/api/chatbot/quiz',
     tag: 'chatbot',
     summary: 'Quiz mit privater Vorgabe der richtigen Antwort starten',

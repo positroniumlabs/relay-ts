@@ -28,6 +28,12 @@ export const CHATBOT_BUILT_IN_COMMANDS = [
   { id: 'next', defaultName: 'next', legacyAliases: [], label: 'Nächster Eintrag', group: 'restream' },
   { id: 'wette', defaultName: 'wette', legacyAliases: [], label: 'PK-Wette', group: 'restream' },
   { id: 'claim', defaultName: 'claim', legacyAliases: [], label: 'Coin-Regen', group: 'restream' },
+  // Existing aliases take precedence over inactive minigame defaults.
+  { id: 'raid', defaultName: 'raid', legacyAliases: [], label: 'Bosskampf', group: 'minigames' },
+  { id: 'daily', defaultName: 'daily', legacyAliases: [], label: 'Tagesbonus', group: 'minigames' },
+  { id: 'streak', defaultName: 'streak', legacyAliases: [], label: 'Serie', group: 'minigames' },
+  { id: 'vote', defaultName: 'vote', legacyAliases: [], label: 'Abstimmung', group: 'minigames' },
+  { id: 'wort', defaultName: 'wort', legacyAliases: [], label: 'Wort-Rätsel', group: 'minigames' },
 ] as const;
 
 export type ChatbotBuiltInCommandId = (typeof CHATBOT_BUILT_IN_COMMANDS)[number]['id'];

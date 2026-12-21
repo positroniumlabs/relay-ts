@@ -48,6 +48,7 @@ const pointReasons: Record<string, string> = {
   activity: 'Chat-Aktivität', addpoints: 'Moderation', setpoints: 'Stand gesetzt',
   pk_bet: 'PK-Einsatz', pk_win: 'PK-Auszahlung', coin_rain: 'Coin-Regen',
   give_out: 'Abgegeben (!give)', give_in: 'Erhalten (!give)',
+  raid: 'Raid-Einsatz', raid_win: 'Raid-Gewinn', daily: 'Tagesbonus', wort: 'Wort-Rätsel',
   game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
   schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
   duell: 'Duell', ziel: 'Gemeinschaftsziel', shop: 'Shop', refund: 'Erstattung',
@@ -215,6 +216,15 @@ function cleanAliases(raw: ChatbotCommandAliases): ChatbotCommandAliases {
 function resetCommandAliases() {
   if (!form.value) return;
   form.value.command_aliases = {};
+}
+
+async function startPoll() {
+  try {
+    await api.chatbot.startPoll();
+    pushToast('Abstimmung gestartet.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  }
 }
 
 async function saveSettings() {
@@ -820,6 +830,58 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+
+
+        <details class="alias-panel">
+          <summary>Bosskampf</summary>
+          <div class="form-grid cols-4 restream">
+            <label class="toggle-row"><input v-model="form.minigames.raid" type="checkbox" /> {{ cmdLabel('raid') }}</label>
+            <label>Boss-HP<input class="hw-input" v-model.number="form.minigames.raid_hp" type="number" min="2" max="1000000" /></label>
+            <label>Max. Einsatz<input class="hw-input" v-model.number="form.minigames.raid_max" type="number" min="1" max="100000" /></label>
+            <label>Dauer (s)<input class="hw-input" v-model.number="form.minigames.raid_seconds" type="number" min="15" max="300" /></label>
+          </div>
+          <p class="muted small">Pro Person ein Angriff. Jeder Punkt kostet den Boss 1 HP. Bei Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf verlieren sie ihn.</p>
+        </details>
+
+        <details class="alias-panel">
+          <summary>Tagesbonus und Serie</summary>
+          <div class="form-grid cols-4 restream">
+            <label class="toggle-row"><input v-model="form.minigames.daily" type="checkbox" /> {{ cmdLabel('daily') }}</label>
+            <label class="toggle-row"><input v-model="form.minigames.streak" type="checkbox" /> {{ cmdLabel('streak') }}</label>
+            <label>Tagesbonus<input class="hw-input" v-model.number="form.minigames.daily_points" type="number" min="1" max="100000" /></label>
+            <label>Bonus je Folgetag<input class="hw-input" v-model.number="form.minigames.streak_bonus" type="number" min="0" max="10000" /></label>
+          </div>
+          <p class="muted small">Einmal täglich ab Mitternacht in Berlin. Der Bonus steigt bis Tag 7. Die Serie zählt aufeinanderfolgende Abholungen.</p>
+        </details>
+
+        <details class="alias-panel">
+          <summary>Live-Abstimmung</summary>
+          <div class="form-grid cols-4 restream">
+            <label class="toggle-row"><input v-model="form.minigames.vote" type="checkbox" /> {{ cmdLabel('vote') }}</label>
+            <label>Dauer (s)<input class="hw-input" v-model.number="form.minigames.vote_seconds" type="number" min="15" max="600" /></label>
+          </div>
+          <div class="form-grid cols-4 restream">
+            <label>Frage<input class="hw-input" v-model="form.minigames.question" maxlength="50" /></label>
+            <label v-for="(_, i) in form.minigames.choices" :key="i">Antwort {{ i + 1 }}
+              <input class="hw-input" v-model="form.minigames.choices[i]" maxlength="20" />
+            </label>
+          </div>
+          <button type="button" class="hw-btn sm" :disabled="dirty || !form.minigames.vote || status?.reader_state !== 'connected'" @click="startPoll">Abstimmung starten</button>
+          <span v-if="dirty" class="muted small"> Vor dem Start Änderungen speichern.</span>
+          <p class="muted small">Eine Stimme pro Person mit {{ cmdLabel('vote') }} 1, 2 oder 3. Das Ergebnis dient der Regie als Empfehlung.</p>
+        </details>
+
+        <details class="alias-panel">
+          <summary>Buchstabensalat</summary>
+          <div class="form-grid cols-4 restream">
+            <label class="toggle-row"><input v-model="form.minigames.wort" type="checkbox" /> {{ cmdLabel('wort') }}</label>
+            <label>Intervall (Min.)<input class="hw-input" v-model.number="form.minigames.word_minutes" type="number" min="1" max="1440" /></label>
+            <label>Dauer (s)<input class="hw-input" v-model.number="form.minigames.word_seconds" type="number" min="10" max="120" /></label>
+            <label>Gewinn<input class="hw-input" v-model.number="form.minigames.word_points" type="number" min="1" max="100000" /></label>
+          </div>
+          <label>Wörter (mit Komma trennen)<textarea class="hw-input" v-model="form.minigames.words" maxlength="2000" /></label>
+          <p class="muted small">Bei verbundenem Chat startet nach jedem Intervall ein Rätsel. Die erste richtige Antwort mit {{ cmdLabel('wort') }} Lösung gewinnt.</p>
+        </details>
 
         <details class="alias-panel">
           <summary>Restream &amp; TikTok</summary>

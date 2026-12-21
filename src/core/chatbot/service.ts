@@ -1,3 +1,4 @@
+import { ChatMinigames } from './minigames.js';
 import { RestreamBridge } from './restream.js';
 import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
 import type { MatchSnapshot } from '../earnings/match.js';
@@ -144,6 +145,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
  * overlay toast delivery (0 API units), and budget-guarded YouTube chat sending.
  */
 export class ChatBotService {
+  readonly minigames: ChatMinigames;
   readonly restream: RestreamBridge;
   readonly store: ChatbotPointsStore;
   readonly games: ChatBotGameEngine;
@@ -172,6 +174,7 @@ export class ChatBotService {
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
       onBalanceChange: () => this.publishLeaderboard(),
     });
+    this.minigames = new ChatMinigames(options, this.store, reply => this.handleReply(reply), this.now);
     this.restream = new RestreamBridge(options, this.store,
       () => Boolean(this.activeVideoId && this.readerState !== 'ended' && options.getSettings().enabled),
       (reply) => this.handleReply(reply), this.now);
@@ -345,6 +348,9 @@ export class ChatBotService {
       fetchImpl: this.options.fetchImpl,
       onMessage: (msg) => this.handleIncomingMessage(msg),
       onStateChange: (state, detail) => {
+        if (state !== this.readerState) {
+          this.minigames.reconcile(state === 'connected' && !!this.activeVideoId, state === 'ended' || !this.activeVideoId);
+        }
         this.readerState = state;
         if (state === 'connected' || state === 'ended') this.restream.reconcile(state === 'ended');
         this.readerDetail = detail ?? null;
@@ -365,6 +371,7 @@ export class ChatBotService {
 
   private async stopLocked(): Promise<void> {
     this.activeVideoId = null;
+    this.minigames.reconcile(false, true);
     this.restream.reconcile(true);
     this.games.shutdown();
     const communityStopped = this.community.stop();
@@ -391,6 +398,7 @@ export class ChatBotService {
       if (targetVideoId && targetVideoId !== this.activeVideoId) {
         await this.startLocked(targetVideoId);
       } else {
+        this.minigames.reconcile(this.readerState === 'connected');
         this.restream.reconcile();
         this.community.updateTimers(this.readerState === 'connected', true);
         this.community.updateOverlay();
@@ -428,7 +436,7 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (this.restream.handleMessage(message) || this.games.handleMessage(message) || this.community.handleMessage(message)) {
+    if (this.minigames.handleMessage(message) || this.restream.handleMessage(message) || this.games.handleMessage(message) || this.community.handleMessage(message)) {
       this.commandsHandled += 1;
     }
   }
