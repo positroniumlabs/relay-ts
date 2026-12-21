@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { reactive, ref } from 'vue';
 import {
   getBuiltInCommandName,
   type ChatbotBuiltInCommandId,
   type ChatbotCommandAliases,
 } from '../../../../shared/chatbot-commands.js';
-import { MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../../../../core/config/schema.js';
 import { api, errorMessage } from '@/src/api/client';
 import type { ChatbotStatusResponse } from '@/src/api/chatbot';
 import { pushToast } from '@/src/composables/useToast';
 
 const props = defineProps<{
+  showCommands: boolean;
   prefix: string;
   aliases?: ChatbotCommandAliases;
   connected: boolean;
@@ -22,13 +22,6 @@ function cmd(id: ChatbotBuiltInCommandId): string {
 }
 const emit = defineEmits<{ quizStarted: [] }>();
 const config = defineModel<ChatbotCommunitySettings>({ required: true });
-type RewardKind = NonNullable<ChatbotCommunitySettings['goal_reward']>['kind'];
-const targets = reactive<Record<RewardKind, { id: string; name: string }[]>>({
-  sound: [],
-  alert: [],
-  scene: [],
-});
-const targetError = ref('');
 const quiz = reactive({
   question: '',
   choices: ['', '', ''],
@@ -45,21 +38,6 @@ const outputOptions = [
   { value: 'both', label: 'Overlay + Chat' },
 ];
 
-async function loadTargets() {
-  const results = await Promise.allSettled([
-    api.soundboard.get(),
-    api.overlayAlerts.list(),
-    api.scenes.list(),
-  ]);
-  const [sounds, alerts, scenes] = results;
-  if (sounds.status === 'fulfilled') targets.sound = sounds.value.sounds;
-  if (alerts.status === 'fulfilled') targets.alert = alerts.value.alerts;
-  if (scenes.status === 'fulfilled') targets.scene = scenes.value.scenes;
-  targetError.value = results.some(({ status }) => status === 'rejected')
-    ? 'Einige Belohnungen konnten nicht geladen werden.'
-    : '';
-}
-
 async function startQuiz() {
   if (quizStarting.value || !props.connected || props.status?.round) return;
   quizStarting.value = true;
@@ -73,13 +51,11 @@ async function startQuiz() {
     quizStarting.value = false;
   }
 }
-
-onMounted(loadTargets);
 </script>
 
 <template>
   <div class="community-settings">
-    <section>
+    <section v-show="!showCommands">
       <h3>Chatspiele</h3>
       <p v-if="status?.round" aria-live="polite">
         Runde aktiv · {{ status.round.participants }} Teilnehmende · Ende um
@@ -99,13 +75,13 @@ onMounted(loadTargets);
         <dd><code>{{ cmd('zielstart') }} 1000</code> · <code>{{ cmd('spenden') }} 50</code> · <code>{{ cmd('ziel') }}</code></dd>
       </dl>
       <p class="hint">
-        Kanalinhaber und Moderatoren starten Schätzrunden, Verlosungen und Gemeinschaftsziele.
+        Berechtigte Kanäle starten Schätzrunden, Verlosungen und Gemeinschaftsziele.
         Abbrechen mit <code>{{ cmd('rundeabbruch') }}</code> oder <code>{{ cmd('zielabbruch') }}</code>.
         Zusagen werden bei Zielerreichung abgebucht.
       </p>
     </section>
 
-    <details>
+    <details v-show="!showCommands">
       <summary>Quiz starten</summary>
       <form class="editor" @submit.prevent="startQuiz">
         <label class="wide">Frage <input v-model.trim="quiz.question" maxlength="100" required /></label>
@@ -126,8 +102,8 @@ onMounted(loadTargets);
       </form>
     </details>
 
-    <details>
-      <summary>Eigene Befehle und Timer</summary>
+    <section v-show="showCommands">
+      <h3>Eigene Befehle und Timer</h3>
       <div v-for="(command, index) in config.commands" :key="index" class="editor">
         <label>Befehl ohne Präfix <input v-model.trim="command.name" maxlength="24" placeholder="regeln" /></label>
         <label>Antwort <input v-model.trim="command.text" maxlength="300" /></label>
@@ -153,56 +129,13 @@ onMounted(loadTargets);
       </div>
       <button type="button" class="btn btn-ghost" :disabled="config.timers.length >= 12"
         @click="config.timers.push({ text: '', interval_minutes: 10, output: 'default' })">Timer hinzufügen</button>
-    </details>
-
-    <details>
-      <summary>Punkte-Shop und Zielbelohnung</summary>
-      <p class="hint">Im Chat mit <code>{{ cmd('shop') }}</code> anzeigen und mit <code>{{ cmd('einloesen') }} &lt;Name oder Kürzel&gt;</code> nutzen. Artikelnamen dürfen Umlaute und Leerzeichen enthalten.</p>
-      <p v-if="targetError" class="hint">{{ targetError }}</p>
-      <div v-for="(item, index) in config.shop" :key="index" class="editor">
-        <label>Artikelname <input v-model.trim="item.name" :maxlength="MAX_CHATBOT_SHOP_NAME_LENGTH" /></label>
-        <label>Kürzel (optional)
-          <input v-model.trim="item.alias" :maxlength="MAX_CHATBOT_SHOP_ALIAS_LENGTH" placeholder="z. B. ls" />
-        </label>
-        <label>Typ
-          <select v-model="item.kind" @change="item.target_id = ''">
-            <option value="sound">Sound</option><option value="alert">Overlay-Alert</option>
-          </select>
-        </label>
-        <label>Belohnung
-          <select v-model="item.target_id">
-            <option value="">Auswählen</option>
-            <option v-for="target in targets[item.kind]" :key="target.id" :value="target.id">{{ target.name }}</option>
-          </select>
-        </label>
-        <label>Preis <input v-model.number="item.price" type="number" min="1" max="1000000" /></label>
-        <label>Cooldown (s) <input v-model.number="item.cooldown_seconds" type="number" min="5" max="3600" /></label>
-        <button type="button" class="btn btn-ghost" @click="config.shop.splice(index, 1)">Artikel entfernen</button>
-      </div>
-      <button type="button" class="btn btn-ghost" :disabled="config.shop.length >= 30"
-        @click="config.shop.push({ name: '', alias: '', kind: 'sound', target_id: '', price: 100, cooldown_seconds: 30 })">Artikel hinzufügen</button>
-      <div v-if="config.goal_reward" class="editor">
-        <label>Zielbelohnung
-          <select v-model="config.goal_reward.kind" @change="config.goal_reward.target_id = ''">
-            <option value="sound">Sound</option><option value="alert">Overlay-Alert</option><option value="scene">Szene</option>
-          </select>
-        </label>
-        <label>Auslösen
-          <select v-model="config.goal_reward.target_id">
-            <option value="">Auswählen</option>
-            <option v-for="target in targets[config.goal_reward.kind]" :key="target.id" :value="target.id">{{ target.name }}</option>
-          </select>
-        </label>
-        <button type="button" class="btn btn-ghost" @click="config.goal_reward = null">Zielbelohnung entfernen</button>
-      </div>
-      <button v-else type="button" class="btn btn-ghost" @click="config.goal_reward = { kind: 'sound', target_id: '' }">Zielbelohnung hinzufügen</button>
-    </details>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.community-settings { display: grid; gap: 12px; margin-block: 16px; }
-.community-settings section, details {
+.community-settings { display: grid; gap: 12px; min-width: 0; }
+details {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card, 3px);
@@ -225,9 +158,15 @@ input, select {
   padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control, 3px);
-  background: var(--surface-0, #111827);
+  background: var(--bg-soft);
   color: inherit;
 }
 .wide { grid-column: 1 / -1; }
-details > button { margin: 8px 8px 0 0; }
+.btn { height: auto; min-height: 36px; white-space: normal; }
+section > button { margin-top: 8px; max-width: 100%; }
+@media (max-width: 640px) {
+  .command-list { grid-template-columns: 1fr; }
+  dt { margin-top: 8px; }
+  input, select { min-height: 42px; }
+}
 </style>

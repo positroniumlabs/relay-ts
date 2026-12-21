@@ -8,6 +8,7 @@ import type {
   ChatbotStatusResponse,
   ChatbotUserRecord,
 } from '@/src/api/chatbot';
+import ChatbotShop from '@/src/components/chatbot/ChatbotShop.vue';
 import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { pushToast } from '@/src/composables/useToast';
@@ -26,6 +27,13 @@ const nightbotBusy = ref(false);
 const manualNightbotToken = ref('');
 const route = useRoute();
 const router = useRouter();
+const sections = {
+  overview: 'Übersicht', points: 'Punkte', games: 'Spiele',
+  commands: 'Befehle', shop: 'Shop', settings: 'Einstellungen',
+};
+const section = ref<keyof typeof sections>(
+  route.query.nightbot || route.query.nightbot_error ? 'settings' : 'overview',
+);
 const status = ref<ChatbotStatusResponse | null>(null);
 const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
@@ -49,7 +57,7 @@ const pointsAmount = ref<number | ''>('');
 const pointsAmountInput = ref<HTMLInputElement | null>(null);
 const pointsAction = ref<'add' | 'remove' | 'set'>('add');
 const savingPoints = ref(false);
-const activePrefix = computed(() => status.value?.settings?.command_prefix ?? form.value?.command_prefix ?? '!');
+const activePrefix = computed(() => form.value?.command_prefix ?? status.value?.settings?.command_prefix ?? '!');
 const activeAliases = computed(() => form.value?.command_aliases ?? status.value?.settings?.command_aliases);
 function cmdLabel(id: ChatbotBuiltInCommandId): string {
   return `${activePrefix.value}${getBuiltInCommandName(id, activeAliases.value)}`;
@@ -154,6 +162,24 @@ function parseChannelListText(raw: string): string[] {
     .filter(Boolean);
 }
 
+const baseline = ref('');
+let savedSettings: ChatbotSettings | undefined;
+const snapshot = computed(() => JSON.stringify([form.value, allowlistText.value, adminAllowlistText.value, blacklistText.value]));
+const dirty = computed(() => Boolean(baseline.value) && snapshot.value !== baseline.value);
+
+function applySettings(settings: ChatbotSettings) {
+  savedSettings = settings;
+  form.value = structuredClone(settings);
+  form.value.command_aliases ??= {};
+  syncChannelLists(settings);
+  baseline.value = snapshot.value;
+}
+
+function discardChanges() {
+  if (!window.confirm('Alle ungespeicherten Chatbot-Änderungen verwerfen?')) return;
+  if (savedSettings) applySettings(savedSettings);
+}
+
 async function refreshAll(updateForm = false) {
   try {
     const [st, lb, lg] = await Promise.all([
@@ -165,11 +191,7 @@ async function refreshAll(updateForm = false) {
     leaderboard.value = lb.items;
     logs.value = lg.items;
     if (updateForm || !form.value) {
-      form.value = {
-        ...structuredClone(st.settings),
-        command_aliases: { ...(st.settings.command_aliases ?? {}) },
-      };
-      syncChannelLists(st.settings);
+      applySettings(st.settings);
     }
     errorText.value = '';
   } catch (err) {
@@ -207,11 +229,7 @@ async function saveSettings() {
       blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const res = await api.chatbot.saveSettings(payload);
-    form.value = {
-      ...structuredClone(res.settings),
-      command_aliases: { ...(res.settings.command_aliases ?? {}) },
-    };
-    syncChannelLists(res.settings);
+    applySettings(res.settings);
     status.value = res.status;
     pushToast('Chatbot-Einstellungen gespeichert.', 'success');
   } catch (err) {
@@ -232,8 +250,7 @@ async function connectNightbot() {
       blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const saved = await api.chatbot.saveSettings(payload);
-    form.value = structuredClone(saved.settings);
-    syncChannelLists(saved.settings);
+    applySettings(saved.settings);
     status.value = saved.status;
     const { url } = await api.chatbot.nightbotOAuthStart();
     window.location.assign(url);
@@ -407,15 +424,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="chatbot-view">
+  <section class="chatbot-view" :inert="saving" :aria-busy="saving">
     <header class="view-head">
       <div>
         <h1>YouTube-Chatbot</h1>
-        <p class="muted">
-          InnerTube liest den Live-Chat mit <strong>0 API-Units</strong>. Standardmäßig erscheinen
-          Ergebnisse im kompakten Chatbot-Overlay-Fenster (ebenfalls <strong>0 Units</strong>, ohne
-          zusätzliche CPU-Dauerlast).
-        </p>
       </div>
       <div class="head-actions">
         <span class="pill" :class="readerClass">{{ readerLabel }}</span>
@@ -428,8 +440,15 @@ onBeforeUnmount(() => {
     <div v-if="loading && !form" class="card muted">Lade Chatbot-Status…</div>
 
     <template v-else-if="form && status">
-      <!-- Status & Steuerung -->
-      <div class="grid-2">
+      <nav class="section-nav" aria-label="Chatbot-Bereiche">
+        <button v-for="(label, key) in sections" :key="key" type="button"
+          :aria-pressed="section === key" @click="section = key">
+          {{ label }}
+          <span v-if="key === 'shop'" aria-hidden="true">{{ form.community.shop.length }}</span>
+        </button>
+      </nav>
+
+      <div v-show="section === 'overview'" class="grid-2">
         <article class="card">
           <h2>Steuerung</h2>
           <div class="kv-grid">
@@ -533,8 +552,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
 
-      <!-- Grundeinstellungen & Allow-List -->
-      <div class="grid-2">
+      <div v-show="section === 'settings'" class="grid-2">
         <article class="card">
           <h2>Grundeinstellungen</h2>
           <div class="form-grid">
@@ -661,8 +679,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
 
-      <!-- Nightbot-Anbindung -->
-      <article class="card">
+      <article v-show="section === 'settings'" class="card">
         <div class="card-head-row">
           <h2>Nightbot-Anbindung (0 YouTube-API-Units)</h2>
           <span class="pill" :class="nightbotStatusClass">{{ nightbotStatusLabel }}</span>
@@ -742,8 +759,7 @@ onBeforeUnmount(() => {
         </details>
       </article>
 
-      <!-- Punkte & Spiele -->
-      <article class="card">
+      <article v-show="section === 'games'" class="card">
         <h2>Punkte &amp; Spiele</h2>
         <div class="form-grid cols-4">
           <label>
@@ -807,23 +823,26 @@ onBeforeUnmount(() => {
 
         <details class="alias-panel">
           <summary>Restream &amp; TikTok</summary>
-          <div class="form-grid cols-4">
-            <label v-for="id in (['streamer','uptime','zuschauer','queue','next','wette','claim'] as const)" :key="id">
+          <div class="form-grid cols-4 restream">
+            <label class="toggle-row" v-for="id in (['streamer','uptime','zuschauer','queue','next','wette','claim'] as const)" :key="id">
               <input v-model="form.restream[id]" type="checkbox" /> {{ cmdLabel(id) }}
             </label>
-            <label><input v-model="form.restream.announce" type="checkbox" /> Quellenwechsel ansagen</label>
-            <label>Max. PK-Einsatz<input v-model.number="form.restream.max_bet" type="number" min="1" max="1000000" /></label>
-            <label>PK-Annahmeschwelle (Min, 0 = aus)<input v-model.number="form.restream.bet_cutoff_minutes" type="number" min="0" max="60" step="0.5" /></label>
-            <label>Geschenk ab (TikTok-Coins)<input v-model.number="form.restream.gift_coins" type="number" min="1" max="1000000" /></label>
-            <label>Teilnahme (Sekunden)<input v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
-            <label>Punkte pro Person<input v-model.number="form.restream.claim_points" type="number" min="1" max="100000" /></label>
+            <label class="toggle-row"><input v-model="form.restream.announce" type="checkbox" /> Quellenwechsel ansagen</label>
+            <label>Max. PK-Einsatz<input class="hw-input" v-model.number="form.restream.max_bet" type="number" min="1" max="1000000" /></label>
+            <label>PK-Annahmeschwelle (Min, 0 = aus)<input class="hw-input" v-model.number="form.restream.bet_cutoff_minutes" type="number" min="0" max="60" step="0.5" /></label>
+            <label>Geschenk ab (TikTok-Coins)<input class="hw-input" v-model.number="form.restream.gift_coins" type="number" min="1" max="1000000" /></label>
+            <label>Teilnahme (Sekunden)<input class="hw-input" v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
+            <label>Punkte pro Person<input class="hw-input" v-model.number="form.restream.claim_points" type="number" min="1" max="100000" /></label>
           </div>
-          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TokTracker-Feed; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Nullstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
+          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TokTracker-Feed; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Gleichstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
           <p class="muted small">Große Geschenke im TokTracker-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
         </details>
+      </article>
 
+      <article v-show="section === 'commands'" class="card">
+        <h2>Chat-Befehle</h2>
         <details class="alias-panel">
-          <summary>Chat-Commands umbenennen</summary>
+          <summary>Standardbefehle umbenennen</summary>
           <div class="alias-head">
             <p class="muted small">
               Leeres Feld = Standardname (inkl. bisheriger Standard-Aliase). Eingetragene Namen ersetzen den Standardbefehl.
@@ -847,31 +866,32 @@ onBeforeUnmount(() => {
             </label>
           </div>
         </details>
+      </article>
 
+      <article v-show="section === 'games' || section === 'commands'" class="card">
         <ChatbotCommunityCard
+          :show-commands="section === 'commands'"
           v-model="form.community"
-          :prefix="status.settings?.command_prefix ?? form.command_prefix"
+          :prefix="form.command_prefix"
           :aliases="form.command_aliases"
           :connected="status.enabled && status.reader_state === 'connected'"
           :status="status.community"
           @quiz-started="refreshAll()"
         />
-
-        <div class="save-bar">
-          <button class="hw-btn primary" :disabled="saving" @click="saveSettings">
-            {{ saving ? 'Speichere…' : 'Einstellungen speichern' }}
-          </button>
-        </div>
       </article>
 
-      <!-- Leaderboard & Protokoll -->
-      <div class="grid-2">
-        <article class="card">
+      <article v-show="section === 'shop'" class="card">
+        <ChatbotShop v-model="form.community" :currency="form.currency_name"
+          :shop-command="cmdLabel('shop')" :redeem-command="cmdLabel('einloesen')" />
+      </article>
+
+      <div v-show="section === 'points' || section === 'overview'">
+        <article v-show="section === 'points'" class="card">
           <div class="card-head-row">
             <h2>Punkteverwaltung</h2>
             <input
               v-model="searchQuery"
-              class="hw-input compact"
+              class="hw-input compact" aria-label="Zuschauer suchen"
               placeholder="Suchen…"
               @input="refreshAll(false)"
             />
@@ -913,14 +933,14 @@ onBeforeUnmount(() => {
             </button>
           </form>
           <p class="muted small">
-            Kanalinhaber und Moderatoren können im Chat
+            Berechtigte Kanäle können im Chat
             <code>{{ pointsCommand }} &lt;Kanal-ID oder Anzeigename&gt; &lt;Anzahl&gt;</code> verwenden.
             Zuschauer können mit <code>{{ giveCommand }} &lt;Name&gt; &lt;Anzahl&gt;</code> eigene Punkte verschenken.
           </p>
           <details v-if="pointsHistory" open>
             <summary>Punkteverlauf</summary>
             <p v-if="pointsHistory.length === 0" class="muted small">Noch keine Buchungen vorhanden.</p>
-            <table v-else class="data-table">
+            <div v-else class="table-wrap"><table class="data-table">
               <thead><tr><th>Zeit</th><th>Grund</th><th class="num">Änderung</th><th class="num">Stand</th></tr></thead>
               <tbody>
                 <tr v-for="(entry, index) in pointsHistory" :key="index">
@@ -930,12 +950,12 @@ onBeforeUnmount(() => {
                   <td class="num">{{ entry.balance }}</td>
                 </tr>
               </tbody>
-            </table>
+            </table></div>
           </details>
           <div v-if="leaderboard.length === 0" class="muted small">
             {{ searchQuery.trim() ? 'Keine Zuschauer gefunden.' : 'Noch keine Zuschauer erfasst.' }}
           </div>
-          <table v-else class="data-table">
+          <div v-else class="table-wrap"><table class="data-table ranking">
             <thead>
               <tr>
                 <th>#</th>
@@ -952,17 +972,17 @@ onBeforeUnmount(() => {
                   <div>{{ u.display_name }}</div>
                   <div class="muted tiny">{{ u.channel_id }}</div>
                 </td>
-                <td class="num"><strong>{{ u.points }}</strong></td>
-                <td class="num">{{ u.wins }}/{{ u.losses }}</td>
+                <td class="num"><strong>{{ u.points }}</strong><span class="mobile-label"> {{ status.currency_name }}</span></td>
+                <td class="num">{{ u.wins }}/{{ u.losses }}<span class="mobile-label"> W/L</span></td>
                 <td class="num">
                   <button type="button" class="hw-btn sm" :disabled="savingPoints" @click="selectPointsUser(u)">Auswählen</button>
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </article>
 
-        <article class="card">
+        <article v-show="section === 'overview'" class="card">
           <h2>Letzte Aktivitäten</h2>
           <div v-if="logs.length === 0" class="muted small">Noch keine Bot-Ausgaben.</div>
           <ul v-else class="log-list">
@@ -978,6 +998,13 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </article>
+      </div>
+      <div v-if="dirty" class="save-bar">
+        <span role="status">Ungespeicherte Änderungen</span>
+        <button class="hw-btn" :disabled="saving" @click="discardChanges">Verwerfen</button>
+        <button class="hw-btn primary" :disabled="saving" @click="saveSettings">
+          {{ saving ? 'Speichere…' : 'Speichern' }}
+        </button>
       </div>
     </template>
   </section>
@@ -1037,7 +1064,7 @@ onBeforeUnmount(() => {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -1069,7 +1096,7 @@ onBeforeUnmount(() => {
 
 .kv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -1093,12 +1120,12 @@ onBeforeUnmount(() => {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
   gap: 10px;
 }
 
 .form-grid.cols-4 {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
 }
 
 .form-grid label {
@@ -1118,13 +1145,13 @@ onBeforeUnmount(() => {
 
 .games-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
   gap: 12px;
   margin-top: 12px;
 }
 
 .game-box {
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--surface-2);
   border: 1px solid var(--border, rgba(148, 163, 184, 0.14));
   border-radius: var(--radius-control, 3px);
   padding: 10px;
@@ -1134,7 +1161,7 @@ onBeforeUnmount(() => {
 }
 
 .hw-input {
-  background: var(--input-bg, #0d1119);
+  background: var(--bg-soft);
   border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
   border-radius: var(--radius-control, 3px);
   color: var(--text, #f1f5f9);
@@ -1153,17 +1180,18 @@ onBeforeUnmount(() => {
 }
 
 .hw-btn {
-  background: #1e293b;
+  background: var(--surface-3);
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: var(--radius-control, 3px);
-  color: #f8fafc;
+  color: var(--text);
   padding: 6px 12px;
   font-size: 0.82rem;
   cursor: pointer;
 }
 
 .hw-btn.primary {
-  background: var(--accent, #3b82f6);
+  color: var(--on-accent);
+  background: var(--accent-strong);
   border-color: var(--accent, #3b82f6);
 }
 
@@ -1181,7 +1209,64 @@ onBeforeUnmount(() => {
 .save-bar {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  position: sticky;
+  bottom: 8px;
+  z-index: 3;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-card);
+}
+.save-bar span { color: var(--accent-text); margin-right: auto; font-size: .82rem; }
+.section-nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 4px;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.section-nav button {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: .84rem;
+  font-weight: 600;
+  min-height: 42px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.section-nav button:hover, .hw-btn:not(.primary):hover { background: var(--surface-hover); }
+.section-nav button[aria-pressed=true] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+.section-nav span { font-variant-numeric: tabular-nums; margin-left: 4px; color: var(--text-muted); }
+.chatbot-view { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.card, .form-grid label, .hw-input, .game-box, .row-actions > * { min-width: 0; max-width: 100%; }
+.card-head-row { flex-wrap: wrap; }
+.hw-input, .hw-btn { min-height: 36px; }
+.kv-grid > div { background: var(--bg-soft); padding: 10px; border-radius: var(--radius-control); }
+.kv-grid strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.kv-label { margin-bottom: 5px; }
+.restream { margin-top: 12px; }
+.table-wrap { overflow-x: auto; }
+.data-table td:nth-child(2) { min-width: 9em; }
+@container (max-width: 740px) {
+  .section-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .card { padding: 12px; }
+  .hw-btn, .hw-input { min-height: 42px; }
+  .save-bar button { flex: 1; }
+  .save-bar span { width: 100%; }
+  .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 370px) {
+  .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .meter {
@@ -1228,7 +1313,27 @@ onBeforeUnmount(() => {
   padding: 1px 5px;
 }
 
+.mobile-label { display: none; }
+@media (max-width: 640px) {
+  .save-bar { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@container (max-width: 620px) {
+  .ranking thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .ranking tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding-block: 8px;
+  }
+  .ranking tbody td { border: 0; min-width: 0; padding: 3px; white-space: normal; }
+  .ranking td:nth-child(2) { grid-column: 2 / -1; min-width: 0; }
+  .ranking td:nth-child(3), .ranking td:nth-child(4) { grid-column: 1 / 3; text-align: left; }
+  .ranking td:last-child { grid-column: 3; grid-row: 2 / 4; }
+  .mobile-label { display: inline; color: var(--text-muted); }
+}
 .data-table {
+  min-width: 0;
   width: 100%;
   border-collapse: collapse;
   font-size: 0.82rem;
