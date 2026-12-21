@@ -152,6 +152,24 @@ describe('ChatBotSender', () => {
     expect(sender.getStats()).toMatchObject({ sent_today: 1, quota_used_today: 0 });
   });
 
+  it('bundles current Nightbot joins and skips stale ones without delaying results', async () => {
+    const sent: string[] = [];
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+      getConfig: () => ({ ...DEFAULT_CHATBOT_CONFIG, chatProvider: 'nightbot' }),
+      getTarget: async () => null,
+      sendNightbotMessage: async (text) => { sent.push(text); },
+    });
+    for (const name of ['Old', 'Alice', 'Bob']) {
+      sender.enqueue({ command: 'heist_join', priority: 'game', triggeredBy: name,
+        text: '@' + name, isCurrent: () => name !== 'Old' });
+    }
+    sender.enqueue({ command: 'heist_result', priority: 'heist_result', triggeredBy: 'heist', text: 'Result' });
+    await sender.flush();
+    expect(sent).toEqual(['Result', '@Alice · @Bob']);
+  });
+
   it('coalesces consecutive info messages up to 200 chars in Nightbot mode', async () => {
     const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
     const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });

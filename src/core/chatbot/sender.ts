@@ -248,6 +248,9 @@ export class ChatBotSender {
     if (this.draining) return;
     this.ensureDate();
 
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      if (this.queue[i]!.isCurrent?.() === false) this.queue.splice(i, 1);
+    }
     const item = this.popHighestPriority();
     if (!item) return;
 
@@ -346,15 +349,15 @@ export class ChatBotSender {
       return;
     }
 
-    // Coalesce consecutive low-priority `info` replies within YouTube's 200-char limit
-    // so Nightbot's 5-second rate limit delivers multiple answers in one message.
+    // Keep time-sensitive joins separate so a retry expires with the round.
     let combinedText = item.text;
     let bundledCount = 1;
-    if (item.priority === 'info') {
-      while (bundledCount < 3) {
+    const joining = item.command === 'heist_join';
+    if (joining || item.priority === 'info') {
+      while (joining || bundledCount < 3) {
         const nextIdx = this.queue.findIndex(
           (queued) =>
-            queued.priority === 'info' &&
+            (joining ? queued.command === 'heist_join' : queued.priority === 'info') &&
             Array.from(`${combinedText} · ${queued.text}`).length <= YOUTUBE_CHAT_MAX_LENGTH,
         );
         if (nextIdx < 0) break;

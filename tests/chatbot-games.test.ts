@@ -120,9 +120,30 @@ describe('ChatBotGameEngine', () => {
     expect(h.replies.at(-1)?.text).toContain('Leider nichts');
   });
 
-  it('batches !heist joins silently, emits one result, enforces cooldown, and refunds on shutdown', () => {
+  it('confirms each accepted Nightbot join once and expires the ACK at resolution', () => {
+    const h = createHarness([0.1], {
+      chatProvider: 'nightbot', outputMode: 'chat', commandAliases: { heist: 'raub' },
+    });
+    h.store.setPoints('UC_ALICE', 'Alice', 200);
+    h.store.setPoints('UC_BOB', '@Bob', 300);
+    h.engine.handleMessage(makeMsg('!raub 100'));
+    const bob = { channelId: 'UC_BOB', displayName: '@Bob' };
+    h.engine.handleMessage(makeMsg('!raub half', bob));
+    h.engine.handleMessage(makeMsg('!raub 200', bob));
+    expect(h.replies).toHaveLength(2);
+    expect(h.replies[0]?.text).toContain('!raub');
+    const ack = h.replies[1]!;
+    expect(ack).toMatchObject({
+      command: 'heist_join', outputMode: 'chat', text: '@Bob beim Heist dabei mit 150 Coins!',
+    });
+    expect(ack.isCurrent?.()).toBe(true);
+    h.engine.resolveHeistNow();
+    expect(ack.isCurrent?.()).toBe(false);
+  });
+
+  it('keeps direct YouTube joins silent, emits one result and enforces cooldown', () => {
     // Bob wins (0.1 < 0.55), Alice loses (0.9 >= 0.55)
-    const h = createHarness([0.9, 0.1]);
+    const h = createHarness([0.9, 0.1], { outputMode: 'chat' });
     h.store.setPoints('UC_ALICE', 'Alice', 200);
     h.store.setPoints('UC_BOB', 'Bob', 200);
 

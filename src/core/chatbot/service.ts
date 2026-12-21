@@ -441,7 +441,7 @@ export class ChatBotService {
     const threshold = cfg.chatQueueOverflowThreshold;
     const isDeferrable = reply.priority === 'info' || reply.priority === 'game';
     let overflowedToOverlay = false;
-    if (useChat && threshold > 0 && isDeferrable && this.sender.queueDepth() >= threshold) {
+    if (useChat && reply.command !== 'heist_join' && threshold > 0 && isDeferrable && this.sender.queueDepth() >= threshold) {
       useChat = false;
       useOverlay = true;
       overflowedToOverlay = true;

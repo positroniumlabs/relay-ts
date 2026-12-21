@@ -13,6 +13,8 @@ export interface OutboundReply {
   text: string;
   priority: ChatBotPriority;
   outputMode?: ChatbotOutputMode;
+  /** A queued join confirmation is only useful during its recruiting round. */
+  isCurrent?: () => boolean;
   command: string;
   triggeredBy: string;
 }
@@ -520,7 +522,7 @@ export class ChatBotGameEngine {
         timer,
       };
       this.reply(
-        `Heist gestartet von ${formatMention(message.displayName)}! Macht mit: ${config.commandPrefix}${getBuiltInCommandName('heist', config.commandAliases)} <Einsatz> (${Math.round(joinMs / 1000)}s).`,
+        `Heist gestartet von ${formatMention(message.displayName)} mit ${participant.wager} ${config.currencyName}! Macht mit: ${config.commandPrefix}${getBuiltInCommandName('heist', config.commandAliases)} <Einsatz> (${Math.round(joinMs / 1000)}s).`,
         'heist_result',
         'heist',
         message.displayName,
@@ -528,8 +530,19 @@ export class ChatBotGameEngine {
       return true;
     }
 
-    // Silent join during recruiting to conserve YouTube API insert quota.
-    this.activeHeist.participants.set(participant.channelId, participant);
+    const round = this.activeHeist;
+    round.participants.set(participant.channelId, participant);
+    // Keep direct YouTube inserts quota-neutral, even in combined output mode.
+    if (config.chatProvider === 'nightbot' || config.outputMode !== 'chat') {
+      this.options.emitReply({
+        command: 'heist_join',
+        triggeredBy: participant.displayName,
+        text: `${formatMention(participant.displayName)} beim Heist dabei mit ${participant.wager} ${config.currencyName}!`,
+        priority: 'game',
+        outputMode: config.chatProvider === 'nightbot' ? config.outputMode : 'overlay',
+        isCurrent: () => this.activeHeist === round && this.now() < round.endsAtMs,
+      });
+    }
     return true;
   }
 
