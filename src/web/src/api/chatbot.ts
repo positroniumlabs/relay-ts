@@ -3,6 +3,30 @@ import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { request } from './http.js';
 
 export type ChatbotOutputMode = 'overlay' | 'chat' | 'both';
+export type ChatbotChatProvider = 'youtube_api' | 'nightbot';
+
+export interface ChatbotNightbotSettings {
+  client_id: string;
+  client_secret?: string;
+  client_secret_set?: boolean;
+  redirect_uri: string;
+  chat_id: string;
+}
+
+export interface NightbotStatus {
+  oauth_configured: boolean;
+  connected: boolean;
+  source: 'oauth' | 'manual' | null;
+  account: {
+    id: string;
+    name: string;
+    display_name: string;
+    provider: string;
+    provider_id: string;
+  } | null;
+  expires_at: string | null;
+  needs_reconnect: boolean;
+}
 
 export interface ChatbotGambleSettings {
   enabled: boolean;
@@ -36,6 +60,8 @@ export interface ChatbotHeistSettings {
 export interface ChatbotSettings {
   enabled: boolean;
   output_mode: ChatbotOutputMode;
+  chat_provider: ChatbotChatProvider;
+  nightbot: ChatbotNightbotSettings;
   overlay_duration_seconds: number;
   dry_run: boolean;
   allowlist_enabled: boolean;
@@ -60,6 +86,7 @@ export interface ChatbotSettings {
 export interface ChatbotStatusResponse {
   enabled: boolean;
   output_mode: ChatbotOutputMode;
+  chat_provider: ChatbotChatProvider;
   dry_run: boolean;
   reader_state: 'stopped' | 'connecting' | 'connected' | 'degraded' | 'ended';
   reader_detail: string | null;
@@ -99,6 +126,7 @@ export interface ChatbotStatusResponse {
     exhausted: boolean;
     reset_date_pt: string;
   };
+  nightbot: NightbotStatus;
   settings: ChatbotSettings;
 }
 
@@ -156,6 +184,21 @@ export const chatbot = {
     request<{ items: ChatbotLogEntry[] }>(`/api/chatbot/logs?limit=${encodeURIComponent(String(limit))}`),
   testToast: (text?: string) =>
     request<{ ok: boolean }>('/api/chatbot/test-toast', {
+      method: 'POST',
+      body: text ? { text } : {},
+    }),
+  nightbotOAuthStart: () => request<{ url: string }>('/api/chatbot/nightbot/oauth/start'),
+  nightbotSetToken: (accessToken: string) =>
+    request<{ nightbot: NightbotStatus; status: ChatbotStatusResponse }>('/api/chatbot/nightbot/token', {
+      method: 'POST',
+      body: { access_token: accessToken },
+    }),
+  nightbotDisconnect: () =>
+    request<{ nightbot: NightbotStatus; status: ChatbotStatusResponse }>('/api/chatbot/nightbot/disconnect', {
+      method: 'POST',
+    }),
+  nightbotTest: (text?: string) =>
+    request<{ ok: boolean }>('/api/chatbot/nightbot/test', {
       method: 'POST',
       body: text ? { text } : {},
     }),

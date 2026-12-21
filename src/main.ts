@@ -674,6 +674,10 @@ async function main(): Promise<void> {
 
   const chatbot = new ChatBotService({
     pointsPath: join(config.paths.dataDir, 'chatbot-points.json'),
+    nightbotAuthPath: join(config.paths.dataDir, 'nightbot-auth.json'),
+    nightbotRedirectUri: config.server.publicUrl
+      ? `${config.server.publicUrl.replace(/\/+$/, '')}/api/chatbot/nightbot/oauth/callback`
+      : `http://localhost:${config.server.port}/api/chatbot/nightbot/oauth/callback`,
     logger: logger.child({ module: 'chatbot' }),
     quotaTracker: youtubeAuth.quotaTracker(),
     getSettings: () => settingsService.get().chatbot,

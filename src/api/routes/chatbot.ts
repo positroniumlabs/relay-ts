@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { ChatbotSettingsSchema } from '../../core/config/schema.js';
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import { AppError, ValidationError, toErrorMessage } from '../../utils/errors.js';
 import type { ApiContext } from '../context.js';
@@ -51,6 +50,22 @@ const LogsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+const NightbotCallbackQuerySchema = z.object({
+  code: z.string().max(2048).optional(),
+  state: z.string().max(512).optional(),
+  error: z.string().max(120).optional(),
+});
+
+const NightbotManualTokenBodySchema = z.object({
+  access_token: z.string().trim().min(1).max(2048),
+});
+
+const NightbotTestBodySchema = z
+  .object({
+    text: z.string().trim().min(1).max(400).optional(),
+  })
+  .optional();
+
 function requireChatbot(ctx: ApiContext) {
   if (!ctx.chatbot) {
     throw new AppError('chatbot_unavailable', 'Chatbot-Dienst ist nicht verfügbar.', 503);
@@ -63,7 +78,7 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     const chatbot = requireChatbot(ctx);
     return {
       ...chatbot.status(),
-      settings: ctx.settingsService.get().chatbot,
+      settings: ctx.settingsService.sanitized().chatbot,
     };
   });
 
@@ -88,17 +103,14 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
 
   app.put('/api/chatbot/settings', async (request) => {
     const chatbot = requireChatbot(ctx);
-    const parsed = ChatbotSettingsSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new ValidationError(
-        parsed.error.issues[0]?.message ?? 'Ungültige Chatbot-Einstellungen.',
-      );
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)) {
+      throw new ValidationError('Ungültige Chatbot-Einstellungen.');
     }
-    const { next, previous } = ctx.settingsService.update({ chatbot: parsed.data });
+    const { next, previous } = ctx.settingsService.update({ chatbot: request.body });
     await ctx.supervisor.applySettings(next, previous);
     await chatbot.applySettings();
     return {
-      settings: ctx.settingsService.get().chatbot,
+      settings: ctx.settingsService.sanitized().chatbot,
       status: chatbot.status(),
     };
   });
@@ -173,5 +185,74 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     const parsed = TestToastBodySchema.safeParse(request.body);
     const toast = chatbot.testToast(parsed.success ? parsed.data?.text : undefined);
     return { ok: true, toast };
+  });
+
+  app.get(
+    '/api/chatbot/nightbot/oauth/start',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request) => {
+      const chatbot = requireChatbot(ctx);
+      const forwardedHost = request.headers['x-forwarded-host'];
+      const host =
+        (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ?? request.headers.host;
+      const forwardedProto = request.headers['x-forwarded-proto'];
+      const proto =
+        (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
+          ?.split(',')[0]
+          ?.trim() ||
+        request.protocol ||
+        'https';
+      const redirectUriOverride =
+        host && !/^(localhost|127\.0\.0\.1)(:|$)/i.test(host)
+          ? `${proto}://${host}/api/chatbot/nightbot/oauth/callback`
+          : host
+            ? `http://${host}/api/chatbot/nightbot/oauth/callback`
+            : undefined;
+      return chatbot.nightbot.beginOAuth(redirectUriOverride);
+    },
+  );
+
+  app.get(
+    '/api/chatbot/nightbot/oauth/callback',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const chatbot = requireChatbot(ctx);
+      const parsed = NightbotCallbackQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new AppError('nightbot_invalid_callback', 'Ungültige Nightbot OAuth-Antwort.', 400);
+      }
+      const result = await chatbot.nightbot.completeOAuth(parsed.data);
+      const target = result.ok
+        ? '/#/chatbot?nightbot=connected'
+        : `/#/chatbot?nightbot_error=${encodeURIComponent(result.reason)}`;
+      return reply.code(302).header('location', target).header('cache-control', 'no-store').send();
+    },
+  );
+
+  app.post('/api/chatbot/nightbot/token', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = NightbotManualTokenBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new ValidationError('Bitte einen gültigen Nightbot Access-Token angeben.');
+    }
+    const nightbot = await chatbot.nightbot.setManualToken(parsed.data.access_token);
+    return { nightbot, status: chatbot.status() };
+  });
+
+  app.post('/api/chatbot/nightbot/disconnect', async () => {
+    const chatbot = requireChatbot(ctx);
+    const nightbot = chatbot.nightbot.disconnect();
+    return { nightbot, status: chatbot.status() };
+  });
+
+  app.post('/api/chatbot/nightbot/test', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = NightbotTestBodySchema.safeParse(request.body);
+    const text =
+      (parsed.success ? parsed.data?.text : undefined) ||
+      'RELAY Nightbot-Test erfolgreich!';
+    const chatId = ctx.settingsService.get().chatbot.nightbot.chat_id || undefined;
+    await chatbot.nightbot.sendMessage(text, chatId);
+    return { ok: true };
   });
 }

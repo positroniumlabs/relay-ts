@@ -3,6 +3,7 @@ import { YouTubeApiError, insertLiveChatMessage } from '../youtube/client.js';
 import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
 import { ptDateKey } from '../youtube/service-types.js';
 import type { OutboundReply } from './games.js';
+import { NIGHTBOT_MIN_SEND_INTERVAL_MS, NightbotApiError } from './nightbot.js';
 import {
   YOUTUBE_CHAT_MAX_LENGTH,
   YOUTUBE_LIVE_CHAT_INSERT_COST,
@@ -46,6 +47,7 @@ export interface ChatBotSenderOptions {
   quotaTracker: YouTubeQuotaTracker;
   getConfig: () => ChatbotConfig;
   getTarget: () => Promise<{ accessToken: string; liveChatId: string } | null>;
+  sendNightbotMessage?: (text: string, chatId?: string) => Promise<void>;
   onSentMessageId?: (messageId: string) => void;
   insertMessageImpl?: typeof insertLiveChatMessage;
   now?: () => number;
@@ -76,6 +78,7 @@ export class ChatBotSender {
   private readonly logs: ChatBotLogEntry[] = [];
   private readonly sentIds = new Set<string>();
   private readonly sentIdOrder: string[] = [];
+  private readonly retriedItems = new WeakSet<OutboundReply>();
 
   private quotaDatePt: string;
   private quotaUsedToday = 0;
@@ -208,7 +211,11 @@ export class ChatBotSender {
 
   private scheduleDrain(): void {
     if (this.timer || this.draining || this.queue.length === 0) return;
-    const minIntervalMs = Math.max(0, this.options.getConfig().globalCooldownSeconds) * 1000;
+    const config = this.options.getConfig();
+    const minIntervalMs =
+      config.chatProvider === 'nightbot'
+        ? Math.max(Math.max(0, config.globalCooldownSeconds) * 1000, NIGHTBOT_MIN_SEND_INTERVAL_MS)
+        : Math.max(0, config.globalCooldownSeconds) * 1000;
     const elapsed = this.now() - this.lastSendAtMs;
     const waitMs = Math.max(0, minIntervalMs - elapsed);
 
@@ -240,6 +247,11 @@ export class ChatBotSender {
     if (!item) return;
 
     const config = this.options.getConfig();
+    if (config.chatProvider === 'nightbot') {
+      await this.drainNightbot(item, config);
+      return;
+    }
+
     const globalStatus = this.options.quotaTracker.status();
     if (
       globalStatus.exhausted ||
@@ -302,6 +314,72 @@ export class ChatBotSender {
       this.options.logger.warn(
         { err: reason, command: item.command },
         'Chatbot failed to send YouTube live chat message',
+      );
+      this.recordLog({
+        at_ms: this.now(),
+        direction: 'dropped',
+        command: item.command,
+        triggered_by: item.triggeredBy,
+        text: item.text,
+        reason,
+      });
+    } finally {
+      this.draining = false;
+    }
+  }
+
+  private async drainNightbot(item: OutboundReply, config: ChatbotConfig): Promise<void> {
+    if (!this.options.sendNightbotMessage) {
+      this.recordLog({
+        at_ms: this.now(),
+        direction: 'dropped',
+        command: item.command,
+        triggered_by: item.triggeredBy,
+        text: item.text,
+        reason: 'nightbot_unavailable',
+      });
+      return;
+    }
+
+    this.draining = true;
+    try {
+      await this.options.sendNightbotMessage(item.text, config.nightbot.chatId || undefined);
+      this.lastSendAtMs = this.now();
+      this.sentToday += 1;
+      this.recordLog({
+        at_ms: this.lastSendAtMs,
+        direction: 'out',
+        command: item.command,
+        triggered_by: item.triggeredBy,
+        text: item.text,
+      });
+    } catch (error) {
+      if (
+        error instanceof NightbotApiError &&
+        error.statusCode === 429 &&
+        !this.retriedItems.has(item)
+      ) {
+        this.retriedItems.add(item);
+        const retryWaitMs = Math.max(NIGHTBOT_MIN_SEND_INTERVAL_MS, error.retryAfterMs ?? NIGHTBOT_MIN_SEND_INTERVAL_MS);
+        const minIntervalMs = Math.max(
+          Math.max(0, config.globalCooldownSeconds) * 1000,
+          NIGHTBOT_MIN_SEND_INTERVAL_MS,
+        );
+        this.lastSendAtMs = this.now() + Math.max(0, retryWaitMs - minIntervalMs);
+        if (this.queue.length < MAX_QUEUE_SIZE) {
+          this.queue.push(item);
+          return;
+        }
+      }
+      const reason =
+        error instanceof NightbotApiError
+          ? error.nightbotMessage
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      this.options.logger.warn(
+        { err: reason, command: item.command },
+        'Chatbot failed to send Nightbot message',
       );
       this.recordLog({
         at_ms: this.now(),

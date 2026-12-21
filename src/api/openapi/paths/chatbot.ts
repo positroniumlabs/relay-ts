@@ -101,4 +101,55 @@ export const chatbotRoutes: RouteDoc[] = [
       },
     },
   },
+  {
+    method: 'get',
+    path: '/api/chatbot/nightbot/oauth/start',
+    tag: 'chatbot',
+    summary: 'Nightbot OAuth2-Autorisierung starten',
+  },
+  {
+    method: 'get',
+    path: '/api/chatbot/nightbot/oauth/callback',
+    tag: 'chatbot',
+    summary: 'Nightbot OAuth2-Callback (vom Browser nach Autorisierung aufgerufen)',
+    public: true,
+    status: 302,
+    responseDescription: 'Weiterleitung zum Dashboard',
+    query: [
+      { name: 'code', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'state', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'error', in: 'query', required: false, schema: { type: 'string' } },
+    ],
+  },
+  {
+    method: 'post',
+    path: '/api/chatbot/nightbot/token',
+    tag: 'chatbot',
+    summary: 'Manuellen Nightbot Access-Token speichern und prüfen',
+    body: {
+      type: 'object',
+      properties: {
+        access_token: { type: 'string' },
+      },
+      required: ['access_token'],
+    },
+  },
+  {
+    method: 'post',
+    path: '/api/chatbot/nightbot/disconnect',
+    tag: 'chatbot',
+    summary: 'Nightbot-Verbindung trennen',
+  },
+  {
+    method: 'post',
+    path: '/api/chatbot/nightbot/test',
+    tag: 'chatbot',
+    summary: 'Testnachricht über Nightbot an den Live-Chat senden',
+    body: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+      },
+    },
+  },
 ];

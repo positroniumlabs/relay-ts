@@ -343,6 +343,13 @@ export type ApiSchema_Settings = {
   chatbot?: {
     enabled?: boolean;
     output_mode?: "overlay" | "chat" | "both";
+    chat_provider?: "youtube_api" | "nightbot";
+    nightbot?: {
+      client_id?: string;
+      client_secret?: string;
+      redirect_uri?: string;
+      chat_id?: string;
+    };
     overlay_duration_seconds?: number;
     dry_run?: boolean;
     allowlist_enabled?: boolean;
@@ -820,6 +827,13 @@ export type ApiSchema_SettingsUpdate = {
   chatbot?: {
     enabled?: boolean;
     output_mode?: "overlay" | "chat" | "both";
+    chat_provider?: "youtube_api" | "nightbot";
+    nightbot?: {
+      client_id?: string;
+      client_secret?: string;
+      redirect_uri?: string;
+      chat_id?: string;
+    };
     overlay_duration_seconds?: number;
     dry_run?: boolean;
     allowlist_enabled?: boolean;
@@ -1203,6 +1217,11 @@ export type ApiPath =
   | "/api/chat/test"
   | "/api/chatbot/leaderboard"
   | "/api/chatbot/logs"
+  | "/api/chatbot/nightbot/disconnect"
+  | "/api/chatbot/nightbot/oauth/callback"
+  | "/api/chatbot/nightbot/oauth/start"
+  | "/api/chatbot/nightbot/test"
+  | "/api/chatbot/nightbot/token"
   | "/api/chatbot/quiz"
   | "/api/chatbot/settings"
   | "/api/chatbot/start"

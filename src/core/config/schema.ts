@@ -903,6 +903,13 @@ export const ChatbotHeistSettingsSchema = z.object({
 });
 
 const ChatbotMessageModeSchema = z.enum(['default', 'overlay', 'chat', 'both']);
+export const ChatbotChatProviderSchema = z.enum(['youtube_api', 'nightbot']);
+export const ChatbotNightbotSettingsSchema = z.object({
+  client_id: z.string().trim().max(256).default(''),
+  client_secret: z.string().trim().max(512).default(''),
+  redirect_uri: z.string().trim().max(512).default(''),
+  chat_id: z.string().trim().max(128).default(''),
+});
 const ChatbotCommandNameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,24}$/);
 const ChatbotRewardSchema = z.object({
   kind: z.enum(['sound', 'alert', 'scene']),
@@ -910,7 +917,7 @@ const ChatbotRewardSchema = z.object({
 });
 
 const CHATBOT_BUILT_INS = new Set([
-  'points', 'punkte', 'top', 'leaderboard', 'gamble', 'roulette', 'slots', 'heist',
+  'points', 'punkte', 'top', 'leaderboard', 'give', 'gamble', 'roulette', 'slots', 'heist',
   'addpoints', 'punktegeben', 'setpoints', 'rundeabbruch', 'tipp', 'antwort',
   'verlosungstart', 'los', 'duell', 'annehmen', 'zielstart', 'zielabbruch',
   'spenden', 'ziel', 'shop', 'einloesen',
@@ -960,6 +967,8 @@ export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSc
 export const ChatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
+  chat_provider: ChatbotChatProviderSchema.default('youtube_api'),
+  nightbot: ChatbotNightbotSettingsSchema.default(ChatbotNightbotSettingsSchema.parse({})),
   overlay_duration_seconds: z.number().int().min(0).max(30).default(6),
   dry_run: z.boolean().default(false),
   allowlist_enabled: z.boolean().default(true),

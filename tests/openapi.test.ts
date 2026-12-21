@@ -83,6 +83,7 @@ describe('OpenAPI specification', () => {
       'POST /api/telegram/webhook',
       'GET /api/auth/me',
       'GET /api/youtube/oauth/callback',
+      'GET /api/chatbot/nightbot/oauth/callback',
     ]);
     for (const [path, methods] of Object.entries(
       openApiDocument.paths as Record<string, Record<string, Operation>>,

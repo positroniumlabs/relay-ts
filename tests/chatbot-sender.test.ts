@@ -1,6 +1,7 @@
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatBotSender, truncateChatMessage } from '../src/core/chatbot/sender.js';
+import { NightbotApiError } from '../src/core/chatbot/nightbot.js';
 import { DEFAULT_CHATBOT_CONFIG, type ChatbotConfig } from '../src/core/chatbot/types.js';
 import { YouTubeApiError } from '../src/core/youtube/client.js';
 import { YouTubeQuotaTracker } from '../src/core/youtube/quota-tracker.js';
@@ -107,5 +108,47 @@ describe('ChatBotSender', () => {
     expect(insertMock).toHaveBeenCalledTimes(1);
     expect(tracker.status().exhausted).toBe(true);
     expect(sender.getStats().dropped_budget).toBe(1);
+  });
+
+  it('dispatches via Nightbot with 0 YouTube quota units and retries once on 429', async () => {
+    const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
+    const insertMock = vi.fn();
+    const sent: Array<{ text: string; chatId?: string }> = [];
+    let attempt = 0;
+
+    const sendNightbot = vi.fn(async (text: string, chatId?: string) => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new NightbotApiError(429, 'Rate limit', 5000, 'nightbot_rate_limited');
+      }
+      sent.push({ text, chatId });
+    });
+
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: tracker,
+      getConfig: () => ({
+        ...DEFAULT_CHATBOT_CONFIG,
+        chatProvider: 'nightbot',
+        nightbot: { ...DEFAULT_CHATBOT_CONFIG.nightbot, chatId: 'yt-room-9' },
+        dryRun: false,
+        globalCooldownSeconds: 0,
+        dailyQuotaBudget: 0,
+      }),
+      getTarget: async () => null,
+      insertMessageImpl: insertMock,
+      sendNightbotMessage: sendNightbot,
+      now: () => nowMs,
+    });
+
+    sender.enqueue({ text: 'Hallo über Nightbot', priority: 'game', command: 'gamble', triggeredBy: 'Alice' });
+    await sender.flush();
+
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(sendNightbot).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([{ text: 'Hallo über Nightbot', chatId: 'yt-room-9' }]);
+    expect(tracker.status().used_today).toBe(0);
+    expect(sender.getStats()).toMatchObject({ sent_today: 1, quota_used_today: 0 });
   });
 });

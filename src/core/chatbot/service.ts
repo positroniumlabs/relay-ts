@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import type { ChatbotCommunitySettings, ChatbotSettings } from '../config/schema.js';
 import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
@@ -6,6 +7,7 @@ import { AsyncLock } from '../../utils/process.js';
 import { ChatBotGameEngine, type HeistSnapshot, type OutboundReply } from './games.js';
 import { ChatbotCommunity } from './community.js';
 import { InnerTubeChatReader } from './innertube-reader.js';
+import { NightbotAuthStore, NightbotClient, type NightbotStatus } from './nightbot.js';
 import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
 import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
 import {
@@ -24,6 +26,7 @@ export interface ChatBotServiceLogEntry extends Omit<ChatBotLogEntry, 'direction
 export interface ChatBotServiceStatus {
   enabled: boolean;
   output_mode: ChatbotConfig['outputMode'];
+  chat_provider: ChatbotConfig['chatProvider'];
   dry_run: boolean;
   reader_state: InnerTubeReaderState;
   reader_detail: string | null;
@@ -39,10 +42,13 @@ export interface ChatBotServiceStatus {
   community: ReturnType<ChatbotCommunity['status']>;
   sender: ChatBotSenderStats;
   youtube_quota: YouTubeQuotaStatus;
+  nightbot: NightbotStatus;
 }
 
 export interface ChatBotServiceOptions {
   pointsPath: string;
+  nightbotAuthPath?: string;
+  nightbotRedirectUri?: string;
   logger: Logger;
   quotaTracker: YouTubeQuotaTracker;
   getSettings: () => ChatbotSettings;
@@ -65,6 +71,13 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
   return {
     enabled: settings.enabled,
     outputMode: settings.output_mode,
+    chatProvider: settings.chat_provider,
+    nightbot: {
+      clientId: settings.nightbot.client_id,
+      clientSecret: settings.nightbot.client_secret,
+      redirectUri: settings.nightbot.redirect_uri,
+      chatId: settings.nightbot.chat_id,
+    },
     overlayDurationSeconds: settings.overlay_duration_seconds,
     dryRun: settings.dry_run,
     allowlistEnabled: settings.allowlist_enabled,
@@ -117,6 +130,7 @@ export class ChatBotService {
   readonly store: ChatbotPointsStore;
   readonly games: ChatBotGameEngine;
   readonly community: ChatbotCommunity;
+  readonly nightbot: NightbotClient;
   readonly sender: ChatBotSender;
 
   private readonly lifecycle = new AsyncLock();
@@ -139,6 +153,16 @@ export class ChatBotService {
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
       onBalanceChange: () => this.publishLeaderboard(),
     });
+    const nightbotAuthPath =
+      options.nightbotAuthPath ?? join(dirname(options.pointsPath), 'nightbot-auth.json');
+    this.nightbot = new NightbotClient({
+      store: new NightbotAuthStore(nightbotAuthPath, options.logger),
+      logger: options.logger.child({ module: 'nightbot' }),
+      getConfig: () => this.config().nightbot,
+      defaultRedirectUri: options.nightbotRedirectUri,
+      now: this.now,
+      fetchImpl: options.fetchImpl,
+    });
     this.sender = new ChatBotSender({
       logger: options.logger,
       quotaTracker: options.quotaTracker,
@@ -147,6 +171,7 @@ export class ChatBotService {
         if (!this.activeVideoId || !this.options.resolveLiveChatTarget) return null;
         return this.options.resolveLiveChatTarget(this.activeVideoId);
       },
+      sendNightbotMessage: (text, chatId) => this.nightbot.sendMessage(text, chatId),
       now: this.now,
     });
     this.games = new ChatBotGameEngine({
@@ -175,6 +200,7 @@ export class ChatBotService {
     return {
       enabled: cfg.enabled,
       output_mode: cfg.outputMode,
+      chat_provider: cfg.chatProvider,
       dry_run: cfg.dryRun,
       reader_state: this.readerState,
       reader_detail: this.readerDetail,
@@ -190,6 +216,7 @@ export class ChatBotService {
       community: this.community.status(),
       sender: this.sender.getStats(),
       youtube_quota: this.options.quotaTracker.status(),
+      nightbot: this.nightbot.status(),
     };
   }
 
@@ -370,7 +397,11 @@ export class ChatBotService {
       if (expiresAt < nowMs) this.recentSentTexts.delete(text);
     }
     const normalized = message.text.trim();
-    if (message.isOwner && normalized && this.recentSentTexts.has(normalized)) {
+    if (
+      (message.isOwner || this.config().chatProvider === 'nightbot') &&
+      normalized &&
+      this.recentSentTexts.has(normalized)
+    ) {
       return true;
     }
     return false;

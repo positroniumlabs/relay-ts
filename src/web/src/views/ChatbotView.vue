@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '@/src/api/client';
 import type {
   ChatbotLogEntry,
@@ -15,6 +16,10 @@ import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js'
 const loading = ref(true);
 const saving = ref(false);
 const acting = ref(false);
+const nightbotBusy = ref(false);
+const manualNightbotToken = ref('');
+const route = useRoute();
+const router = useRouter();
 const status = ref<ChatbotStatusResponse | null>(null);
 const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
@@ -83,9 +88,37 @@ const quotaPercent = computed(() => {
 
 const modeBadge = computed(() => {
   const mode = status.value?.output_mode ?? form.value?.output_mode ?? 'overlay';
+  const provider = status.value?.chat_provider ?? form.value?.chat_provider ?? 'youtube_api';
   if (mode === 'overlay') return 'Overlay · 0 Units';
+  if (provider === 'nightbot') {
+    return mode === 'chat' ? 'Nightbot · 0 YT-Units' : 'Overlay + Nightbot';
+  }
   if (mode === 'chat') return 'YouTube-Chat · 20 Units/Msg';
   return 'Overlay + Chat';
+});
+
+const nightbotCallbackUrl = computed(() =>
+  typeof window !== 'undefined'
+    ? `${window.location.origin}/api/chatbot/nightbot/oauth/callback`
+    : '/api/chatbot/nightbot/oauth/callback',
+);
+
+const nightbotStatusLabel = computed(() => {
+  const nb = status.value?.nightbot;
+  if (!nb) return 'Nicht verbunden';
+  if (nb.connected) {
+    const name = nb.account?.display_name || nb.account?.name || 'Verbunden';
+    return nb.source === 'manual' ? `Token aktiv (${name})` : `Verbunden (${name})`;
+  }
+  if (nb.needs_reconnect) return 'Neu verbinden nötig';
+  return nb.oauth_configured ? 'Bereit zur Verbindung' : 'Nicht konfiguriert';
+});
+
+const nightbotStatusClass = computed(() => {
+  const nb = status.value?.nightbot;
+  if (nb?.connected) return 'ok';
+  if (nb?.needs_reconnect) return 'bad';
+  return nb?.oauth_configured ? 'warn' : 'muted';
 });
 
 function syncAllowlistText(channels: string[]) {
@@ -138,6 +171,70 @@ async function saveSettings() {
     pushToast(errorMessage(err), 'error');
   } finally {
     saving.value = false;
+  }
+}
+
+async function connectNightbot() {
+  if (!form.value || nightbotBusy.value) return;
+  nightbotBusy.value = true;
+  try {
+    const payload: ChatbotSettings = {
+      ...form.value,
+      allowlist_channels: parseAllowlistText(),
+    };
+    const saved = await api.chatbot.saveSettings(payload);
+    form.value = structuredClone(saved.settings);
+    status.value = saved.status;
+    const { url } = await api.chatbot.nightbotOAuthStart();
+    window.location.assign(url);
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+    nightbotBusy.value = false;
+  }
+}
+
+async function saveManualNightbotToken() {
+  const token = manualNightbotToken.value.trim();
+  if (!token || nightbotBusy.value) return;
+  nightbotBusy.value = true;
+  try {
+    const res = await api.chatbot.nightbotSetToken(token);
+    manualNightbotToken.value = '';
+    if (status.value) status.value = res.status;
+    pushToast('Nightbot-Token gespeichert und verifiziert.', 'success');
+    await refreshAll(false);
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    nightbotBusy.value = false;
+  }
+}
+
+async function disconnectNightbot() {
+  if (nightbotBusy.value) return;
+  nightbotBusy.value = true;
+  try {
+    const res = await api.chatbot.nightbotDisconnect();
+    if (status.value) status.value = res.status;
+    pushToast('Nightbot-Verbindung getrennt.', 'info');
+    await refreshAll(false);
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    nightbotBusy.value = false;
+  }
+}
+
+async function testNightbotMessage() {
+  if (nightbotBusy.value) return;
+  nightbotBusy.value = true;
+  try {
+    await api.chatbot.nightbotTest();
+    pushToast('Testnachricht über Nightbot gesendet.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    nightbotBusy.value = false;
   }
 }
 
@@ -240,6 +337,13 @@ function formatTime(ms: number): string {
 
 onMounted(async () => {
   await refreshAll(true);
+  if (route.query.nightbot === 'connected') {
+    pushToast('Nightbot erfolgreich verbunden.', 'success');
+    void router.replace({ query: { ...route.query, nightbot: undefined } });
+  } else if (typeof route.query.nightbot_error === 'string' && route.query.nightbot_error) {
+    pushToast(`Nightbot-Anmeldung fehlgeschlagen: ${route.query.nightbot_error}`, 'error');
+    void router.replace({ query: { ...route.query, nightbot_error: undefined } });
+  }
   pollTimer = setInterval(() => {
     if (document.hidden) return;
     void refreshAll(false);
@@ -394,7 +498,15 @@ onBeforeUnmount(() => {
               <select v-model="form.output_mode" class="hw-input">
                 <option value="overlay">Overlay-Chatfenster (0 Units · Standard)</option>
                 <option value="both">Overlay + YouTube-Chat</option>
-                <option value="chat">Nur YouTube-Chat (20 Units/Msg)</option>
+                <option value="chat">Nur YouTube-Chat</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Chat-Versand über</span>
+              <select v-model="form.chat_provider" class="hw-input">
+                <option value="youtube_api">YouTube Data API (20 Units/Msg)</option>
+                <option value="nightbot">Nightbot API (0 YouTube-Units · ≥ 5 s Takt)</option>
               </select>
             </label>
 
@@ -444,6 +556,87 @@ onBeforeUnmount(() => {
           />
         </article>
       </div>
+
+      <!-- Nightbot-Anbindung -->
+      <article class="card">
+        <div class="card-head-row">
+          <h2>Nightbot-Anbindung (0 YouTube-API-Units)</h2>
+          <span class="pill" :class="nightbotStatusClass">{{ nightbotStatusLabel }}</span>
+        </div>
+        <p class="muted small">
+          Sendet Chat-Antworten über <code>api.nightbot.tv/1/channel/send</code> (max. 1 Nachricht alle 5 s).
+          Callback-URL für die Nightbot-App: <code>{{ nightbotCallbackUrl }}</code>
+        </p>
+        <div class="form-grid">
+          <label>
+            <span>Nightbot Client-ID</span>
+            <input v-model.trim="form.nightbot.client_id" class="hw-input" placeholder="Nightbot OAuth Client-ID" />
+          </label>
+          <label>
+            <span>Nightbot Client-Secret</span>
+            <input
+              v-model.trim="form.nightbot.client_secret"
+              type="password"
+              class="hw-input"
+              autocomplete="new-password"
+              :placeholder="form.nightbot.client_secret_set ? '•••••••• (gesetzt – leer lassen zum Behalten)' : 'Client-Secret eingeben'"
+            />
+          </label>
+          <label>
+            <span>Redirect-URI (optional)</span>
+            <input v-model.trim="form.nightbot.redirect_uri" class="hw-input" :placeholder="nightbotCallbackUrl" />
+          </label>
+          <label>
+            <span>YouTube Chat-ID (optional)</span>
+            <input v-model.trim="form.nightbot.chat_id" class="hw-input" placeholder="Nur bei mehreren aktiven YouTube-Chats" />
+          </label>
+        </div>
+        <div class="row-actions" style="margin-top: 10px">
+          <button
+            type="button"
+            class="hw-btn primary"
+            :disabled="nightbotBusy || !form.nightbot.client_id.trim() || (!form.nightbot.client_secret?.trim() && !form.nightbot.client_secret_set)"
+            @click="connectNightbot"
+          >
+            {{ status.nightbot.connected ? 'Nightbot neu verbinden' : 'Speichern & mit Nightbot verbinden' }}
+          </button>
+          <button
+            type="button"
+            class="hw-btn"
+            :disabled="nightbotBusy || !status.nightbot.connected"
+            @click="testNightbotMessage"
+          >
+            Testnachricht senden
+          </button>
+          <button
+            type="button"
+            class="hw-btn"
+            :disabled="nightbotBusy || !status.nightbot.connected"
+            @click="disconnectNightbot"
+          >
+            Trennen
+          </button>
+        </div>
+        <details style="margin-top: 10px">
+          <summary class="muted small">Alternativ: Access-Token direkt speichern</summary>
+          <div class="row-actions" style="margin-top: 8px">
+            <input
+              v-model.trim="manualNightbotToken"
+              type="password"
+              class="hw-input"
+              placeholder="Nightbot Bearer Access-Token (Scope: channel_send)"
+            />
+            <button
+              type="button"
+              class="hw-btn"
+              :disabled="nightbotBusy || !manualNightbotToken.trim()"
+              @click="saveManualNightbotToken"
+            >
+              Token speichern
+            </button>
+          </div>
+        </details>
+      </article>
 
       <!-- Punkte & Spiele -->
       <article class="card">

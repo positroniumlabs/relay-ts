@@ -12399,6 +12399,195 @@
         }
       }
     },
+    "/api/chatbot/nightbot/oauth/start": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Nightbot OAuth2-Autorisierung starten",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/nightbot/oauth/callback": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Nightbot OAuth2-Callback (vom Browser nach Autorisierung aufgerufen)",
+        "security": [],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Weiterleitung zum Dashboard"
+          }
+        }
+      }
+    },
+    "/api/chatbot/nightbot/token": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Manuellen Nightbot Access-Token speichern und prüfen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "access_token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "access_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/nightbot/disconnect": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Nightbot-Verbindung trennen",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chatbot/nightbot/test": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Testnachricht über Nightbot an den Live-Chat senden",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/countdown": {
       "get": {
         "tags": [
@@ -16387,6 +16576,13 @@
             "default": {
               "enabled": false,
               "output_mode": "overlay",
+              "chat_provider": "youtube_api",
+              "nightbot": {
+                "client_id": "",
+                "client_secret": "",
+                "redirect_uri": "",
+                "chat_id": ""
+              },
               "overlay_duration_seconds": 6,
               "dry_run": false,
               "allowlist_enabled": true,
@@ -16455,6 +16651,45 @@
                   "chat",
                   "both"
                 ]
+              },
+              "chat_provider": {
+                "default": "youtube_api",
+                "type": "string",
+                "enum": [
+                  "youtube_api",
+                  "nightbot"
+                ]
+              },
+              "nightbot": {
+                "default": {
+                  "client_id": "",
+                  "client_secret": "",
+                  "redirect_uri": "",
+                  "chat_id": ""
+                },
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "client_secret": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "redirect_uri": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "chat_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
               },
               "overlay_duration_seconds": {
                 "default": 6,
@@ -19749,6 +19984,13 @@
             "default": {
               "enabled": false,
               "output_mode": "overlay",
+              "chat_provider": "youtube_api",
+              "nightbot": {
+                "client_id": "",
+                "client_secret": "",
+                "redirect_uri": "",
+                "chat_id": ""
+              },
               "overlay_duration_seconds": 6,
               "dry_run": false,
               "allowlist_enabled": true,
@@ -19817,6 +20059,45 @@
                   "chat",
                   "both"
                 ]
+              },
+              "chat_provider": {
+                "default": "youtube_api",
+                "type": "string",
+                "enum": [
+                  "youtube_api",
+                  "nightbot"
+                ]
+              },
+              "nightbot": {
+                "default": {
+                  "client_id": "",
+                  "client_secret": "",
+                  "redirect_uri": "",
+                  "chat_id": ""
+                },
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "client_secret": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "redirect_uri": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "chat_id": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
               },
               "overlay_duration_seconds": {
                 "default": 6,

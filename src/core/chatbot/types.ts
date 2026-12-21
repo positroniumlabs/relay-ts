@@ -45,11 +45,21 @@ export interface ChatbotHeistConfig {
 }
 
 export type ChatbotOutputMode = 'overlay' | 'chat' | 'both';
+export type ChatbotChatProvider = 'youtube_api' | 'nightbot';
+
+export interface ChatbotNightbotConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  chatId: string;
+}
 
 export interface ChatbotConfig {
   enabled: boolean;
-  /** Default `overlay`: 0 YouTube API units/day. `chat` sends via Data API (20 units/msg). */
+  /** Default `overlay`: 0 YouTube API units/day. `chat` sends via `chatProvider`. */
   outputMode: ChatbotOutputMode;
+  chatProvider: ChatbotChatProvider;
+  nightbot: ChatbotNightbotConfig;
   overlayDurationSeconds: number;
   dryRun: boolean;
   allowlistEnabled: boolean;
@@ -87,6 +97,13 @@ export interface ChatbotToastInput {
 export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   enabled: false,
   outputMode: 'overlay',
+  chatProvider: 'youtube_api',
+  nightbot: {
+    clientId: '',
+    clientSecret: '',
+    redirectUri: '',
+    chatId: '',
+  },
   overlayDurationSeconds: 6,
   dryRun: false,
   allowlistEnabled: true,

@@ -12,6 +12,12 @@ import { deepMerge } from '../../utils/format.js';
 import { upgradeRawSettingsToV2 } from '../overlays/overlay-v2-upgrade.js';
 import { rescaleSettingsForResolution } from '../overlays/resolution-scale.js';
 
+export type SanitizedChatbotSettings = Omit<Settings['chatbot'], 'nightbot'> & {
+  nightbot: Omit<Settings['chatbot']['nightbot'], 'client_secret'> & {
+    client_secret_set: boolean;
+  };
+};
+
 export type SanitizedSettings = Omit<
   Settings,
   | 'online'
@@ -22,6 +28,7 @@ export type SanitizedSettings = Omit<
   | 'rtmp_ingest'
   | 'webhooks'
   | 'streaming'
+  | 'chatbot'
 > & {
   online: Omit<Settings['online'], 'api_key'> & { api_key_set: boolean };
   chat: Omit<Settings['chat'], 'api_key'> & { api_key_set: boolean };
@@ -37,6 +44,7 @@ export type SanitizedSettings = Omit<
     url_host: string;
     secret_set: boolean;
   };
+  chatbot: SanitizedChatbotSettings;
 };
 
 function safeUrlHost(value: string): string {
@@ -135,6 +143,14 @@ export class SettingsService {
         url_host: safeUrlHost(settings.webhooks.url),
         secret_set: Boolean(settings.webhooks.secret),
       },
+      chatbot: {
+        ...settings.chatbot,
+        nightbot: {
+          ...settings.chatbot.nightbot,
+          client_secret: undefined,
+          client_secret_set: Boolean(settings.chatbot.nightbot.client_secret),
+        },
+      },
     } as SanitizedSettings;
   }
 
@@ -175,6 +191,17 @@ export class SettingsService {
     if (raw.webhooks) {
       if (!('url' in raw.webhooks)) merged.webhooks.url = this.current.webhooks.url;
       if (!('secret' in raw.webhooks)) merged.webhooks.secret = this.current.webhooks.secret;
+    }
+    if (raw.chatbot && typeof raw.chatbot === 'object') {
+      const rawNightbot = (raw.chatbot as Record<string, unknown>).nightbot;
+      if (rawNightbot && typeof rawNightbot === 'object' && !Array.isArray(rawNightbot)) {
+        const secretVal = (rawNightbot as Record<string, unknown>).client_secret;
+        if (secretVal === null) {
+          merged.chatbot.nightbot.client_secret = '';
+        } else if (!('client_secret' in rawNightbot) || !String(secretVal ?? '').trim()) {
+          merged.chatbot.nightbot.client_secret = this.current.chatbot.nightbot.client_secret;
+        }
+      }
     }
     const upgraded = upgradeRawSettingsToV2(merged);
     const parsed = SettingsSchema.safeParse(upgraded.settings);
@@ -248,6 +275,13 @@ function stripSecretFlags(input: Record<string, unknown>): Record<string, unknow
     delete (webhooks as Record<string, unknown>).url_set;
     delete (webhooks as Record<string, unknown>).url_host;
     delete (webhooks as Record<string, unknown>).secret_set;
+  }
+  const chatbot = result.chatbot;
+  if (chatbot && typeof chatbot === 'object' && !Array.isArray(chatbot)) {
+    const nightbot = (chatbot as Record<string, unknown>).nightbot;
+    if (nightbot && typeof nightbot === 'object' && !Array.isArray(nightbot)) {
+      delete (nightbot as Record<string, unknown>).client_secret_set;
+    }
   }
   return result;
 }

@@ -163,4 +163,86 @@ describe('ChatBotService', () => {
     expect(snapshots.at(-1)?.[0]).toMatchObject({ display_name: 'User1', points: 1100 });
     expect(snapshots.at(-1)?.[1]).toMatchObject({ display_name: 'User3', points: 1100 });
   });
+
+  it('ignores echoed Nightbot replies in InnerTube even when author is not channel owner', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-nb-echo-'));
+    const quota = new YouTubeQuotaTracker({ now: () => 1_766_268_000_000, dailyCreditLimit: () => 0 });
+    const settings = makeSettings({
+      output_mode: 'chat',
+      chat_provider: 'nightbot',
+      allowlist_enabled: false,
+    });
+
+    const svc = new ChatBotService({
+      pointsPath: join(dir, 'points.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      now: () => 1_766_268_000_000,
+    });
+
+    const bootstrapHtml = `
+      <script>{"INNERTUBE_API_KEY":"API_K","INNERTUBE_CLIENT_VERSION":"2.1"}</script>
+      <script>window["ytInitialData"] = {"contents":{"liveChatRenderer":{"continuations":[{"timedContinuationData":{"continuation":"C1","timeoutMs":10}}]}}};</script>
+    `;
+    const poll = {
+      continuationContents: {
+        liveChatContinuation: {
+          continuations: [],
+          actions: [
+            {
+              addChatItemAction: {
+                item: {
+                  liveChatTextMessageRenderer: {
+                    id: 'm-user',
+                    timestampUsec: String(1_766_268_001_000 * 1000),
+                    authorExternalChannelId: 'UC_USER1',
+                    authorName: { simpleText: 'Alice' },
+                    message: { runs: [{ text: '!points' }] },
+                  },
+                },
+              },
+            },
+            {
+              addChatItemAction: {
+                item: {
+                  liveChatTextMessageRenderer: {
+                    id: 'm-nightbot-echo',
+                    timestampUsec: String(1_766_268_002_000 * 1000),
+                    authorExternalChannelId: 'UC_NIGHTBOT',
+                    authorName: { simpleText: 'Nightbot' },
+                    message: { runs: [{ text: '@Alice Du hast 10 Coins.' }] },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(bootstrapHtml, { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(poll), { status: 200 }));
+
+    const svcWithReader = new ChatBotService({
+      pointsPath: join(dir, 'points-2.json'),
+      nightbotAuthPath: join(dir, 'nightbot-auth.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      now: () => 1_766_268_000_000,
+      fetchImpl: fetchMock,
+    });
+    await svcWithReader.start('vid-nb');
+    await vi.waitFor(() => {
+      expect(svcWithReader.status().reader_state).toBe('ended');
+    });
+    await svcWithReader.shutdown();
+    await svc.shutdown();
+
+    expect(svcWithReader.status().messages_read).toBe(1);
+    expect(svcWithReader.store.get('UC_NIGHTBOT')).toBeUndefined();
+  });
 });
