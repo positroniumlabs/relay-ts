@@ -15,11 +15,11 @@ import {
   computeMatchOutcome,
   isMatchOverlayEnabled,
   MatchStateTracker,
-  parseTokTrackerMatch,
   resolveMatchSourceMode,
   type MatchEpochToken,
   type MatchSnapshot,
 } from '../earnings/match.js';
+import { parseStreamerMatch } from '../earnings/monitor.js';
 import type { WebcastMatchEvent } from '../source/webcast/live-room-client.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
@@ -312,10 +312,7 @@ export class OverlayRuntime {
   ): void {
     if (!this.isMatchEnabled()) return;
     this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
-    const parsed = parseTokTrackerMatch(payload, {
-      streamerId: streamer.id,
-      selfUsername: streamer.tiktok,
-    });
+    const parsed = parseStreamerMatch(payload, streamer);
     if (!parsed) return;
     this.matchTracker.applyUpdate(parsed, token);
   }

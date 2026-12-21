@@ -4,7 +4,7 @@ import type { QueueSnapshot } from '../events.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { incMetric } from '../metrics.js';
 import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from './gift-feed.js';
-import type { MatchEpochToken } from './match.js';
+import { resolveMatchSourceMode, parseTokTrackerMatch, type MatchEpochToken } from './match.js';
 import {
   EarningsHistoryStore,
   type EarningsDelta,
@@ -119,7 +119,7 @@ export interface EarningsMonitorOptions {
   logger: Logger;
   getActive: () => StreamerConfig | null;
   onUpdate: (snapshot: EarningsSnapshot, overlayText: string) => void;
-  /** Optional zero-overhead hook for #119 match/battle parsing from the existing poll. */
+  /** Match hooks shared by dedicated battle polling and legacy feeds. */
   isMatchEnabled?: () => boolean;
   beginMatchRequest?: () => MatchEpochToken;
   onMatchPayload?: (payload: unknown, streamer: StreamerConfig, token: MatchEpochToken) => void;
@@ -592,6 +592,19 @@ function parseEntry(
   };
 }
 
+export function parseStreamerMatch(payload: unknown, streamer: StreamerConfig) {
+  const options = { streamerId: streamer.id, selfUsername: streamer.tiktok };
+  const { entries } = extractEntries(payload);
+  const handle = normalizeHandle(streamer.tiktok);
+  const entry = entries.find((item) => handle && handleOf(item) === handle);
+  if (entries.length && !entry && entries[0] !== payload) return null;
+  if (entry && entry !== payload) {
+    const match = parseTokTrackerMatch(entry, options);
+    if (match) return match;
+  }
+  return parseTokTrackerMatch(payload, options);
+}
+
 export function parseEarningsPayload(
   payload: unknown,
   streamer: StreamerConfig | null,
@@ -754,6 +767,10 @@ export class EarningsMonitor {
   private options: EarningsMonitorOptions;
   private timer?: NodeJS.Timeout;
   private giftTimer?: NodeJS.Timeout;
+  private battleTimer?: NodeJS.Timeout;
+  private battleRequest?: AbortController;
+  private battleFeedActive = false;
+  private lastBattleError = 0;
   private giftPolling = false;
   private readonly giftTracker = new GiftFeedTracker();
   private snapshot: EarningsSnapshot;
@@ -780,6 +797,10 @@ export class EarningsMonitor {
     };
     this.lastQueueText = null;
     this.emit();
+    if (configured) {
+      this.battleTimer = setInterval(() => void this.pollBattles(), 2500);
+      void this.pollBattles();
+    }
     if (!settings.enabled || (!configured && !giftConfigured)) return;
     if (configured) {
       void this.poll();
@@ -797,6 +818,11 @@ export class EarningsMonitor {
   }
 
   stop(): void {
+    this.battleFeedActive = false;
+    clearInterval(this.battleTimer);
+    this.battleTimer = undefined;
+    this.battleRequest?.abort();
+    this.battleRequest = undefined;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     if (this.giftTimer) clearInterval(this.giftTimer);
@@ -1061,6 +1087,42 @@ export class EarningsMonitor {
     }
   }
 
+  private async pollBattles(): Promise<void> {
+    const { settings, onMatchPayload, beginMatchRequest } = this.options;
+    if (this.battleRequest || !this.options.isMatchEnabled?.() || !onMatchPayload ||
+        !beginMatchRequest || resolveMatchSourceMode(settings.overlays.layers) === 'webcast') return;
+    const streamer = this.options.getActive();
+    if (!streamer) return;
+    const controller = new AbortController();
+    this.battleRequest = controller;
+    try {
+      const url = new URL('/api/public/battles?limit=1', this.prepareUrl(streamer));
+      const headers: Record<string, string> = { accept: 'application/json' };
+      if (settings.earnings.api_key) headers['x-api-key'] = settings.earnings.api_key;
+      const token = beginMatchRequest();
+      const response = await fetch(url, {
+        headers, redirect: 'error',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json() as { live_active_battles?: unknown };
+      if (!Array.isArray(payload?.live_active_battles)) throw new Error('Invalid battle response');
+      if (!controller.signal.aborted && this.options.getActive()?.id === streamer.id) {
+        this.battleFeedActive = true;
+        onMatchPayload(payload, streamer, token);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && Date.now() - this.lastBattleError > 60_000) {
+        this.lastBattleError = Date.now();
+        const reason = error instanceof Error && /^HTTP [0-9]{3}$/.test(error.message)
+          ? error.message : 'Request failed or invalid response';
+        this.options.logger.warn({ reason }, 'TokTracker battle poll failed');
+      }
+    } finally {
+      if (this.battleRequest === controller) this.battleRequest = undefined;
+    }
+  }
+
   private async poll(): Promise<void> {
     const settings = this.options.settings.earnings;
     const configured = Boolean(settings.source_url.trim());
@@ -1103,7 +1165,7 @@ export class EarningsMonitor {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = (await response.json()) as unknown;
-      if (matchEnabled && matchToken && this.options.onMatchPayload) {
+      if (!this.battleFeedActive && matchEnabled && matchToken && this.options.onMatchPayload) {
         this.options.onMatchPayload(payload, streamer, matchToken);
       }
       const parsed = parseEarningsPayload(payload, streamer);

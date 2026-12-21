@@ -629,6 +629,8 @@ Im Dashboard unter **Einstellungen → Online-Monitor → Quelle** wählst du **
 
 Eine leere Quell-URL übernimmt eine konfigurierte TokTracker-Übersicht aus den Einnahmen oder verwendet `https://track.positronium.dev/api/public/overview`. Der API-Key aus dem Online-Monitor hat Vorrang. Für die bekannte TokTracker-Übersicht kann RELAY andernfalls den dort konfigurierten Schlüssel aus den Einnahmen verwenden. Direkte TikTok-Abfragen (`tiktok`) und eigene JSON-Quellen (`external`) sind weiterhin auswählbar.
 
+**Dynamische Matchanzeige** – Hinterlege unter Einnahmen die TokTracker-Quell-URL und den API-Key. RELAY fragt bei aktiver Quelle und Matchanzeige, Match-Variablen oder PK-Wetten alle 2,5 Sekunden `/api/public/battles` am selben Server ab. Der Einnahmen-Monitor darf dabei ausgeschaltet bleiben. Im Modus „Webcast“ entfällt die Abfrage. „Auto“ bevorzugt frische Webcast-Daten. Eine leere Live-Liste beendet die TokTracker-Anzeige.
+
 Supports three preferred-streamer modes via
 `online.preferred_auto_mode`:
 - `off`: manual start only.

@@ -290,6 +290,7 @@ function normalizeMode(raw: string | null, opponentCount: number): MatchMode {
   const value = (raw ?? '').toLowerCase();
   if (value.includes('2v2')) return '2v2';
   if (value.includes('team')) return 'team';
+  if (value.startsWith('1v1v')) return 'team';
   if (value.includes('1v1')) return '1v1';
   if (opponentCount > 1) return 'team';
   if (opponentCount === 1) return '1v1';
@@ -309,6 +310,41 @@ export function parseTokTrackerMatch(
   if (!root) return null;
   const nowMs = opts.nowMs ?? Date.now();
   const selfNorm = normalizeHandle(opts.selfUsername);
+
+  // The public battles endpoint consolidates both tracked sides into one row.
+  if (Array.isArray(root.live_active_battles)) {
+    if (!selfNorm) return null;
+    const rows = root.live_active_battles;
+    const direct = rows.find((item) => {
+      const row = asRecord(item);
+      return row && normalizeHandle(readString(row, 'username')) === selfNorm;
+    });
+    for (const raw of direct ? [direct] : rows) {
+      const row = asRecord(raw);
+      const battle = asRecord(row?.battle);
+      if (!row || !battle) continue;
+      const participants = Array.isArray(battle.participants)
+        ? battle.participants
+        : battle.streamer_a && battle.streamer_b
+          ? [battle.streamer_a, battle.streamer_b]
+          : [
+              { ...row, score: battle.streamer_score },
+              ...['opponent', 'opponent2', 'opponent3'].map((prefix) => ({
+                username: battle[`${prefix}_username`],
+                display_name: battle[`${prefix}_display_name`],
+                score: battle[`${prefix}_score`],
+              })),
+            ];
+      const players = participants.map(parseParticipant).filter((p) => p !== null);
+      const self = players.find((p) => normalizeHandle(p.username) === selfNorm);
+      if (!self) continue;
+      const opponents = players.filter((p) => p !== self);
+      return parseTokTrackerMatch({
+        battle: { ...battle, active: true, mode: battle.battle_mode, self, opponents },
+      }, opts);
+    }
+    return emptyMatchSnapshot(opts.streamerId);
+  }
 
   const liveObj = asRecord(root.live);
   const roomObj = asRecord(root.room);

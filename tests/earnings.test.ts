@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   formatEarningsOverlay,
   formatQueueOverlay,
   parseEarningsPayload,
+  parseStreamerMatch,
   type EarningsSnapshot,
 } from '../src/core/earnings/monitor.js';
 import type { QueueSnapshot } from '../src/core/events.js';
@@ -317,4 +318,50 @@ describe('earnings parser', () => {
     expect(monitor.get().viewers).toBe(0);
     expect(monitor.get().is_live).toBe(false);
   });
+});
+
+it('selects only the active TikTok handle for overview and detail matches', () => {
+  const other = { username: 'other', match: { active: true, battle_id: 'wrong' } };
+  const own = { username: '@Kiyan_069', match: { active: true, battle_id: 'own' } };
+  expect(parseStreamerMatch({ data: { streamers: [other, own] } }, streamer)?.battle_id).toBe('own');
+  expect(parseStreamerMatch({ streamer: own }, streamer)?.battle_id).toBe('own');
+  expect(parseStreamerMatch([other], streamer)).toBeNull();
+  expect(parseStreamerMatch({ match: own.match }, streamer)?.battle_id).toBe('own');
+});
+
+it('polls battles independently and clears ended matches without reading history', async () => {
+  const { DEFAULT_SETTINGS } = await import('../src/core/config/schema.js');
+  const { EarningsMonitor } = await import('../src/core/earnings/monitor.js');
+  const row = { username: 'other', battle: { battle_id: '42', battle_mode: '1v1',
+    streamer_score: 9, opponent_username: 'kiyan_069', opponent_score: 18 } };
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ live_active_battles: [row] }))
+    .mockResolvedValueOnce(Response.json({ live_active_battles: [], battles: [row] }));
+  const matches: ReturnType<typeof parseStreamerMatch>[] = [];
+  const monitor = new EarningsMonitor({
+    settings: { ...DEFAULT_SETTINGS, earnings: { ...DEFAULT_SETTINGS.earnings, enabled: false,
+      source_url: 'https://tracker.example/api/public/overview?period=today', api_key: 'test' } },
+    logger: { warn: vi.fn() } as any,
+    getActive: () => streamer,
+    isMatchEnabled: () => true,
+    beginMatchRequest: () => ({ streamerId: streamer.id, epoch: 1 }),
+    onMatchPayload: (data, active) => matches.push(parseStreamerMatch(data, active)),
+    onUpdate: () => {},
+  });
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    monitor.start();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://tracker.example/api/public/battles?limit=1');
+    expect(fetchMock.mock.calls[0]?.[1].headers['x-api-key']).toBe('test');
+    expect(matches[0]).toMatchObject({ active: true, self: { score: 18 }, challenger: { username: 'other', score: 9 } });
+    expect(matches[1]?.active).toBe(false);
+    monitor.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally {
+    monitor.stop();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });
