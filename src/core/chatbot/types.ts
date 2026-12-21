@@ -67,6 +67,8 @@ export interface ChatbotConfig {
   allowlistEnabled: boolean;
   /** Allowed YouTube channel IDs (UC...) or @handles (case-insensitive). */
   allowlistChannels: string[];
+  /** Blocked YouTube channel IDs (UC...) or @handles/display names (never earn points or trigger commands). */
+  blacklistChannels: string[];
   /** Optional broadcast/video ID override (empty = active RELAY broadcast). */
   broadcastId: string;
   currencyName: string;
@@ -112,6 +114,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   dryRun: false,
   allowlistEnabled: true,
   allowlistChannels: [],
+  blacklistChannels: [],
   broadcastId: '',
   currencyName: 'Coins',
   commandPrefix: '!',
@@ -173,22 +176,18 @@ export function formatMention(displayName: string): string {
 }
 
 /**
- * Checks whether a chat author is allowed under the configured test allowlist.
- * When `allowlistEnabled` is false, everyone is allowed.
- * Entries may be YouTube channel IDs (`UC...`) or `@handle` / display names (case-insensitive).
+ * Checks whether a chat author matches any entry in a channel ID / @handle / display name list.
  */
-export function isChannelAllowed(
-  config: Pick<ChatbotConfig, 'allowlistEnabled' | 'allowlistChannels'>,
+export function matchesChannelList(
+  entries: readonly string[],
   author: Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>,
 ): boolean {
-  if (!config.allowlistEnabled) return true;
-  if (config.allowlistChannels.length === 0) return false;
-
+  if (entries.length === 0) return false;
   const channelId = author.channelId.trim().toLowerCase();
   const displayName = author.displayName.trim().toLowerCase();
   const displayWithoutAt = displayName.startsWith('@') ? displayName.slice(1) : displayName;
 
-  for (const rawEntry of config.allowlistChannels) {
+  for (const rawEntry of entries) {
     const entry = rawEntry.trim().toLowerCase();
     if (!entry) continue;
     if (entry === channelId) return true;
@@ -196,4 +195,30 @@ export function isChannelAllowed(
     if (entryWithoutAt && entryWithoutAt === displayWithoutAt) return true;
   }
   return false;
+}
+
+/**
+ * Checks whether a chat author is explicitly blocked by the bot blacklist.
+ */
+export function isChannelBlacklisted(
+  config: Partial<Pick<ChatbotConfig, 'blacklistChannels'>>,
+  author: Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>,
+): boolean {
+  return matchesChannelList(config.blacklistChannels ?? [], author);
+}
+
+/**
+ * Checks whether a chat author is allowed under the configured blacklist and test allowlist.
+ * Blacklisted channels are always denied. When `allowlistEnabled` is false, all non-blacklisted users are allowed.
+ * Entries may be YouTube channel IDs (`UC...`) or `@handle` / display names (case-insensitive).
+ */
+export function isChannelAllowed(
+  config: Pick<ChatbotConfig, 'allowlistEnabled' | 'allowlistChannels'> &
+    Partial<Pick<ChatbotConfig, 'blacklistChannels'>>,
+  author: Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>,
+): boolean {
+  if (isChannelBlacklisted(config, author)) return false;
+  if (!config.allowlistEnabled) return true;
+  if (config.allowlistChannels.length === 0) return false;
+  return matchesChannelList(config.allowlistChannels, author);
 }

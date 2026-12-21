@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
-import { isChannelAllowed } from '../src/core/chatbot/types.js';
+import { isChannelAllowed, isChannelBlacklisted } from '../src/core/chatbot/types.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -176,5 +176,19 @@ describe('isChannelAllowed', () => {
         { channelId: 'UC_ALLOWED', displayName: 'Tester' },
       ),
     ).toBe(false);
+  });
+
+  it('always blocks blacklisted channel IDs or handles even when allowlist is disabled or matched', () => {
+    const cfg = {
+      allowlistEnabled: false,
+      allowlistChannels: ['UC_BOT'],
+      blacklistChannels: ['UC_BOT', '@Nightbot'],
+    };
+    expect(isChannelBlacklisted(cfg, { channelId: 'UC_BOT', displayName: 'Bot' })).toBe(true);
+    expect(isChannelBlacklisted(cfg, { channelId: 'UC_OTHER', displayName: 'Nightbot' })).toBe(true);
+    expect(isChannelAllowed(cfg, { channelId: 'UC_BOT', displayName: 'Bot' })).toBe(false);
+    expect(isChannelAllowed({ ...cfg, allowlistEnabled: true }, { channelId: 'UC_BOT', displayName: 'Bot' })).toBe(false);
+    expect(isChannelAllowed(cfg, { channelId: 'UC_OTHER', displayName: 'Nightbot' })).toBe(false);
+    expect(isChannelAllowed(cfg, { channelId: 'UC_VIEWER', displayName: 'Viewer' })).toBe(true);
   });
 });

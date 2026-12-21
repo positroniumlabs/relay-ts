@@ -354,6 +354,7 @@ export type ApiSchema_Settings = {
     dry_run?: boolean;
     allowlist_enabled?: boolean;
     allowlist_channels?: Array<string>;
+    blacklist_channels?: Array<string>;
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
@@ -884,6 +885,7 @@ export type ApiSchema_SettingsUpdate = {
     dry_run?: boolean;
     allowlist_enabled?: boolean;
     allowlist_channels?: Array<string>;
+    blacklist_channels?: Array<string>;
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;

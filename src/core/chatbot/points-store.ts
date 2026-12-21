@@ -359,9 +359,14 @@ export class ChatbotPointsStore {
     this.options.onBalanceChange?.();
   }
 
-  leaderboard(limit = 10, query = ''): ChatbotUserRecord[] {
+  leaderboard(
+    limit = 10,
+    query = '',
+    exclude?: (user: ChatbotUserRecord) => boolean,
+  ): ChatbotUserRecord[] {
     const q = query.trim().toLowerCase();
     const list = [...this.users.values()].filter((user) => {
+      if (exclude?.(user)) return false;
       if (!q) return true;
       return (
         user.display_name.toLowerCase().includes(q) || user.channel_id.toLowerCase().includes(q)

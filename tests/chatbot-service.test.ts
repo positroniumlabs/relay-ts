@@ -246,6 +246,103 @@ describe('ChatBotService', () => {
     expect(svcWithReader.store.get('UC_NIGHTBOT')).toBeUndefined();
   });
 
+  it('ignores blacklisted bot accounts for points, commands, and overlay top-10 leaderboard', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-blacklist-'));
+    const quota = new YouTubeQuotaTracker({ now: () => 1_766_268_000_000, dailyCreditLimit: () => 0 });
+    const settings = makeSettings({
+      allowlist_enabled: false,
+      blacklist_channels: ['UC_BOT', 'MyBot'],
+      points_per_interval: 10,
+      points_per_message: 5,
+    });
+    const toasts: ChatbotToastInput[] = [];
+    const snapshots: ChatbotLeaderboardEntry[][] = [];
+
+    const bootstrapHtml = `
+      <script>{"INNERTUBE_API_KEY":"API_K","INNERTUBE_CLIENT_VERSION":"2.1"}</script>
+      <script>window["ytInitialData"] = {"contents":{"liveChatRenderer":{"continuations":[{"timedContinuationData":{"continuation":"C1","timeoutMs":10}}]}}};</script>
+    `;
+    const poll = {
+      continuationContents: {
+        liveChatContinuation: {
+          continuations: [],
+          actions: [
+            {
+              addChatItemAction: {
+                item: {
+                  liveChatTextMessageRenderer: {
+                    id: 'm-bot-id',
+                    timestampUsec: String(1_766_268_001_000 * 1000),
+                    authorExternalChannelId: 'UC_BOT',
+                    authorName: { simpleText: 'RelayBot' },
+                    message: { runs: [{ text: '!points' }] },
+                  },
+                },
+              },
+            },
+            {
+              addChatItemAction: {
+                item: {
+                  liveChatTextMessageRenderer: {
+                    id: 'm-bot-name',
+                    timestampUsec: String(1_766_268_002_000 * 1000),
+                    authorExternalChannelId: 'UC_ANY',
+                    authorName: { simpleText: 'MyBot' },
+                    message: { runs: [{ text: '!points' }] },
+                  },
+                },
+              },
+            },
+            {
+              addChatItemAction: {
+                item: {
+                  liveChatTextMessageRenderer: {
+                    id: 'm-viewer',
+                    timestampUsec: String(1_766_268_003_000 * 1000),
+                    authorExternalChannelId: 'UC_VIEWER',
+                    authorName: { simpleText: 'Viewer1' },
+                    message: { runs: [{ text: '!points' }] },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(bootstrapHtml, { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(poll), { status: 200 }));
+
+    const svc = new ChatBotService({
+      pointsPath: join(dir, 'points.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      emitOverlayToast: (t) => toasts.push(t),
+      emitLeaderboard: (entries) => snapshots.push(entries),
+      now: () => 1_766_268_000_000,
+      fetchImpl: fetchMock,
+    });
+    // Pre-existing points for a blacklisted bot should also stay hidden from overlay top-10.
+    svc.setUserPoints('UC_BOT', 'RelayBot', 9999);
+
+    await svc.start('vid-bl');
+    await vi.waitFor(() => {
+      expect(svc.status().reader_state).toBe('ended');
+    });
+    await svc.shutdown();
+
+    expect(svc.store.get('UC_BOT')?.points).toBe(9999);
+    expect(svc.store.get('UC_ANY')).toBeUndefined();
+    expect(svc.store.get('UC_VIEWER')?.points).toBe(15);
+    expect(svc.status().commands_handled).toBe(1);
+    expect(svc.status().messages_read).toBe(1);
+    expect(snapshots.at(-1)?.map((u) => u.channel_id)).toEqual(['UC_VIEWER']);
+    expect(toasts).toHaveLength(1);
+  });
+
   it('overflows info/game replies to the overlay when chat queue reaches threshold while keeping heist/mod in chat', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-overflow-'));
     const quota = new YouTubeQuotaTracker({ now: () => 1_766_268_000_000, dailyCreditLimit: () => 0 });

@@ -15,6 +15,7 @@ import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
 import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
 import {
   isChannelAllowed,
+  isChannelBlacklisted,
   type ChatbotConfig,
   type ChatbotLeaderboardEntry,
   type ChatbotToastInput,
@@ -36,6 +37,7 @@ export interface ChatBotServiceStatus {
   video_id: string | null;
   allowlist_enabled: boolean;
   allowlist_channels: string[];
+  blacklist_channels: string[];
   currency_name: string;
   users_count: number;
   messages_read: number;
@@ -90,6 +92,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     dryRun: settings.dry_run,
     allowlistEnabled: settings.allowlist_enabled,
     allowlistChannels: settings.allowlist_channels,
+    blacklistChannels: settings.blacklist_channels,
     broadcastId: settings.broadcast_id,
     currencyName: settings.currency_name,
     commandPrefix: settings.command_prefix,
@@ -225,6 +228,7 @@ export class ChatBotService {
       video_id: this.activeVideoId,
       allowlist_enabled: cfg.allowlistEnabled,
       allowlist_channels: cfg.allowlistChannels,
+      blacklist_channels: cfg.blacklistChannels,
       currency_name: cfg.currencyName,
       users_count: this.store.size(),
       messages_read: this.messagesRead,
@@ -253,11 +257,16 @@ export class ChatBotService {
   }
 
   leaderboardTop(limit = 10): ChatbotLeaderboardEntry[] {
-    return this.store.leaderboard(limit).map(({ channel_id, display_name, points }) => ({
-      channel_id,
-      display_name,
-      points,
-    }));
+    const cfg = this.config();
+    return this.store
+      .leaderboard(limit, '', (user) =>
+        isChannelBlacklisted(cfg, { channelId: user.channel_id, displayName: user.display_name }),
+      )
+      .map(({ channel_id, display_name, points }) => ({
+        channel_id,
+        display_name,
+        points,
+      }));
   }
 
   publishLeaderboard(force = false): void {
@@ -380,6 +389,7 @@ export class ChatBotService {
         this.community.updateTimers(this.readerState === 'connected', true);
         this.community.updateOverlay();
       }
+      this.publishLeaderboard();
     });
   }
 
@@ -394,6 +404,7 @@ export class ChatBotService {
     const cfg = this.config();
     if (!cfg.enabled) return;
     if (this.isEcho(message)) return;
+    if (isChannelBlacklisted(cfg, message)) return;
 
     this.messagesRead += 1;
 

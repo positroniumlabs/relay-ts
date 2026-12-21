@@ -29,6 +29,7 @@ const router = useRouter();
 const status = ref<ChatbotStatusResponse | null>(null);
 const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
+const blacklistText = ref('');
 const manualVideoId = ref('');
 const searchQuery = ref('');
 const pointsChannelId = ref('');
@@ -134,12 +135,13 @@ const nightbotStatusClass = computed(() => {
   return nb?.oauth_configured ? 'warn' : 'muted';
 });
 
-function syncAllowlistText(channels: string[]) {
-  allowlistText.value = channels.join('\n');
+function syncChannelLists(settings: Pick<ChatbotSettings, 'allowlist_channels' | 'blacklist_channels'>) {
+  allowlistText.value = settings.allowlist_channels.join('\n');
+  blacklistText.value = (settings.blacklist_channels ?? []).join('\n');
 }
 
-function parseAllowlistText(): string[] {
-  return allowlistText.value
+function parseChannelListText(raw: string): string[] {
+  return raw
     .split(/[\n,;]+/)
     .map((entry) => entry.trim())
     .filter(Boolean);
@@ -160,7 +162,7 @@ async function refreshAll(updateForm = false) {
         ...structuredClone(st.settings),
         command_aliases: { ...(st.settings.command_aliases ?? {}) },
       };
-      syncAllowlistText(st.settings.allowlist_channels);
+      syncChannelLists(st.settings);
     }
     errorText.value = '';
   } catch (err) {
@@ -193,14 +195,15 @@ async function saveSettings() {
     const payload: ChatbotSettings = {
       ...form.value,
       command_aliases: cleanAliases(form.value.command_aliases ?? {}),
-      allowlist_channels: parseAllowlistText(),
+      allowlist_channels: parseChannelListText(allowlistText.value),
+      blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const res = await api.chatbot.saveSettings(payload);
     form.value = {
       ...structuredClone(res.settings),
       command_aliases: { ...(res.settings.command_aliases ?? {}) },
     };
-    syncAllowlistText(res.settings.allowlist_channels);
+    syncChannelLists(res.settings);
     status.value = res.status;
     pushToast('Chatbot-Einstellungen gespeichert.', 'success');
   } catch (err) {
@@ -216,10 +219,12 @@ async function connectNightbot() {
   try {
     const payload: ChatbotSettings = {
       ...form.value,
-      allowlist_channels: parseAllowlistText(),
+      allowlist_channels: parseChannelListText(allowlistText.value),
+      blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const saved = await api.chatbot.saveSettings(payload);
     form.value = structuredClone(saved.settings);
+    syncChannelLists(saved.settings);
     status.value = saved.status;
     const { url } = await api.chatbot.nightbotOAuthStart();
     window.location.assign(url);
@@ -605,6 +610,21 @@ onBeforeUnmount(() => {
             class="hw-input textarea"
             rows="6"
             placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;Dein Anzeigename"
+          />
+        </article>
+
+        <article class="card">
+          <h2>Bot-Blacklist</h2>
+          <p class="muted small">
+            Hier eingetragene Bot- oder Zweitkonten (YouTube-Kanal-ID <code>UC…</code>,
+            <code>@Handle</code> oder Anzeigename) erhalten keine Chat-Punkte, erscheinen nicht in
+            der Overlay-Rangliste und lösen keine Befehle aus.
+          </p>
+          <textarea
+            v-model="blacklistText"
+            class="hw-input textarea"
+            rows="6"
+            placeholder="Ein Eintrag pro Zeile, z. B.:&#10;Nightbot&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;Mein Bot-Konto"
           />
         </article>
       </div>
