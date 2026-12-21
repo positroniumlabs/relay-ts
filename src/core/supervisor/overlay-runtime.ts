@@ -365,13 +365,15 @@ export class OverlayRuntime {
       event.startedAtMs !== null && event.durationSeconds !== null
         ? event.startedAtMs + event.durationSeconds * 1000
         : null;
+    const cancelled = Boolean(event.cancelled);
     const incoming: MatchSnapshot = {
-      active: event.status === 'active' || event.status === 'punish',
+      active: !cancelled && (event.status === 'active' || event.status === 'punish'),
       source: 'webcast',
       streamer_id: streamer.id,
       battle_id: event.battleId,
-      status: event.status,
-      mode: opponents.length > 1 ? 'team' : opponents.length === 1 ? '1v1' : 'unknown',
+      status: cancelled ? 'finished' : event.status,
+      mode: event.mode ?? (opponents.length > 1 ? 'team' : opponents.length === 1 ? '1v1' : 'unknown'),
+      cancelled,
       started_at: event.startedAtMs !== null ? new Date(event.startedAtMs).toISOString() : null,
       ends_at: endsAtMs !== null ? new Date(endsAtMs).toISOString() : null,
       duration_seconds: event.durationSeconds,
@@ -380,7 +382,7 @@ export class OverlayRuntime {
       self,
       challenger: opponents[0] ?? null,
       opponents,
-      outcome: computeMatchOutcome(event.status, self.score, totalOppScore),
+      outcome: cancelled ? null : computeMatchOutcome(event.status, self.score, totalOppScore),
     };
     const changed = this.matchTracker.applyUpdate(incoming);
     if (!changed && incoming.active) {

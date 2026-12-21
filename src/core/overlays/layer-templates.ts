@@ -695,11 +695,13 @@ export function resolveLayerTemplates(
       : matchSnap.status === 'punish'
         ? 'Strafzeit'
         : matchSnap.status === 'finished'
-          ? matchSnap.outcome === 'won'
-            ? 'Sieg'
-            : matchSnap.outcome === 'lost'
-              ? 'Niederlage'
-              : 'Unentschieden'
+          ? matchSnap.cancelled
+            ? 'Abgebrochen'
+            : matchSnap.outcome === 'won'
+              ? 'Sieg'
+              : matchSnap.outcome === 'lost'
+                ? 'Niederlage'
+                : 'Unentschieden'
           : 'Match läuft';
 
   const values: Record<string, string> = {

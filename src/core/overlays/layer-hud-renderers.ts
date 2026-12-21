@@ -542,11 +542,13 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     snap.status === 'punish'
       ? 'STRAFZEIT'
       : snap.status === 'finished'
-        ? snap.outcome === 'won'
-          ? 'SIEG'
-          : snap.outcome === 'lost'
-            ? 'NIEDERLAGE'
-            : 'REMIS'
+        ? snap.cancelled
+          ? 'ABBRUCH'
+          : snap.outcome === 'won'
+            ? 'SIEG'
+            : snap.outcome === 'lost'
+              ? 'NIEDERLAGE'
+              : 'REMIS'
         : snap.mode === '2v2'
           ? '2v2 MATCH'
           : rawParticipants.length > 2
@@ -555,7 +557,7 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
   const participantsKey = participants
     .map((p) => `${p.isSelf ? '1' : '0'}:${p.name}:${p.score}`)
     .join(',');
-  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.mode}|${snap.outcome ?? ''}|${participantsKey}|${remainingText}`;
+  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.cancelled ? 1 : 0}|${snap.mode}|${snap.outcome ?? ''}|${participantsKey}|${remainingText}`;
   return {
     active: true,
     status: snap.status,
@@ -606,7 +608,7 @@ export function drawMatchHud(
   ctx.textAlign = 'left';
   ctx.fillStyle = !data.active
     ? subColor
-    : data.status === 'punish'
+    : data.status === 'punish' || data.statusBadge === 'ABBRUCH'
       ? '#f59e0b'
       : data.outcome === 'won'
         ? '#22c55e'

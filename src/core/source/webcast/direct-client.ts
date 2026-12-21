@@ -7,6 +7,11 @@ import type { Logger } from 'pino';
 import { LiveConnection, TikTokWeb, type LiveEvent } from 'tiklive/core';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 import type { WebcastMatchEvent } from './live-room-client.js';
+import {
+  decodeRawLinkMicArmies,
+  decodeRawLinkMicBattleRef,
+  type DecodedArmiesTeam,
+} from './proto-battle.js';
 
 export interface DirectWebcastClientOptions {
   handle: string;
@@ -73,6 +78,8 @@ export class DirectWebcastClient {
   private fiber?: Fiber.Fiber<void, never>;
   private stopped = false;
   private readonly knownUsers = new Map<string, { username: string; displayName: string | null }>();
+  private readonly rawHandledScoreIds = new Set<string>();
+  private readonly seenRawMsgIds = new Set<string>();
   private readonly battleCache = new Map<
     string,
     {
@@ -80,6 +87,7 @@ export class DirectWebcastClient {
       durationSeconds: number | null;
       startedAtMs: number | null;
       hosts: Array<{ userId: string; username: string; displayName: string | null }>;
+      teamGroups?: Array<string[]>;
     }
   >();
 
@@ -100,13 +108,23 @@ export class DirectWebcastClient {
     let endedWithError = false;
     const stream = LiveConnection.connect(this.options.handle, {
       roomId: this.options.roomId,
+      includeRaw: true,
       reconnect: false,
     }).pipe(
       Stream.tap((evt) =>
         Effect.sync(() => {
           if (this.stopped) return;
           if (evt._tag === 'Connected') {
+            if (evt.room?.owner) {
+              this.rememberUser(
+                evt.room.owner.userId,
+                evt.room.owner.uniqueId,
+                evt.room.owner.nickname,
+              );
+            }
             this.options.onConnected?.(evt.roomId || this.options.roomId);
+          } else if (evt._tag === 'Raw') {
+            this.handleRawMessage(evt.message);
           } else if (evt._tag === 'Event') {
             this.handleLiveEvent(evt.event);
           } else if (evt._tag === 'Disconnected') {
@@ -207,7 +225,78 @@ export class DirectWebcastClient {
     }
 
     if (event.type === 'battleScore' && this.options.onMatchEvent) {
+      if (event.msgId && this.rawHandledScoreIds.has(event.msgId)) {
+        this.rawHandledScoreIds.delete(event.msgId);
+        return;
+      }
+      if (event.teams.length === 0) return;
       this.handleBattleScoreEvent(event);
+    }
+  }
+
+  private rememberBounded(set: Set<string>, id: string): void {
+    set.add(id);
+    if (set.size > 1000) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
+    }
+  }
+
+  private handleRawMessage(raw: {
+    method: string;
+    msgId: string;
+    isHistory: boolean;
+    payload: Uint8Array;
+  }): void {
+    if (!this.options.onMatchEvent || raw.isHistory) return;
+    if (raw.msgId) {
+      if (this.seenRawMsgIds.has(raw.msgId)) return;
+      this.rememberBounded(this.seenRawMsgIds, raw.msgId);
+    }
+
+    if (raw.method === 'WebcastLinkMicArmies') {
+      const decoded = decodeRawLinkMicArmies(raw.payload);
+      if (!decoded || !decoded.hasTeamArmies || decoded.teams.length === 0) return;
+      if (raw.msgId) {
+        this.rememberBounded(this.rawHandledScoreIds, raw.msgId);
+      }
+      this.applyDecodedArmies(
+        decoded.battleId,
+        decoded.reason,
+        decoded.timestamp,
+        decoded.teams,
+        decoded.is2v2,
+      );
+      return;
+    }
+
+    if (raw.method === 'WebcastLinkMicBattlePunishFinish') {
+      const ref = decodeRawLinkMicBattleRef(raw.payload);
+      if (!ref) return;
+      const cached = this.battleCache.get(ref.battleId);
+      if (!cached || cached.status === 'finished') return;
+      cached.status = 'finished';
+      const selfNorm = this.normalizeSelfHandle();
+      const hosts = cached.hosts.map((h) => ({ ...h, score: 0 }));
+      const selfEntry =
+        hosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
+        hosts[0] ??
+        null;
+      const opponents = hosts
+        .filter((h) => h !== selfEntry)
+        .map(({ username, displayName, score }) => ({ username, displayName, score }));
+      this.options.onMatchEvent({
+        kind: 'punish_finish',
+        battleId: ref.battleId,
+        status: 'finished',
+        durationSeconds: cached.durationSeconds,
+        startedAtMs: cached.startedAtMs,
+        updatedAtMs: Math.min(Date.now(), ref.timestamp),
+        self: selfEntry
+          ? { username: selfEntry.username, displayName: selfEntry.displayName, score: 0 }
+          : null,
+        opponents,
+      });
     }
   }
 
@@ -230,11 +319,21 @@ export class DirectWebcastClient {
   }
 
   private handleBattleEvent(event: Extract<LiveEvent, { type: 'battle' }>): void {
+    const battleId = event.battleId.trim();
+    if (!battleId) return;
+    const prev = this.battleCache.get(battleId);
+    const isCancelAction =
+      event.action === 'cutShort' ||
+      event.action === 'cancel' ||
+      event.action === 'leaveLinkMic';
+    const isCancelled =
+      isCancelAction &&
+      (event.action === 'cutShort' || Boolean(prev && prev.status !== 'finished'));
     const isFinished =
       event.status === 'finished' ||
       event.status === 'punishFinished' ||
       event.action === 'finish' ||
-      event.action === 'cutShort';
+      isCancelled;
     const isPunish = event.status === 'punishStarted';
     const isStarted = event.status === 'started' || event.action === 'open';
     if (!isFinished && !isPunish && !isStarted) return;
@@ -244,10 +343,6 @@ export class DirectWebcastClient {
       : isPunish
         ? 'punish'
         : 'active';
-    const battleId = event.battleId.trim();
-    if (!battleId) return;
-
-    const prev = this.battleCache.get(battleId);
     const hosts = event.hosts.map((h) => {
       this.rememberUser(h.user.userId, h.user.uniqueId, h.user.nickname);
       const known = this.knownUsers.get(h.user.userId);
@@ -283,6 +378,7 @@ export class DirectWebcastClient {
           username,
           displayName,
         })),
+        teamGroups: prev?.teamGroups,
       });
       if (this.battleCache.size > 16) {
         const oldest = this.battleCache.keys().next().value;
@@ -300,6 +396,47 @@ export class DirectWebcastClient {
     if (!isFinished && effectiveHosts.length < 2) return;
 
     const selfNorm = this.normalizeSelfHandle();
+    const teamGroups = prev?.teamGroups;
+    if (teamGroups && teamGroups.length === 2 && effectiveHosts.length >= 3) {
+      const byId = new Map(effectiveHosts.map((h) => [h.userId, h]));
+      const g0 = teamGroups[0]!.map((id) => byId.get(id)).filter((h): h is NonNullable<typeof h> => Boolean(h));
+      const g1 = teamGroups[1]!.map((id) => byId.get(id)).filter((h): h is NonNullable<typeof h> => Boolean(h));
+      const g0HasSelf = g0.some((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm);
+      const myGroup = g0HasSelf ? g0 : g1;
+      const oppGroup = g0HasSelf ? g1 : g0;
+      const selfMember =
+        myGroup.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ?? myGroup[0];
+      const oppMember = oppGroup[0];
+      if (selfMember && oppMember) {
+        const now = Date.now();
+        const rawTs =
+          Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : now;
+        this.options.onMatchEvent?.({
+          kind: isFinished ? 'punish_finish' : 'battle',
+          battleId,
+          status,
+          mode: '2v2',
+          ...(isCancelled ? { cancelled: true } : {}),
+          durationSeconds,
+          startedAtMs,
+          updatedAtMs: Math.min(now, rawTs),
+          self: {
+            username: selfMember.username,
+            displayName: myGroup.map((h) => h.displayName || h.username).join(' & '),
+            score: Math.max(...myGroup.map((h) => h.score), 0),
+          },
+          opponents: [
+            {
+              username: oppMember.username,
+              displayName: oppGroup.map((h) => h.displayName || h.username).join(' & '),
+              score: Math.max(...oppGroup.map((h) => h.score), 0),
+            },
+          ],
+        });
+        return;
+      }
+    }
+
     const selfEntry =
       effectiveHosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
       effectiveHosts[0] ??
@@ -315,6 +452,8 @@ export class DirectWebcastClient {
       kind: isFinished ? 'punish_finish' : 'battle',
       battleId,
       status,
+      mode: opponents.length > 1 ? 'team' : opponents.length === 1 ? '1v1' : undefined,
+      ...(isCancelled ? { cancelled: true } : {}),
       durationSeconds,
       startedAtMs,
       updatedAtMs: Math.min(now, rawTs),
@@ -327,15 +466,9 @@ export class DirectWebcastClient {
 
   private handleBattleScoreEvent(event: Extract<LiveEvent, { type: 'battleScore' }>): void {
     const battleId = event.battleId.trim();
-    if (!battleId) return;
-    const cached = this.battleCache.get(battleId);
-    const status: 'active' | 'punish' | 'finished' =
-      event.reason === 'battleEnd' ? 'finished' : (cached?.status ?? 'active');
-    if (cached) cached.status = status;
+    if (!battleId || event.teams.length === 0) return;
 
-    const hostById = new Map((cached?.hosts ?? []).map((h) => [h.userId, h]));
-    const scoreById = new Map<string, number>();
-    for (const team of event.teams) {
+    const teams: DecodedArmiesTeam[] = event.teams.map((team) => {
       const directScore = Number.isFinite(team.score) ? Math.max(0, Math.round(team.score)) : 0;
       const gifterScore =
         directScore > 0
@@ -344,7 +477,98 @@ export class DirectWebcastClient {
               (sum, g) => sum + (Number.isFinite(g.score) && g.score > 0 ? Math.round(g.score) : 0),
               0,
             );
-      scoreById.set(team.hostUserId, gifterScore);
+      return {
+        teamId: team.hostUserId,
+        teamScore: gifterScore,
+        members: [{ hostUserId: team.hostUserId, score: gifterScore }],
+      };
+    });
+
+    const rawTs =
+      Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : Date.now();
+    this.applyDecodedArmies(battleId, event.reason, rawTs, teams, false);
+  }
+
+  private applyDecodedArmies(
+    battleId: string,
+    reason: 'scoreUpdate' | 'battleEnd' | 'other',
+    timestamp: number,
+    teams: DecodedArmiesTeam[],
+    is2v2: boolean,
+  ): void {
+    if (!battleId || teams.length === 0) return;
+    const cached = this.battleCache.get(battleId);
+    const status: 'active' | 'punish' | 'finished' =
+      reason === 'battleEnd' ? 'finished' : (cached?.status ?? 'active');
+    if (cached) cached.status = status;
+
+    const hostById = new Map((cached?.hosts ?? []).map((h) => [h.userId, h]));
+    const resolveHost = (userId: string) => {
+      const existing = hostById.get(userId);
+      if (existing) return existing;
+      const known = this.knownUsers.get(userId);
+      if (!known?.username) return null;
+      const added = { userId, username: known.username, displayName: known.displayName };
+      if (cached) cached.hosts.push(added);
+      hostById.set(userId, added);
+      return added;
+    };
+
+    const selfNorm = this.normalizeSelfHandle();
+    const now = Date.now();
+
+    if (is2v2 && teams.length === 2) {
+      const resolvedTeams = teams.map((team) => {
+        const resolvedMembers = team.members
+          .map((m) => resolveHost(m.hostUserId))
+          .filter((h): h is NonNullable<typeof h> => Boolean(h));
+        return { team, members: resolvedMembers };
+      });
+      if (resolvedTeams.every((t) => t.members.length > 0)) {
+        if (cached) {
+          cached.teamGroups = resolvedTeams.map((t) => t.members.map((m) => m.userId));
+        }
+        const t0HasSelf = resolvedTeams[0]!.members.some(
+          (m) => m.username.replace(/^@+/, '').toLowerCase() === selfNorm,
+        );
+        const myTeam = t0HasSelf ? resolvedTeams[0]! : resolvedTeams[1]!;
+        const oppTeam = t0HasSelf ? resolvedTeams[1]! : resolvedTeams[0]!;
+        const selfMember =
+          myTeam.members.find((m) => m.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
+          myTeam.members[0]!;
+        const oppMember = oppTeam.members[0]!;
+        this.options.onMatchEvent?.({
+          kind: 'armies',
+          battleId,
+          status,
+          mode: '2v2',
+          durationSeconds: cached?.durationSeconds ?? null,
+          startedAtMs: cached?.startedAtMs ?? null,
+          updatedAtMs: Math.min(now, timestamp),
+          self: {
+            username: selfMember.username,
+            displayName: myTeam.members.map((m) => m.displayName || m.username).join(' & '),
+            score: myTeam.team.teamScore,
+          },
+          opponents: [
+            {
+              username: oppMember.username,
+              displayName: oppTeam.members.map((m) => m.displayName || m.username).join(' & '),
+              score: oppTeam.team.teamScore,
+            },
+          ],
+        });
+        return;
+      }
+    }
+
+    const scoreById = new Map<string, number>();
+    const orderedMemberIds: string[] = [];
+    for (const team of teams) {
+      for (const m of team.members) {
+        scoreById.set(m.hostUserId, m.score > 0 ? m.score : team.teamScore);
+        orderedMemberIds.push(m.hostUserId);
+      }
     }
 
     const participants: Array<{ username: string; displayName: string | null; score: number }> = [];
@@ -358,54 +582,46 @@ export class DirectWebcastClient {
           score: scoreById.get(h.userId) ?? 0,
         });
       }
-      // Include late-joining hosts present in event.teams if their handle is already known.
-      for (const team of event.teams) {
-        if (seenIds.has(team.hostUserId)) continue;
-        const known = this.knownUsers.get(team.hostUserId);
-        if (!known?.username) continue;
-        seenIds.add(team.hostUserId);
-        cached.hosts.push({
-          userId: team.hostUserId,
-          username: known.username,
-          displayName: known.displayName,
-        });
+      for (const userId of orderedMemberIds) {
+        if (seenIds.has(userId)) continue;
+        const added = resolveHost(userId);
+        if (!added) continue;
+        seenIds.add(userId);
         participants.push({
-          username: known.username,
-          displayName: known.displayName,
-          score: scoreById.get(team.hostUserId) ?? 0,
+          username: added.username,
+          displayName: added.displayName,
+          score: scoreById.get(userId) ?? 0,
         });
       }
     } else {
-      for (const team of event.teams) {
-        const host = hostById.get(team.hostUserId) ?? this.knownUsers.get(team.hostUserId);
-        // Never emit raw numeric TikTok user IDs when usernames are not yet known
-        // (e.g. joining mid-battle before a BattleEvent or TokTracker payload arrives).
+      for (const userId of orderedMemberIds) {
+        const host = this.knownUsers.get(userId);
+        // Never emit raw numeric TikTok user IDs when usernames are not yet known.
         if (!host?.username) return;
         participants.push({
           username: host.username,
           displayName: host.displayName ?? null,
-          score: scoreById.get(team.hostUserId) ?? 0,
+          score: scoreById.get(userId) ?? 0,
         });
       }
     }
 
-    const selfNorm = this.normalizeSelfHandle();
+    if (participants.length === 0) return;
+
     const selfEntry =
       participants.find((p) => p.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
       participants[0] ??
       null;
     const opponents = participants.filter((p) => p !== selfEntry);
 
-    const now = Date.now();
-    const rawTs =
-      Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : now;
     this.options.onMatchEvent?.({
       kind: 'armies',
       battleId,
       status,
+      mode: opponents.length > 1 ? 'team' : opponents.length === 1 ? '1v1' : undefined,
       durationSeconds: cached?.durationSeconds ?? null,
       startedAtMs: cached?.startedAtMs ?? null,
-      updatedAtMs: Math.min(now, rawTs),
+      updatedAtMs: Math.min(now, timestamp),
       self: selfEntry,
       opponents,
     });

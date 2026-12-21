@@ -30,6 +30,7 @@ export const MatchSnapshotSchema = z.object({
   battle_id: z.string().nullable().default(null),
   status: MatchStatusSchema.default('idle'),
   mode: MatchModeSchema.default('unknown'),
+  cancelled: z.boolean().default(false),
   started_at: z.string().nullable().default(null),
   ends_at: z.string().nullable().default(null),
   duration_seconds: z.number().int().min(0).nullable().default(null),
@@ -53,6 +54,7 @@ export function emptyMatchSnapshot(
     battle_id: null,
     status: 'idle',
     mode: 'unknown',
+    cancelled: false,
     started_at: null,
     ends_at: null,
     duration_seconds: null,
@@ -75,6 +77,7 @@ export function sampleMatchSnapshot(nowMs = Date.now()): MatchSnapshot {
     battle_id: 'sample-battle-1',
     status: 'active',
     mode: '1v1',
+    cancelled: false,
     started_at: new Date(startedAtMs).toISOString(),
     ends_at: new Date(endsAtMs).toISOString(),
     duration_seconds: 180,
@@ -519,7 +522,16 @@ export function parseTokTrackerMatch(
   }
 
   const activeFlag = readBool(m, 'active', 'is_active', 'isActive', 'in_match');
-  const status = normalizeStatus(readString(m, 'status', 'state', 'phase'), activeFlag);
+  const rawResultStr = (readString(m, 'result', 'status', 'state', 'phase') ?? '').toLowerCase();
+  const cancelled =
+    rawResultStr === 'cancelled' ||
+    rawResultStr === 'canceled' ||
+    rawResultStr === 'aborted' ||
+    rawResultStr === 'cut_short' ||
+    rawResultStr === 'cutshort';
+  const status = cancelled
+    ? 'finished'
+    : normalizeStatus(readString(m, 'status', 'state', 'phase'), activeFlag);
   const battleId = readString(m, 'battle_id', 'battleId', 'match_id', 'matchId', 'id');
 
   // Parse participants from self/opponent(s) or participants[] array
@@ -585,7 +597,7 @@ export function parseTokTrackerMatch(
   const updatedMs =
     parseIsoOrMs(m.updated_at ?? m.updatedAt ?? m.update_time ?? m.timestamp) ?? nowMs;
 
-  const active = status === 'active' || status === 'punish';
+  const active = !cancelled && (status === 'active' || status === 'punish');
   const rawModeStr = (readString(m, 'mode', 'type', 'battle_type', 'battle_mode') ?? '').toLowerCase();
   const isFfa = m.is_ffa === true || rawModeStr === '1v1v1' || rawModeStr === '1v1v1v1';
   const compareOppScore = isFfa
@@ -600,6 +612,7 @@ export function parseTokTrackerMatch(
     battle_id: battleId,
     status,
     mode,
+    cancelled,
     started_at: startedMs !== null ? new Date(startedMs).toISOString() : null,
     ends_at: endsMs !== null ? new Date(endsMs).toISOString() : null,
     duration_seconds: durationSeconds,
@@ -608,7 +621,7 @@ export function parseTokTrackerMatch(
     self,
     challenger,
     opponents,
-    outcome: computeMatchOutcome(status, self?.score ?? 0, compareOppScore),
+    outcome: cancelled ? null : computeMatchOutcome(status, self?.score ?? 0, compareOppScore),
   };
 }
 
@@ -711,6 +724,11 @@ export class MatchStateTracker {
       this.current.opponents.reduce((sum, opp) => sum + opp.score, 0);
     const incomingScoreTotal =
       (incoming.self?.score ?? 0) + incoming.opponents.reduce((sum, opp) => sum + opp.score, 0);
+    const tokTrackerCancelsCurrent =
+      incoming.source === 'toktracker' &&
+      Boolean(incoming.cancelled) &&
+      Boolean(incoming.battle_id) &&
+      incoming.battle_id === this.current.battle_id;
     const tokTrackerHasRicherState =
       incoming.source === 'toktracker' &&
       incoming.active &&
@@ -722,6 +740,7 @@ export class MatchStateTracker {
       this.current.source === 'webcast' &&
       this.current.active &&
       !tokTrackerHasRicherState &&
+      !tokTrackerCancelsCurrent &&
       nowMs - this.lastWebcastMs < this.webcastStaleGraceMs
     ) {
       return false;
@@ -856,6 +875,7 @@ export class MatchStateTracker {
       this.current.battle_id !== normalized.battle_id ||
       this.current.status !== normalized.status ||
       this.current.mode !== normalized.mode ||
+      Boolean(this.current.cancelled) !== Boolean(normalized.cancelled) ||
       this.current.outcome !== normalized.outcome ||
       this.current.started_at !== normalized.started_at ||
       this.current.ends_at !== normalized.ends_at ||

@@ -364,5 +364,28 @@ it('announces 4-player matches, pins side numbers across score sorting, and sett
     ],
   });
   expect(bot.store.getPoints('c')).toBe(100);
+
+  // Early cancelled match refunds bets even when partial scores are non-zero
+  messages.length = 0;
+  bridge.match({ ...fourPlayer, battle_id: 'b-4p-cancel', updated_at_ms: Date.now() });
+  say('?pk 1 40', 'a');
+  expect(bot.store.getPoints('a')).toBe(100);
+  bridge.match({
+    ...fourPlayer,
+    battle_id: 'b-4p-cancel',
+    status: 'finished',
+    active: false,
+    cancelled: true,
+    outcome: null,
+    updated_at_ms: Date.now(),
+    self: { username: 'alice', display_name: 'Alice', score: 900 },
+    opponents: [
+      { username: 'bob', display_name: 'Bob', score: 100 },
+      { username: 'carol', display_name: 'Carol', score: 50 },
+      { username: 'dave', display_name: 'Dave', score: 0 },
+    ],
+  });
+  expect(bot.store.getPoints('a')).toBe(140);
+  expect(messages.some((m) => m.includes('PK abgebrochen. Alle Einsätze wurden erstattet.'))).toBe(true);
   await bot.shutdown();
 });

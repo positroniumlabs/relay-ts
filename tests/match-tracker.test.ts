@@ -502,4 +502,180 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(events[1]?.opponents).toHaveLength(3);
     expect(events[1]?.opponents.map((o) => o.username)).toEqual(['bob', 'carol', 'dave']);
   });
+
+  it('decodes WebcastLinkMicArmies field 14 (4p FFA & 2v2) and catches early cutShort/cancel aborts', () => {
+    const varint = (val: number | bigint): number[] => {
+      let n = BigInt(val);
+      const out: number[] = [];
+      while (n >= 128n) {
+        out.push(Number((n & 127n) | 128n));
+        n >>= 7n;
+      }
+      out.push(Number(n));
+      return out;
+    };
+    const fieldVarint = (f: number, val: number | bigint) => [...varint((f << 3) | 0), ...varint(val)];
+    const fieldBytes = (f: number, bytes: number[]) => [
+      ...varint((f << 3) | 2),
+      ...varint(bytes.length),
+      ...bytes,
+    ];
+
+    const buildTeamEntry = (
+      teamId: number,
+      teamTotal: number,
+      members: Array<{ uid: number; score: number }>,
+    ) => [
+      ...fieldVarint(1, teamId),
+      ...members.flatMap((m) =>
+        fieldBytes(2, [...fieldVarint(1, m.uid), ...fieldVarint(2, m.score)]),
+      ),
+      ...fieldVarint(3, teamTotal),
+    ];
+
+    const ffaRawPayload = Uint8Array.from([
+      ...fieldVarint(2, 99001n),
+      ...fieldVarint(7, 1),
+      ...fieldBytes(14, buildTeamEntry(101, 15750, [{ uid: 101, score: 15750 }])),
+      ...fieldBytes(14, buildTeamEntry(102, 4419, [{ uid: 102, score: 4419 }])),
+      ...fieldBytes(14, buildTeamEntry(103, 18976, [{ uid: 103, score: 18976 }])),
+      ...fieldBytes(14, buildTeamEntry(104, 3863, [{ uid: 104, score: 3863 }])),
+    ]);
+
+    const events: Array<{
+      status: string;
+      mode?: string;
+      cancelled?: boolean;
+      self?: { username: string; displayName: string | null; score: number } | null;
+      opponents: Array<{ username: string; displayName: string | null; score: number }>;
+    }> = [];
+    const client = new DirectWebcastClient({
+      handle: 'alice',
+      roomId: 'room-raw',
+      logger: pino({ level: 'silent' }),
+      onMatchEvent: (evt) => events.push(evt),
+    });
+
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: '99001',
+      status: 'started',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 1_000,
+      hosts: [
+        { user: { userId: '101', uniqueId: 'alice', nickname: 'Alice', profilePictureUrl: '' } },
+        { user: { userId: '102', uniqueId: 'bob', nickname: 'Bob', profilePictureUrl: '' } },
+        { user: { userId: '103', uniqueId: 'carol', nickname: 'Carol', profilePictureUrl: '' } },
+        { user: { userId: '104', uniqueId: 'dave', nickname: 'Dave', profilePictureUrl: '' } },
+      ],
+    });
+    (client as any).handleRawMessage({
+      method: 'WebcastLinkMicArmies',
+      msgId: 'raw-1',
+      isHistory: false,
+      payload: ffaRawPayload,
+    });
+    // Subsequent empty battleScore emitted by tiklive for the same msgId must be ignored
+    (client as any).handleLiveEvent({
+      type: 'battleScore',
+      msgId: 'raw-1',
+      battleId: '99001',
+      reason: 'scoreUpdate',
+      timestamp: 2_000,
+      teams: [],
+    });
+    // Early cancellation (cutShort)
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: '99001',
+      status: 'finished',
+      action: 'cutShort',
+      durationSeconds: 300,
+      timestamp: 3_000,
+      hosts: [
+        { user: { userId: '101', uniqueId: 'alice', nickname: 'Alice', profilePictureUrl: '' }, score: 15750 },
+        { user: { userId: '102', uniqueId: 'bob', nickname: 'Bob', profilePictureUrl: '' }, score: 4419 },
+      ],
+    });
+
+    expect(events).toHaveLength(3);
+    expect(events[1]).toMatchObject({
+      mode: 'team',
+      self: { username: 'alice', score: 15750 },
+      opponents: [
+        { username: 'bob', score: 4419 },
+        { username: 'carol', score: 18976 },
+        { username: 'dave', score: 3863 },
+      ],
+    });
+    expect(events[2]).toMatchObject({
+      status: 'finished',
+      cancelled: true,
+    });
+
+    // 2v2 via field 14 groups into 2 teams with combined team scores
+    const teamRawPayload = Uint8Array.from([
+      ...fieldVarint(2, 99002n),
+      ...fieldVarint(7, 1),
+      ...fieldBytes(
+        14,
+        buildTeamEntry(1, 2200, [
+          { uid: 101, score: 1500 },
+          { uid: 102, score: 700 },
+        ]),
+      ),
+      ...fieldBytes(
+        14,
+        buildTeamEntry(2, 1800, [
+          { uid: 103, score: 1000 },
+          { uid: 104, score: 800 },
+        ]),
+      ),
+    ]);
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: '99002',
+      status: 'started',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 4_000,
+      hosts: [
+        { user: { userId: '101', uniqueId: 'alice', nickname: 'Alice', profilePictureUrl: '' } },
+        { user: { userId: '102', uniqueId: 'bob', nickname: 'Bob', profilePictureUrl: '' } },
+        { user: { userId: '103', uniqueId: 'carol', nickname: 'Carol', profilePictureUrl: '' } },
+        { user: { userId: '104', uniqueId: 'dave', nickname: 'Dave', profilePictureUrl: '' } },
+      ],
+    });
+    (client as any).handleRawMessage({
+      method: 'WebcastLinkMicArmies',
+      msgId: 'raw-2v2',
+      isHistory: false,
+      payload: teamRawPayload,
+    });
+    expect(events[4]).toMatchObject({
+      mode: '2v2',
+      self: { username: 'alice', displayName: 'Alice & Bob', score: 2200 },
+      opponents: [{ username: 'carol', displayName: 'Carol & Dave', score: 1800 }],
+    });
+
+    // HUD renders ABBRUCH badge on cancelled snapshots and TokTracker CANCELLED result parses cleanly
+    const cancelledSnap = parseTokTrackerMatch(
+      {
+        battle: {
+          battle_id: 'b-cancel',
+          result: 'CANCELLED',
+          self: { username: 'alice', score: 500 },
+          opponent: { username: 'bob', score: 200 },
+        },
+      },
+      { streamerId: 's1', selfUsername: 'alice' },
+    );
+    expect(cancelledSnap).toMatchObject({ active: false, status: 'finished', cancelled: true, outcome: null });
+    const hudCancel = resolveMatchHudData(
+      OverlayLayerSchema.parse({ id: 'm1', kind: 'match_hud', enabled: true }),
+      { width: 1920, height: 1080, nowMs: Date.now(), match: cancelledSnap },
+    );
+    expect(hudCancel.statusBadge).toBe('ABBRUCH');
+  });
 });

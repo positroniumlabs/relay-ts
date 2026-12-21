@@ -197,6 +197,9 @@ export class RestreamBridge {
           }
         }
         round.updated = Math.max(round.updated, effectiveUpdated);
+        if (m.cancelled) {
+          return this.finish(0, true, 'PK abgebrochen. Alle Einsätze wurden erstattet.');
+        }
         if (m.status === 'finished' || m.status === 'punish') {
           if (round.sides.length === 2) {
             const opponent = m.opponents[0]!;
@@ -229,7 +232,7 @@ export class RestreamBridge {
         }
         return;
       }
-      if (m.status !== 'active' || !m.active) {
+      if (m.cancelled || m.status !== 'active' || !m.active) {
         this.remember(this.closed, key);
         return;
       }
@@ -266,7 +269,7 @@ export class RestreamBridge {
     });
   }
 
-  private finish(winner: number, markClosed = true) {
+  private finish(winner: number, markClosed = true, refundReason?: string) {
     const round = this.round;
     if (!round) return;
     this.round = undefined;
@@ -287,7 +290,7 @@ export class RestreamBridge {
         'wette',
         winner
           ? `PK: Seite ${winner} gewinnt! ${wins} von ${round.bets.size} erhalten den doppelten Einsatz.`
-          : 'PK ohne eindeutiges Ergebnis. Alle Einsätze wurden erstattet.',
+          : refundReason ?? 'PK ohne eindeutiges Ergebnis. Alle Einsätze wurden erstattet.',
       );
   }
 

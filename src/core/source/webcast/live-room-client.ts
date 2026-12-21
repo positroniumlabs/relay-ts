@@ -18,6 +18,8 @@ export interface WebcastMatchEvent {
   kind: WebcastMatchEventKind;
   battleId: string | null;
   status: 'active' | 'punish' | 'finished';
+  mode?: '1v1' | '2v2' | 'team';
+  cancelled?: boolean;
   durationSeconds: number | null;
   startedAtMs: number | null;
   updatedAtMs: number;
@@ -125,8 +127,9 @@ export function parseWebcastMatchEvent(
     : nowMs;
 
   const action = Number(data.action ?? 0);
+  const cancelled = action === 3 || action === 6 || action === 11;
   let status: 'active' | 'punish' | 'finished' = 'active';
-  if (kind === 'punish_finish' || action === 4 || action === 5) {
+  if (kind === 'punish_finish' || action === 4 || action === 5 || cancelled) {
     status = 'finished';
   } else if (action === 2) {
     status = 'punish';
@@ -137,6 +140,7 @@ export function parseWebcastMatchEvent(
     kind,
     battleId,
     status,
+    ...(cancelled ? { cancelled: true } : {}),
     durationSeconds,
     startedAtMs,
     updatedAtMs,
