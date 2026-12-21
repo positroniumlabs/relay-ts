@@ -352,12 +352,12 @@ export class ChatBotSender {
     // Keep time-sensitive joins separate so a retry expires with the round.
     let combinedText = item.text;
     let bundledCount = 1;
-    const joining = item.command === 'heist_join';
+    const joining = item.command === 'heist_join' || item.command === 'raid_join';
     if (joining || item.priority === 'info') {
       while (joining || bundledCount < 3) {
         const nextIdx = this.queue.findIndex(
           (queued) =>
-            (joining ? queued.command === 'heist_join' : queued.priority === 'info') &&
+            (joining ? queued.command === item.command : queued.priority === 'info') &&
             Array.from(`${combinedText} · ${queued.text}`).length <= YOUTUBE_CHAT_MAX_LENGTH,
         );
         if (nextIdx < 0) break;

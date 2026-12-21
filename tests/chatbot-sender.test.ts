@@ -152,7 +152,7 @@ describe('ChatBotSender', () => {
     expect(sender.getStats()).toMatchObject({ sent_today: 1, quota_used_today: 0 });
   });
 
-  it('bundles current Nightbot joins and skips stale ones without delaying results', async () => {
+  it.each(['heist_join', 'raid_join'])('bundles current Nightbot %s and skips stale ones without delaying results', async (command) => {
     const sent: string[] = [];
     const sender = new ChatBotSender({
       logger,
@@ -162,7 +162,7 @@ describe('ChatBotSender', () => {
       sendNightbotMessage: async (text) => { sent.push(text); },
     });
     for (const name of ['Old', 'Alice', 'Bob']) {
-      sender.enqueue({ command: 'heist_join', priority: 'game', triggeredBy: name,
+      sender.enqueue({ command, priority: 'game', triggeredBy: name,
         text: '@' + name, isCurrent: () => name !== 'Old' });
     }
     sender.enqueue({ command: 'heist_result', priority: 'heist_result', triggeredBy: 'heist', text: 'Result' });

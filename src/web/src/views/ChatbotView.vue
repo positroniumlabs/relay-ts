@@ -840,7 +840,7 @@ onBeforeUnmount(() => {
             <label>Max. Einsatz<input class="hw-input" v-model.number="form.minigames.raid_max" type="number" min="1" max="100000" /></label>
             <label>Dauer (s)<input class="hw-input" v-model.number="form.minigames.raid_seconds" type="number" min="15" max="300" /></label>
           </div>
-          <p class="muted small">Pro Person ein Angriff. Jeder Punkt kostet den Boss 1 HP. Bei Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf verlieren sie ihn.</p>
+          <p class="muted small">Start und Teilnahme mit {{ cmdLabel('raid') }} und Einsatz, z. B. {{ cmdLabel('raid') }} {{ Math.min(10, form.minigames.raid_max) }}. Pro Person ein Angriff. Jeder Punkt kostet den Boss 1 HP. Bei Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf verlieren sie ihn.</p>
         </details>
 
         <details class="alias-panel">

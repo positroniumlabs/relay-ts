@@ -73,11 +73,8 @@ it('reserves one stake per viewer, shows HP and pays a single raid result', () =
   const { bot, say, toasts } = setup();
   for (const id of ['a', 'b']) bot.setUserPoints(id, id, 100);
   say('?raid 50');
-  say('?boss 61');
-  say('?boss 50', 'empty');
   expect(toasts).toHaveLength(0);
   say('?boss 60');
-  say('?boss 40');
   expect(bot.store.getPoints('a')).toBe(40);
   expect(toasts[0]?.text).toContain('40/100 HP');
   say('?boss 40', 'b');
@@ -85,6 +82,7 @@ it('reserves one stake per viewer, shows HP and pays a single raid result', () =
   expect([bot.store.getPoints('a'), bot.store.getPoints('b')]).toEqual([160, 140]);
   expect(toasts.filter((t) => !t.live)).toHaveLength(1);
   expect(toasts[1]?.dismiss).toBe(true);
+  expect(toasts.at(-1)?.text).toContain('@b besiegt');
   expect(bot.sender.getStats().dry_run_count).toBe(0);
 });
 
@@ -178,5 +176,36 @@ it('keeps chat-only results working without a live overlay and handles ties', ()
   say('?wahl 2', 'b');
   vi.advanceTimersByTime(60000);
   expect(bot.sender.getLogs()[0]?.text).toContain('Gleichstand');
+  expect(toasts).toHaveLength(0);
+});
+
+it('explains invalid stakes, accepts a correction and identifies duplicate joins', () => {
+  const { bot, say, toasts, settings } = setup();
+  settings.user_cooldown_seconds = 15;
+  bot.setUserPoints('a', 'a', 100);
+  bot.setUserPoints('b', 'b', 20);
+  say('?boss 20');
+  for (const text of ['?boss', '?boss 61', '?boss 10 extra']) say(text, 'b');
+  expect(toasts).toHaveLength(2);
+  expect(toasts.at(-1)?.text).toContain('@b Bitte Einsatz angeben (1–60), z. B. ?boss 10');
+  say('?boss 50', 'b');
+  expect(toasts.at(-1)?.text).toContain('Zu wenig Coins');
+  say('?boss 10', 'b');
+  expect(toasts.at(-1)?.text).toContain('70/100 HP');
+  expect(toasts.at(-1)?.text).toContain('@b dabei');
+  say('?boss 10', 'b');
+  expect(toasts.at(-1)?.text).toContain('schon mit 10 Coins dabei');
+  expect(bot.store.getPoints('b')).toBe(10);
+});
+
+it('confirms a second player in chat-only mode while the raid is open', () => {
+  const { bot, say, settings, toasts } = setup();
+  settings.output_mode = 'chat';
+  for (const id of ['a', 'b']) bot.setUserPoints(id, id, 100);
+  say('?boss 20');
+  say('?boss', 'b');
+  expect(bot.sender.getLogs()[0]?.text).toContain('?boss 10');
+  say('?boss 10', 'b');
+  expect(bot.sender.getLogs()[0]?.text).toContain('@b beim Raid dabei mit 10 Coins');
   expect(toasts).toHaveLength(0);
 });

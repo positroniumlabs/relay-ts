@@ -126,7 +126,7 @@ export class ChatMinigames {
     if (id !== 'raid' && id !== 'vote' && id !== 'wort' && id !== 'daily' && id !== 'streak')
       return false;
     if (!cfg.minigames[id]) return false;
-    if (extra) return true;
+    if (extra && id !== 'raid') return true;
     const now = this.now();
     const user = msg.channelId;
     this.safe(() => {
@@ -141,12 +141,9 @@ export class ChatMinigames {
         if (this.puzzle && now < this.puzzle.deadline && arg?.toLowerCase() === this.puzzle.word)
           this.finishPuzzle(msg);
       } else if (id === 'raid') {
-        this.joinRaid(msg, arg ?? '');
+        this.joinRaid(msg, extra ? '' : (arg ?? ''));
       } else {
-        const key = id + user;
-        if ((this.cooldown.get(key) ?? 0) > now) return;
-        this.cooldown.set(key, now + cfg.user_cooldown_seconds * 1000);
-        if (this.cooldown.size > 5000) this.cooldown.delete(this.cooldown.keys().next().value!);
+        if (!this.canReply(id + user, now)) return;
         const { streak, points } = this.store.dailyBonus(
           user,
           msg.displayName,
@@ -177,19 +174,48 @@ export class ChatMinigames {
     return true;
   }
 
+  private canReply(key: string, now: number) {
+    if ((this.cooldown.get(key) ?? 0) > now) return false;
+    this.cooldown.set(key, now + this.settings.user_cooldown_seconds * 1000);
+    if (this.cooldown.size > 5000) this.cooldown.delete(this.cooldown.keys().next().value!);
+    return true;
+  }
+
   private joinRaid(msg: YouTubeInnerTubeMessage, arg: string) {
     const cfg = this.settings.minigames;
     const now = this.now();
     const amount = Number(arg);
     const { channelId, displayName } = msg;
-    if (this.raid && (this.raid.players.has(channelId) || now >= this.raid.deadline)) return;
-    if (
-      !/^\d+$/.test(arg) ||
-      amount < 1 ||
-      amount > (this.raid?.max ?? cfg.raid_max) ||
-      amount > this.store.getPoints(channelId)
-    )
-      return;
+    const max = this.raid?.max ?? cfg.raid_max;
+    const hint = (reason: string, text: string) => {
+      // Rate-limit repeated mistakes without blocking a corrected stake.
+      if (!this.canReply('raid:' + reason + ':' + channelId, now)) return;
+      const round = this.raid;
+      const player = round?.players.get(channelId);
+      this.emit({
+        command: 'raid_hint',
+        triggeredBy: displayName,
+        priority: 'info',
+        text: formatMention(displayName) + ' ' + text,
+        isCurrent: () => this.raid === round && round?.players.get(channelId) === player,
+      });
+    };
+    if (this.raid && now >= this.raid.deadline) return hint('ended', 'Der Raid ist beendet.');
+    const previous = this.raid?.players.get(channelId);
+    if (previous)
+      return hint(
+        'duplicate',
+        `Du bist schon mit ${previous.amount} ${this.settings.currency_name} dabei.`,
+      );
+    if (!/^\d+$/.test(arg) || amount < 1 || amount > max) {
+      return hint(
+        'usage',
+        `Bitte Einsatz angeben (1–${max}), z. B. ${this.command('raid')} ${Math.min(10, max)}.`,
+      );
+    }
+    if (amount > this.store.getPoints(channelId)) {
+      return hint('balance', `Zu wenig ${this.settings.currency_name} für diesen Einsatz.`);
+    }
     const opening = !this.raid;
     const raid = (this.raid ??= {
       ...this.round(cfg.raid_seconds, () => this.finishRaid(false)),
@@ -201,38 +227,44 @@ export class ChatMinigames {
     const reservation = this.store.reserveReward([{ channelId, displayName, amount }], 'raid', now);
     raid.players.set(channelId, { name: displayName, amount, reservation });
     raid.damage += amount;
-    if (raid.damage >= raid.hp) this.finishRaid(false);
-    else this.showRaid(opening);
-  }
-
-  private showRaid(opening = false) {
-    const r = this.raid;
-    if (r)
-      this.live(
-        'raid',
-        r,
-        'Boss: ' +
-          (r.hp - r.damage) +
-          '/' +
-          r.hp +
-          ' HP · ' +
-          this.command('raid') +
-          ' 1–' +
-          r.max +
-          ' · ' +
-          r.players.size +
-          ' dabei',
-        1 - r.damage / r.hp,
-        opening,
+    if (raid.damage >= raid.hp) {
+      this.finishRaid(false, displayName);
+      return;
+    }
+    this.showRaid(opening, displayName);
+    if (!opening && this.settings.output_mode !== 'overlay') {
+      this.safe(() =>
+        this.emit({
+          command: 'raid_join',
+          triggeredBy: displayName,
+          priority: 'game',
+          outputMode: 'chat',
+          text: `${formatMention(displayName)} beim Raid dabei mit ${amount} ${this.settings.currency_name}!`,
+          isCurrent: () => this.raid === raid && this.now() < raid.deadline,
+        }),
       );
+    }
   }
 
-  private finishRaid(cancel: boolean) {
+  private showRaid(opening = false, name?: string) {
+    const r = this.raid;
+    if (!r) return;
+    const joined = name ? ` · ${formatMention(name)} dabei` : '';
+    this.live(
+      'raid',
+      r,
+      `Boss: ${r.hp - r.damage}/${r.hp} HP · ${this.command('raid')} <Einsatz> (1–${r.max}) · ${r.players.size} im Raid${joined}`,
+      1 - r.damage / r.hp,
+      opening,
+    );
+  }
+
+  private finishRaid(cancel: boolean, lastHit?: string) {
     const r = this.raid;
     if (!r) return;
     this.raid = undefined;
     clearTimeout(r.timer);
-    const won = r.damage >= r.hp;
+    const won = lastHit !== undefined;
     for (const [user, player] of r.players) {
       this.store.settleReward(player.reservation, !cancel, this.now());
       if (won && !cancel)
@@ -248,7 +280,7 @@ export class ChatMinigames {
           r.damage +
           ' Schaden · ' +
           (won
-            ? 'Boss besiegt! Alle erhalten den doppelten Einsatz.'
+            ? `${formatMention(lastHit)} besiegt den Boss! Alle erhalten den doppelten Einsatz.`
             : 'Boss entkommen! Einsätze verloren.'),
       );
   }
