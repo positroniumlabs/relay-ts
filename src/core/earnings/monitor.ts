@@ -3,6 +3,7 @@ import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { QueueSnapshot } from '../events.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { incMetric } from '../metrics.js';
+import { isTokTrackerUrl, TOKTRACKER_OVERVIEW_URL } from '../online/monitor.js';
 import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from './gift-feed.js';
 import { resolveMatchSourceMode, parseTokTrackerMatch, type MatchEpochToken } from './match.js';
 import {
@@ -592,8 +593,16 @@ function parseEntry(
   };
 }
 
-export function parseStreamerMatch(payload: unknown, streamer: StreamerConfig) {
-  const options = { streamerId: streamer.id, selfUsername: streamer.tiktok };
+export function parseStreamerMatch(
+  payload: unknown,
+  streamer: StreamerConfig,
+  activeBattleId?: string | null,
+) {
+  const options = {
+    streamerId: streamer.id,
+    selfUsername: streamer.tiktok,
+    activeBattleId: activeBattleId ?? null,
+  };
   const { entries } = extractEntries(payload);
   const handle = normalizeHandle(streamer.tiktok);
   const entry = entries.find((item) => handle && handleOf(item) === handle);
@@ -601,6 +610,14 @@ export function parseStreamerMatch(payload: unknown, streamer: StreamerConfig) {
   if (entry && entry !== payload) {
     const match = parseTokTrackerMatch(entry, options);
     if (match) return match;
+    if (typeof entry === 'object' && entry !== null) {
+      const rec = entry as Record<string, unknown>;
+      const diag = rec.worker_diagnostics ?? rec.workerDiagnostics;
+      if (diag && typeof diag === 'object') {
+        const diagMatch = parseTokTrackerMatch(diag, options);
+        if (diagMatch) return diagMatch;
+      }
+    }
   }
   return parseTokTrackerMatch(payload, options);
 }
@@ -797,7 +814,7 @@ export class EarningsMonitor {
     };
     this.lastQueueText = null;
     this.emit();
-    if (configured) {
+    if (this.resolveBattleEndpoint(this.options.settings)) {
       this.battleTimer = setInterval(() => void this.pollBattles(), 2500);
       void this.pollBattles();
     }
@@ -849,7 +866,10 @@ export class EarningsMonitor {
       previous.earnings.interval !== settings.earnings.interval ||
       previous.earnings.period !== settings.earnings.period ||
       previous.earnings.gift_source_url !== settings.earnings.gift_source_url ||
-      previous.earnings.gift_poll_interval !== settings.earnings.gift_poll_interval
+      previous.earnings.gift_poll_interval !== settings.earnings.gift_poll_interval ||
+      previous.online.provider !== settings.online.provider ||
+      previous.online.source_url !== settings.online.source_url ||
+      previous.online.api_key !== settings.online.api_key
     ) {
       this.start();
     } else {
@@ -890,6 +910,7 @@ export class EarningsMonitor {
     this.snapshot = next;
     this.emit();
     if (this.snapshot.configured && this.snapshot.enabled && active) void this.poll();
+    if (this.battleTimer && active) void this.pollBattles();
   }
 
   get(): EarningsSnapshot {
@@ -1087,25 +1108,67 @@ export class EarningsMonitor {
     }
   }
 
+  private resolveBattleEndpoint(settings: Settings): { url: URL; apiKey: string } | null {
+    const earningsUrl = settings.earnings.source_url.trim();
+    const onlineUrl = settings.online.source_url.trim();
+    const isOnlineTokTracker =
+      settings.online.provider === 'toktracker' ||
+      (settings.online.provider === 'external' && isTokTrackerUrl(onlineUrl));
+
+    let rawBase: string;
+    let apiKey: string;
+    if (earningsUrl) {
+      rawBase = earningsUrl;
+      apiKey = settings.earnings.api_key || (isTokTrackerUrl(earningsUrl) ? settings.online.api_key : '');
+    } else if (isOnlineTokTracker) {
+      rawBase = onlineUrl || TOKTRACKER_OVERVIEW_URL;
+      apiKey = settings.online.api_key || settings.earnings.api_key;
+    } else {
+      return null;
+    }
+
+    try {
+      const url = new URL(rawBase);
+      if (/\/api(?:\/.*)?$/i.test(url.pathname)) {
+        url.pathname = url.pathname.replace(/\/api(?:\/.*)?$/i, '/api/public/battles');
+      } else {
+        url.pathname = '/api/public/battles';
+      }
+      url.search = '?limit=20';
+      return { url, apiKey };
+    } catch {
+      return null;
+    }
+  }
+
   private async pollBattles(): Promise<void> {
     const { settings, onMatchPayload, beginMatchRequest } = this.options;
-    if (this.battleRequest || !this.options.isMatchEnabled?.() || !onMatchPayload ||
-        !beginMatchRequest || resolveMatchSourceMode(settings.overlays.layers) === 'webcast') return;
+    if (
+      this.battleRequest ||
+      !this.options.isMatchEnabled?.() ||
+      !onMatchPayload ||
+      !beginMatchRequest ||
+      resolveMatchSourceMode(settings.overlays.layers) === 'webcast'
+    ) {
+      return;
+    }
     const streamer = this.options.getActive();
     if (!streamer) return;
+    const endpoint = this.resolveBattleEndpoint(settings);
+    if (!endpoint) return;
     const controller = new AbortController();
     this.battleRequest = controller;
     try {
-      const url = new URL('/api/public/battles?limit=1', this.prepareUrl(streamer));
       const headers: Record<string, string> = { accept: 'application/json' };
-      if (settings.earnings.api_key) headers['x-api-key'] = settings.earnings.api_key;
+      if (endpoint.apiKey) headers['x-api-key'] = endpoint.apiKey;
       const token = beginMatchRequest();
-      const response = await fetch(url, {
-        headers, redirect: 'error',
+      const response = await fetch(endpoint.url, {
+        headers,
+        redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json() as { live_active_battles?: unknown };
+      const payload = (await response.json()) as { live_active_battles?: unknown };
       if (!Array.isArray(payload?.live_active_battles)) throw new Error('Invalid battle response');
       if (!controller.signal.aborted && this.options.getActive()?.id === streamer.id) {
         this.battleFeedActive = true;

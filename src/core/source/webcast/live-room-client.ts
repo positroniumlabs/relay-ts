@@ -512,6 +512,13 @@ export class WebcastLiveRoomClient {
         this.lastWebcastEventAt = Date.now();
         this.onGift(gift);
       },
+      onMatchEvent: this.enableMatchEvents
+        ? (event) => {
+            if (!this.running || this.directConnection !== client) return;
+            this.lastWebcastEventAt = Date.now();
+            this.onMatchEvent?.(event);
+          }
+        : undefined,
       onStreamEnd: () => {
         if (this.directConnection !== client) return;
         this.handleStreamEnded();

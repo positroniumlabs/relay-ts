@@ -42,10 +42,13 @@ export const MatchSnapshotSchema = z.object({
 });
 export type MatchSnapshot = z.infer<typeof MatchSnapshotSchema>;
 
-export function emptyMatchSnapshot(streamerId: string | null = null): MatchSnapshot {
+export function emptyMatchSnapshot(
+  streamerId: string | null = null,
+  source: MatchSource | null = null,
+): MatchSnapshot {
   return {
     active: false,
-    source: null,
+    source,
     streamer_id: streamerId,
     battle_id: null,
     status: 'idle',
@@ -304,12 +307,124 @@ function normalizeMode(raw: string | null, opponentCount: number): MatchMode {
  */
 export function parseTokTrackerMatch(
   payload: unknown,
-  opts: { streamerId: string; selfUsername?: string | null; nowMs?: number },
+  opts: { streamerId: string; selfUsername?: string | null; nowMs?: number; activeBattleId?: string | null },
 ): MatchSnapshot | null {
   const root = asRecord(payload);
   if (!root) return null;
   const nowMs = opts.nowMs ?? Date.now();
   const selfNorm = normalizeHandle(opts.selfUsername);
+
+  const extractConsolidatedParticipants = (
+    battle: Record<string, unknown>,
+    primaryRow: Record<string, unknown>,
+  ): { self: MatchParticipant; opponents: MatchParticipant[]; isFfa: boolean } | null => {
+    const rawMode = (readString(battle, 'battle_mode', 'mode') ?? '').toLowerCase();
+    const isFfa =
+      battle.is_ffa === true ||
+      rawMode === '1v1v1' ||
+      rawMode === '1v1v1v1' ||
+      Array.isArray(battle.participants);
+
+    if (Array.isArray(battle.participants)) {
+      const players = battle.participants.map(parseParticipant).filter((p): p is MatchParticipant => p !== null);
+      const self = players.find((p) => normalizeHandle(p.username) === selfNorm);
+      if (!self) return null;
+      return { self, opponents: players.filter((p) => p !== self), isFfa: true };
+    }
+
+    if (battle.streamer_a && battle.streamer_b) {
+      const players = [battle.streamer_a, battle.streamer_b]
+        .map(parseParticipant)
+        .filter((p): p is MatchParticipant => p !== null);
+      const self = players.find((p) => normalizeHandle(p.username) === selfNorm);
+      if (!self) return null;
+      return { self, opponents: players.filter((p) => p !== self), isFfa: false };
+    }
+
+    if (rawMode === '2v2') {
+      const primaryUser = readString(primaryRow, 'username', 'streamer_username') ?? '';
+      const primaryDisplay = readString(primaryRow, 'display_name', 'streamer_display_name');
+      const teammateUser = readString(battle, 'teammate_username') ?? '';
+      const teammateDisplay = readString(battle, 'teammate_display_name');
+      const opp1User = readString(battle, 'opponent_username') ?? '';
+      const opp1Display = readString(battle, 'opponent_display_name');
+      const opp2User = readString(battle, 'opponent2_username') ?? '';
+      const opp2Display = readString(battle, 'opponent2_display_name');
+
+      const teamAScore = Math.max(
+        0,
+        Math.round(readNumber(battle, 'streamer_score') ?? 0),
+        Math.round(readNumber(battle, 'teammate_score') ?? 0),
+      );
+      const teamBScore = Math.max(
+        0,
+        Math.round(readNumber(battle, 'opponent_score') ?? 0),
+        Math.round(readNumber(battle, 'opponent2_score') ?? 0),
+      );
+      const teamAUsers = [primaryUser, teammateUser].filter(Boolean);
+      const teamBUsers = [opp1User, opp2User].filter(Boolean);
+      const teamALabel =
+        [primaryDisplay || primaryUser, teammateDisplay || teammateUser].filter(Boolean).join(' & ') ||
+        'Team A';
+      const teamBLabel =
+        [opp1Display || opp1User, opp2Display || opp2User].filter(Boolean).join(' & ') || 'Team B';
+
+      const inTeamA = teamAUsers.some((u) => normalizeHandle(u) === selfNorm);
+      const inTeamB = teamBUsers.some((u) => normalizeHandle(u) === selfNorm);
+      if (!inTeamA && !inTeamB) return null;
+
+      if (inTeamA) {
+        return {
+          self: {
+            username: normalizeHandle(teammateUser) === selfNorm ? teammateUser : primaryUser || selfNorm,
+            display_name: teamALabel,
+            score: teamAScore,
+          },
+          opponents: [
+            {
+              username: opp1User || opp2User || 'opponent',
+              display_name: teamBLabel,
+              score: teamBScore,
+            },
+          ],
+          isFfa: false,
+        };
+      }
+      return {
+        self: {
+          username: normalizeHandle(opp2User) === selfNorm ? opp2User : opp1User || selfNorm,
+          display_name: teamBLabel,
+          score: teamBScore,
+        },
+        opponents: [
+          {
+            username: primaryUser || teammateUser || 'opponent',
+            display_name: teamALabel,
+            score: teamAScore,
+          },
+        ],
+        isFfa: false,
+      };
+    }
+
+    const candidates = [
+      {
+        username: readString(primaryRow, 'username', 'streamer_username'),
+        display_name: readString(primaryRow, 'display_name', 'streamer_display_name'),
+        score: battle.streamer_score,
+      },
+      ...['opponent', 'opponent2', 'opponent3'].map((prefix) => ({
+        username: battle[`${prefix}_username`],
+        display_name: battle[`${prefix}_display_name`],
+        score: battle[`${prefix}_score`],
+      })),
+    ];
+    const players = candidates.map(parseParticipant).filter((p): p is MatchParticipant => p !== null);
+    const self = players.find((p) => normalizeHandle(p.username) === selfNorm);
+    if (!self) return null;
+    const opponents = players.filter((p) => p !== self);
+    return { self, opponents, isFfa };
+  };
 
   // The public battles endpoint consolidates both tracked sides into one row.
   if (Array.isArray(root.live_active_battles)) {
@@ -323,27 +438,57 @@ export function parseTokTrackerMatch(
       const row = asRecord(raw);
       const battle = asRecord(row?.battle);
       if (!row || !battle) continue;
-      const participants = Array.isArray(battle.participants)
-        ? battle.participants
-        : battle.streamer_a && battle.streamer_b
-          ? [battle.streamer_a, battle.streamer_b]
-          : [
-              { ...row, score: battle.streamer_score },
-              ...['opponent', 'opponent2', 'opponent3'].map((prefix) => ({
-                username: battle[`${prefix}_username`],
-                display_name: battle[`${prefix}_display_name`],
-                score: battle[`${prefix}_score`],
-              })),
-            ];
-      const players = participants.map(parseParticipant).filter((p) => p !== null);
-      const self = players.find((p) => normalizeHandle(p.username) === selfNorm);
-      if (!self) continue;
-      const opponents = players.filter((p) => p !== self);
-      return parseTokTrackerMatch({
-        battle: { ...battle, active: true, mode: battle.battle_mode, self, opponents },
-      }, opts);
+      const extracted = extractConsolidatedParticipants(battle, row);
+      if (!extracted) continue;
+      return parseTokTrackerMatch(
+        {
+          battle: {
+            ...battle,
+            active: true,
+            mode: battle.battle_mode,
+            is_ffa: extracted.isFfa,
+            self: extracted.self,
+            opponents: extracted.opponents,
+          },
+        },
+        opts,
+      );
     }
-    return emptyMatchSnapshot(opts.streamerId);
+
+    // If the currently active battle just moved from live_active_battles to finished battles,
+    // emit its final result so overlays show the outcome and PK bets settle accurately.
+    if (opts.activeBattleId && Array.isArray(root.battles)) {
+      const finishedRow = root.battles
+        .map(asRecord)
+        .find(
+          (b) =>
+            b &&
+            readString(b, 'battle_id') === opts.activeBattleId &&
+            (readString(b, 'result') ?? '').toUpperCase() !== 'ONGOING' &&
+            Boolean(extractConsolidatedParticipants(b, b)),
+        );
+      if (finishedRow) {
+        const extracted = extractConsolidatedParticipants(finishedRow, finishedRow);
+        if (extracted) {
+          return parseTokTrackerMatch(
+            {
+              battle: {
+                ...finishedRow,
+                status: 'finished',
+                active: false,
+                mode: finishedRow.battle_mode,
+                is_ffa: extracted.isFfa,
+                self: extracted.self,
+                opponents: extracted.opponents,
+              },
+            },
+            opts,
+          );
+        }
+      }
+    }
+
+    return emptyMatchSnapshot(opts.streamerId, 'toktracker');
   }
 
   const liveObj = asRecord(root.live);
@@ -364,12 +509,12 @@ export function parseTokTrackerMatch(
   const found = candidates.find((c) => c !== undefined);
   if (found === undefined) return null;
   if (found === null) {
-    return emptyMatchSnapshot(opts.streamerId);
+    return emptyMatchSnapshot(opts.streamerId, 'toktracker');
   }
 
   const m = asRecord(found);
   if (!m) {
-    if (found === false) return emptyMatchSnapshot(opts.streamerId);
+    if (found === false) return emptyMatchSnapshot(opts.streamerId, 'toktracker');
     return null;
   }
 
@@ -441,8 +586,12 @@ export function parseTokTrackerMatch(
     parseIsoOrMs(m.updated_at ?? m.updatedAt ?? m.update_time ?? m.timestamp) ?? nowMs;
 
   const active = status === 'active' || status === 'punish';
-  const totalOppScore = opponents.reduce((sum, p) => sum + p.score, 0);
-  const mode = normalizeMode(readString(m, 'mode', 'type', 'battle_type'), opponents.length);
+  const rawModeStr = (readString(m, 'mode', 'type', 'battle_type', 'battle_mode') ?? '').toLowerCase();
+  const isFfa = m.is_ffa === true || rawModeStr === '1v1v1' || rawModeStr === '1v1v1v1';
+  const compareOppScore = isFfa
+    ? opponents.reduce((best, p) => Math.max(best, p.score), 0)
+    : opponents.reduce((sum, p) => sum + p.score, 0);
+  const mode = normalizeMode(rawModeStr || null, opponents.length);
 
   return {
     active,
@@ -459,7 +608,7 @@ export function parseTokTrackerMatch(
     self,
     challenger,
     opponents,
-    outcome: computeMatchOutcome(status, self?.score ?? 0, totalOppScore),
+    outcome: computeMatchOutcome(status, self?.score ?? 0, compareOppScore),
   };
 }
 
@@ -595,17 +744,34 @@ export class MatchStateTracker {
       updated_at: incoming.updated_at ?? new Date(incomingTs).toISOString(),
     };
 
+    const opponentsEqual =
+      this.current.opponents.length === normalized.opponents.length &&
+      this.current.opponents.every((opp, idx) => {
+        const nextOpp = normalized.opponents[idx];
+        return (
+          Boolean(nextOpp) &&
+          opp.username === nextOpp!.username &&
+          opp.display_name === nextOpp!.display_name &&
+          opp.score === nextOpp!.score
+        );
+      });
+
     const changed =
       this.current.active !== normalized.active ||
       this.current.source !== normalized.source ||
       this.current.battle_id !== normalized.battle_id ||
       this.current.status !== normalized.status ||
+      this.current.mode !== normalized.mode ||
       this.current.outcome !== normalized.outcome ||
+      this.current.started_at !== normalized.started_at ||
       this.current.ends_at !== normalized.ends_at ||
+      this.current.duration_seconds !== normalized.duration_seconds ||
       (this.current.self?.score ?? -1) !== (normalized.self?.score ?? -1) ||
       (this.current.self?.username ?? '') !== (normalized.self?.username ?? '') ||
+      (this.current.self?.display_name ?? '') !== (normalized.self?.display_name ?? '') ||
       (this.current.challenger?.score ?? -1) !== (normalized.challenger?.score ?? -1) ||
-      (this.current.challenger?.username ?? '') !== (normalized.challenger?.username ?? '');
+      (this.current.challenger?.username ?? '') !== (normalized.challenger?.username ?? '') ||
+      !opponentsEqual;
 
     this.current = normalized;
     if (normalized.source === 'webcast') {

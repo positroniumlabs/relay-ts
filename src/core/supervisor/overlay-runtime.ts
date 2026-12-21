@@ -105,6 +105,7 @@ export class OverlayRuntime {
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
   private readonly onUnderlayFrame?: (rgba: Buffer | null) => void;
+  private readonly onBotMatch?: (snapshot: MatchSnapshot) => void;
   private readonly getVideoRect?: () => VideoRect | null;
   private readonly getTelemetry?: () => LayerStreamTelemetry;
   private readonly getMediaInfo?: () => LayerMediaPlaybackInfo | null;
@@ -151,6 +152,7 @@ export class OverlayRuntime {
     this.settings = deps.settings;
     this.overlays = deps.overlays;
     this.earnings = deps.earnings;
+    this.onBotMatch = deps.onBotMatch;
     this.matchTracker = new MatchStateTracker({
       sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
       onChange: (snapshot) => {
@@ -224,6 +226,10 @@ export class OverlayRuntime {
 
   setStreamer(streamer: StreamerConfig | null): void {
     this.currentStreamer = streamer;
+    const nextId = streamer?.id ?? null;
+    if (this.matchTracker.getSnapshot().streamer_id !== nextId) {
+      this.matchTracker.reset(nextId);
+    }
     const info = streamer ? { name: streamer.name, tiktok: streamer.tiktok, status: 'LIVE' } : null;
     this.chatEngine?.setStreamer(info);
     this.previewEngine?.setStreamer(info);
@@ -312,9 +318,27 @@ export class OverlayRuntime {
   ): void {
     if (!this.isMatchEnabled()) return;
     this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
-    const parsed = parseStreamerMatch(payload, streamer);
+    const before = this.matchTracker.getSnapshot();
+    const activeBattleId =
+      before.active && before.streamer_id === streamer.id ? before.battle_id : null;
+    const parsed = parseStreamerMatch(payload, streamer, activeBattleId);
     if (!parsed) return;
-    this.matchTracker.applyUpdate(parsed, token);
+    const changed = this.matchTracker.applyUpdate(parsed, token);
+    if (!changed && parsed.active) {
+      const after = this.matchTracker.getSnapshot();
+      if (
+        after.active &&
+        after.battle_id &&
+        after.battle_id === parsed.battle_id &&
+        after.streamer_id === streamer.id &&
+        token.streamerId === after.streamer_id
+      ) {
+        this.onBotMatch?.({
+          ...after,
+          updated_at_ms: parsed.updated_at_ms || Date.now(),
+        });
+      }
+    }
   }
 
   applyWebcastMatchEvent(streamer: StreamerConfig, event: WebcastMatchEvent): void {
@@ -341,7 +365,7 @@ export class OverlayRuntime {
       event.startedAtMs !== null && event.durationSeconds !== null
         ? event.startedAtMs + event.durationSeconds * 1000
         : null;
-    this.matchTracker.applyUpdate({
+    const incoming: MatchSnapshot = {
       active: event.status === 'active' || event.status === 'punish',
       source: 'webcast',
       streamer_id: streamer.id,
@@ -357,7 +381,17 @@ export class OverlayRuntime {
       challenger: opponents[0] ?? null,
       opponents,
       outcome: computeMatchOutcome(event.status, self.score, totalOppScore),
-    });
+    };
+    const changed = this.matchTracker.applyUpdate(incoming);
+    if (!changed && incoming.active) {
+      const after = this.matchTracker.getSnapshot();
+      if (after.active && after.battle_id && after.battle_id === incoming.battle_id) {
+        this.onBotMatch?.({
+          ...after,
+          updated_at_ms: incoming.updated_at_ms || Date.now(),
+        });
+      }
+    }
   }
 
   invalidateMedia(id?: string): void {
@@ -623,6 +657,8 @@ export class OverlayRuntime {
       this.lastMessageAt = null;
       this.chatEngine?.setMessages([]);
       this.chatEngine?.setChatMetrics(this.buildChatMetrics());
+      this.matchTracker.reset(streamer.id);
+    } else if (this.matchTracker.getSnapshot().streamer_id !== streamer.id) {
       this.matchTracker.reset(streamer.id);
     }
     this.chat = new ChatService({

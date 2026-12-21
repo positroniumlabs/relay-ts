@@ -1637,6 +1637,12 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{top_gifter}}', label: 'Top-Gifter', category: 'earnings', sample: '@max_live', hint: 'Führender Gifter' },
   { token: '{{last_gift}}', label: 'Letztes Gift', category: 'earnings', sample: '1× Rose', hint: 'Zuletzt empfangenes Gift' },
   { token: '{{last_gift_user}}', label: 'Letzter Gifter', category: 'earnings', sample: '@lisa_99', hint: 'Absender des letzten Gifts' },
+  { token: '{{match_status}}', label: 'Match-Status', category: 'stream', sample: 'Match läuft', hint: 'Status des aktiven PK-Battles' },
+  { token: '{{match_self_score}}', label: 'Eigene Match-Punkte', category: 'stream', sample: '12.450', hint: 'Aktueller Punktestand des Streamers' },
+  { token: '{{match_opponent}}', label: 'Match-Gegner', category: 'stream', sample: 'Rival TV', hint: 'Name des führenden Gegners' },
+  { token: '{{match_opponent_score}}', label: 'Gegner-Punkte', category: 'stream', sample: '9.820', hint: 'Punktestand des Gegners' },
+  { token: '{{match_diff}}', label: 'Match-Differenz', category: 'stream', sample: '+2.630', hint: 'Punktevorsprung oder -rückstand' },
+  { token: '{{match_remaining}}', label: 'Match-Restzeit', category: 'stream', sample: '01:45', hint: 'Verbleibende Matchzeit (falls bekannt)' },
 
   // Chat
   { token: '{{chat_messages}}', label: 'Chat-Nachrichten', category: 'chat', sample: '1.284', hint: 'Empfangene Chat-Nachrichten der Session' },

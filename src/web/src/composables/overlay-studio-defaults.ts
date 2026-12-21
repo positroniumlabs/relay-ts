@@ -63,7 +63,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 'queue_active'
               : kind === 'earnings_hud'
                 ? 'earnings_available'
-                : 'always',
+                : kind === 'match_hud'
+                  ? 'in_match'
+                  : 'always',
     x:
       isVideo || isMedia || kind === 'ticker'
         ? 0

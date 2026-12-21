@@ -64,6 +64,12 @@ export class RestreamBridge {
   reconcile(stop = false) {
     const cfg = this.options.getSettings().restream;
     if (stop || !cfg.wette) this.finish(0);
+    else if (!this.round && this.active()) {
+      const current = this.options.currentMatch?.();
+      if (current && current.active && current.status === 'active') {
+        this.match(current);
+      }
+    }
     if ((stop || !cfg.claim) && this.rain) {
       clearTimeout(this.rain.timer);
       this.rain = undefined;
@@ -109,7 +115,7 @@ export class RestreamBridge {
         !m.streamer_id ||
         !m.self?.username ||
         !opponent?.username ||
-        m.self.username === opponent.username ||
+        m.self.username.trim().toLowerCase() === opponent.username.trim().toLowerCase() ||
         m.opponents.length !== 1 ||
         m.mode !== '1v1' ||
         m.status === 'idle'
@@ -119,7 +125,10 @@ export class RestreamBridge {
       }
       const round = this.round;
       if (round) {
-        if (round.self !== m.self.username || round.opponent !== opponent.username)
+        if (
+          round.self.toLowerCase() !== m.self.username.toLowerCase() ||
+          round.opponent.toLowerCase() !== opponent.username.toLowerCase()
+        )
           return this.finish(0);
         round.updated = m.updated_at_ms;
         if (now >= round.deadline + 30000) return this.finish(0);

@@ -198,4 +198,85 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(rendered).toContain('Rival TV');
     expect(rendered).toContain('01:45');
   });
+
+  it('parses 2v2 teams, FFA 4-way outcomes, and does not let empty TokTracker polls clobber fresh Webcast', () => {
+    const teamMatch = parseTokTrackerMatch(
+      {
+        live_active_battles: [
+          {
+            username: 'host_a',
+            display_name: 'Host A',
+            battle: {
+              battle_id: 'b-2v2',
+              battle_mode: '2v2',
+              streamer_score: 400,
+              teammate_username: 'mate_b',
+              teammate_display_name: 'Mate B',
+              teammate_score: 400,
+              opponent_username: 'opp_c',
+              opponent_display_name: 'Opp C',
+              opponent_score: 250,
+              opponent2_username: 'opp_d',
+              opponent2_display_name: 'Opp D',
+              opponent2_score: 250,
+            },
+          },
+        ],
+      },
+      { streamerId: 's2', selfUsername: 'mate_b', nowMs: 5000 },
+    );
+    expect(teamMatch).toMatchObject({
+      active: true,
+      mode: '2v2',
+      outcome: 'winning',
+      self: { username: 'mate_b', display_name: 'Host A & Mate B', score: 400 },
+      challenger: { display_name: 'Opp C & Opp D', score: 250 },
+    });
+
+    const ffaMatch = parseTokTrackerMatch(
+      {
+        live_active_battles: [
+          {
+            username: 'p1',
+            battle: {
+              battle_id: 'b-ffa',
+              battle_mode: '1v1v1v1',
+              is_ffa: true,
+              participants: [
+                { username: 'p1', score: 500 },
+                { username: 'p2', score: 300 },
+                { username: 'p3', score: 250 },
+                { username: 'p4', score: 100 },
+              ],
+            },
+          },
+        ],
+      },
+      { streamerId: 's1', selfUsername: 'p1', nowMs: 6000 },
+    );
+    expect(ffaMatch?.outcome).toBe('winning');
+    expect(ffaMatch?.opponents).toHaveLength(3);
+
+    const tracker = new MatchStateTracker({ sourceMode: 'auto', webcastStaleGraceMs: 30_000 });
+    tracker.reset('s1');
+    tracker.applyUpdate(
+      {
+        ...emptyMatchSnapshot('s1', 'webcast'),
+        active: true,
+        source: 'webcast',
+        battle_id: 'wb-1',
+        status: 'active',
+        updated_at_ms: 10_000,
+      },
+      undefined,
+      10_000,
+    );
+    const emptyTok = parseTokTrackerMatch(
+      { live_active_battles: [] },
+      { streamerId: 's1', selfUsername: 'p1', nowMs: 12_000 },
+    )!;
+    expect(emptyTok.source).toBe('toktracker');
+    expect(tracker.applyUpdate(emptyTok, undefined, 12_000)).toBe(false);
+    expect(tracker.getSnapshot().active).toBe(true);
+  });
 });

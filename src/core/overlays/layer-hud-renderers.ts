@@ -373,6 +373,13 @@ export function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderCont
   return { coinsLabel, netLabel, showGoal, goal, key };
 }
 
+export interface MatchHudParticipant {
+  name: string;
+  score: number;
+  isSelf: boolean;
+  pct: number;
+}
+
 export interface MatchHudData {
   active: boolean;
   status: 'idle' | 'active' | 'punish' | 'finished';
@@ -383,6 +390,7 @@ export interface MatchHudData {
   oppScore: number;
   selfPct: number;
   oppPct: number;
+  participants: MatchHudParticipant[];
   remainingText: string;
   outcome: 'winning' | 'losing' | 'tie' | 'won' | 'lost' | null;
   key: string;
@@ -390,23 +398,25 @@ export interface MatchHudData {
 
 export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContext): MatchHudData {
   const useSample = Boolean(ctx.sample || ctx.forceVisibleInStudio);
-  const snap = ctx.match?.battle_id || ctx.match?.active
-    ? ctx.match
-    : useSample
-      ? sampleMatchSnapshot(ctx.nowMs)
-      : null;
+  const snap =
+    ctx.match?.battle_id || ctx.match?.active
+      ? ctx.match
+      : useSample
+        ? sampleMatchSnapshot(ctx.nowMs)
+        : null;
 
   if (!snap || snap.status === 'idle') {
     return {
       active: false,
       status: 'idle',
-      statusBadge: 'IDLE',
+      statusBadge: 'MATCH',
       selfName: ctx.streamer?.name || 'Streamer',
       selfScore: 0,
       oppName: '–',
       oppScore: 0,
       selfPct: 50,
       oppPct: 50,
+      participants: [],
       remainingText: '–',
       outcome: null,
       key: 'idle',
@@ -414,15 +424,45 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
   }
 
   const remainingSec = computeMatchRemainingSeconds(snap, ctx.nowMs);
-  const remainingText =
-    remainingSec !== null
-      ? `${String(Math.floor(remainingSec / 60)).padStart(2, '0')}:${String(remainingSec % 60).padStart(2, '0')}`
-      : '–';
+  const fmtSec = (sec: number) =>
+    `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  let remainingText = remainingSec !== null ? fmtSec(remainingSec) : '–';
+  if (
+    remainingSec === null &&
+    snap.started_at &&
+    (snap.status === 'active' || snap.status === 'punish')
+  ) {
+    const startedMs = Date.parse(snap.started_at);
+    if (Number.isFinite(startedMs)) {
+      const elapsedSec = Math.max(0, Math.floor((ctx.nowMs - startedMs) / 1000));
+      remainingText = `⏱ ${fmtSec(elapsedSec)}`;
+    }
+  }
+
   const { selfPct, oppPct } = computeMatchSplitPct(snap);
   const selfName = snap.self?.display_name || snap.self?.username || ctx.streamer?.name || 'Du';
   const oppName = snap.challenger?.display_name || snap.challenger?.username || 'Gegner';
   const selfScore = snap.self?.score ?? 0;
   const oppScore = snap.challenger?.score ?? 0;
+
+  const rawParticipants = [
+    { name: selfName, score: selfScore, isSelf: true },
+    ...snap.opponents.map((o) => ({
+      name: o.display_name || o.username || 'Gegner',
+      score: o.score,
+      isSelf: false,
+    })),
+  ];
+  const sortedParticipants =
+    rawParticipants.length > 2
+      ? [...rawParticipants].sort((a, b) => b.score - a.score)
+      : rawParticipants;
+  const maxScore = Math.max(1, ...sortedParticipants.map((p) => p.score));
+  const participants: MatchHudParticipant[] = sortedParticipants.map((p) => ({
+    ...p,
+    pct: p.score > 0 ? Math.max(6, Math.round((p.score / maxScore) * 100)) : 0,
+  }));
+
   const statusBadge =
     snap.status === 'punish'
       ? 'STRAFZEIT'
@@ -432,8 +472,15 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
           : snap.outcome === 'lost'
             ? 'NIEDERLAGE'
             : 'REMIS'
-        : 'LIVE MATCH';
-  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.outcome ?? ''}|${selfName}|${selfScore}|${oppName}|${oppScore}|${remainingText}`;
+        : snap.mode === '2v2'
+          ? '2v2 MATCH'
+          : rawParticipants.length > 2
+            ? `${rawParticipants.length}ER MATCH`
+            : 'LIVE MATCH';
+  const participantsKey = participants
+    .map((p) => `${p.isSelf ? '1' : '0'}:${p.name}:${p.score}`)
+    .join(',');
+  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.mode}|${snap.outcome ?? ''}|${participantsKey}|${remainingText}`;
   return {
     active: true,
     status: snap.status,
@@ -444,6 +491,7 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     oppScore,
     selfPct,
     oppPct,
+    participants,
     remainingText,
     outcome: snap.outcome,
     key,
@@ -477,8 +525,9 @@ export function drawMatchHud(
   ctx.textBaseline = 'middle';
   ctx.font = `700 ${badgeSize}px ${font}`;
   ctx.textAlign = 'left';
-  ctx.fillStyle =
-    data.status === 'punish'
+  ctx.fillStyle = !data.active
+    ? subColor
+    : data.status === 'punish'
       ? '#f59e0b'
       : data.outcome === 'won'
         ? '#22c55e'
@@ -487,6 +536,19 @@ export function drawMatchHud(
           : selfColor;
   ctx.fillText(data.statusBadge, padX, padY + badgeSize * 0.55);
 
+  if (!data.active) {
+    ctx.textAlign = 'left';
+    ctx.font = `600 ${Math.max(11, Math.min(style.subtext_size || 14, Math.round(h * 0.24)))}px ${font}`;
+    ctx.fillStyle = subColor;
+    ctx.fillText(
+      truncateHudText(ctx, 'Kein aktives Match', Math.max(40, w - padX * 2)),
+      padX,
+      Math.round(h * 0.62),
+    );
+    ctx.restore();
+    return;
+  }
+
   if (data.remainingText !== '–') {
     ctx.textAlign = 'right';
     ctx.fillStyle = mainColor;
@@ -494,7 +556,56 @@ export function drawMatchHud(
     ctx.fillText(data.remainingText, w - padX, padY + badgeSize * 0.55);
   }
 
-  // Names & scores row
+  if (data.participants.length > 2) {
+    const listTop = padY + badgeSize + 6;
+    const listBottom = h - padY;
+    const availH = Math.max(24, listBottom - listTop);
+    const count = Math.min(4, data.participants.length);
+    const rowGap = 3;
+    const rowH = Math.max(12, Math.floor((availH - rowGap * (count - 1)) / count));
+    const rowFont = Math.max(10, Math.min(style.subtext_size || 14, Math.floor(rowH * 0.68)));
+    const rowW = Math.max(40, w - padX * 2);
+
+    for (let i = 0; i < count; i += 1) {
+      const p = data.participants[i]!;
+      const ry = listTop + i * (rowH + rowGap);
+      const cy = ry + rowH / 2;
+
+      ctx.fillStyle = p.isSelf ? 'rgba(59, 130, 246, 0.16)' : 'rgba(255, 255, 255, 0.06)';
+      roundedRect(ctx, padX, ry, rowW, rowH, 3);
+      ctx.fill();
+
+      if (p.pct > 0) {
+        ctx.fillStyle = p.isSelf ? 'rgba(59, 130, 246, 0.34)' : 'rgba(239, 68, 68, 0.24)';
+        roundedRect(ctx, padX, ry, Math.max(4, Math.round((rowW * p.pct) / 100)), rowH, 3);
+        ctx.fill();
+      }
+
+      if (p.isSelf) {
+        ctx.fillStyle = selfColor;
+        ctx.fillRect(padX, ry + 2, 2.5, Math.max(4, rowH - 4));
+      }
+
+      const scoreText = formatNumberDe(p.score);
+      ctx.font = `700 ${rowFont}px ${font}`;
+      const scoreW = Math.ceil(ctx.measureText(scoreText).width);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = mainColor;
+      ctx.fillText(scoreText, padX + rowW - 6, cy);
+
+      const nameX = padX + (p.isSelf ? 8 : 6);
+      const maxNameW = Math.max(20, rowW - scoreW - 18);
+      ctx.font = `${p.isSelf ? '700' : '600'} ${rowFont}px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = p.isSelf ? mainColor : subColor;
+      ctx.fillText(truncateHudText(ctx, `${i + 1}. ${p.name}`, maxNameW), nameX, cy);
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Names & scores row (1v1 / 2v2)
   const midY = Math.round(h * 0.53);
   const scoreSize = Math.max(12, Math.min(style.font_size, Math.round(h * 0.26)));
   const nameSize = Math.max(10, Math.min(style.subtext_size, Math.round(scoreSize * 0.68)));

@@ -678,6 +678,7 @@ async function main(): Promise<void> {
     playback: () => supervisor.buildPlaybackState(),
     relayStatus: () => supervisor.buildStatus(),
     queue: () => supervisor.buildQueueSnapshot(),
+    currentMatch: () => supervisor.getMatchSnapshot(),
     pointsPath: join(config.paths.dataDir, 'chatbot-points.json'),
     nightbotAuthPath: join(config.paths.dataDir, 'nightbot-auth.json'),
     nightbotRedirectUri: config.server.publicUrl

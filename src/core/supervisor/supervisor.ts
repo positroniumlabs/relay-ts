@@ -1588,6 +1588,10 @@ export class Supervisor {
     return this.overlayRuntime.chatStatus();
   }
 
+  getMatchSnapshot() {
+    return this.overlayRuntime.getMatchSnapshot();
+  }
+
   listMediaChatlogs(...args: Parameters<ChatReplayController['listMediaChatlogs']>) {
     return this.chatReplay.listMediaChatlogs(...args);
   }

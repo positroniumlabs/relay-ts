@@ -1,5 +1,6 @@
 import { RestreamBridge } from './restream.js';
 import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
+import type { MatchSnapshot } from '../earnings/match.js';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import type { ChatbotCommunitySettings, ChatbotSettings } from '../config/schema.js';
@@ -52,6 +53,7 @@ export interface ChatBotServiceOptions {
   playback?: () => PlaybackState;
   queue?: () => QueueSnapshot;
   relayStatus?: () => StatusSnapshot;
+  currentMatch?: () => MatchSnapshot | null;
   pointsPath: string;
   nightbotAuthPath?: string;
   nightbotRedirectUri?: string;

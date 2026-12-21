@@ -145,3 +145,21 @@ it('announces a source once and answers next from playback', async () => {
   expect(messages).toEqual(['Jetzt live: Film A', 'Als Nächstes: Film B']);
   await bot.shutdown();
 });
+
+it('keeps PK bet open across 60s unchanged score heartbeats and picks up active match on reconcile', async () => {
+  const { bot, bridge, say, match, messages } = setup();
+  const activeMatch = { ...match, updated_at_ms: Date.now(), self: { ...match.self!, score: 0 }, opponents: [{ ...match.opponents[0]!, score: 0 }], challenger: { ...match.opponents[0]!, score: 0 } };
+  // Inject currentMatch provider to simulate YouTube chat connecting mid-match
+  (bot as any).options.currentMatch = () => activeMatch;
+  bridge.reconcile();
+  expect(messages.some((m) => m.includes('PK: 1 ='))).toBe(true);
+
+  // Advance 70s with periodic heartbeat calls while scores stay 0:0
+  for (let i = 0; i < 3; i += 1) {
+    vi.advanceTimersByTime(25_000);
+    bridge.match({ ...activeMatch, updated_at_ms: Date.now() });
+  }
+  say('?pk 1 25');
+  expect(bot.store.getPoints('a')).toBe(75);
+  await bot.shutdown();
+});

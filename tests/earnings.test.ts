@@ -352,13 +352,85 @@ it('polls battles independently and clears ended matches without reading history
   try {
     monitor.start();
     await vi.advanceTimersByTimeAsync(2500);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://tracker.example/api/public/battles?limit=1');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://tracker.example/api/public/battles?limit=20');
     expect(fetchMock.mock.calls[0]?.[1].headers['x-api-key']).toBe('test');
     expect(matches[0]).toMatchObject({ active: true, self: { score: 18 }, challenger: { username: 'other', score: 9 } });
     expect(matches[1]?.active).toBe(false);
     monitor.stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally {
+    monitor.stop();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
+it('falls back to online TokTracker config and resolves finished battles by activeBattleId', async () => {
+  const { DEFAULT_SETTINGS } = await import('../src/core/config/schema.js');
+  const { EarningsMonitor } = await import('../src/core/earnings/monitor.js');
+  const liveRow = {
+    username: 'kiyan_069',
+    battle: {
+      battle_id: 'b-99',
+      battle_mode: '1v1',
+      streamer_score: 250,
+      opponent_username: 'rival',
+      opponent_score: 120,
+    },
+  };
+  const finishedRow = {
+    battle_id: 'b-99',
+    battle_mode: '1v1',
+    streamer_username: 'kiyan_069',
+    streamer_score: 450,
+    opponent_username: 'rival',
+    opponent_score: 300,
+    result: 'WIN',
+  };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ live_active_battles: [liveRow], battles: [] }))
+    .mockResolvedValueOnce(Response.json({ live_active_battles: [], battles: [finishedRow] }));
+  const matches: ReturnType<typeof parseStreamerMatch>[] = [];
+  const monitor = new EarningsMonitor({
+    settings: {
+      ...DEFAULT_SETTINGS,
+      earnings: { ...DEFAULT_SETTINGS.earnings, enabled: false, source_url: '', api_key: '' },
+      online: {
+        ...DEFAULT_SETTINGS.online,
+        enabled: true,
+        provider: 'toktracker',
+        source_url: 'https://track.positronium.dev/api/public/overview',
+        api_key: 'online-key',
+      },
+    },
+    logger: { warn: vi.fn() } as any,
+    getActive: () => streamer,
+    isMatchEnabled: () => true,
+    beginMatchRequest: () => ({ streamerId: streamer.id, epoch: 1 }),
+    onMatchPayload: (data, active) => {
+      const prevBattleId = matches[0]?.battle_id ?? null;
+      matches.push(parseStreamerMatch(data, active, prevBattleId));
+    },
+    onUpdate: () => {},
+  });
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    monitor.start();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://track.positronium.dev/api/public/battles?limit=20');
+    expect(fetchMock.mock.calls[0]?.[1].headers['x-api-key']).toBe('online-key');
+    expect(matches[0]).toMatchObject({ active: true, battle_id: 'b-99', self: { score: 250 } });
+    expect(matches[1]).toMatchObject({
+      active: false,
+      status: 'finished',
+      battle_id: 'b-99',
+      outcome: 'won',
+      self: { score: 450 },
+      challenger: { score: 300 },
+    });
   } finally {
     monitor.stop();
     vi.unstubAllGlobals();

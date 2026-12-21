@@ -6,6 +6,7 @@ import * as Stream from 'effect/Stream';
 import type { Logger } from 'pino';
 import { LiveConnection, TikTokWeb, type LiveEvent } from 'tiklive/core';
 import type { ChatMessage } from '../../overlays/chat-service.js';
+import type { WebcastMatchEvent } from './live-room-client.js';
 
 export interface DirectWebcastClientOptions {
   handle: string;
@@ -17,6 +18,7 @@ export interface DirectWebcastClientOptions {
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   onViewerUpdate?: (viewers: number) => void;
+  onMatchEvent?: (event: WebcastMatchEvent) => void;
   onStreamEnd?: () => void;
   onDisconnected?: (reason?: string) => void;
   onError?: (error: Error) => void;
@@ -70,6 +72,15 @@ export class DirectWebcastClient {
   private readonly options: DirectWebcastClientOptions;
   private fiber?: Fiber.Fiber<void, never>;
   private stopped = false;
+  private readonly battleCache = new Map<
+    string,
+    {
+      status: 'active' | 'punish' | 'finished';
+      durationSeconds: number | null;
+      startedAtMs: number | null;
+      hosts: Array<{ userId: string; username: string; displayName: string | null }>;
+    }
+  >();
 
   constructor(options: DirectWebcastClientOptions) {
     this.options = options;
@@ -184,6 +195,153 @@ export class DirectWebcastClient {
       const coins = Number(event.diamondCount || 1);
       const count = Number(event.repeatCount || 1);
       this.options.onGift?.({ username, giftName, coins, count });
+      return;
     }
+
+    if (event.type === 'battle' && this.options.onMatchEvent) {
+      this.handleBattleEvent(event);
+      return;
+    }
+
+    if (event.type === 'battleScore' && this.options.onMatchEvent) {
+      this.handleBattleScoreEvent(event);
+    }
+  }
+
+  private normalizeSelfHandle(): string {
+    return this.options.handle.trim().replace(/^@+/, '').toLowerCase();
+  }
+
+  private handleBattleEvent(event: Extract<LiveEvent, { type: 'battle' }>): void {
+    const isFinished =
+      event.status === 'finished' ||
+      event.status === 'punishFinished' ||
+      event.action === 'finish' ||
+      event.action === 'cutShort';
+    const isPunish = event.status === 'punishStarted';
+    const isStarted = event.status === 'started' || event.action === 'open';
+    if (!isFinished && !isPunish && !isStarted) return;
+
+    const status: 'active' | 'punish' | 'finished' = isFinished
+      ? 'finished'
+      : isPunish
+        ? 'punish'
+        : 'active';
+    const battleId = event.battleId.trim();
+    if (!battleId) return;
+
+    const prev = this.battleCache.get(battleId);
+    const hosts = event.hosts.map((h) => ({
+      userId: h.user.userId,
+      username: h.user.uniqueId || h.user.nickname || h.user.userId,
+      displayName: h.user.nickname || null,
+      score: typeof h.score === 'number' && Number.isFinite(h.score) ? Math.max(0, Math.round(h.score)) : 0,
+    }));
+
+    const durationSeconds =
+      Number.isFinite(event.durationSeconds) && event.durationSeconds > 0
+        ? Math.round(event.durationSeconds)
+        : (prev?.durationSeconds ?? null);
+    const startedAtMs =
+      typeof event.startedAt === 'number' && Number.isFinite(event.startedAt) && event.startedAt > 0
+        ? (event.startedAt < 1_000_000_000_000 ? Math.round(event.startedAt * 1000) : Math.round(event.startedAt))
+        : (prev?.startedAtMs ?? null);
+
+    if (hosts.length > 0 || !prev) {
+      this.battleCache.set(battleId, {
+        status,
+        durationSeconds,
+        startedAtMs,
+        hosts: (hosts.length > 0 ? hosts : prev?.hosts ?? []).map(({ userId, username, displayName }) => ({
+          userId,
+          username,
+          displayName,
+        })),
+      });
+      if (this.battleCache.size > 16) {
+        const oldest = this.battleCache.keys().next().value;
+        if (oldest) this.battleCache.delete(oldest);
+      }
+    } else if (prev) {
+      prev.status = status;
+    }
+
+    const selfNorm = this.normalizeSelfHandle();
+    const selfEntry =
+      hosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
+      hosts[0] ??
+      null;
+    const opponents = hosts
+      .filter((h) => h !== selfEntry)
+      .map(({ username, displayName, score }) => ({ username, displayName, score }));
+
+    this.options.onMatchEvent?.({
+      kind: isFinished ? 'punish_finish' : 'battle',
+      battleId,
+      status,
+      durationSeconds,
+      startedAtMs,
+      updatedAtMs:
+        Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : Date.now(),
+      self: selfEntry
+        ? { username: selfEntry.username, displayName: selfEntry.displayName, score: selfEntry.score }
+        : null,
+      opponents,
+    });
+  }
+
+  private handleBattleScoreEvent(event: Extract<LiveEvent, { type: 'battleScore' }>): void {
+    const battleId = event.battleId.trim();
+    if (!battleId) return;
+    const cached = this.battleCache.get(battleId);
+    const status: 'active' | 'punish' | 'finished' =
+      event.reason === 'battleEnd' ? 'finished' : (cached?.status ?? 'active');
+    if (cached) cached.status = status;
+
+    const hostById = new Map((cached?.hosts ?? []).map((h) => [h.userId, h]));
+    const scoreById = new Map<string, number>();
+    for (const team of event.teams) {
+      const score = Number.isFinite(team.score) ? Math.max(0, Math.round(team.score)) : 0;
+      scoreById.set(team.hostUserId, score);
+    }
+
+    const participants: Array<{ username: string; displayName: string | null; score: number }> = [];
+    if (cached?.hosts.length) {
+      for (const h of cached.hosts) {
+        participants.push({
+          username: h.username,
+          displayName: h.displayName,
+          score: scoreById.get(h.userId) ?? 0,
+        });
+      }
+    } else {
+      for (const team of event.teams) {
+        const host = hostById.get(team.hostUserId);
+        participants.push({
+          username: host?.username ?? team.hostUserId,
+          displayName: host?.displayName ?? null,
+          score: scoreById.get(team.hostUserId) ?? 0,
+        });
+      }
+    }
+
+    const selfNorm = this.normalizeSelfHandle();
+    const selfEntry =
+      participants.find((p) => p.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
+      participants[0] ??
+      null;
+    const opponents = participants.filter((p) => p !== selfEntry);
+
+    this.options.onMatchEvent?.({
+      kind: 'armies',
+      battleId,
+      status,
+      durationSeconds: cached?.durationSeconds ?? null,
+      startedAtMs: cached?.startedAtMs ?? null,
+      updatedAtMs:
+        Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : Date.now(),
+      self: selfEntry,
+      opponents,
+    });
   }
 }
