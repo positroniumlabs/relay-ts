@@ -72,6 +72,7 @@ export class DirectWebcastClient {
   private readonly options: DirectWebcastClientOptions;
   private fiber?: Fiber.Fiber<void, never>;
   private stopped = false;
+  private readonly knownUsers = new Map<string, { username: string; displayName: string | null }>();
   private readonly battleCache = new Map<
     string,
     {
@@ -165,6 +166,7 @@ export class DirectWebcastClient {
       if (!text) return;
       const username = event.user.uniqueId || event.user.nickname || 'Gast';
       const displayName = event.user.nickname || username;
+      this.rememberUser(event.user.userId, event.user.uniqueId, event.user.nickname);
       const id = event.msgId || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const timestamp =
         Number.isFinite(event.timestamp) && event.timestamp > 0
@@ -194,6 +196,7 @@ export class DirectWebcastClient {
       const giftName = event.giftName || 'Geschenk';
       const coins = Number(event.diamondCount || 1);
       const count = Number(event.repeatCount || 1);
+      this.rememberUser(event.user.userId, event.user.uniqueId, event.user.nickname);
       this.options.onGift?.({ username, giftName, coins, count });
       return;
     }
@@ -206,6 +209,20 @@ export class DirectWebcastClient {
     if (event.type === 'battleScore' && this.options.onMatchEvent) {
       this.handleBattleScoreEvent(event);
     }
+  }
+
+  private rememberUser(userId: string, uniqueId: string, nickname: string): void {
+    const id = userId.trim();
+    const cleanHandle = uniqueId.trim().replace(/^@+/, '');
+    if (!id || !cleanHandle) return;
+    if (!this.knownUsers.has(id) && this.knownUsers.size >= 500) {
+      const oldest = this.knownUsers.keys().next().value;
+      if (oldest) this.knownUsers.delete(oldest);
+    }
+    this.knownUsers.set(id, {
+      username: cleanHandle,
+      displayName: nickname.trim() || null,
+    });
   }
 
   private normalizeSelfHandle(): string {
@@ -231,12 +248,21 @@ export class DirectWebcastClient {
     if (!battleId) return;
 
     const prev = this.battleCache.get(battleId);
-    const hosts = event.hosts.map((h) => ({
-      userId: h.user.userId,
-      username: h.user.uniqueId || h.user.nickname || h.user.userId,
-      displayName: h.user.nickname || null,
-      score: typeof h.score === 'number' && Number.isFinite(h.score) ? Math.max(0, Math.round(h.score)) : 0,
-    }));
+    const hosts = event.hosts.map((h) => {
+      this.rememberUser(h.user.userId, h.user.uniqueId, h.user.nickname);
+      const known = this.knownUsers.get(h.user.userId);
+      const username =
+        h.user.uniqueId.trim().replace(/^@+/, '') ||
+        known?.username ||
+        h.user.nickname.trim() ||
+        '';
+      return {
+        userId: h.user.userId,
+        username,
+        displayName: h.user.nickname.trim() || known?.displayName || null,
+        score: typeof h.score === 'number' && Number.isFinite(h.score) ? Math.max(0, Math.round(h.score)) : 0,
+      };
+    }).filter((h) => Boolean(h.username));
 
     const durationSeconds =
       Number.isFinite(event.durationSeconds) && event.durationSeconds > 0
@@ -316,10 +342,13 @@ export class DirectWebcastClient {
       }
     } else {
       for (const team of event.teams) {
-        const host = hostById.get(team.hostUserId);
+        const host = hostById.get(team.hostUserId) ?? this.knownUsers.get(team.hostUserId);
+        // Never emit raw numeric TikTok user IDs when usernames are not yet known
+        // (e.g. joining mid-battle before a BattleEvent or TokTracker payload arrives).
+        if (!host?.username) return;
         participants.push({
-          username: host?.username ?? team.hostUserId,
-          displayName: host?.displayName ?? null,
+          username: host.username,
+          displayName: host.displayName ?? null,
           score: scoreById.get(team.hostUserId) ?? 0,
         });
       }

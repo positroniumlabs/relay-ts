@@ -70,7 +70,7 @@ function extractBattleParticipants(
       const user = asRec(info?.user) ?? info;
       if (!user) continue;
       const id = String(info?.userId ?? user.userId ?? user.id ?? '').trim();
-      const username = String(user.uniqueId ?? user.displayId ?? user.username ?? id).trim();
+      const username = String(user.uniqueId ?? user.displayId ?? user.username ?? user.nickname ?? '').trim();
       if (!username) continue;
       const displayName =
         typeof user.nickname === 'string' && user.nickname.trim() ? user.nickname.trim() : null;
@@ -81,7 +81,9 @@ function extractBattleParticipants(
 
   if (parsed.length === 0 && scoresByKey.size > 0) {
     for (const [id, score] of scoresByKey.entries()) {
-      parsed.push({ id, username: id, displayName: null, score });
+      if (!/^\d+$/.test(id)) {
+        parsed.push({ id, username: id, displayName: null, score });
+      }
     }
   }
 

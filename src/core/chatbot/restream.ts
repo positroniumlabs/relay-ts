@@ -162,9 +162,13 @@ export class RestreamBridge {
         bets: new Map(),
         timer: setTimeout(() => this.finish(0), deadline - now + 30000).unref(),
       };
+      const fmtHandle = (raw: string) => {
+        const clean = raw.trim().replace(/^@+/, '');
+        return clean ? `@${clean}` : raw;
+      };
       this.send(
         'wette',
-        `PK: 1 = ${m.self.username}, 2 = ${opponent.username}. ${this.trigger('wette')} <1|2> <Einsatz> · Gewinn 2×`,
+        `PK: 1 = ${fmtHandle(m.self.username)}, 2 = ${fmtHandle(opponent.username)}. ${this.trigger('wette')} <1|2> <Einsatz> · Gewinn 2×`,
       );
     });
   }

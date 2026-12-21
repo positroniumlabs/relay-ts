@@ -264,7 +264,7 @@ function parseParticipant(raw: unknown): MatchParticipant | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   const username =
-    readString(rec, 'username', 'uniqueId', 'unique_id', 'handle', 'user', 'id') ?? '';
+    readString(rec, 'username', 'uniqueId', 'unique_id', 'handle', 'user') ?? '';
   const displayName = readString(rec, 'display_name', 'displayName', 'nickname', 'nick', 'name');
   const score = Math.max(0, Math.round(readNumber(rec, 'score', 'points', 'coins', 'total') ?? 0));
   if (!username && !displayName) return null;
@@ -736,9 +736,43 @@ export class MatchStateTracker {
       }
     }
 
+    // Preserve known non-numeric usernames if a score-only event for the same battle
+    // arrives with numeric IDs or missing handles.
+    const sameBattle =
+      Boolean(this.current.battle_id) &&
+      Boolean(incoming.battle_id) &&
+      this.current.battle_id === incoming.battle_id;
+    const isNumericOnly = (val: string | null | undefined) => /^\d+$/.test((val ?? '').trim());
+    const mergedSelf =
+      sameBattle &&
+      incoming.self &&
+      isNumericOnly(incoming.self.username) &&
+      this.current.self &&
+      !isNumericOnly(this.current.self.username)
+        ? {
+            ...incoming.self,
+            username: this.current.self.username,
+            display_name: incoming.self.display_name ?? this.current.self.display_name,
+          }
+        : incoming.self;
+    const mergedOpponents = incoming.opponents.map((opp, idx) => {
+      const prevOpp = sameBattle ? this.current.opponents[idx] : undefined;
+      if (prevOpp && isNumericOnly(opp.username) && !isNumericOnly(prevOpp.username)) {
+        return {
+          ...opp,
+          username: prevOpp.username,
+          display_name: opp.display_name ?? prevOpp.display_name,
+        };
+      }
+      return opp;
+    });
+
     // Avoid redundant emissions when nothing meaningful changed
     const normalized: MatchSnapshot = {
       ...incoming,
+      self: mergedSelf,
+      opponents: mergedOpponents,
+      challenger: mergedOpponents[0] ?? null,
       streamer_id: this.streamerId,
       updated_at_ms: incomingTs,
       updated_at: incoming.updated_at ?? new Date(incomingTs).toISOString(),

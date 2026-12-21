@@ -375,9 +375,65 @@ export function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderCont
 
 export interface MatchHudParticipant {
   name: string;
+  displayName: string;
+  handle: string;
   score: number;
   isSelf: boolean;
   pct: number;
+}
+
+function buildMatchParticipantIdentity(
+  displayNameRaw: string | null | undefined,
+  usernameRaw: string | null | undefined,
+  fallback: string,
+): { name: string; displayName: string; handle: string } {
+  const cleanUser = (usernameRaw ?? '').trim().replace(/^@+/, '');
+  const handle = cleanUser && !/^\d+$/.test(cleanUser) ? `@${cleanUser}` : '';
+  const cleanDisplay = (displayNameRaw ?? '').trim();
+  const displayMatchesHandle =
+    Boolean(cleanDisplay) &&
+    Boolean(cleanUser) &&
+    (cleanDisplay.replace(/^@+/, '').toLowerCase() === cleanUser.toLowerCase() ||
+      cleanDisplay.toLowerCase().includes(`@${cleanUser.toLowerCase()}`));
+  if (cleanDisplay && handle && !displayMatchesHandle) {
+    return {
+      name: `${cleanDisplay} · ${handle}`,
+      displayName: cleanDisplay,
+      handle,
+    };
+  }
+  if (handle) {
+    return { name: handle, displayName: '', handle };
+  }
+  if (cleanDisplay) {
+    return { name: cleanDisplay, displayName: cleanDisplay, handle: '' };
+  }
+  const cleanFallback = fallback.trim();
+  return { name: cleanFallback, displayName: cleanFallback, handle: '' };
+}
+
+function truncateMatchLabel(
+  ctx: SKRSContext2D,
+  displayName: string,
+  handle: string,
+  maxWidth: number,
+  prefix = '',
+): string {
+  const full = displayName && handle
+    ? `${prefix}${displayName} · ${handle}`
+    : `${prefix}${handle || displayName}`;
+  if (ctx.measureText(full).width <= maxWidth) return full;
+  if (displayName && handle) {
+    const suffix = ` · ${handle}`;
+    const suffixW = ctx.measureText(`${prefix}${suffix}`).width;
+    if (suffixW + 18 <= maxWidth) {
+      const availDisplay = maxWidth - suffixW;
+      const truncatedDisplay = truncateHudText(ctx, displayName, availDisplay);
+      return `${prefix}${truncatedDisplay}${suffix}`;
+    }
+    return truncateHudText(ctx, `${prefix}${handle}`, maxWidth);
+  }
+  return truncateHudText(ctx, full, maxWidth);
 }
 
 export interface MatchHudData {
@@ -385,8 +441,12 @@ export interface MatchHudData {
   status: 'idle' | 'active' | 'punish' | 'finished';
   statusBadge: string;
   selfName: string;
+  selfDisplayName: string;
+  selfHandle: string;
   selfScore: number;
   oppName: string;
+  oppDisplayName: string;
+  oppHandle: string;
   oppScore: number;
   selfPct: number;
   oppPct: number;
@@ -406,13 +466,18 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
         : null;
 
   if (!snap || snap.status === 'idle') {
+    const fallbackSelf = ctx.streamer?.name || 'Streamer';
     return {
       active: false,
       status: 'idle',
       statusBadge: 'MATCH',
-      selfName: ctx.streamer?.name || 'Streamer',
+      selfName: fallbackSelf,
+      selfDisplayName: fallbackSelf,
+      selfHandle: '',
       selfScore: 0,
       oppName: '–',
+      oppDisplayName: '–',
+      oppHandle: '',
       oppScore: 0,
       selfPct: 50,
       oppPct: 50,
@@ -440,15 +505,23 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
   }
 
   const { selfPct, oppPct } = computeMatchSplitPct(snap);
-  const selfName = snap.self?.display_name || snap.self?.username || ctx.streamer?.name || 'Du';
-  const oppName = snap.challenger?.display_name || snap.challenger?.username || 'Gegner';
+  const selfId = buildMatchParticipantIdentity(
+    snap.self?.display_name,
+    snap.self?.username ?? ctx.streamer?.tiktok,
+    ctx.streamer?.name || 'Du',
+  );
+  const oppId = buildMatchParticipantIdentity(
+    snap.challenger?.display_name,
+    snap.challenger?.username,
+    'Gegner',
+  );
   const selfScore = snap.self?.score ?? 0;
   const oppScore = snap.challenger?.score ?? 0;
 
   const rawParticipants = [
-    { name: selfName, score: selfScore, isSelf: true },
+    { ...selfId, score: selfScore, isSelf: true },
     ...snap.opponents.map((o) => ({
-      name: o.display_name || o.username || 'Gegner',
+      ...buildMatchParticipantIdentity(o.display_name, o.username, 'Gegner'),
       score: o.score,
       isSelf: false,
     })),
@@ -485,9 +558,13 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     active: true,
     status: snap.status,
     statusBadge,
-    selfName,
+    selfName: selfId.name,
+    selfDisplayName: selfId.displayName,
+    selfHandle: selfId.handle,
     selfScore,
-    oppName,
+    oppName: oppId.name,
+    oppDisplayName: oppId.displayName,
+    oppHandle: oppId.handle,
     oppScore,
     selfPct,
     oppPct,
@@ -598,7 +675,11 @@ export function drawMatchHud(
       ctx.font = `${p.isSelf ? '700' : '600'} ${rowFont}px ${font}`;
       ctx.textAlign = 'left';
       ctx.fillStyle = p.isSelf ? mainColor : subColor;
-      ctx.fillText(truncateHudText(ctx, `${i + 1}. ${p.name}`, maxNameW), nameX, cy);
+      ctx.fillText(
+        truncateMatchLabel(ctx, p.displayName, p.handle, maxNameW, `${i + 1}. `),
+        nameX,
+        cy,
+      );
     }
 
     ctx.restore();
@@ -614,7 +695,11 @@ export function drawMatchHud(
   ctx.textAlign = 'left';
   ctx.font = `600 ${nameSize}px ${font}`;
   ctx.fillStyle = subColor;
-  ctx.fillText(truncateHudText(ctx, data.selfName, halfW), padX, midY - scoreSize * 0.55);
+  ctx.fillText(
+    truncateMatchLabel(ctx, data.selfDisplayName, data.selfHandle, halfW),
+    padX,
+    midY - scoreSize * 0.55,
+  );
   ctx.font = `700 ${scoreSize}px ${font}`;
   ctx.fillStyle = mainColor;
   ctx.fillText(formatNumberDe(data.selfScore), padX, midY + scoreSize * 0.35);
@@ -622,7 +707,11 @@ export function drawMatchHud(
   ctx.textAlign = 'right';
   ctx.font = `600 ${nameSize}px ${font}`;
   ctx.fillStyle = subColor;
-  ctx.fillText(truncateHudText(ctx, data.oppName, halfW), w - padX, midY - scoreSize * 0.55);
+  ctx.fillText(
+    truncateMatchLabel(ctx, data.oppDisplayName, data.oppHandle, halfW),
+    w - padX,
+    midY - scoreSize * 0.55,
+  );
   ctx.font = `700 ${scoreSize}px ${font}`;
   ctx.fillStyle = mainColor;
   ctx.fillText(formatNumberDe(data.oppScore), w - padX, midY + scoreSize * 0.35);

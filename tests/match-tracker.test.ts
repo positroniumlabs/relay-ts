@@ -10,7 +10,10 @@ import {
   sampleMatchSnapshot,
 } from '../src/core/earnings/match.js';
 import { isLayerVisible, resolveLayerTemplates } from '../src/core/overlays/layer-templates.js';
+import { resolveMatchHudData } from '../src/core/overlays/layer-hud-renderers.js';
 import { parseWebcastMatchEvent } from '../src/core/source/webcast/live-room-client.js';
+import { DirectWebcastClient } from '../src/core/source/webcast/direct-client.js';
+import pino from 'pino';
 
 describe('TikTok Match / Battle overlay (#119)', () => {
   it('returns false from isMatchOverlayEnabled when no match layer/token is active (zero-overhead)', () => {
@@ -278,5 +281,71 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(emptyTok.source).toBe('toktracker');
     expect(tracker.applyUpdate(emptyTok, undefined, 12_000)).toBe(false);
     expect(tracker.getSnapshot().active).toBe(true);
+  });
+
+  it('prevents numeric user IDs from leaking in webcast score updates and shows usernames in Match HUD', () => {
+    const events: unknown[] = [];
+    const client = new DirectWebcastClient({
+      handle: 'alice',
+      roomId: 'room-1',
+      logger: pino({ level: 'silent' }),
+      onMatchEvent: (evt) => events.push(evt),
+    });
+
+    // Mid-battle battleScore without prior battle/chat user mapping must NOT emit numeric hostUserIds
+    (client as any).handleLiveEvent({
+      type: 'battleScore',
+      battleId: 'b-mid',
+      reason: 'scoreUpdate',
+      timestamp: 1_000,
+      teams: [
+        { hostUserId: '7111111111111111111', score: 100, topGifters: [] },
+        { hostUserId: '7222222222222222222', score: 80, topGifters: [] },
+      ],
+    });
+    expect(events).toHaveLength(0);
+
+    // Once BattleEvent arrives with handles, subsequent battleScore updates carry real usernames
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: 'b-mid',
+      status: 'started',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 2_000,
+      hosts: [
+        { user: { userId: '7111111111111111111', uniqueId: 'alice', nickname: 'Alice Live', profilePictureUrl: '' } },
+        { user: { userId: '7222222222222222222', uniqueId: 'bob_tv', nickname: 'Bob', profilePictureUrl: '' } },
+      ],
+    });
+    (client as any).handleLiveEvent({
+      type: 'battleScore',
+      battleId: 'b-mid',
+      reason: 'scoreUpdate',
+      timestamp: 3_000,
+      teams: [
+        { hostUserId: '7111111111111111111', score: 250, topGifters: [] },
+        { hostUserId: '7222222222222222222', score: 190, topGifters: [] },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      battleId: 'b-mid',
+      self: { username: 'alice', displayName: 'Alice Live', score: 250 },
+      opponents: [{ username: 'bob_tv', displayName: 'Bob', score: 190 }],
+    });
+
+    // Match HUD displays both display name and @username
+    const hud = resolveMatchHudData(
+      OverlayLayerSchema.parse({ id: 'm1', kind: 'match_hud', enabled: true }),
+      {
+        width: 1920,
+        height: 1080,
+        nowMs: Date.now(),
+        match: sampleMatchSnapshot(),
+      },
+    );
+    expect(hud.selfName).toBe('Relay Live · @relay_live');
+    expect(hud.oppName).toBe('Rival TV · @rival_tv');
   });
 });

@@ -152,7 +152,7 @@ it('keeps PK bet open across 60s unchanged score heartbeats and picks up active 
   // Inject currentMatch provider to simulate YouTube chat connecting mid-match
   (bot as any).options.currentMatch = () => activeMatch;
   bridge.reconcile();
-  expect(messages.some((m) => m.includes('PK: 1 ='))).toBe(true);
+  expect(messages.some((m) => m.includes('PK: 1 = @relay_live, 2 = @rival_tv'))).toBe(true);
 
   // Advance 70s with periodic heartbeat calls while scores stay 0:0
   for (let i = 0; i < 3; i += 1) {
