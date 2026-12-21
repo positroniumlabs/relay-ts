@@ -34,6 +34,10 @@ export const CHATBOT_BUILT_IN_COMMANDS = [
   { id: 'streak', defaultName: 'streak', legacyAliases: [], label: 'Serie', group: 'minigames' },
   { id: 'vote', defaultName: 'vote', legacyAliases: [], label: 'Abstimmung', group: 'minigames' },
   { id: 'wort', defaultName: 'wort', legacyAliases: [], label: 'Wort-Rätsel', group: 'minigames' },
+  { id: 'sfx', defaultName: 'sfx', legacyAliases: [], label: 'Verfügbare Sounds', group: 'viewer' },
+  { id: 'song', defaultName: 'song', legacyAliases: [], label: 'Aktueller Titel', group: 'viewer' },
+  { id: 'wunsch', defaultName: 'wunsch', legacyAliases: [], label: 'Streamer-Wunsch', group: 'viewer' },
+  { id: 'help', defaultName: 'help', legacyAliases: [], label: 'Befehlsübersicht', group: 'viewer' },
 ] as const;
 
 export type ChatbotBuiltInCommandId = (typeof CHATBOT_BUILT_IN_COMMANDS)[number]['id'];

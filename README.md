@@ -511,6 +511,14 @@ for full setup, quota, and automation details.
 
 ## YouTube-Chatbot
 
+Unter **Chatbot → Befehle** lassen sich drei Zuschauerbefehle einzeln einschalten und umbenennen. Alle verwenden das konfigurierte Präfix und den gewählten Ausgabemodus.
+
+- `!sfx` listet Sounds aus dem Shop, die im aktiven Soundboard vorhanden sind, mit Preis und optionalem Kürzel. Mit `!sfx 2` geht es zur nächsten Seite. Einlösen funktioniert zum Beispiel mit `!einlösen gong`.
+- `!song` nennt den laufenden oder pausierten Soundboard-Titel, auf Wunsch mit Position und Dauer.
+- `!help` zeigt die aktivierten Zuschauerbefehle mit ihren aktuellen Namen. Eigene Befehle lassen sich ausblenden. Bei langen Listen führt z. B. `!help 2` zur nächsten Seite.
+
+Unter **Chatbot → Wünsche** lässt sich `!wunsch @TikTokName` aktivieren und der Preis einstellen (Standard 100 Punkte). Die Regie kann das TikTok-Profil öffnen und den Wunsch annehmen oder ablehnen. Annehmen schließt den Eintrag ab, die Quelle wechselt nur manuell. Bei Ablehnung erhält der Zuschauer den ursprünglich bezahlten Betrag zurück. Pro YouTube-Kanal und TikTok-Name ist jeweils ein Wunsch offen, insgesamt höchstens 100. Offene Wünsche und die zugehörigen Buchungen bleiben über Neustarts hinweg in `data/chatbot-points.json` erhalten.
+
 Unter **Chatbot → Punkte & Spiele** sind die folgenden Spiele einzeln zuschaltbar und anfangs ausgeschaltet. Für die Live-Anzeige im Overlay die Chatbot-Ebene einblenden. Bei Chat-Ausgabe sendet der Bot für Raid, Abstimmung und Rätsel jeweils eine Startmeldung und ein gemeinsames Ergebnis.
 
 - **Bosskampf** startet mit dem ersten gültigen Einsatz, etwa `!raid 50`. Auch zum Beitreten einen Einsatz angeben, etwa `!raid 10`. Ohne Zahl zeigt der Bot die Verwendung an. Pro Kanal ist ein Angriff möglich. Nightbot bündelt Beitrittsbestätigungen während der Runde. Jeder Punkt zieht dem Boss einen HP ab. Bei einem Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf geht der Einsatz verloren. Wird der Raid deaktiviert oder der Bot gestoppt, werden die Einsätze erstattet.

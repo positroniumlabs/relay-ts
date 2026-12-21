@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
 import { writeJsonFileAsync } from '../../utils/fs.js';
@@ -34,7 +35,14 @@ interface RewardDebit {
   amount: number;
 }
 
+interface StreamerWish extends RewardDebit {
+  id: string;
+  handle: string;
+  createdAt: number;
+}
+
 interface ChatbotPointsDocument {
+  wishes?: StreamerWish[];
   version: 1;
   users: ChatbotUserRecord[];
   history?: Record<string, ChatbotPointEntry[]>;
@@ -72,6 +80,7 @@ export interface ChatbotPointsStoreOptions {
  * YouTube `channelId` (`UC...`). Starts empty (0 points) by design.
  */
 export class ChatbotPointsStore {
+  private readonly wishes = new Map<string, StreamerWish>();
   private readonly pendingRewards = new Map<number, RewardDebit[]>();
   private nextRewardId = 0;
   private readonly history = new Map<string, ChatbotPointEntry[]>();
@@ -112,6 +121,11 @@ export class ChatbotPointsStore {
       for (const [channelId, entries] of Object.entries(parsed.history ?? {})) {
         if (this.users.has(channelId) && Array.isArray(entries)) {
           this.history.set(channelId, entries.slice(-POINT_HISTORY_LIMIT));
+        }
+      }
+      for (const wish of parsed.wishes ?? []) {
+        if (wish && this.users.has(wish.channelId) && Number.isSafeInteger(wish.amount) && wish.amount > 0) {
+          this.wishes.set(wish.id, wish);
         }
       }
       for (const debits of parsed.pending_rewards ?? []) {
@@ -210,6 +224,35 @@ export class ChatbotPointsStore {
     this.scheduleSave();
     this.notifyBalanceChange();
     return { ...record };
+  }
+
+  pendingWishes() {
+    return [...this.wishes.values()].map(({ id, handle, displayName, amount, createdAt }) =>
+      ({ id, handle, displayName, amount, createdAt }));
+  }
+
+  // Persist the request and its debit in the same atomic points snapshot.
+  submitWish(channelId: string, displayName: string, handle: string, amount: number, now: number) {
+    for (const wish of this.wishes.values()) {
+      if (wish.handle === handle) return 'duplicate';
+      if (wish.channelId === channelId) return 'pending';
+    }
+    if (this.wishes.size >= 100) return 'full';
+    if (this.getPoints(channelId) < amount) return 'insufficient';
+    const id = randomUUID();
+    this.wishes.set(id, { id, channelId, displayName, handle, amount, createdAt: now });
+    this.adjustPoints(channelId, displayName, -amount, now, 'wunsch');
+    return 'submitted';
+  }
+
+  resolveWish(id: string, decision: 'accept' | 'reject', now = Date.now()) {
+    const wish = this.wishes.get(id);
+    if (!wish) return false;
+    this.wishes.delete(id);
+    if (decision === 'reject') {
+      this.adjustPoints(wish.channelId, wish.displayName, wish.amount, now, 'refund');
+    } else this.scheduleSave();
+    return true;
   }
 
   dailyBonus(channelId: string, name: string, now: number, base: number, bonus: number, claim: boolean) {
@@ -407,6 +450,7 @@ export class ChatbotPointsStore {
         version: 1,
         users: [...this.users.values()].map((user) => ({ ...user })),
         history: Object.fromEntries([...this.history].map(([id, entries]) => [id, [...entries]])),
+        wishes: [...this.wishes.values()],
         pending_rewards: [...this.pendingRewards.values()],
       };
       try {

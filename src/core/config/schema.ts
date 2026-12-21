@@ -973,6 +973,17 @@ export const ChatbotCommunitySettingsSchema = z.object({
 
 export type ChatbotCommunitySettings = z.infer<typeof ChatbotCommunitySettingsSchema>;
 
+const ViewerCommandsSchema = z.object({
+  sfx: z.boolean().default(false),
+  sfx_page_size: z.number().int().min(1).max(5).default(3),
+  song: z.boolean().default(false),
+  song_time: z.boolean().default(true),
+  wunsch: z.boolean().default(false),
+  wish_price: z.number().int().min(1).max(1000000).default(100),
+  help: z.boolean().default(false),
+  help_custom: z.boolean().default(true),
+});
+
 const MinigamesSchema = z.object({
   raid: z.boolean().default(false),
   raid_hp: z.number().int().min(2).max(1000000).default(500),
@@ -1029,6 +1040,7 @@ export const ChatbotSettingsSchema = z.object({
   broadcast_id: z.string().trim().max(64).default(''),
   currency_name: z.string().trim().min(1).max(32).default('Coins'),
   command_prefix: z.string().trim().min(1).max(4).default('!'),
+  viewer: ViewerCommandsSchema.default(ViewerCommandsSchema.parse({})),
   minigames: MinigamesSchema.default(MinigamesSchema.parse({})),
   restream: RestreamSchema.default(RestreamSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
@@ -1048,10 +1060,10 @@ export const ChatbotSettingsSchema = z.object({
 }).superRefine((data, ctx) => {
   const activeBuiltIns = new Set<string>();
   for (const def of CHATBOT_BUILT_IN_COMMANDS) {
-    // Older configurations can already use these names for other commands.
-    if (def.group === 'minigames' && !data.minigames[def.id] && !data.command_aliases[def.id] &&
-        CHATBOT_BUILT_IN_COMMANDS.some(previous => previous.group !== 'minigames' &&
-          data.command_aliases[previous.id] === def.defaultName)) continue;
+    // Existing aliases precede the optional defaults added in later releases.
+    if (!data.command_aliases[def.id] && activeBuiltIns.has(def.defaultName) &&
+        ((def.group === 'viewer' && !data.viewer[def.id]) ||
+         (def.group === 'minigames' && !data.minigames[def.id]))) continue;
     for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
       if (activeBuiltIns.has(trigger)) {
         ctx.addIssue({
@@ -1065,10 +1077,12 @@ export const ChatbotSettingsSchema = z.object({
   }
   for (let i = 0; i < data.community.commands.length; i += 1) {
     const custom = data.community.commands[i]!;
-    const inactiveDefault = CHATBOT_BUILT_IN_COMMANDS.some((def) =>
-      ((def.group === 'restream' && !data.restream[def.id]) ||
-       (def.group === 'minigames' && !data.minigames[def.id] && !Object.values(data.command_aliases).includes(custom.name))) &&
-      !data.command_aliases[def.id] && def.defaultName === custom.name);
+    const inactiveDefault = !Object.values(data.command_aliases).includes(custom.name) &&
+      CHATBOT_BUILT_IN_COMMANDS.some((def) =>
+        ((def.group === 'restream' && !data.restream[def.id]) ||
+         (def.group === 'minigames' && !data.minigames[def.id]) ||
+         (def.group === 'viewer' && !data.viewer[def.id])) &&
+        !data.command_aliases[def.id] && def.defaultName === custom.name);
     if (activeBuiltIns.has(custom.name) && !inactiveDefault) {
       ctx.addIssue({
         code: 'custom',

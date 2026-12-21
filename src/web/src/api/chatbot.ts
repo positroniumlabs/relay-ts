@@ -1,5 +1,5 @@
 import type { ChatbotCommandAliases } from '../../../shared/chatbot-commands.js';
-import type { ChatbotCommunitySettings } from '../../../core/config/schema.js';
+import type { ChatbotCommunitySettings, ChatbotSettings as PersistedChatbotSettings } from '../../../core/config/schema.js';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { request } from './http.js';
 
@@ -73,6 +73,7 @@ export interface ChatbotSettings {
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;
+  viewer: PersistedChatbotSettings['viewer'];
   minigames: {
     raid: boolean; raid_hp: number; raid_max: number; raid_seconds: number;
     daily: boolean; streak: boolean; daily_points: number; streak_bonus: number;
@@ -117,6 +118,7 @@ export interface ChatbotStatusResponse {
   commands_handled: number;
   overlay_toasts_sent: number;
   overflowed_to_overlay: number;
+  wishes: { id: string; handle: string; displayName: string; amount: number; createdAt: number }[];
   heist: {
     phase: 'idle' | 'recruiting' | 'cooldown';
     participants: number;
@@ -197,6 +199,10 @@ export const chatbot = {
       `/api/chatbot/users/${encodeURIComponent(channelId)}/history`,
       { signal },
     ),
+  resolveWish: (id: string, decision: 'accept' | 'reject') =>
+    request<Pick<ChatbotStatusResponse, 'wishes'>>(`/api/chatbot/wishes/${encodeURIComponent(id)}`, {
+      method: 'POST', body: { decision },
+    }),
   startPoll: () => request<{ started: boolean }>('/api/chatbot/poll', { method: 'POST' }),
   startQuiz: (body: { seconds: number; prize: number; fastest_bonus: number; answer: 'A' | 'B' | 'C'; question: string; choices: string[] }) =>
     request<ChatbotStatusResponse['community']>('/api/chatbot/quiz', { method: 'POST', body }),

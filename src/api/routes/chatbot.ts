@@ -155,6 +155,18 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     return { items: chatbot.store.pointHistory(channelId) };
   });
 
+  app.post('/api/chatbot/wishes/:id', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const { id } = request.params as { id: string };
+    const body = z.object({ decision: z.enum(['accept', 'reject']) }).safeParse(request.body);
+    if (!body.success) throw new ValidationError('Bitte Wunsch annehmen oder ablehnen.');
+    if (!chatbot.store.resolveWish(id, body.data.decision)) {
+      throw new AppError('wish_not_found', 'Dieser Wunsch ist nicht mehr offen.', 404);
+    }
+    await chatbot.store.flush();
+    return { wishes: chatbot.store.pendingWishes() };
+  });
+
   app.post('/api/chatbot/poll', async () => {
     const chatbot = requireChatbot(ctx);
     const { enabled, reader_state } = chatbot.status();

@@ -15,7 +15,7 @@ test('chatbot panels and shop editing work across viewport sizes', async ({ page
   }));
   await page.goto('/#/chatbot');
   const nav = page.getByRole('navigation', { name: 'Chatbot-Bereiche' });
-  for (const name of ['Übersicht', 'Punkte', 'Spiele', 'Befehle', 'Einstellungen', 'Shop']) {
+  for (const name of ['Übersicht', 'Punkte', 'Spiele', 'Befehle', 'Wünsche', 'Einstellungen', 'Shop']) {
     await nav.getByRole('button', { name }).click();
     if (name === 'Punkte') await expect(page.getByText('Auswählen', { exact: true }).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page, name);
@@ -53,4 +53,24 @@ test('chatbot panels and shop editing work across viewport sizes', async ({ page
   await expect(shop.getByRole('listitem')).toHaveCount(1);
   await page.locator('.save-bar').getByText('Verwerfen').click();
   await expect(shop.getByRole('listitem')).toHaveCount(2);
+});
+
+test('moderation can refund a pending streamer wish', async ({ page }) => {
+  let open = true;
+  const wish = { id: 'wish-id', handle: 'test.name', displayName: '@Gast', amount: 125, createdAt: Date.now() };
+  await page.route('**/api/chatbot/status', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), wishes: open ? [wish] : [] } });
+  });
+  await page.route('**/api/chatbot/wishes/wish-id', async route => {
+    expect(route.request().postDataJSON()).toEqual({ decision: 'reject' });
+    open = false;
+    await route.fulfill({ json: { wishes: [] } });
+  });
+  await page.goto('/#/chatbot');
+  await page.getByRole('button', { name: 'Wünsche' }).click();
+  await expect(page.getByRole('link', { name: '@test.name' })).toHaveAttribute('href', 'https://www.tiktok.com/@test.name/live');
+  await expectNoHorizontalOverflow(page, 'Offener Wunsch');
+  await page.getByRole('button', { name: 'Ablehnen & erstatten' }).click();
+  await expect(page.getByText('Keine offenen Wünsche.')).toBeVisible();
 });

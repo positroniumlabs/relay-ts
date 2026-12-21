@@ -675,6 +675,7 @@ async function main(): Promise<void> {
   automationsRef = automations;
 
   const chatbot = new ChatBotService({
+    soundboard: () => supervisor.getSoundboardState(),
     playback: () => supervisor.buildPlaybackState(),
     relayStatus: () => supervisor.buildStatus(),
     queue: () => supervisor.buildQueueSnapshot(),

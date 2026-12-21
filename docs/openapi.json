@@ -12228,6 +12228,71 @@
         }
       }
     },
+    "/api/chatbot/wishes/:id": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Streamer-Wunsch annehmen oder mit Punkteerstattung ablehnen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "accept",
+                      "reject"
+                    ]
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chatbot/poll": {
       "post": {
         "tags": [
@@ -16617,6 +16682,16 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "viewer": {
+                "sfx": false,
+                "sfx_page_size": 3,
+                "song": false,
+                "song_time": true,
+                "wunsch": false,
+                "wish_price": 100,
+                "help": false,
+                "help_custom": true
+              },
               "minigames": {
                 "raid": false,
                 "raid_hp": 500,
@@ -16822,6 +16897,57 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4
+              },
+              "viewer": {
+                "default": {
+                  "sfx": false,
+                  "sfx_page_size": 3,
+                  "song": false,
+                  "song_time": true,
+                  "wunsch": false,
+                  "wish_price": 100,
+                  "help": false,
+                  "help_custom": true
+                },
+                "type": "object",
+                "properties": {
+                  "sfx": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "sfx_page_size": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "song": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "song_time": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "wunsch": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "wish_price": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "help": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "help_custom": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                }
               },
               "minigames": {
                 "default": {
@@ -17137,6 +17263,18 @@
                     "type": "string"
                   },
                   "wort": {
+                    "type": "string"
+                  },
+                  "sfx": {
+                    "type": "string"
+                  },
+                  "song": {
+                    "type": "string"
+                  },
+                  "wunsch": {
+                    "type": "string"
+                  },
+                  "help": {
                     "type": "string"
                   }
                 }
@@ -20416,6 +20554,16 @@
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
+              "viewer": {
+                "sfx": false,
+                "sfx_page_size": 3,
+                "song": false,
+                "song_time": true,
+                "wunsch": false,
+                "wish_price": 100,
+                "help": false,
+                "help_custom": true
+              },
               "minigames": {
                 "raid": false,
                 "raid_hp": 500,
@@ -20621,6 +20769,57 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4
+              },
+              "viewer": {
+                "default": {
+                  "sfx": false,
+                  "sfx_page_size": 3,
+                  "song": false,
+                  "song_time": true,
+                  "wunsch": false,
+                  "wish_price": 100,
+                  "help": false,
+                  "help_custom": true
+                },
+                "type": "object",
+                "properties": {
+                  "sfx": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "sfx_page_size": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "song": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "song_time": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "wunsch": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "wish_price": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "help": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "help_custom": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                }
               },
               "minigames": {
                 "default": {
@@ -20936,6 +21135,18 @@
                     "type": "string"
                   },
                   "wort": {
+                    "type": "string"
+                  },
+                  "sfx": {
+                    "type": "string"
+                  },
+                  "song": {
+                    "type": "string"
+                  },
+                  "wunsch": {
+                    "type": "string"
+                  },
+                  "help": {
                     "type": "string"
                   }
                 }

@@ -360,6 +360,16 @@ export type ApiSchema_Settings = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    viewer?: {
+      sfx?: boolean;
+      sfx_page_size?: number;
+      song?: boolean;
+      song_time?: boolean;
+      wunsch?: boolean;
+      wish_price?: number;
+      help?: boolean;
+      help_custom?: boolean;
+    };
     minigames?: {
       raid?: boolean;
       raid_hp?: number;
@@ -429,6 +439,10 @@ export type ApiSchema_Settings = {
       streak?: string;
       vote?: string;
       wort?: string;
+      sfx?: string;
+      song?: string;
+      wunsch?: string;
+      help?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -918,6 +932,16 @@ export type ApiSchema_SettingsUpdate = {
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
+    viewer?: {
+      sfx?: boolean;
+      sfx_page_size?: number;
+      song?: boolean;
+      song_time?: boolean;
+      wunsch?: boolean;
+      wish_price?: number;
+      help?: boolean;
+      help_custom?: boolean;
+    };
     minigames?: {
       raid?: boolean;
       raid_hp?: number;
@@ -987,6 +1011,10 @@ export type ApiSchema_SettingsUpdate = {
       streak?: string;
       vote?: string;
       wort?: string;
+      sfx?: string;
+      song?: string;
+      wunsch?: string;
+      help?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -1379,6 +1407,7 @@ export type ApiPath =
   | "/api/chatbot/test-toast"
   | "/api/chatbot/users/:channelId"
   | "/api/chatbot/users/:channelId/history"
+  | "/api/chatbot/wishes/:id"
   | "/api/countdown"
   | "/api/countdown/adjust"
   | "/api/countdown/cancel"

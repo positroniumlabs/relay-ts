@@ -1,3 +1,5 @@
+import { ViewerCommands } from './viewer-commands.js';
+import type { SoundboardState } from '../soundboard/types.js';
 import { ChatMinigames } from './minigames.js';
 import { RestreamBridge } from './restream.js';
 import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
@@ -47,6 +49,7 @@ export interface ChatBotServiceStatus {
   commands_handled: number;
   overlay_toasts_sent: number;
   overflowed_to_overlay: number;
+  wishes: ReturnType<ChatbotPointsStore['pendingWishes']>;
   heist: HeistSnapshot;
   community: ReturnType<ChatbotCommunity['status']>;
   sender: ChatBotSenderStats;
@@ -55,6 +58,7 @@ export interface ChatBotServiceStatus {
 }
 
 export interface ChatBotServiceOptions {
+  soundboard?: () => SoundboardState;
   playback?: () => PlaybackState;
   queue?: () => QueueSnapshot;
   relayStatus?: () => StatusSnapshot;
@@ -145,6 +149,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
  * overlay toast delivery (0 API units), and budget-guarded YouTube chat sending.
  */
 export class ChatBotService {
+  private readonly viewer: ViewerCommands;
   readonly minigames: ChatMinigames;
   readonly restream: RestreamBridge;
   readonly store: ChatbotPointsStore;
@@ -217,6 +222,9 @@ export class ChatBotService {
       updateOverlay: options.emitOverlayToast,
       now: this.now,
     });
+    this.viewer = new ViewerCommands(
+      options, this.store, reply => this.handleReply(reply), () => this.community.status(), this.now,
+    );
   }
 
   config(): ChatbotConfig {
@@ -244,6 +252,7 @@ export class ChatBotService {
       commands_handled: this.commandsHandled,
       overlay_toasts_sent: this.overlayToastsSent,
       overflowed_to_overlay: this.overflowedToOverlay,
+      wishes: this.store.pendingWishes(),
       heist: this.games.getHeistSnapshot(),
       community: this.community.status(),
       sender: this.sender.getStats(),
@@ -371,6 +380,7 @@ export class ChatBotService {
 
   private async stopLocked(): Promise<void> {
     this.activeVideoId = null;
+    this.viewer.reset();
     this.minigames.reconcile(false, true);
     this.restream.reconcile(true);
     this.games.shutdown();
@@ -436,7 +446,9 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (this.minigames.handleMessage(message) || this.restream.handleMessage(message) || this.games.handleMessage(message) || this.community.handleMessage(message)) {
+    if (this.viewer.handleMessage(message) || this.minigames.handleMessage(message) ||
+        this.restream.handleMessage(message) || this.games.handleMessage(message) ||
+        this.community.handleMessage(message)) {
       this.commandsHandled += 1;
     }
   }

@@ -66,6 +66,17 @@ export const chatbotRoutes: RouteDoc[] = [
   },
   {
     method: 'post',
+    path: '/api/chatbot/wishes/:id',
+    tag: 'chatbot',
+    summary: 'Streamer-Wunsch annehmen oder mit Punkteerstattung ablehnen',
+    body: {
+      type: 'object',
+      properties: { decision: { type: 'string', enum: ['accept', 'reject'] } },
+      required: ['decision'],
+    },
+  },
+  {
+    method: 'post',
     path: '/api/chatbot/poll',
     tag: 'chatbot',
     summary: 'Live-Abstimmung mit gespeicherter Frage und drei Antworten starten',

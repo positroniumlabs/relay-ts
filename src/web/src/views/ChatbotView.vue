@@ -29,7 +29,7 @@ const route = useRoute();
 const router = useRouter();
 const sections = {
   overview: 'Übersicht', points: 'Punkte', games: 'Spiele',
-  commands: 'Befehle', shop: 'Shop', settings: 'Einstellungen',
+  commands: 'Befehle', shop: 'Shop', wishes: 'Wünsche', settings: 'Einstellungen',
 };
 const section = ref<keyof typeof sections>(
   route.query.nightbot || route.query.nightbot_error ? 'settings' : 'overview',
@@ -48,6 +48,7 @@ const pointReasons: Record<string, string> = {
   activity: 'Chat-Aktivität', addpoints: 'Moderation', setpoints: 'Stand gesetzt',
   pk_bet: 'PK-Einsatz', pk_win: 'PK-Auszahlung', coin_rain: 'Coin-Regen',
   give_out: 'Abgegeben (!give)', give_in: 'Erhalten (!give)',
+  wunsch: 'Streamer-Wunsch',
   raid: 'Raid-Einsatz', raid_win: 'Raid-Gewinn', daily: 'Tagesbonus', wort: 'Wort-Rätsel',
   game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
   schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
@@ -216,6 +217,22 @@ function cleanAliases(raw: ChatbotCommandAliases): ChatbotCommandAliases {
 function resetCommandAliases() {
   if (!form.value) return;
   form.value.command_aliases = {};
+}
+
+const decidingWish = ref(false);
+async function resolveWish(id: string, decision: 'accept' | 'reject') {
+  if (!status.value || decidingWish.value) return;
+  decidingWish.value = true;
+  try {
+    const result = await api.chatbot.resolveWish(id, decision);
+    status.value.wishes = result.wishes;
+    pushToast(decision === 'accept' ? 'Wunsch angenommen.' : 'Wunsch abgelehnt und Punkte erstattet.', 'success');
+  } catch (err) {
+    pushToast(errorMessage(err), 'error');
+  } finally {
+    decidingWish.value = false;
+    await refreshAll();
+  }
 }
 
 async function startPoll() {
@@ -454,6 +471,7 @@ onBeforeUnmount(() => {
         <button v-for="(label, key) in sections" :key="key" type="button"
           :aria-pressed="section === key" @click="section = key">
           {{ label }}
+          <span v-if="key === 'wishes'" aria-hidden="true">{{ status.wishes.length }}</span>
           <span v-if="key === 'shop'" aria-hidden="true">{{ form.community.shop.length }}</span>
         </button>
       </nav>
@@ -903,6 +921,22 @@ onBeforeUnmount(() => {
 
       <article v-show="section === 'commands'" class="card">
         <h2>Chat-Befehle</h2>
+        <div class="games-grid">
+          <div class="game-box">
+            <label class="toggle-row"><input type="checkbox" v-model="form.viewer.sfx" /><strong>{{ cmdLabel('sfx') }} · Shop-Sounds</strong></label>
+            <label>Sounds pro Seite<input class="hw-input" type="number" min="1" max="5" v-model.number="form.viewer.sfx_page_size" /></label>
+            <p class="muted small">Listet verfügbare Sounds mit Preis und Kürzel für {{ cmdLabel('einloesen') }}.</p>
+          </div>
+          <div class="game-box">
+            <label class="toggle-row"><input type="checkbox" v-model="form.viewer.song" /><strong>{{ cmdLabel('song') }} · Soundboard-Titel</strong></label>
+            <label class="toggle-row"><input type="checkbox" v-model="form.viewer.song_time" /> Position und Dauer anzeigen</label>
+          </div>
+          <div class="game-box">
+            <label class="toggle-row"><input type="checkbox" v-model="form.viewer.help" /><strong>{{ cmdLabel('help') }} · Zuschauerhilfe</strong></label>
+            <label class="toggle-row"><input type="checkbox" v-model="form.viewer.help_custom" /> Eigene Befehle auflisten</label>
+            <p class="muted small">Weitere Seiten mit {{ cmdLabel('help') }} 2 abrufen.</p>
+          </div>
+        </div>
         <details class="alias-panel">
           <summary>Standardbefehle umbenennen</summary>
           <div class="alias-head">
@@ -940,6 +974,33 @@ onBeforeUnmount(() => {
           :status="status.community"
           @quiz-started="refreshAll()"
         />
+      </article>
+
+      <article v-show="section === 'wishes'" class="card">
+        <h2>Streamer-Wünsche</h2>
+        <div class="form-grid">
+          <label class="toggle-row"><input type="checkbox" v-model="form.viewer.wunsch" /><strong>{{ cmdLabel('wunsch') }} @TikTokName</strong></label>
+          <label>Preis in {{ form.currency_name }}<input class="hw-input" type="number" min="1" max="1000000" v-model.number="form.viewer.wish_price" /></label>
+        </div>
+        <p class="muted small">Pro Zuschauer und TikTok-Name ist je ein Wunsch offen. Annehmen schließt den Wunsch ohne Quellenwechsel ab. Ablehnen erstattet den bezahlten Preis.</p>
+        <p v-if="!status.wishes.length" class="muted small">Keine offenen Wünsche.</p>
+        <div v-else class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Eingang</th><th>TikTok</th><th>Von</th><th>{{ status.currency_name }}</th><th>Entscheidung</th></tr></thead>
+            <tbody>
+              <tr v-for="wish in status.wishes" :key="wish.id">
+                <td>{{ new Date(wish.createdAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</td>
+                <td><a :href="`https://www.tiktok.com/@${encodeURIComponent(wish.handle)}/live`" target="_blank" rel="noopener noreferrer">@{{ wish.handle }}</a></td>
+                <td>{{ wish.displayName }}</td>
+                <td>{{ wish.amount }}</td>
+                <td><div class="row-actions">
+                  <button type="button" class="hw-btn sm" :disabled="decidingWish" @click="resolveWish(wish.id, 'accept')">Annehmen</button>
+                  <button type="button" class="hw-btn sm" :disabled="decidingWish" @click="resolveWish(wish.id, 'reject')">Ablehnen &amp; erstatten</button>
+                </div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </article>
 
       <article v-show="section === 'shop'" class="card">
@@ -1285,7 +1346,7 @@ onBeforeUnmount(() => {
 .save-bar span { color: var(--accent-text); margin-right: auto; font-size: .82rem; }
 .section-nav {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 4px;
   gap: 4px;
   background: var(--surface);
