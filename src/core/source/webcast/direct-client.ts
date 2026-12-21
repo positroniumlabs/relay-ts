@@ -292,23 +292,32 @@ export class DirectWebcastClient {
       prev.status = status;
     }
 
+    const effectiveHosts =
+      hosts.length > 0
+        ? hosts
+        : (prev?.hosts ?? []).map((h) => ({ ...h, score: 0 }));
+
+    if (!isFinished && effectiveHosts.length < 2) return;
+
     const selfNorm = this.normalizeSelfHandle();
     const selfEntry =
-      hosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
-      hosts[0] ??
+      effectiveHosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
+      effectiveHosts[0] ??
       null;
-    const opponents = hosts
+    const opponents = effectiveHosts
       .filter((h) => h !== selfEntry)
       .map(({ username, displayName, score }) => ({ username, displayName, score }));
 
+    const now = Date.now();
+    const rawTs =
+      Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : now;
     this.options.onMatchEvent?.({
       kind: isFinished ? 'punish_finish' : 'battle',
       battleId,
       status,
       durationSeconds,
       startedAtMs,
-      updatedAtMs:
-        Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : Date.now(),
+      updatedAtMs: Math.min(now, rawTs),
       self: selfEntry
         ? { username: selfEntry.username, displayName: selfEntry.displayName, score: selfEntry.score }
         : null,
@@ -361,14 +370,16 @@ export class DirectWebcastClient {
       null;
     const opponents = participants.filter((p) => p !== selfEntry);
 
+    const now = Date.now();
+    const rawTs =
+      Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : now;
     this.options.onMatchEvent?.({
       kind: 'armies',
       battleId,
       status,
       durationSeconds: cached?.durationSeconds ?? null,
       startedAtMs: cached?.startedAtMs ?? null,
-      updatedAtMs:
-        Number.isFinite(event.timestamp) && event.timestamp > 0 ? Math.round(event.timestamp) : Date.now(),
+      updatedAtMs: Math.min(now, rawTs),
       self: selfEntry,
       opponents,
     });

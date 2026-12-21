@@ -163,3 +163,50 @@ it('keeps PK bet open across 60s unchanged score heartbeats and picks up active 
   expect(bot.store.getPoints('a')).toBe(75);
   await bot.shutdown();
 });
+
+it('recovers from transient idle/reconnect resets, handles skewed timestamps, and allows 2v2 bets', async () => {
+  const { bot, bridge, say, match } = setup();
+  // Skewed timestamp (> 60 s old) & past ends_at on an explicitly active match must still open the bet
+  const skewed = {
+    ...match,
+    battle_id: 'b-recover',
+    updated_at_ms: Date.now() - 120_000,
+    ends_at: new Date(Date.now() - 5_000).toISOString(),
+    opponents: [{ username: 'opponent', display_name: null, score: 0 }],
+    challenger: { username: 'opponent', display_name: null, score: 0 },
+  };
+  bridge.match(skewed);
+  // Transient idle poll or reader reconnect must not permanently close the active battle_id
+  bridge.match(emptyMatchSnapshot(match.streamer_id));
+  bridge.match({
+    ...skewed,
+    updated_at_ms: Date.now(),
+    opponents: [{ username: 'real_opp', display_name: 'Real Opp', score: 10 }],
+    challenger: { username: 'real_opp', display_name: 'Real Opp', score: 10 },
+  });
+  say('?pk 2 30');
+  expect(bot.store.getPoints('a')).toBe(70);
+
+  // Settle finished match cleanly
+  bridge.match({
+    ...skewed,
+    status: 'finished',
+    active: false,
+    outcome: 'lost',
+    self: { ...match.self!, score: 100 },
+    opponents: [{ username: 'real_opp', display_name: 'Real Opp', score: 200 }],
+    challenger: { username: 'real_opp', display_name: 'Real Opp', score: 200 },
+  });
+  expect(bot.store.getPoints('a')).toBe(130);
+
+  // 2v2 match with 2 sides (mode: '2v2', opponents.length === 1) also supports PK bets
+  bridge.match({
+    ...match,
+    battle_id: 'b-2v2-bet',
+    mode: '2v2',
+    updated_at_ms: Date.now(),
+  });
+  say('?pk 1 20');
+  expect(bot.store.getPoints('a')).toBe(110);
+  await bot.shutdown();
+});

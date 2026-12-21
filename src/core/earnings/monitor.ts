@@ -1111,15 +1111,29 @@ export class EarningsMonitor {
   private resolveBattleEndpoint(settings: Settings): { url: URL; apiKey: string } | null {
     const earningsUrl = settings.earnings.source_url.trim();
     const onlineUrl = settings.online.source_url.trim();
+    const isKnownTokTrackerHost = (raw: string): boolean => {
+      if (isTokTrackerUrl(raw)) return true;
+      try {
+        const u = new URL(raw);
+        return (
+          u.hostname === 'track.positronium.dev' ||
+          (u.hostname === 'positronium.dev' && u.pathname.startsWith('/track/'))
+        );
+      } catch {
+        return false;
+      }
+    };
     const isOnlineTokTracker =
       settings.online.provider === 'toktracker' ||
-      (settings.online.provider === 'external' && isTokTrackerUrl(onlineUrl));
+      (settings.online.provider === 'external' && isKnownTokTrackerHost(onlineUrl));
 
     let rawBase: string;
     let apiKey: string;
     if (earningsUrl) {
       rawBase = earningsUrl;
-      apiKey = settings.earnings.api_key || (isTokTrackerUrl(earningsUrl) ? settings.online.api_key : '');
+      apiKey =
+        settings.earnings.api_key ||
+        (isKnownTokTrackerHost(earningsUrl) ? settings.online.api_key : '');
     } else if (isOnlineTokTracker) {
       rawBase = onlineUrl || TOKTRACKER_OVERVIEW_URL;
       apiKey = settings.online.api_key || settings.earnings.api_key;
@@ -1129,6 +1143,9 @@ export class EarningsMonitor {
 
     try {
       const url = new URL(rawBase);
+      if (url.hostname === 'positronium.dev' && url.pathname.startsWith('/track/')) {
+        return { url: new URL('https://track.positronium.dev/api/public/battles?limit=20'), apiKey };
+      }
       if (/\/api(?:\/.*)?$/i.test(url.pathname)) {
         url.pathname = url.pathname.replace(/\/api(?:\/.*)?$/i, '/api/public/battles');
       } else {

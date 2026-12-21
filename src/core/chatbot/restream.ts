@@ -63,7 +63,7 @@ export class RestreamBridge {
 
   reconcile(stop = false) {
     const cfg = this.options.getSettings().restream;
-    if (stop || !cfg.wette) this.finish(0);
+    if (stop || !cfg.wette) this.finish(0, false);
     else if (!this.round && this.active()) {
       const current = this.options.currentMatch?.();
       if (current && current.active && current.status === 'active') {
@@ -102,14 +102,8 @@ export class RestreamBridge {
       if (this.closed.has(key)) return;
       const now = this.now();
       const opponent = m.opponents[0];
-      if (
-        this.round &&
-        this.round.key === key &&
-        this.round.updated > m.updated_at_ms &&
-        m.updated_at_ms
-      )
-        return;
-      if (this.round && this.round.key !== key) this.finish(0);
+      const supportsBetting = m.mode === '1v1' || m.mode === '2v2';
+      if (this.round && this.round.key !== key) this.finish(0, false);
       if (
         !m.battle_id ||
         !m.streamer_id ||
@@ -117,50 +111,68 @@ export class RestreamBridge {
         !opponent?.username ||
         m.self.username.trim().toLowerCase() === opponent.username.trim().toLowerCase() ||
         m.opponents.length !== 1 ||
-        m.mode !== '1v1' ||
+        !supportsBetting ||
         m.status === 'idle'
       ) {
-        this.finish(0);
+        this.finish(0, false);
         return;
       }
+      const effectiveUpdated =
+        m.updated_at_ms > 0 && Math.abs(now - m.updated_at_ms) <= 30_000
+          ? m.updated_at_ms
+          : now;
       const round = this.round;
       if (round) {
-        if (
-          round.self.toLowerCase() !== m.self.username.toLowerCase() ||
-          round.opponent.toLowerCase() !== opponent.username.toLowerCase()
-        )
-          return this.finish(0);
-        round.updated = m.updated_at_ms;
-        if (now >= round.deadline + 30000) return this.finish(0);
+        if (round.self.toLowerCase() !== m.self.username.toLowerCase()) {
+          return this.finish(0, false);
+        }
+        if (round.opponent.toLowerCase() !== opponent.username.toLowerCase()) {
+          if (round.opponent === 'opponent' && opponent.username !== 'opponent') {
+            round.opponent = opponent.username;
+          } else {
+            return this.finish(0, false);
+          }
+        }
+        round.updated = Math.max(round.updated, effectiveUpdated);
         if (m.status === 'finished' || m.status === 'punish') {
           // Both providers may synthesize zero when a final score is missing.
-          if (!m.self.score || !opponent.score) return this.finish(0);
+          if (!m.self.score || !opponent.score) return this.finish(0, true);
           const diff = m.self.score - opponent.score;
           return this.finish(
             m.outcome === 'won' && diff > 0 ? 1 : m.outcome === 'lost' && diff < 0 ? 2 : 0,
+            true,
           );
         }
-        if (!m.active) this.finish(0);
+        if (!m.active) {
+          this.finish(0, false);
+          return;
+        }
+        if (now >= round.deadline) {
+          round.deadline = now + 60_000;
+          clearTimeout(round.timer);
+          round.timer = setTimeout(() => this.finish(0, true), 90_000).unref();
+        }
         return;
       }
       if (m.status !== 'active' || !m.active) {
         this.remember(this.closed, key);
         return;
       }
-      const deadline = m.ends_at
+      let deadline = m.ends_at
         ? Date.parse(m.ends_at)
         : m.started_at && m.duration_seconds
           ? Date.parse(m.started_at) + m.duration_seconds * 1000
           : now + 300000;
-      if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 3600000) return;
+      if (!Number.isFinite(deadline) || deadline > now + 3600000) return;
+      if (deadline <= now) deadline = now + 120_000;
       this.round = {
         key,
         deadline,
         self: m.self.username,
         opponent: opponent.username,
-        updated: m.updated_at_ms,
+        updated: effectiveUpdated,
         bets: new Map(),
-        timer: setTimeout(() => this.finish(0), deadline - now + 30000).unref(),
+        timer: setTimeout(() => this.finish(0, true), deadline - now + 30000).unref(),
       };
       const fmtHandle = (raw: string) => {
         const clean = raw.trim().replace(/^@+/, '');
@@ -173,12 +185,14 @@ export class RestreamBridge {
     });
   }
 
-  private finish(winner: number) {
+  private finish(winner: number, markClosed = true) {
     const round = this.round;
     if (!round) return;
     this.round = undefined;
     clearTimeout(round.timer);
-    this.remember(this.closed, round.key);
+    if (markClosed || winner !== 0) {
+      this.remember(this.closed, round.key);
+    }
     let wins = 0;
     for (const [id, bet] of round.bets) {
       this.store.settleReward(bet.reservation, winner !== 0, this.now());
