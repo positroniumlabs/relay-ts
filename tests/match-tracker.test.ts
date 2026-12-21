@@ -347,5 +347,27 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     );
     expect(hud.selfName).toBe('Relay Live · @relay_live');
     expect(hud.oppName).toBe('Rival TV · @rival_tv');
+
+    // Elapsed timer without duration_seconds is shown up to 5 min and hidden beyond 5 min
+    const layer = OverlayLayerSchema.parse({ id: 'm1', kind: 'match_hud', enabled: true });
+    const nowMs = 1_700_000_000_000;
+    const within5Min = {
+      ...sampleMatchSnapshot(nowMs),
+      ends_at: null,
+      duration_seconds: null,
+      started_at: new Date(nowMs - 150_000).toISOString(),
+    };
+    expect(resolveMatchHudData(layer, { width: 1920, height: 1080, nowMs, match: within5Min }).remainingText).toBe('⏱ 02:30');
+    const stale11Min = {
+      ...within5Min,
+      started_at: new Date(nowMs - 711_000).toISOString(),
+    };
+    expect(resolveMatchHudData(layer, { width: 1920, height: 1080, nowMs, match: stale11Min }).remainingText).toBe('–');
+
+    // MatchStateTracker ignores stale TokTracker zombie battles (> 6 min old on first sight)
+    const zombieTracker = new MatchStateTracker({ sourceMode: 'auto' });
+    zombieTracker.reset('s1');
+    expect(zombieTracker.applyUpdate({ ...stale11Min, streamer_id: 's1', source: 'toktracker' }, undefined, nowMs)).toBe(false);
+    expect(zombieTracker.getSnapshot().active).toBe(false);
   });
 });

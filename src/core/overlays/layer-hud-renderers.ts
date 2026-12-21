@@ -500,7 +500,9 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     const startedMs = Date.parse(snap.started_at);
     if (Number.isFinite(startedMs)) {
       const elapsedSec = Math.max(0, Math.floor((ctx.nowMs - startedMs) / 1000));
-      remainingText = `⏱ ${fmtSec(elapsedSec)}`;
+      if (elapsedSec <= 300) {
+        remainingText = `⏱ ${fmtSec(elapsedSec)}`;
+      }
     }
   }
 

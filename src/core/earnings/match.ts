@@ -640,6 +640,8 @@ export class MatchStateTracker {
   private readonly onChange?: (snapshot: MatchSnapshot) => void;
   private current: MatchSnapshot = emptyMatchSnapshot(null);
   private lastWebcastMs = 0;
+  private lastScoreKey = '';
+  private lastScoreChangeMs = 0;
 
   constructor(options: MatchStateTrackerOptions = {}) {
     this.sourceMode = options.sourceMode ?? 'auto';
@@ -673,6 +675,8 @@ export class MatchStateTracker {
     this.epoch += 1;
     this.streamerId = streamerId;
     this.lastWebcastMs = 0;
+    this.lastScoreKey = '';
+    this.lastScoreChangeMs = 0;
     this.current = emptyMatchSnapshot(streamerId);
     this.onChange?.(this.getSnapshot());
   }
@@ -709,6 +713,38 @@ export class MatchStateTracker {
       nowMs - this.lastWebcastMs < this.webcastStaleGraceMs
     ) {
       return false;
+    }
+
+    // 3b. Expire stale TokTracker zombie battles (e.g. missed FINISH event > 6 min old)
+    if (
+      incoming.source === 'toktracker' &&
+      incoming.active &&
+      !incoming.ends_at &&
+      !incoming.duration_seconds &&
+      incoming.started_at
+    ) {
+      const startedMs = Date.parse(incoming.started_at);
+      if (Number.isFinite(startedMs) && nowMs - startedMs > 360_000) {
+        const incomingScoreKey = `${incoming.battle_id ?? ''}|${incoming.self?.score ?? 0}|${incoming.opponents.map((o) => o.score).join(',')}`;
+        const sameBattle =
+          Boolean(this.current.battle_id) && this.current.battle_id === incoming.battle_id;
+        const staleFirstSight = !sameBattle;
+        const staleUnchanged =
+          sameBattle &&
+          incomingScoreKey === this.lastScoreKey &&
+          nowMs - this.lastScoreChangeMs > 45_000;
+        if (staleFirstSight || staleUnchanged) {
+          if (!sameBattle && !this.current.active) {
+            return false;
+          }
+          const expired = emptyMatchSnapshot(this.streamerId, 'toktracker');
+          this.current = expired;
+          this.lastScoreKey = '';
+          this.lastScoreChangeMs = 0;
+          this.onChange?.(this.getSnapshot());
+          return true;
+        }
+      }
     }
 
     // 4. Identity & monotonicity guard for the same battleId
@@ -806,6 +842,12 @@ export class MatchStateTracker {
       (this.current.challenger?.score ?? -1) !== (normalized.challenger?.score ?? -1) ||
       (this.current.challenger?.username ?? '') !== (normalized.challenger?.username ?? '') ||
       !opponentsEqual;
+
+    const scoreKey = `${normalized.battle_id ?? ''}|${normalized.self?.score ?? 0}|${normalized.opponents.map((o) => o.score).join(',')}`;
+    if (scoreKey !== this.lastScoreKey) {
+      this.lastScoreKey = scoreKey;
+      this.lastScoreChangeMs = nowMs;
+    }
 
     this.current = normalized;
     if (normalized.source === 'webcast') {
