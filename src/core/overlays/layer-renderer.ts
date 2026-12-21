@@ -137,6 +137,7 @@ import {
 } from './layer-templates.js';
 import {
   drawAutoLiveHud,
+  drawChatbotLeaderboardLayer,
   drawChatLayer,
   drawEarningsHud,
   drawGiftAlertLayer,
@@ -146,6 +147,7 @@ import {
   drawShutdownCountdownHud,
   drawStatusHud,
   resolveAutoLiveHudData,
+  resolveChatbotLeaderboardData,
   resolveChatMessagesForLayer,
   resolveEarningsHudData,
   resolveMatchHudData,
@@ -977,6 +979,10 @@ export class MultiLayerRenderer {
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
+      const leaderboardHudData =
+        layer.kind === 'chatbot_leaderboard'
+          ? resolveChatbotLeaderboardData(layer, ctx, mainText, subText)
+          : null;
       const chatMessages = layer.kind === 'chat' ? resolveChatMessagesForLayer(layer, ctx) : [];
       const chatbotMessages =
         layer.kind === 'chatbot'
@@ -1018,6 +1024,7 @@ export class MultiLayerRenderer {
         matchHudData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
+        leaderboardHudData?.key ??
         (queueHudData
           ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
           : chatKey || giftKey);
@@ -1087,6 +1094,7 @@ export class MultiLayerRenderer {
             layer.show_percent,
             layer.show_goal_bar,
             layer.queue_max_entries,
+            layer.leaderboard_max_entries,
             hudKey,
             layer.style,
             isGlowAnimated ? 0 : glowBucket,
@@ -1166,6 +1174,8 @@ export class MultiLayerRenderer {
             drawMusicHud(lctx, w, h, layer, musicHudLabel);
           } else if (layer.kind === 'queue_hud' && queueHudData) {
             drawQueueHud(lctx, w, h, layer, queueHudData);
+          } else if (layer.kind === 'chatbot_leaderboard' && leaderboardHudData) {
+            drawChatbotLeaderboardLayer(lctx, w, h, layer, leaderboardHudData);
           } else if (layer.kind === 'ticker') {
             drawTicker(lctx, w, h, layer, mainText, ctx.nowMs);
           } else if (layer.kind === 'card') {

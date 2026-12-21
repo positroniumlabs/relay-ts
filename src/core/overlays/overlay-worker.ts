@@ -4,7 +4,7 @@ import { loadImage } from '@napi-rs/canvas';
 import pino from 'pino';
 import type { Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
-import type { ChatbotToastInput } from '../chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/types.js';
 import type { StreamState } from '../events.js';
 import type { ChatQueueInput, ChatEarningsCard } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
@@ -47,6 +47,7 @@ export interface OverlayWorkerStateSnapshot {
   streamer: { name: string; tiktok: string; status: string } | null;
   messages: ChatMessage[];
   chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }>;
+  chatbotLeaderboard?: ChatbotLeaderboardEntry[];
   earningsCard: ChatEarningsCard | null;
   earningsSnapshot: LayerEarningsMetrics | null;
   earningsText: string;
@@ -114,6 +115,7 @@ export type OverlayWorkerInboundMessage =
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
+  | { type: 'setChatbotLeaderboard'; entries: ChatbotLeaderboardEntry[] }
   | { type: 'stop' };
 
 class WorkerMediaStore {
@@ -196,6 +198,9 @@ if (parentPort && workerData) {
     if (st.messages.length > 0) engine.setMessages(st.messages);
     for (const { toast, receivedAtMs } of st.chatbotMessages) {
       engine.triggerChatbotToast(toast, receivedAtMs);
+    }
+    if (st.chatbotLeaderboard?.length) {
+      engine.setChatbotLeaderboard(st.chatbotLeaderboard);
     }
     engine.setEarningsCard(st.earningsCard);
     engine.setEarningsSnapshot(st.earningsSnapshot);
@@ -379,6 +384,9 @@ if (parentPort && workerData) {
       }
       case 'triggerChatbotToast':
         engine.triggerChatbotToast(msg.toast, msg.nowMs);
+        break;
+      case 'setChatbotLeaderboard':
+        engine.setChatbotLeaderboard(msg.entries);
         break;
       case 'stop':
         stopped = true;

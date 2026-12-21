@@ -47,6 +47,23 @@ export interface ActivityAwardOptions {
   multiplier?: number;
 }
 
+export type ChatbotIdentifierLookup =
+  | { status: 'found'; user: ChatbotUserRecord }
+  | { status: 'not_found' }
+  | { status: 'ambiguous' };
+
+export type ChatbotTransferResult =
+  | { ok: true; from: ChatbotUserRecord; to: ChatbotUserRecord }
+  | {
+      ok: false;
+      reason: 'invalid_amount' | 'self' | 'not_found' | 'insufficient_funds';
+      balance: number;
+    };
+
+export interface ChatbotPointsStoreOptions {
+  onBalanceChange?: () => void;
+}
+
 /**
  * Atomic JSON store (`0600`) for YouTube chatbot loyalty points, keyed by stable
  * YouTube `channelId` (`UC...`). Starts empty (0 points) by design.
@@ -62,6 +79,7 @@ export class ChatbotPointsStore {
   constructor(
     private readonly path: string,
     private readonly logger: Logger,
+    private readonly options: ChatbotPointsStoreOptions = {},
   ) {
     this.load();
   }
@@ -168,6 +186,7 @@ export class ChatbotPointsStore {
     this.pendingRewards.delete(id);
     if (!success) this.refundReward(debits, nowMs);
     this.scheduleSave();
+    if (!success) this.notifyBalanceChange();
   }
 
   private refundReward(debits: RewardDebit[], nowMs: number): void {
@@ -184,6 +203,7 @@ export class ChatbotPointsStore {
     this.applyBalance(record, sanitizeNonNegativeInt(points), nowMs, 'setpoints');
     record.last_seen_at = nowMs;
     this.scheduleSave();
+    this.notifyBalanceChange();
     return { ...record };
   }
 
@@ -198,7 +218,46 @@ export class ChatbotPointsStore {
     this.applyBalance(record, Math.max(0, record.points + Math.trunc(delta)), nowMs, reason);
     record.last_seen_at = nowMs;
     this.scheduleSave();
+    this.notifyBalanceChange();
     return { ...record };
+  }
+
+  /**
+   * Transfers `amount` points from `fromChannelId` to an existing user `toChannelId`.
+   * Never creates a new database entry for the recipient.
+   */
+  transferPoints(
+    fromChannelId: string,
+    fromDisplayName: string,
+    toChannelId: string,
+    amount: number,
+    nowMs = Date.now(),
+  ): ChatbotTransferResult {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return { ok: false, reason: 'invalid_amount', balance: this.getPoints(fromChannelId) };
+    }
+    const toRecord = this.users.get(toChannelId);
+    if (!toRecord) {
+      return { ok: false, reason: 'not_found', balance: this.getPoints(fromChannelId) };
+    }
+    if (fromChannelId === toChannelId) {
+      return { ok: false, reason: 'self', balance: this.getPoints(fromChannelId) };
+    }
+    const fromRecord = this.users.get(fromChannelId);
+    const balance = fromRecord?.points ?? 0;
+    if (!fromRecord || balance < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance };
+    }
+
+    if (fromDisplayName && fromRecord.display_name !== fromDisplayName) {
+      fromRecord.display_name = fromDisplayName;
+    }
+    fromRecord.last_seen_at = nowMs;
+    this.applyBalance(fromRecord, fromRecord.points - amount, nowMs, 'give_out');
+    this.applyBalance(toRecord, toRecord.points + amount, nowMs, 'give_in');
+    this.scheduleSave();
+    this.notifyBalanceChange();
+    return { ok: true, from: { ...fromRecord }, to: { ...toRecord } };
   }
 
   /**
@@ -210,6 +269,7 @@ export class ChatbotPointsStore {
     displayName: string,
     options: ActivityAwardOptions,
   ): number {
+    const prevName = this.users.get(channelId)?.display_name;
     const record = this.ensureUser(channelId, displayName, options.nowMs);
     const mult = options.multiplier && options.multiplier > 0 ? options.multiplier : 1;
     let awarded = 0;
@@ -240,6 +300,9 @@ export class ChatbotPointsStore {
       this.applyBalance(record, record.points + awarded, options.nowMs, 'activity');
     }
     this.scheduleSave();
+    if (awarded > 0 || (prevName !== undefined && prevName !== record.display_name)) {
+      this.notifyBalanceChange();
+    }
     return awarded;
   }
 
@@ -265,25 +328,35 @@ export class ChatbotPointsStore {
     this.applyBalance(record, Math.max(0, record.points + Math.trunc(netDelta)), nowMs, reason);
     record.last_seen_at = nowMs;
     this.scheduleSave();
+    this.notifyBalanceChange();
     return { ...record };
   }
 
-  /** Finds a user by channel ID or unique case-insensitive display name. */
-  findByIdentifier(identifier: string): ChatbotUserRecord | undefined {
+  lookupIdentifier(identifier: string): ChatbotIdentifierLookup {
     const trimmed = identifier.trim();
-    if (!trimmed) return undefined;
+    if (!trimmed) return { status: 'not_found' };
     const direct = this.users.get(trimmed);
-    if (direct) return { ...direct };
+    if (direct) return { status: 'found', user: { ...direct } };
 
-    const normalized = trimmed.replace(/^@/, '').toLowerCase();
+    const normalized = trimmed.replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase();
     let match: ChatbotUserRecord | undefined;
     for (const user of this.users.values()) {
       const name = user.display_name.trim().replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase();
       if (name !== normalized) continue;
-      if (match) return undefined;
+      if (match) return { status: 'ambiguous' };
       match = user;
     }
-    return match ? { ...match } : undefined;
+    return match ? { status: 'found', user: { ...match } } : { status: 'not_found' };
+  }
+
+  /** Finds a user by channel ID or unique case-insensitive display name. */
+  findByIdentifier(identifier: string): ChatbotUserRecord | undefined {
+    const result = this.lookupIdentifier(identifier);
+    return result.status === 'found' ? result.user : undefined;
+  }
+
+  private notifyBalanceChange(): void {
+    this.options.onBalanceChange?.();
   }
 
   leaderboard(limit = 10, query = ''): ChatbotUserRecord[] {

@@ -202,4 +202,47 @@ describe('ChatBotGameEngine', () => {
     expect(h.store.getPoints(newChannel)).toBe(125);
   });
 
+  it('handles !give transfers and rejects unknown, self, invalid, or insufficient transfers', () => {
+    const h = createHarness([], { currencyName: 'Sterne' });
+    h.store.setPoints('UC_ALICE', 'Alice', 120);
+    h.store.setPoints('UC_BOB', 'Bob Live', 30);
+
+    // Valid transfer by @name and multi-word name.
+    expect(h.engine.handleMessage(makeMsg('!give @Bob Live 45', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+    expect(h.store.getPoints('UC_BOB')).toBe(75);
+    expect(h.replies.at(-1)?.text).toContain('45 Sterne');
+    expect(h.replies.at(-1)?.text).toContain('Bob Live');
+
+    // Unknown recipient (even if formatted like a channel ID) is rejected and not created.
+    const missingChannel = 'UC' + 'z'.repeat(22);
+    expect(h.engine.handleMessage(makeMsg('!give Niemand 10', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('nicht in der Datenbank');
+    expect(h.engine.handleMessage(makeMsg(`!give ${missingChannel} 10`, { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('nicht in der Datenbank');
+    expect(h.store.get(missingChannel)).toBeUndefined();
+
+    // Self transfer rejected.
+    expect(h.engine.handleMessage(makeMsg('!give Alice 10', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('dir selbst');
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+
+    // Insufficient balance rejected.
+    expect(h.engine.handleMessage(makeMsg('!give Bob Live 100', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('Zu wenig Sterne');
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+    expect(h.store.getPoints('UC_BOB')).toBe(75);
+
+    // Invalid syntax / non-positive amounts rejected.
+    expect(h.engine.handleMessage(makeMsg('!give Bob Live 0', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('Nutzung:');
+    expect(h.engine.handleMessage(makeMsg('!give Bob Live -5', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('Nutzung:');
+
+    // Ambiguous display name rejected cleanly.
+    h.store.setPoints('UC_BOB_2', 'Bob Live', 5);
+    expect(h.engine.handleMessage(makeMsg('!give Bob Live 10', { channelId: 'UC_ALICE', displayName: 'Alice' }))).toBe(true);
+    expect(h.replies.at(-1)?.text).toContain('mehrdeutig');
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+  });
 });

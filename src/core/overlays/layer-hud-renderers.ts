@@ -1,5 +1,6 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
+import type { ChatbotLeaderboardEntry } from '../chatbot/types.js';
 import {
   computeMatchRemainingSeconds,
   computeMatchSplitPct,
@@ -968,4 +969,171 @@ export function drawGiftAlertLayer(
       soundboard_sound_id: layer.gift_soundboard_sound_id,
     },
   });
+}
+
+const SAMPLE_CHATBOT_LEADERBOARD: readonly ChatbotLeaderboardEntry[] = [
+  { channel_id: 'sample-1', display_name: 'MaxLive', points: 4250 },
+  { channel_id: 'sample-2', display_name: 'Anna_99', points: 3180 },
+  { channel_id: 'sample-3', display_name: 'LeonPro', points: 2740 },
+  { channel_id: 'sample-4', display_name: 'Klara', points: 2110 },
+  { channel_id: 'sample-5', display_name: 'TimTV', points: 1890 },
+  { channel_id: 'sample-6', display_name: 'Mila', points: 1540 },
+  { channel_id: 'sample-7', display_name: 'Jonas', points: 1220 },
+  { channel_id: 'sample-8', display_name: 'Svenja', points: 980 },
+  { channel_id: 'sample-9', display_name: 'Noah', points: 760 },
+  { channel_id: 'sample-10', display_name: 'Lea', points: 510 },
+];
+
+export interface ChatbotLeaderboardHudData {
+  limit: number;
+  title: string;
+  currency: string;
+  entries: readonly ChatbotLeaderboardEntry[];
+  key: string;
+}
+
+export function resolveChatbotLeaderboardData(
+  layer: OverlayLayer,
+  ctx: LayerRenderContext,
+  mainText: string,
+  subText: string,
+): ChatbotLeaderboardHudData {
+  const limit = Math.max(1, Math.min(10, layer.leaderboard_max_entries ?? 10));
+  const raw = ctx.chatbotLeaderboard ?? [];
+  const entries =
+    raw.length > 0
+      ? raw.slice(0, limit)
+      : ctx.sample
+        ? SAMPLE_CHATBOT_LEADERBOARD.slice(0, limit)
+        : [];
+  const title = mainText.trim() || `TOP ${limit} RANGLISTE`;
+  const currency = subText.trim() || ctx.chatbotCurrencyName?.trim() || 'Coins';
+  const entriesKey = entries
+    .map((entry) => `${entry.channel_id}:${entry.display_name}:${entry.points}`)
+    .join('|');
+  const key = `${limit}|${title}|${currency}|${entriesKey}`;
+  return { limit, title, currency, entries, key };
+}
+
+export function drawChatbotLeaderboardLayer(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  data: ChatbotLeaderboardHudData,
+): void {
+  const { style } = layer;
+  const font = overlayFontFamily();
+  const padX = Math.max(6, Math.min(style.padding, Math.floor(w / 8)));
+  const padY = Math.max(4, Math.min(style.padding, Math.floor(h / 10)));
+  const radius = Math.max(0, Math.min(style.border_radius, Math.min(w, h) / 2));
+  const accent = parseColor(style.accent_color, { r: 59, g: 130, b: 246, a: 1 });
+  const accentRgba = rgba(accent);
+  const mainColor = rgba(parseColor(style.text_color, { r: 248, g: 250, b: 252, a: 1 }));
+  const subColor = rgba(parseColor(style.subtext_color, { r: 147, g: 197, b: 253, a: 0.85 }));
+
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+  applyHudTextShadow(ctx, layer);
+
+  const labelSize = Math.max(9, Math.min(style.subtext_size || 11, Math.round(h * 0.12)));
+  const headerH = Math.min(Math.round(h * 0.25), Math.ceil(labelSize + Math.max(6, padY * 1.4)));
+
+  ctx.fillStyle = rgba({ ...accent, a: 0.14 });
+  ctx.fillRect(0, 0, w, headerH);
+  ctx.fillStyle = rgba({ ...accent, a: 0.42 });
+  ctx.fillRect(0, headerH - 1, w, 1);
+
+  const dotR = Math.max(2, Math.min(3, Math.round(labelSize * 0.24)));
+  ctx.fillStyle = data.entries.length > 0 ? accentRgba : subColor;
+  ctx.beginPath();
+  ctx.arc(padX + dotR, headerH / 2, dotR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${labelSize}px ${font}`;
+  const currencyLabel = data.currency.toUpperCase();
+  const currencyW = Math.min(Math.round(w * 0.32), Math.ceil(ctx.measureText(currencyLabel).width));
+  if (w > padX * 2 + currencyW + 40) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = subColor;
+    ctx.fillText(truncateHudText(ctx, currencyLabel, currencyW), w - padX, headerH / 2);
+  }
+
+  const titleStartX = padX + dotR * 2 + 6;
+  const maxTitleW = Math.max(16, w - titleStartX - padX - (currencyW > 0 ? currencyW + 8 : 0));
+  ctx.textAlign = 'left';
+  ctx.fillStyle = mainColor;
+  ctx.fillText(truncateHudText(ctx, data.title, maxTitleW), titleStartX, headerH / 2);
+
+  const bodyTop = headerH + Math.max(3, Math.round(padY * 0.5));
+  const bodyBottom = h - Math.max(3, Math.round(padY * 0.5));
+  const availH = Math.max(14, bodyBottom - bodyTop);
+
+  if (data.entries.length === 0) {
+    const emptyFont = Math.max(10, Math.min(style.font_size || 13, Math.round(availH * 0.45)));
+    ctx.font = `500 ${emptyFont}px ${font}`;
+    ctx.fillStyle = subColor;
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      truncateHudText(ctx, 'Noch keine Punkte', Math.max(20, w - padX * 2)),
+      padX,
+      bodyTop + availH / 2,
+    );
+    ctx.restore();
+    return;
+  }
+
+  const rowGap = 2;
+  const slotCount = Math.max(1, data.limit);
+  const maxRowH = Math.floor((availH - rowGap * Math.max(0, slotCount - 1)) / slotCount);
+  const baseFont = Math.max(9, style.font_size || 14);
+  const rowH = Math.max(11, Math.min(Math.round(baseFont * 1.6), maxRowH));
+  const rowFont = Math.max(9, Math.min(baseFont, Math.floor(rowH * 0.68)));
+  const weight = style.font_weight === 'bold' ? '700' : '600';
+
+  ctx.font = `700 ${rowFont}px ${font}`;
+  const rankColW = Math.ceil(ctx.measureText(`${slotCount}.`).width) + 2;
+  const innerX = padX + 4;
+  const innerRight = w - padX - 4;
+
+  for (let i = 0; i < data.entries.length; i += 1) {
+    const y = bodyTop + i * (rowH + rowGap);
+    if (y + rowH > bodyBottom + 2) break;
+    const entry = data.entries[i]!;
+    const cy = y + rowH / 2;
+
+    if (i < 3 || i % 2 === 0) {
+      ctx.fillStyle = i === 0 ? rgba({ ...accent, a: 0.14 }) : rgba({ ...accent, a: 0.06 });
+      roundedRect(ctx, padX, y, Math.max(10, w - padX * 2), rowH, 2);
+      ctx.fill();
+    }
+
+    const rankColor =
+      i === 0 ? '#fbbf24' : i === 1 ? '#cbd5e1' : i === 2 ? '#d97706' : subColor;
+    if (i < 3) {
+      ctx.fillStyle = rankColor;
+      ctx.fillRect(padX, y + 2, 2, Math.max(4, rowH - 4));
+    }
+
+    ctx.font = `700 ${rowFont}px ${font}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = rankColor;
+    ctx.fillText(`${i + 1}.`, innerX + rankColW, cy);
+
+    const pointsText = formatNumberDe(entry.points);
+    const pointsW = Math.ceil(ctx.measureText(pointsText).width);
+    ctx.fillStyle = i === 0 ? accentRgba : mainColor;
+    ctx.fillText(pointsText, innerRight, cy);
+
+    const nameX = innerX + rankColW + 6;
+    const maxNameW = Math.max(12, innerRight - pointsW - 8 - nameX);
+    ctx.font = `${weight} ${rowFont}px ${font}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = mainColor;
+    ctx.fillText(truncateHudText(ctx, entry.display_name, maxNameW), nameX, cy);
+  }
+
+  ctx.restore();
 }

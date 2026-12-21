@@ -11,6 +11,7 @@ import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './
 import {
   isChannelAllowed,
   type ChatbotConfig,
+  type ChatbotLeaderboardEntry,
   type ChatbotToastInput,
   type InnerTubeReaderState,
   type YouTubeInnerTubeMessage,
@@ -50,6 +51,7 @@ export interface ChatBotServiceOptions {
     videoId: string,
   ) => Promise<{ accessToken: string; liveChatId: string } | null>;
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
+  emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
   runCommunityReward?: (reward: NonNullable<ChatbotCommunitySettings['goal_reward']>) => Promise<void>;
   now?: () => number;
   fetchImpl?: typeof fetch;
@@ -130,10 +132,13 @@ export class ChatBotService {
   private commandsHandled = 0;
   private overlayToastsSent = 0;
   private toastSeq = 0;
+  private lastLeaderboardKey = '';
 
   constructor(private readonly options: ChatBotServiceOptions) {
     this.now = options.now ?? (() => Date.now());
-    this.store = new ChatbotPointsStore(options.pointsPath, options.logger);
+    this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
+      onBalanceChange: () => this.publishLeaderboard(),
+    });
     this.sender = new ChatBotSender({
       logger: options.logger,
       quotaTracker: options.quotaTracker,
@@ -199,6 +204,22 @@ export class ChatBotService {
 
   leaderboard(limit = 25, query = ''): ChatbotUserRecord[] {
     return this.store.leaderboard(limit, query);
+  }
+
+  leaderboardTop(limit = 10): ChatbotLeaderboardEntry[] {
+    return this.store.leaderboard(limit).map(({ channel_id, display_name, points }) => ({
+      channel_id,
+      display_name,
+      points,
+    }));
+  }
+
+  publishLeaderboard(force = false): void {
+    const top = this.leaderboardTop(10);
+    const key = JSON.stringify(top);
+    if (!force && key === this.lastLeaderboardKey) return;
+    this.lastLeaderboardKey = key;
+    this.options.emitLeaderboard?.(top);
   }
 
   adjustUserPoints(channelId: string, displayName: string, delta: number): ChatbotUserRecord {

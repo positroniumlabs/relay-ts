@@ -1074,4 +1074,91 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     });
     expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });
+
+  it('renders compact top-10 chatbot_leaderboard layer and updates dynamically on score changes', () => {
+    const lbLayer = OverlayLayerSchema.parse({
+      id: 'lb-top10',
+      name: 'Punkte-Rangliste',
+      kind: 'chatbot_leaderboard',
+      x: 74,
+      y: 24,
+      width: 22,
+      height: 36,
+      text: 'Top 10 Rangliste',
+      leaderboard_max_entries: 10,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+      style: {
+        bg_color: '#0d1119@0.92',
+        border_color: 'rgba(59,130,246,0.5)',
+        font_size: 14,
+        subtext_size: 11,
+        padding: 8,
+      },
+    });
+
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.video.resolution = '1280x720';
+    settings.chatbot.currency_name = 'Sterne';
+    settings.overlays.layers = [lbLayer];
+
+    const engine = new UnifiedOverlayEngine({
+      settings,
+      overlays: settings.overlays,
+      logger,
+    });
+
+    const emptyFrame = engine.renderFrame(1000);
+    expect(engine.renderFrame(1200)).toBe(emptyFrame);
+
+    const top10 = Array.from({ length: 10 }, (_, idx) => ({
+      channel_id: `UC_${idx + 1}`,
+      display_name: `Spieler${idx + 1}`,
+      points: (10 - idx) * 100,
+    }));
+    engine.setChatbotLeaderboard(top10);
+
+    const populatedFrame = engine.renderFrame(1500);
+    expect(populatedFrame.equals(emptyFrame)).toBe(false);
+    expect(engine.getLayerStats()).toMatchObject({ activeLayers: 1, renderedLayers: 1, cachedLayers: 0 });
+    expect(engine.renderFrame(1700)).toBe(populatedFrame);
+
+    // Per-layer cache reuses bitmap across redraws when leaderboard hasn't changed
+    const renderer = new MultiLayerRenderer();
+    const canvas = createCanvas(1280, 720);
+    const lctx = canvas.getContext('2d');
+    const lbCtx: LayerRenderContext = {
+      width: 1280,
+      height: 720,
+      nowMs: 1500,
+      chatbotLeaderboard: top10,
+      chatbotCurrencyName: 'Sterne',
+    };
+    expect(renderer.render(lctx, [lbLayer], lbCtx)).toEqual({
+      activeLayers: 1,
+      renderedLayers: 1,
+      cachedLayers: 0,
+    });
+    expect(renderer.render(lctx, [lbLayer], { ...lbCtx, nowMs: 1700 })).toEqual({
+      activeLayers: 1,
+      renderedLayers: 0,
+      cachedLayers: 1,
+    });
+
+    // Dynamic update when a user gains points
+    engine.setChatbotLeaderboard([
+      { channel_id: 'UC_2', display_name: 'Spieler2', points: 1500 },
+      ...top10.filter((e) => e.channel_id !== 'UC_2'),
+    ]);
+    const updatedFrame = engine.renderFrame(2000);
+    expect(updatedFrame.equals(populatedFrame)).toBe(false);
+
+    // Studio sample preview renders cleanly
+    const png = renderStudioPreview({
+      settings,
+      overlays: settings.overlays,
+      logger,
+      sample: true,
+    });
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  });
 });

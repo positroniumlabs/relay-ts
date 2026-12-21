@@ -135,6 +135,12 @@ export const YOUTUBE_CHAT_MAX_LENGTH = 200;
 
 export type ChatBotPriority = 'heist_result' | 'mod' | 'game' | 'info';
 
+export interface ChatbotLeaderboardEntry {
+  channel_id: string;
+  display_name: string;
+  points: number;
+}
+
 export type InnerTubeReaderState = 'stopped' | 'connecting' | 'connected' | 'degraded' | 'ended';
 
 /**

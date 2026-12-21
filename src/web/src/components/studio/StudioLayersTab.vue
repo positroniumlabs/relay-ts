@@ -328,7 +328,9 @@ function onPackFile(event: Event): void {
                         ? 'Nachrichten-Vorlage (leer = Standard)'
                         : selectedLayer.kind === 'chatbot'
                           ? 'Kopfzeile des Chatbot-Fensters (leer = CHATBOT · LIVE)'
-                          : 'Haupttext / Label'
+                          : selectedLayer.kind === 'chatbot_leaderboard'
+                            ? 'Überschrift (leer = TOP 10 RANGLISTE)'
+                            : 'Haupttext / Label'
             }}
           </label>
           <textarea
@@ -350,6 +352,9 @@ function onPackFile(event: Event): void {
           </p>
           <p v-else-if="selectedLayer.kind === 'chatbot'" class="field-hint">
             Bei „Overlay“ und „Overlay + Chat“ bleibt das Fenster sichtbar und wartet zwischen Antworten auf Chatbefehle. Position und Sichtbarkeit gelten auch für Testnachrichten.
+          </p>
+          <p v-else-if="selectedLayer.kind === 'chatbot_leaderboard'" class="field-hint">
+            Zeigt die aktuellen Top-Punkte aus der Chatbot-Datenbank kompakt an und aktualisiert sich bei jeder Punkteänderung automatisch im laufenden Stream.
           </p>
           <div class="layers-var-picker">
             <div class="layers-var-toolbar">
@@ -410,6 +415,9 @@ function onPackFile(event: Event): void {
             <template v-if="selectedLayer.kind === 'autolive_hud'">
               Untertext / Zusatzinfo (z. B. <code>&#123;&#123;streamer&#125;&#125;</code>)
             </template>
+            <template v-else-if="selectedLayer.kind === 'chatbot_leaderboard'">
+              Währungs-Label (optional, leer = Chatbot-Währung)
+            </template>
             <template v-else>Untertext (optional)</template>
           </label>
           <input
@@ -434,6 +442,7 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'earnings_hud' ||
           selectedLayer.kind === 'match_hud' ||
           selectedLayer.kind === 'queue_hud' ||
+          selectedLayer.kind === 'chatbot_leaderboard' ||
           selectedLayer.kind === 'chat' ||
           selectedLayer.kind === 'gift_alerts'
         "
@@ -680,6 +689,22 @@ function onPackFile(event: Event): void {
             />
             <p class="field-hint">
               Laufender Eintrag wird mit <code class="mono">▶</code> in der Akzentfarbe hervorgehoben.
+            </p>
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'chatbot_leaderboard'" class="studio-grid">
+          <div class="field">
+            <label for="layer-leaderboard-max">Anzahl Plätze (1–10)</label>
+            <input
+              id="layer-leaderboard-max"
+              v-model.number="selectedLayer.leaderboard_max_entries"
+              type="number"
+              min="1"
+              max="10"
+            />
+            <p class="field-hint">
+              Kompakte Rangliste der Top-Zuschauer. Aktualisiert sich dynamisch über den Chatbot-Store.
             </p>
           </div>
         </div>

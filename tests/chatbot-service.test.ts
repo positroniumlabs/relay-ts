@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatBotService } from '../src/core/chatbot/service.js';
-import type { ChatbotToastInput } from '../src/core/chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../src/core/chatbot/types.js';
 import { ChatbotSettingsSchema, type ChatbotSettings } from '../src/core/config/schema.js';
 import { YouTubeQuotaTracker } from '../src/core/youtube/quota-tracker.js';
 
@@ -115,5 +115,52 @@ describe('ChatBotService', () => {
     expect(resolveTarget).not.toHaveBeenCalled();
     expect(quota.status().used_today).toBe(0);
     expect(toasts.at(-1)?.text).toContain('Du hast 10 Coins');
+  });
+
+  it('emits dynamic top-10 leaderboard snapshots when balances change and deduplicates unchanged tops', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-lb-'));
+    const quota = new YouTubeQuotaTracker({ now: () => 1_766_268_000_000, dailyCreditLimit: () => 0 });
+    const settings = makeSettings({ allowlist_enabled: false });
+    const snapshots: ChatbotLeaderboardEntry[][] = [];
+
+    const svc = new ChatBotService({
+      pointsPath: join(dir, 'points.json'),
+      logger,
+      quotaTracker: quota,
+      getSettings: () => settings,
+      emitLeaderboard: (entries) => snapshots.push(entries),
+      now: () => 1_766_268_000_000,
+    });
+
+    svc.publishLeaderboard(true);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toEqual([]);
+
+    // Populate 11 users; #11 changing below #10 does not re-emit top 10.
+    for (let i = 1; i <= 11; i += 1) {
+      svc.setUserPoints(`UC_U${i}`, `User${i}`, (12 - i) * 100);
+    }
+    const countAfterSetup = snapshots.length;
+    expect(snapshots.at(-1)).toHaveLength(10);
+    expect(snapshots.at(-1)?.[0]).toMatchObject({ display_name: 'User1', points: 1100 });
+
+    svc.adjustUserPoints('UC_U11', 'User11', 10);
+    expect(snapshots).toHaveLength(countAfterSetup);
+
+    // !give updates leaderboard immediately when top-10 order/scores change.
+    svc.games.handleMessage({
+      id: 'give-1',
+      kind: 'text',
+      channelId: 'UC_U2',
+      displayName: 'User2',
+      text: '!give User3 200',
+      isOwner: false,
+      isModerator: false,
+      isSponsor: false,
+      publishedAtMs: 1_766_268_001_000,
+    });
+    expect(snapshots.length).toBe(countAfterSetup + 1);
+    expect(snapshots.at(-1)?.[0]).toMatchObject({ display_name: 'User1', points: 1100 });
+    expect(snapshots.at(-1)?.[1]).toMatchObject({ display_name: 'User3', points: 1100 });
   });
 });

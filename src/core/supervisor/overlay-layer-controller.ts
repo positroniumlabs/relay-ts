@@ -16,7 +16,7 @@ import type { MediaAlertStore } from '../overlays/alert-store.js';
 import type { OverlayMediaStore } from '../overlays/media-store.js';
 import type { OverlayScene, SceneStore } from '../overlays/scene-store.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
-import type { ChatbotToastInput } from '../chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/types.js';
 import type { SoundboardEngine } from '../soundboard/engine.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 
@@ -205,6 +205,11 @@ export class OverlayLayerController {
   triggerChatbotToast(toast: ChatbotToastInput): void {
     const runtime = this.host.getOverlayRuntime();
     runtime?.triggerChatbotToast(toast);
+  }
+
+  setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
+    const runtime = this.host.getOverlayRuntime();
+    runtime?.setChatbotLeaderboard(entries);
   }
 
   triggerTestGiftAlert(input?: {

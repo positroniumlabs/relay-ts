@@ -181,6 +181,8 @@ export class ChatBotGameEngine {
       case 'top':
       case 'leaderboard':
         return this.handleTop(message, config);
+      case 'give':
+        return this.handleGive(message, args, config);
       case 'gamble':
       case 'roulette':
         return this.handleGamble(message, args[0], config);
@@ -240,6 +242,91 @@ export class ChatBotGameEngine {
     }
     const list = top.map((u, idx) => `${idx + 1}. ${u.display_name}: ${u.points}`).join(' | ');
     this.reply(`Top ${config.currencyName}: ${list}`, 'info', 'top', message.displayName);
+    return true;
+  }
+
+  private handleGive(
+    message: YouTubeInnerTubeMessage,
+    args: string[],
+    config: ChatbotConfig,
+  ): boolean {
+    if (!this.checkUserCooldown(message.channelId, config)) return true;
+
+    const targetIdentifier = args.slice(0, -1).join(' ').trim();
+    const rawAmount = args.at(-1) ?? '';
+    const amount = Number(rawAmount);
+    if (
+      args.length < 2 ||
+      !targetIdentifier ||
+      !/^\d+$/.test(rawAmount) ||
+      !Number.isSafeInteger(amount) ||
+      amount < 1 ||
+      amount > MAX_CHATBOT_POINT_ADJUSTMENT
+    ) {
+      this.reply(
+        `@${message.displayName} Nutzung: ${config.commandPrefix}give <Name> <Anzahl>`,
+        'info',
+        'give',
+        message.displayName,
+      );
+      return true;
+    }
+
+    const lookup = this.options.store.lookupIdentifier(targetIdentifier);
+    if (lookup.status === 'not_found') {
+      this.reply(
+        `@${message.displayName} „${targetIdentifier}“ ist nicht in der Datenbank.`,
+        'info',
+        'give',
+        message.displayName,
+      );
+      return true;
+    }
+    if (lookup.status === 'ambiguous') {
+      this.reply(
+        `@${message.displayName} „${targetIdentifier}“ ist mehrdeutig. Bitte verwende die YouTube-Kanal-ID.`,
+        'info',
+        'give',
+        message.displayName,
+      );
+      return true;
+    }
+    if (lookup.user.channel_id === message.channelId) {
+      this.reply(
+        `@${message.displayName} Du kannst dir selbst keine ${config.currencyName} geben.`,
+        'info',
+        'give',
+        message.displayName,
+      );
+      return true;
+    }
+
+    const transfer = this.options.store.transferPoints(
+      message.channelId,
+      message.displayName,
+      lookup.user.channel_id,
+      amount,
+      this.now(),
+    );
+    if (!transfer.ok) {
+      const reasonText =
+        transfer.reason === 'insufficient_funds'
+          ? `Zu wenig ${config.currencyName} (Stand: ${transfer.balance}).`
+          : transfer.reason === 'not_found'
+            ? `„${targetIdentifier}“ ist nicht in der Datenbank.`
+            : transfer.reason === 'self'
+              ? `Du kannst dir selbst keine ${config.currencyName} geben.`
+              : 'Ungültige Anzahl.';
+      this.reply(`@${message.displayName} ${reasonText}`, 'info', 'give', message.displayName);
+      return true;
+    }
+
+    this.reply(
+      `@${transfer.from.display_name} gibt ${amount} ${config.currencyName} an ${transfer.to.display_name} (Stand: ${transfer.from.points} / ${transfer.to.points}).`,
+      'info',
+      'give',
+      message.displayName,
+    );
     return true;
   }
 

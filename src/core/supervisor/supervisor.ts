@@ -1855,6 +1855,10 @@ export class Supervisor {
     this.overlayLayers.triggerChatbotToast(toast);
   }
 
+  setChatbotLeaderboard(entries: readonly import('../chatbot/types.js').ChatbotLeaderboardEntry[]): void {
+    this.overlayLayers.setChatbotLeaderboard(entries);
+  }
+
   triggerTestGiftAlert(input?: {
     streamer?: string;
     user?: string;

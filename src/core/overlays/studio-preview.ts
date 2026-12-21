@@ -1,5 +1,6 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
+import type { ChatbotLeaderboardEntry } from '../chatbot/types.js';
 import type { Settings } from '../config/schema.js';
 import {
   overlayFontFamily,
@@ -49,6 +50,7 @@ export interface StudioPreviewOptions {
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
   multiview?: MultiViewState | null;
+  chatbotLeaderboard?: readonly ChatbotLeaderboardEntry[];
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
   streamState?: StreamState;
@@ -203,6 +205,8 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
               ? SAMPLE_MESSAGES
               : [],
         activeGiftAlert: sample ? createSampleGiftAlert({ streamer: options.streamer }) : null,
+        chatbotLeaderboard: options.chatbotLeaderboard,
+        chatbotCurrencyName: settings.chatbot.currency_name,
         mediaImages: options.mediaImages,
         resolveRemoteImage: (url) => options.remoteImages?.get(url) ?? null,
       },

@@ -25,6 +25,7 @@ const pointsHistory = ref<ChatbotPointEntry[] | null>(null);
 let historyController: AbortController | undefined;
 const pointReasons: Record<string, string> = {
   activity: 'Chat-Aktivität', addpoints: 'Moderation', setpoints: 'Stand gesetzt',
+  give_out: 'Abgegeben (!give)', give_in: 'Erhalten (!give)',
   game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
   schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
   duell: 'Duell', ziel: 'Gemeinschaftsziel', shop: 'Shop', refund: 'Erstattung',
@@ -573,6 +574,7 @@ onBeforeUnmount(() => {
           <p class="muted small">
             Kanalinhaber und Moderatoren können im Chat
             <code>{{ pointsCommand }} &lt;Kanal-ID oder Anzeigename&gt; &lt;Anzahl&gt;</code> verwenden.
+            Zuschauer können mit <code>{{ status.settings?.command_prefix ?? form.command_prefix }}give &lt;Name&gt; &lt;Anzahl&gt;</code> eigene Punkte verschenken.
           </p>
           <details v-if="pointsHistory" open>
             <summary>Punkteverlauf</summary>

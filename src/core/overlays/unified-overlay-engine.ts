@@ -5,7 +5,7 @@ import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi
 import type { Logger } from 'pino';
 import { OverlayLayerSchema, type Settings } from '../config/schema.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
-import type { ChatbotToastInput } from '../chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/types.js';
 import type { StreamState } from '../events.js';
 import { setOverlayPerfStats } from '../metrics.js';
 import type { ChatMessage } from './chat-service.js';
@@ -170,6 +170,7 @@ export class UnifiedOverlayEngine {
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
   private chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }> = [];
+  private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
 
   private outputStream?: NodeJS.WritableStream;
   private timer?: NodeJS.Timeout;
@@ -475,6 +476,8 @@ export class UnifiedOverlayEngine {
           return { ...toast, text: `${seconds} s · ${toast.text}` };
         }),
       chatbotOverlayEnabled: this.settings.chatbot.output_mode !== 'chat',
+      chatbotLeaderboard: this.chatbotLeaderboard,
+      chatbotCurrencyName: this.settings.chatbot.currency_name,
       activeGiftAlert: this.giftAlerts.getActive(),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
       resolveRemoteImage: (url) => {
@@ -688,6 +691,12 @@ export class UnifiedOverlayEngine {
       }
     }
     if (index >= 0 || !toast.dismiss) this.dirty = true;
+  }
+
+  setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
+    this.chatbotLeaderboard = entries.map((entry) => ({ ...entry }));
+    this.dirty = true;
+    this.postWorker({ type: 'setChatbotLeaderboard', entries: this.chatbotLeaderboard });
   }
 
   private advanceChatbotToast(nowMs: number): void {
@@ -1074,6 +1083,7 @@ export class UnifiedOverlayEngine {
           streamer: this.streamer,
           messages: this.messages,
           chatbotMessages: this.chatbotMessages,
+          chatbotLeaderboard: this.chatbotLeaderboard,
           earningsCard: this.earningsCard,
           earningsSnapshot: this.earningsSnapshot,
           earningsText: this.earningsText,

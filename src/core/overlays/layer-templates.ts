@@ -4,7 +4,7 @@ import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
 import type { ChatMessage } from './chat-service.js';
-import type { ChatbotToastInput } from '../chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/types.js';
 import type { ActiveGiftAlert } from './gift-alert-renderer.js';
 import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
@@ -147,6 +147,9 @@ export interface LayerRenderContext {
   /** Active chatbot messages (overlay/both mode) for `chatbot` Pro layers. */
   chatbotMessages?: readonly ChatbotToastInput[];
   chatbotOverlayEnabled?: boolean;
+  /** Top-10 chatbot leaderboard entries for `chatbot_leaderboard` Pro layers. */
+  chatbotLeaderboard?: readonly ChatbotLeaderboardEntry[];
+  chatbotCurrencyName?: string;
   /** Currently active gift alert for `gift_alerts` Pro layers. */
   activeGiftAlert?: ActiveGiftAlert | null;
   /** Icon resolver for active gift alert cards. */

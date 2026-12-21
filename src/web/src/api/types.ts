@@ -148,6 +148,7 @@ export type OverlayLayerKind =
   | 'match_hud'
   | 'chat'
   | 'chatbot'
+  | 'chatbot_leaderboard'
   | 'gift_alerts';
 export type OverlayLayerVideoSource = 'primary' | 'pip';
 export interface OverlayLayerVideoCrop {
@@ -256,6 +257,7 @@ export interface OverlayLayer {
   show_percent: boolean;
   show_goal_bar?: boolean;
   queue_max_entries?: number;
+  leaderboard_max_entries?: number;
   chat_style?: 'bubbles' | 'panel' | 'minimal';
   chat_max_lines?: number;
   chat_show_timestamps?: boolean;

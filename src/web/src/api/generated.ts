@@ -500,7 +500,7 @@ export type ApiSchema_Settings = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_leaderboard" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -521,6 +521,7 @@ export type ApiSchema_Settings = {
       show_percent?: boolean;
       show_goal_bar?: boolean;
       queue_max_entries?: number;
+      leaderboard_max_entries?: number;
       chat_style?: "bubbles" | "panel" | "minimal";
       chat_max_lines?: number;
       chat_show_timestamps?: boolean;
@@ -976,7 +977,7 @@ export type ApiSchema_SettingsUpdate = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_leaderboard" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -997,6 +998,7 @@ export type ApiSchema_SettingsUpdate = {
       show_percent?: boolean;
       show_goal_bar?: boolean;
       queue_max_entries?: number;
+      leaderboard_max_entries?: number;
       chat_style?: "bubbles" | "panel" | "minimal";
       chat_max_lines?: number;
       chat_show_timestamps?: boolean;

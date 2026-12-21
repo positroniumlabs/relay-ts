@@ -30,6 +30,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     match_hud: 'Match-HUD',
     chat: 'Live-Chat',
     chatbot: 'Chatbot',
+    chatbot_leaderboard: 'Punkte-Rangliste',
     gift_alerts: 'Gift-Alerts',
   };
   const isVideo = kind === 'video';
@@ -37,6 +38,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
   const isMedia = kind === 'media';
   const isChat = kind === 'chat';
   const isChatbot = kind === 'chatbot';
+  const isLeaderboard = kind === 'chatbot_leaderboard';
   const isGiftAlert = kind === 'gift_alerts';
   const isHud =
     kind === 'status_hud' ||
@@ -71,8 +73,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             ? 3
             : isChatbot
               ? 62
-              : isGiftAlert
-                ? 63
+              : isLeaderboard
+                ? 75
+                : isGiftAlert
+                  ? 63
               : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'shutdown_countdown'
                 ? 2
                 : kind === 'earnings_hud' || kind === 'music_hud'
@@ -91,8 +95,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 44
               : isChatbot
                 ? 66
-                : isGiftAlert
-                  ? 8
+                : isLeaderboard
+                  ? 26
+                  : isGiftAlert
+                    ? 8
                 : kind === 'status_hud' || kind === 'earnings_hud'
                   ? 2
                   : kind === 'autolive_hud'
@@ -115,6 +121,8 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 34
               : isChatbot
                 ? 35
+                : isLeaderboard
+                  ? 22
               : kind === 'shutdown_countdown'
                 ? 28
                   : kind === 'status_hud' || kind === 'queue_hud'
@@ -135,8 +143,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 50
               : isChatbot
                 ? 30
-                : isGiftAlert
-                  ? 10
+                : isLeaderboard
+                  ? 34
+                  : isGiftAlert
+                    ? 10
                 : kind === 'progress_bar'
                   ? 12
                   : kind === 'shutdown_countdown'
@@ -154,7 +164,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
         ? 'Ziel'
         : isChatbot
           ? 'Chatbot'
-          : isGiftAlert
+          : isLeaderboard
+            ? 'Top 10 Rangliste'
+            : isGiftAlert
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
             ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
@@ -173,6 +185,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     show_percent: true,
     show_goal_bar: kind === 'earnings_hud',
     queue_max_entries: 5,
+    leaderboard_max_entries: 10,
     chat_style: 'bubbles',
     chat_max_lines: isChatbot ? 4 : 8,
     chat_show_timestamps: false,
@@ -210,7 +223,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               ? 'rgba(15,23,42,0.92)'
               : isHud
                 ? 'rgba(12,15,22,0.64)'
-                : isChatbot ? '#0d1119@0.94' : '#0f172a@0.82',
+                : isChatbot || isLeaderboard ? '#0d1119@0.92' : '#0f172a@0.82',
       bg_gradient_end: '',
       bg_gradient_direction: 'diagonal',
       border_color: isVideoFrame || isVideo
@@ -230,7 +243,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       border_radius:
         isVideo || kind === 'ticker'
           ? 0
-          : isChatbot
+          : isChatbot || isLeaderboard
             ? 3
             : isVideoFrame ||
               kind === 'earnings_hud' ||
@@ -262,24 +275,26 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       font_size:
         kind === 'shutdown_countdown'
           ? 24
-          : isVideoFrame || isMedia || isHud || isChatbot
-            ? 16
-            : isGiftAlert
-              ? 22
-              : isChat
-                ? 20
-                : 24,
-      subtext_size: isChatbot ? 12 : 16,
+          : isLeaderboard
+            ? 14
+            : isVideoFrame || isMedia || isHud || isChatbot
+              ? 16
+              : isGiftAlert
+                ? 22
+                : isChat
+                  ? 20
+                  : 24,
+      subtext_size: isLeaderboard ? 11 : isChatbot ? 12 : 16,
       font_weight: 'bold',
       align: 'left',
       vertical_align: 'middle',
       line_gap: 4,
       text_shadow: false,
-      padding: isVideo || isMedia ? 0 : isChat || isChatbot ? 12 : 14,
+      padding: isVideo || isMedia ? 0 : isLeaderboard ? 8 : isChat || isChatbot ? 12 : 14,
     },
     animation: {
-      enter: isVideo || isChat || isChatbot || isGiftAlert ? 'none' : 'fade',
-      enter_ms: isVideo || isChat || isChatbot || isGiftAlert ? 0 : 250,
+      enter: isVideo || isChat || isChatbot || isLeaderboard || isGiftAlert ? 'none' : 'fade',
+      enter_ms: isVideo || isChat || isChatbot || isLeaderboard || isGiftAlert ? 0 : 250,
       loop: 'none',
     },
   };

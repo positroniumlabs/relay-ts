@@ -65,6 +65,7 @@ export function createPrimaryVideoLayer(overrides: Partial<OverlayLayer> = {}): 
     show_percent: true,
     show_goal_bar: false,
     queue_max_entries: 5,
+    leaderboard_max_entries: 10,
     chat_style: 'bubbles',
     chat_max_lines: 8,
     chat_show_timestamps: false,

@@ -55,7 +55,7 @@ import {
   type EarningsSnapshot,
 } from '../earnings/monitor.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
-import type { ChatbotToastInput } from '../chatbot/types.js';
+import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/types.js';
 import type { TikTokRoomCache } from '../source/live-cache.js';
 
 export interface OverlayRuntimeDeps {
@@ -119,6 +119,7 @@ export class OverlayRuntime {
   private chatEngine?: UnifiedOverlayEngine;
   private chatbotTest?: ChatbotToastInput;
   private readonly chatbotLive = new Map<string, ChatbotToastInput>();
+  private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
   private previewEngineDirty = true;
@@ -409,6 +410,11 @@ export class OverlayRuntime {
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
+  setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
+    this.chatbotLeaderboard = entries.map((entry) => ({ ...entry }));
+    this.chatEngine?.setChatbotLeaderboard(this.chatbotLeaderboard);
+  }
+
   getMediaLiveState(): OverlayMediaLiveState {
     return {
       entries: this.mediaStore?.list() ?? [],
@@ -471,6 +477,9 @@ export class OverlayRuntime {
       });
     }
     for (const toast of this.chatbotLive.values()) engine.triggerChatbotToast(toast);
+    if (this.chatbotLeaderboard.length > 0) {
+      engine.setChatbotLeaderboard(this.chatbotLeaderboard);
+    }
     return engine;
   }
 
@@ -750,6 +759,9 @@ export class OverlayRuntime {
       logger: this.logger,
     });
     engine.setStreamContext({ streamState: this.streamState, pauseSituation: this.pauseSituation });
+    if (this.chatbotLeaderboard.length > 0) {
+      engine.setChatbotLeaderboard(this.chatbotLeaderboard);
+    }
     if (this.chatbotTest) engine.triggerChatbotToast(this.chatbotTest);
     return engine.previewPng();
   }
@@ -834,6 +846,7 @@ export class OverlayRuntime {
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
       shutdownCountdown: sample ? null : this.shutdownCountdown,
       match: sample ? null : this.match,
+      chatbotLeaderboard: sample ? undefined : this.chatbotLeaderboard,
       telemetry: sample
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),

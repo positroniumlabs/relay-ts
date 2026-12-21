@@ -107,6 +107,7 @@ export const OverlayLayerKindSchema = z.enum([
   'match_hud',
   'chat',
   'chatbot',
+  'chatbot_leaderboard',
   'gift_alerts',
 ]);
 
@@ -233,6 +234,7 @@ export const OverlayLayerSchema = z.object({
   show_percent: z.boolean().default(true),
   show_goal_bar: z.boolean().default(false),
   queue_max_entries: z.number().int().min(1).max(10).default(5),
+  leaderboard_max_entries: z.number().int().min(1).max(10).default(10),
   chat_style: z.enum(['bubbles', 'panel', 'minimal']).default('bubbles'),
   chat_max_lines: z.number().int().min(1).max(30).default(8),
   chat_show_timestamps: z.boolean().default(false),

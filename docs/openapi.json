@@ -3768,6 +3768,7 @@
                             "show_percent": true,
                             "show_goal_bar": false,
                             "queue_max_entries": 5,
+                            "leaderboard_max_entries": 10,
                             "chat_style": "bubbles",
                             "chat_max_lines": 8,
                             "chat_show_timestamps": false,
@@ -3873,6 +3874,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
                             },
@@ -4009,6 +4011,12 @@
                             },
                             "queue_max_entries": {
                               "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "leaderboard_max_entries": {
+                              "default": 10,
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
@@ -6306,6 +6314,7 @@
                             "show_percent": true,
                             "show_goal_bar": false,
                             "queue_max_entries": 5,
+                            "leaderboard_max_entries": 10,
                             "chat_style": "bubbles",
                             "chat_max_lines": 8,
                             "chat_show_timestamps": false,
@@ -6411,6 +6420,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
                             },
@@ -6547,6 +6557,12 @@
                             },
                             "queue_max_entries": {
                               "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "leaderboard_max_entries": {
+                              "default": 10,
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
@@ -7409,6 +7425,7 @@
                             "show_percent": true,
                             "show_goal_bar": false,
                             "queue_max_entries": 5,
+                            "leaderboard_max_entries": 10,
                             "chat_style": "bubbles",
                             "chat_max_lines": 8,
                             "chat_show_timestamps": false,
@@ -7514,6 +7531,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
                             },
@@ -7650,6 +7668,12 @@
                             },
                             "queue_max_entries": {
                               "default": 5,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "leaderboard_max_entries": {
+                              "default": 10,
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 10
@@ -17391,6 +17415,7 @@
                     "show_percent": true,
                     "show_goal_bar": false,
                     "queue_max_entries": 5,
+                    "leaderboard_max_entries": 10,
                     "chat_style": "bubbles",
                     "chat_max_lines": 8,
                     "chat_show_timestamps": false,
@@ -17496,6 +17521,7 @@
                         "match_hud",
                         "chat",
                         "chatbot",
+                        "chatbot_leaderboard",
                         "gift_alerts"
                       ]
                     },
@@ -17632,6 +17658,12 @@
                     },
                     "queue_max_entries": {
                       "default": 5,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
+                    },
+                    "leaderboard_max_entries": {
+                      "default": 10,
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 10
@@ -20745,6 +20777,7 @@
                     "show_percent": true,
                     "show_goal_bar": false,
                     "queue_max_entries": 5,
+                    "leaderboard_max_entries": 10,
                     "chat_style": "bubbles",
                     "chat_max_lines": 8,
                     "chat_show_timestamps": false,
@@ -20850,6 +20883,7 @@
                         "match_hud",
                         "chat",
                         "chatbot",
+                        "chatbot_leaderboard",
                         "gift_alerts"
                       ]
                     },
@@ -20986,6 +21020,12 @@
                     },
                     "queue_max_entries": {
                       "default": 5,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
+                    },
+                    "leaderboard_max_entries": {
+                      "default": 10,
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 10

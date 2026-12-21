@@ -99,6 +99,59 @@ describe('ChatbotPointsStore', () => {
     const store = new ChatbotPointsStore(path, logger);
     expect(store.size()).toBe(0);
   });
+
+  it('transfers points only to existing users and emits balance change notifications', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'relay-chatbot-store-')), 'points.json');
+    let changes = 0;
+    const store = new ChatbotPointsStore(path, logger, {
+      onBalanceChange: () => {
+        changes += 1;
+      },
+    });
+
+    store.setPoints('UC_A', 'Alice', 200, 1000);
+    store.setPoints('UC_B', 'Bob', 50, 1000);
+    expect(changes).toBe(2);
+
+    // Unknown recipient is rejected without creating a record.
+    expect(store.transferPoints('UC_A', 'Alice', 'UC_MISSING', 25, 2000)).toEqual({
+      ok: false,
+      reason: 'not_found',
+      balance: 200,
+    });
+    expect(store.get('UC_MISSING')).toBeUndefined();
+    expect(changes).toBe(2);
+
+    // Self transfer and insufficient balance are rejected.
+    expect(store.transferPoints('UC_A', 'Alice', 'UC_A', 25, 2000)).toEqual({
+      ok: false,
+      reason: 'self',
+      balance: 200,
+    });
+    expect(store.transferPoints('UC_A', 'Alice', 'UC_B', 250, 2000)).toEqual({
+      ok: false,
+      reason: 'insufficient_funds',
+      balance: 200,
+    });
+    expect(changes).toBe(2);
+
+    // Valid transfer updates both balances once and logs history.
+    const ok = store.transferPoints('UC_A', 'Alice', 'UC_B', 75, 3000);
+    expect(ok.ok).toBe(true);
+    expect(store.getPoints('UC_A')).toBe(125);
+    expect(store.getPoints('UC_B')).toBe(125);
+    expect(changes).toBe(3);
+    expect(store.pointHistory('UC_A')[0]).toMatchObject({ delta: -75, balance: 125, reason: 'give_out' });
+    expect(store.pointHistory('UC_B')[0]).toMatchObject({ delta: 75, balance: 125, reason: 'give_in' });
+
+    // Ambiguous display names are reported explicitly.
+    store.setPoints('UC_C', 'Bob', 10, 4000);
+    expect(store.lookupIdentifier('bob').status).toBe('ambiguous');
+    expect(store.lookupIdentifier('unknown').status).toBe('not_found');
+    expect(store.lookupIdentifier('@alice').status).toBe('found');
+
+    await store.flush();
+  });
 });
 
 describe('isChannelAllowed', () => {
