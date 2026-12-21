@@ -70,6 +70,12 @@ export class RestreamBridge {
     return cfg.command_prefix + getBuiltInCommandName(id, cfg.command_aliases);
   }
 
+  private betGraceMs(): number {
+    const delaySeconds = this.options.relayStatus?.()?.relay?.delay_seconds ?? 0;
+    const seconds = Math.max(5, Number.isFinite(delaySeconds) && delaySeconds > 0 ? delaySeconds : 0);
+    return Math.round(seconds * 1000);
+  }
+
   private remember(set: Set<string>, key: string) {
     set.add(key);
     if (set.size > 512) set.delete(set.values().next().value!);
@@ -372,11 +378,12 @@ export class RestreamBridge {
         const n = Number(amount);
         const cutoffMinutes = cfg.restream.bet_cutoff_minutes;
         const cutoffMs = cutoffMinutes > 0 ? Math.round(cutoffMinutes * 60_000) : 0;
+        const graceMs = cutoffMs > 0 ? this.betGraceMs() : 0;
         let result: string;
         if (!round || now >= round.deadline || now - round.updated > 60000)
           result = 'Keine offene PK-Wette.';
         else if (round.bets.has(user)) return;
-        else if (cutoffMs > 0 && now - round.started >= cutoffMs)
+        else if (cutoffMs > 0 && now - round.started >= cutoffMs + graceMs)
           result = `PK-Wettannahme geschlossen (nur bis ${formatMinutes(cutoffMinutes)} Min. im Match).`;
         else if (
           !/^[1-4]$/.test(side ?? '') ||

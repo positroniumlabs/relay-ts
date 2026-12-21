@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import type { Canvas, Image } from '@napi-rs/canvas';
 import { VERSION } from '../../version.js';
 import type { OverlayLayer } from '../config/schema.js';
@@ -150,6 +151,7 @@ export interface LayerRenderContext {
   /** Active chatbot messages (overlay/both mode) for `chatbot` Pro layers. */
   chatbotMessages?: readonly ChatbotToastInput[];
   chatbotOverlayEnabled?: boolean;
+  longBets?: readonly LongBet[];
   /** Top-10 chatbot leaderboard entries for `chatbot_leaderboard` Pro layers. */
   chatbotLeaderboard?: readonly ChatbotLeaderboardEntry[];
   chatbotCurrencyName?: string;
@@ -318,6 +320,7 @@ export function stateLabel(ctx: LayerRenderContext): string {
 
 export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): boolean {
   if (!layer.enabled) return false;
+  if (layer.kind === 'chatbot_longbets' && !ctx.sample && !ctx.longBets?.length) return false;
   if (layer.kind === 'gift_alerts' && !ctx.forceVisibleInStudio) {
     const active = ctx.activeGiftAlert;
     if (!active) return false;

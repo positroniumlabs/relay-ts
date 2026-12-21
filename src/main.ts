@@ -691,6 +691,7 @@ async function main(): Promise<void> {
     resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(supervisor.activeYouTubeSyncContext().streamKey),
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
+    emitLongBets: (entries) => supervisor.setLongBets(entries),
     emitLeaderboard: (entries) => supervisor.setChatbotLeaderboard(entries),
     runCommunityReward: async (reward) => {
       if (!supervisor.buildStatus().sink.running) throw new Error('Kein RELAY-Stream aktiv.');
@@ -711,6 +712,7 @@ async function main(): Promise<void> {
     },
   });
 
+  chatbot.publishLongBets();
   chatbot.publishLeaderboard(true);
   chatbotRef = chatbot;
 

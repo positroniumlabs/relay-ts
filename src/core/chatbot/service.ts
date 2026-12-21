@@ -1,3 +1,6 @@
+import type { LongBet, LongBetAction } from '../../shared/longbets.js';
+import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { BetError, active } from './longbets.js';
 import { ViewerCommands } from './viewer-commands.js';
 import type { SoundboardState } from '../soundboard/types.js';
 import { ChatMinigames } from './minigames.js';
@@ -15,8 +18,9 @@ import { ChatbotCommunity } from './community.js';
 import { InnerTubeChatReader } from './innertube-reader.js';
 import { NightbotAuthStore, NightbotClient, type NightbotStatus } from './nightbot.js';
 import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
-import { ChatBotSender, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
+import { ChatBotSender, truncateChatMessage, type ChatBotLogEntry, type ChatBotSenderStats } from './sender.js';
 import {
+  isAdminCommandAllowed,
   isChannelAllowed,
   isChannelBlacklisted,
   type ChatbotConfig,
@@ -49,6 +53,7 @@ export interface ChatBotServiceStatus {
   commands_handled: number;
   overlay_toasts_sent: number;
   overflowed_to_overlay: number;
+  longbets: LongBet[];
   wishes: ReturnType<ChatbotPointsStore['pendingWishes']>;
   heist: HeistSnapshot;
   community: ReturnType<ChatbotCommunity['status']>;
@@ -74,6 +79,7 @@ export interface ChatBotServiceOptions {
     videoId: string,
   ) => Promise<{ accessToken: string; liveChatId: string } | null>;
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
+  emitLongBets?: (entries: LongBet[]) => void;
   emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
   runCommunityReward?: (reward: NonNullable<ChatbotCommunitySettings['goal_reward']>) => Promise<void>;
   now?: () => number;
@@ -177,6 +183,7 @@ export class ChatBotService {
   constructor(private readonly options: ChatBotServiceOptions) {
     this.now = options.now ?? (() => Date.now());
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
+      onLongBetsChange: () => this.publishLongBets(),
       onBalanceChange: () => this.publishLeaderboard(),
     });
     this.minigames = new ChatMinigames(options, this.store, reply => this.handleReply(reply), this.now);
@@ -252,6 +259,7 @@ export class ChatBotService {
       commands_handled: this.commandsHandled,
       overlay_toasts_sent: this.overlayToastsSent,
       overflowed_to_overlay: this.overflowedToOverlay,
+      longbets: this.store.longbets.list(this.now()),
       wishes: this.store.pendingWishes(),
       heist: this.games.getHeistSnapshot(),
       community: this.community.status(),
@@ -404,7 +412,8 @@ export class ChatBotService {
         await this.stopLocked();
         return;
       }
-      const targetVideoId = cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
+      const targetVideoId =
+        cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
       if (targetVideoId && targetVideoId !== this.activeVideoId) {
         await this.startLocked(targetVideoId);
       } else {
@@ -446,11 +455,151 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (this.viewer.handleMessage(message) || this.minigames.handleMessage(message) ||
-        this.restream.handleMessage(message) || this.games.handleMessage(message) ||
-        this.community.handleMessage(message)) {
+    if (
+      this.handleLongBet(message) ||
+      this.viewer.handleMessage(message) ||
+      this.minigames.handleMessage(message) ||
+      this.restream.handleMessage(message) ||
+      this.games.handleMessage(message) ||
+      this.community.handleMessage(message)
+    ) {
       this.commandsHandled += 1;
     }
+  }
+
+  publishLongBets(): void {
+    try {
+      this.options.emitLongBets?.(this.store.longbets.list(this.now()).filter(active));
+    } catch (err) {
+      this.options.logger.warn({ err }, 'Long bet overlay update failed');
+    }
+  }
+
+  private sendBet(
+    text: string,
+    priority: OutboundReply['priority'],
+    triggeredBy: string,
+    command = 'langwette',
+  ) {
+    const mode = this.options.getSettings().longbets.output_mode;
+    try {
+      this.handleReply({
+        text: truncateChatMessage(text, 190),
+        priority,
+        command,
+        triggeredBy,
+        outputMode: mode === 'inherit' ? undefined : mode,
+      });
+    } catch (err) {
+      this.options.logger.warn({ err }, 'Long bet notification failed');
+    }
+  }
+
+  async manageLongBet(action: LongBetAction, by = 'Regie') {
+    const cfg = this.options.getSettings().longbets;
+    if (!cfg.enabled && action.action === 'create')
+      throw new BetError('Langzeitwetten zuerst aktivieren und speichern.');
+    const text = this.store.longbets.manage(action, this.now(), cfg.max_active);
+    await this.store.flush(true);
+    this.sendBet(text, 'mod', by, 'wettadmin');
+    return text;
+  }
+
+  private handleLongBet(m: YouTubeInnerTubeMessage) {
+    const cfg = this.config(),
+      settings = this.options.getSettings().longbets;
+    const prefix = cfg.commandPrefix || '!';
+    if (!settings?.enabled || !m.text.trim().startsWith(prefix)) return false;
+    const [token, ...args] = m.text.trim().slice(prefix.length).trim().split(/\s+/);
+    const cmd = resolveBuiltInCommand(token, cfg.commandAliases);
+    const book = this.store.longbets,
+      now = this.now();
+    const id = (s?: string) => Number(s?.replace(/^#/, ''));
+    const reply = (text: string) => this.sendBet(text, 'info', m.displayName);
+    const manage = (action: LongBetAction) => {
+      void this.manageLongBet(action, m.displayName).catch((err: unknown) => {
+        if (err instanceof BetError) reply(err.message);
+        else reply('Wettänderung konnte noch nicht gespeichert werden.');
+      });
+    };
+    try {
+      switch (cmd) {
+        case 'langwetten': {
+          const bets = book.list(now).filter(active);
+          if (args[0]) {
+            const b = bets.find((x) => x.id === id(args[0]));
+            if (!b) throw new BetError('Keine laufende Wette mit dieser ID.');
+            reply(
+              `#${b.id} · ${b.status === 'open' ? b.min + '–' + b.max : 'gesperrt'} · ${b.options.map((o, i) => i + 1 + ' ' + truncateChatMessage(o, Math.floor(100 / b.options.length)) + ' (' + b.totals[i] + ')').join(' / ')}`,
+            );
+          } else
+            reply(
+              bets
+                .map(
+                  (b) =>
+                    `#${b.id}${b.status === 'locked' ? ' 🔒' : ''} ${truncateChatMessage(b.question, 30)}`,
+                )
+                .join(' · ') || 'Keine laufenden Wetten.',
+            );
+          break;
+        }
+        case 'meinewetten':
+          reply(book.mine(m.channelId, now).join(' · ') || 'Keine laufenden Tipps.');
+          break;
+        case 'langwette': {
+          if (args.length !== 3)
+            throw new BetError(
+              `${prefix}${getBuiltInCommandName(cmd, cfg.commandAliases)} ID Option Einsatz`,
+            );
+          const receipt = book.place(
+            id(args[0]), Number(args[1]), args[2]!, m.channelId, now, cfg.currencyName,
+          );
+          void this.store.flush(true).then(
+            () => this.sendBet(`${m.displayName} · ${receipt}`, 'game', m.displayName, 'longbet_join'),
+            () => reply('Einsatz konnte noch nicht gespeichert werden.'),
+          );
+          break;
+        }
+        case 'wettadmin': {
+          if (!isAdminCommandAllowed(cfg, m)) return true;
+          const [action, key, opt] = args;
+          if (action === 'create') {
+            const [question, ...options] = args
+              .slice(1)
+              .join(' ')
+              .split('|')
+              .map((s) => s.trim());
+            const closes_at = options.at(-1)?.startsWith('@')
+              ? Date.parse(options.pop()!.slice(1))
+              : undefined;
+            if (closes_at !== undefined && Number.isNaN(closes_at)) {
+              throw new BetError('Ungültiger Annahmeschluss (z. B. @2027-01-31T20:00:00+01:00).');
+            }
+            manage({
+              action,
+              question: question ?? '',
+              options,
+              closes_at,
+              min: settings.min,
+              max: settings.max,
+            });
+          } else if (action === 'lock' || action === 'cancel') {
+            manage({ action, id: id(key) });
+          } else if (action === 'resolve') {
+            manage({ action, id: id(key), option: Number(opt) });
+          } else {
+            throw new BetError('create Frage | A | B oder lock/cancel ID oder resolve ID Option');
+          }
+          break;
+        }
+        default:
+          return false;
+      }
+    } catch (err) {
+      if (!(err instanceof BetError)) throw err;
+      reply(err.message);
+    }
+    return true;
   }
 
   private isEcho(message: YouTubeInnerTubeMessage): boolean {
@@ -480,7 +629,14 @@ export class ChatBotService {
     const threshold = cfg.chatQueueOverflowThreshold;
     const isDeferrable = reply.priority === 'info' || reply.priority === 'game';
     let overflowedToOverlay = false;
-    if (useChat && reply.command !== 'heist_join' && reply.command !== 'raid_join' && threshold > 0 && isDeferrable && this.sender.queueDepth() >= threshold) {
+    if (
+      useChat &&
+      reply.command !== 'heist_join' &&
+      reply.command !== 'raid_join' &&
+      threshold > 0 &&
+      isDeferrable &&
+      this.sender.queueDepth() >= threshold
+    ) {
       useChat = false;
       useOverlay = true;
       overflowedToOverlay = true;

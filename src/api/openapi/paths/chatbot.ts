@@ -77,6 +77,18 @@ export const chatbotRoutes: RouteDoc[] = [
   },
   {
     method: 'post',
+    path: '/api/chatbot/longbets',
+    tag: 'chatbot',
+    summary: 'Langzeitwette erstellen, sperren, auflösen oder abbrechen',
+    body: { type: 'object', required: ['action'], properties: {
+      action: { type: 'string', enum: ['create', 'lock', 'resolve', 'cancel'] },
+      id: { type: 'integer' }, option: { type: 'integer' }, question: { type: 'string' },
+      options: { type: 'array', items: { type: 'string' } }, closes_at: { type: 'integer' },
+      min: { type: 'integer' }, max: { type: 'integer' },
+    } },
+  },
+  {
+    method: 'post',
     path: '/api/chatbot/poll',
     tag: 'chatbot',
     summary: 'Live-Abstimmung mit gespeicherter Frage und drei Antworten starten',

@@ -27,6 +27,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   match_hud: 'Match',
   chat: 'Chat',
   chatbot: 'Chatbot',
+  chatbot_longbets: 'Langzeitwetten',
   chatbot_leaderboard: 'Rangliste',
   gift_alerts: 'Gift-Alerts',
 };
@@ -144,6 +145,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'chatbot_leaderboard'); $emit('selectSection', 'layers')">
           + Rangliste
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'chatbot_longbets'); $emit('selectSection', 'layers')">
+          + Langzeitwetten
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'gift_alerts'); $emit('selectSection', 'layers')">
           + Gift-Alerts

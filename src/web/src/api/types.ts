@@ -148,6 +148,7 @@ export type OverlayLayerKind =
   | 'match_hud'
   | 'chat'
   | 'chatbot'
+  | 'chatbot_longbets'
   | 'chatbot_leaderboard'
   | 'gift_alerts';
 export type OverlayLayerVideoSource = 'primary' | 'pip';

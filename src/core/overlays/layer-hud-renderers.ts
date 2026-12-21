@@ -1395,3 +1395,106 @@ export function drawChatbotLeaderboardLayer(
 
   ctx.restore();
 }
+
+export function resolveLongBets(ctx: LayerRenderContext) {
+  const bets = ctx.sample
+    ? [
+        {
+          id: 7,
+          question: '100.000 Coins diese Woche?',
+          status: 'open',
+          pool: 1250,
+          options: ['Ja', 'Nein'],
+          totals: [850, 400],
+          participants: 12,
+          closes_at: undefined,
+        },
+        {
+          id: 6,
+          question: 'Wer gewinnt das Finale?',
+          status: 'locked',
+          pool: 900,
+          options: ['Blau', 'Rot'],
+          totals: [300, 600],
+          participants: 8,
+          closes_at: undefined,
+        },
+      ]
+    : (ctx.longBets ?? []);
+  const pages = Math.max(1, Math.ceil(bets.length / 3));
+  const page = Math.floor(ctx.nowMs / 10000) % pages;
+  const rows = bets.slice(page * 3, page * 3 + 3).map((b) => ({
+    ...b,
+    locked: b.status === 'locked' || (b.closes_at !== undefined && b.closes_at <= ctx.nowMs),
+  }));
+  return { rows, page, pages, key: JSON.stringify([rows, page, pages]) };
+}
+
+export function drawLongBets(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  title: string,
+  currency: string,
+  data: ReturnType<typeof resolveLongBets>,
+) {
+  if (!data.rows.length) return;
+  const s = layer.style;
+  const radius = Math.max(0, Math.min(s.border_radius, Math.min(w, h) / 2));
+  const accent = rgba(parseColor(s.accent_color, { r: 59, g: 130, b: 246, a: 1 }));
+  const main = rgba(parseColor(s.text_color, { r: 255, g: 255, b: 255, a: 1 }));
+  const sub = rgba(parseColor(s.subtext_color, { r: 147, g: 197, b: 253, a: 1 }));
+  const pad = Math.min(w / 10, Math.max(4, s.padding));
+  const width = w - pad * 2;
+  const lines = 1 + data.rows.reduce((n, b) => n + 3 + Math.ceil(b.options.length / 2), 0);
+  const step = Math.min(h / lines, s.font_size * 1.65);
+  const font = overlayFontFamily();
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, radius);
+  ctx.clip();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  let y = step / 2;
+  function label(text: string, color: string, bold = false, offset = 0, max = width) {
+    ctx.fillStyle = color;
+    ctx.font = `${bold ? 700 : 500} ${Math.min(step * 0.78, bold ? s.font_size : s.subtext_size)}px ${font}`;
+    ctx.fillText(truncateHudText(ctx, text, max), pad + offset, y);
+  }
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 3, step);
+  label(
+    (title || 'Langzeitwetten').toUpperCase() +
+      (data.pages > 1 ? ` · ${data.page + 1}/${data.pages}` : ''),
+    main,
+    true,
+  );
+  for (const b of data.rows) {
+    y += step;
+    label(`#${b.id}  ${b.question}`, main, true);
+    y += step;
+    label(
+      `${b.locked ? 'GESPERRT' : 'OFFEN'} · ${b.pool} ${currency} · ${b.participants} Tipps`,
+      sub,
+    );
+    b.options.forEach((option, i) => {
+      if (i % 2 === 0) y += step;
+      label(
+        `${i + 1}  ${option} · ${b.totals[i]}`,
+        main,
+        false,
+        ((i % 2) * width) / 2,
+        width / 2 - 3,
+      );
+    });
+    y += step;
+    let x = pad;
+    b.totals.forEach((total, i) => {
+      const size = width * (b.pool ? total / b.pool : 1 / b.options.length);
+      ctx.fillStyle = i % 2 ? sub : accent;
+      ctx.fillRect(x, y, Math.max(0, size - 1), 3);
+      x += size;
+    });
+  }
+  ctx.restore();
+}

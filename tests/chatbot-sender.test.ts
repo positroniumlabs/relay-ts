@@ -18,6 +18,23 @@ describe('truncateChatMessage', () => {
 });
 
 describe('ChatBotSender', () => {
+  it('groups queued Nightbot long bet receipts and sends the result first', async () => {
+    const send = vi.fn(async () => {});
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+      getConfig: () => ({ ...DEFAULT_CHATBOT_CONFIG, chatProvider: 'nightbot', dryRun: false }),
+      getTarget: async () => null,
+      sendNightbotMessage: send,
+    });
+    for (const text of ['Anna #1', 'Tom #2']) {
+      sender.enqueue({ text, priority: 'game', command: 'longbet_join', triggeredBy: text });
+    }
+    sender.enqueue({ text: 'Ergebnis', priority: 'mod', command: 'wettadmin', triggeredBy: 'Regie' });
+    await sender.flush();
+    expect(send.mock.calls.map(args => (args as unknown[])[0])).toEqual(['Ergebnis', 'Anna #1 · Tom #2']);
+  });
+
   it('logs replies in dry_run mode without consuming quota or calling API', async () => {
     const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
     const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });

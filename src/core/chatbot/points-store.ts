@@ -1,3 +1,4 @@
+import { LongBetBook } from './longbets.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
@@ -42,6 +43,7 @@ interface StreamerWish extends RewardDebit {
 }
 
 interface ChatbotPointsDocument {
+  longbets?: ReturnType<LongBetBook['snapshot']>;
   wishes?: StreamerWish[];
   version: 1;
   users: ChatbotUserRecord[];
@@ -72,6 +74,7 @@ export type ChatbotTransferResult =
     };
 
 export interface ChatbotPointsStoreOptions {
+  onLongBetsChange?: () => void;
   onBalanceChange?: () => void;
 }
 
@@ -80,12 +83,24 @@ export interface ChatbotPointsStoreOptions {
  * YouTube `channelId` (`UC...`). Starts empty (0 points) by design.
  */
 export class ChatbotPointsStore {
+  readonly longbets = new LongBetBook({
+    balance: channel => this.getPoints(channel),
+    post: (channel, delta, reason, now) => {
+      const user = this.users.get(channel) ?? this.ensureUser(channel, channel, now);
+      this.applyBalance(user, user.points + delta, now, reason);
+    },
+    changed: () => {
+      this.scheduleSave();
+      this.options.onLongBetsChange?.();
+      this.notifyBalanceChange();
+    },
+  });
   private readonly wishes = new Map<string, StreamerWish>();
   private readonly pendingRewards = new Map<number, RewardDebit[]>();
   private nextRewardId = 0;
   private readonly history = new Map<string, ChatbotPointEntry[]>();
   private readonly users = new Map<string, ChatbotUserRecord>();
-  private savePromise: Promise<void> = Promise.resolve();
+  private savePromise = Promise.resolve(true);
   private dirty = false;
 
   constructor(
@@ -123,6 +138,7 @@ export class ChatbotPointsStore {
           this.history.set(channelId, entries.slice(-POINT_HISTORY_LIMIT));
         }
       }
+      this.longbets.load(parsed.longbets ?? []);
       for (const wish of parsed.wishes ?? []) {
         if (wish && this.users.has(wish.channelId) && Number.isSafeInteger(wish.amount) && wish.amount > 0) {
           this.wishes.set(wish.id, wish);
@@ -444,29 +460,33 @@ export class ChatbotPointsStore {
   private scheduleSave(): void {
     this.dirty = true;
     this.savePromise = this.savePromise.then(async () => {
-      if (!this.dirty) return;
+      if (!this.dirty) return true;
       this.dirty = false;
       const snapshot: ChatbotPointsDocument = {
         version: 1,
         users: [...this.users.values()].map((user) => ({ ...user })),
         history: Object.fromEntries([...this.history].map(([id, entries]) => [id, [...entries]])),
+        longbets: this.longbets.snapshot(),
         wishes: [...this.wishes.values()],
         pending_rewards: [...this.pendingRewards.values()],
       };
       try {
         await writeJsonFileAsync(this.path, snapshot);
+        return true;
       } catch (error) {
         this.dirty = true;
         this.logger.warn(
           { err: error instanceof Error ? error.message : String(error), path: this.path },
           'Chatbot points store could not be written',
         );
+        return false;
       }
     });
   }
 
-  async flush(): Promise<void> {
-    await this.savePromise;
+  async flush(requireSaved = false): Promise<void> {
+    const saved = await this.savePromise;
+    if (requireSaved && !saved) throw new Error('Chatbot points store has unsaved changes');
   }
 }
 

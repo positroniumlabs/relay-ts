@@ -389,6 +389,13 @@ export type ApiSchema_Settings = {
       word_points?: number;
       words?: string;
     };
+    longbets?: {
+      enabled?: boolean;
+      max_active?: number;
+      output_mode?: "inherit" | "overlay" | "chat" | "both";
+      min?: number;
+      max?: number;
+    };
     restream?: {
       streamer?: boolean;
       uptime?: boolean;
@@ -443,6 +450,10 @@ export type ApiSchema_Settings = {
       song?: string;
       wunsch?: string;
       help?: string;
+      langwette?: string;
+      langwetten?: string;
+      meinewetten?: string;
+      wettadmin?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -595,7 +606,7 @@ export type ApiSchema_Settings = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_leaderboard" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -961,6 +972,13 @@ export type ApiSchema_SettingsUpdate = {
       word_points?: number;
       words?: string;
     };
+    longbets?: {
+      enabled?: boolean;
+      max_active?: number;
+      output_mode?: "inherit" | "overlay" | "chat" | "both";
+      min?: number;
+      max?: number;
+    };
     restream?: {
       streamer?: boolean;
       uptime?: boolean;
@@ -1015,6 +1033,10 @@ export type ApiSchema_SettingsUpdate = {
       song?: string;
       wunsch?: string;
       help?: string;
+      langwette?: string;
+      langwetten?: string;
+      meinewetten?: string;
+      wettadmin?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -1167,7 +1189,7 @@ export type ApiSchema_SettingsUpdate = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_leaderboard" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -1393,6 +1415,7 @@ export type ApiPath =
   | "/api/chat/test"
   | "/api/chatbot/leaderboard"
   | "/api/chatbot/logs"
+  | "/api/chatbot/longbets"
   | "/api/chatbot/nightbot/disconnect"
   | "/api/chatbot/nightbot/oauth/callback"
   | "/api/chatbot/nightbot/oauth/start"

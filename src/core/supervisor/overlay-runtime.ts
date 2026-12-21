@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import { readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
 import { Image as CanvasImage, loadImage, type Image } from '@napi-rs/canvas';
@@ -121,6 +122,7 @@ export class OverlayRuntime {
   private chatEngine?: UnifiedOverlayEngine;
   private chatbotTest?: ChatbotToastInput;
   private readonly chatbotLive = new Map<string, ChatbotToastInput>();
+  private longBets: LongBet[] = [];
   private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
@@ -445,6 +447,10 @@ export class OverlayRuntime {
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
+  setLongBets(entries: readonly LongBet[]): void {
+    this.longBets = entries.map((entry) => ({ ...entry }));
+    this.chatEngine?.setLongBets(this.longBets);
+  }
   setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
     this.chatbotLeaderboard = entries.map((entry) => ({ ...entry }));
     this.chatEngine?.setChatbotLeaderboard(this.chatbotLeaderboard);
@@ -512,6 +518,9 @@ export class OverlayRuntime {
       });
     }
     for (const toast of this.chatbotLive.values()) engine.triggerChatbotToast(toast);
+    if (this.longBets.length > 0) {
+      engine.setLongBets(this.longBets);
+    }
     if (this.chatbotLeaderboard.length > 0) {
       engine.setChatbotLeaderboard(this.chatbotLeaderboard);
     }
@@ -796,6 +805,9 @@ export class OverlayRuntime {
       logger: this.logger,
     });
     engine.setStreamContext({ streamState: this.streamState, pauseSituation: this.pauseSituation });
+    if (this.longBets.length > 0) {
+      engine.setLongBets(this.longBets);
+    }
     if (this.chatbotLeaderboard.length > 0) {
       engine.setChatbotLeaderboard(this.chatbotLeaderboard);
     }
@@ -883,6 +895,7 @@ export class OverlayRuntime {
       mediaInfo: sample ? null : (this.getMediaInfo?.() ?? null),
       shutdownCountdown: sample ? null : this.shutdownCountdown,
       match: sample ? null : this.match,
+      longBets: sample ? undefined : this.longBets,
       chatbotLeaderboard: sample ? undefined : this.chatbotLeaderboard,
       telemetry: sample
         ? {

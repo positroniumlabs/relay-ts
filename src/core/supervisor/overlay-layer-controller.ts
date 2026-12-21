@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import type { Logger } from 'pino';
 import type { OverlayLayer, Settings, StreamerConfig } from '../config/schema.js';
 import type { EventBus, StatusSnapshot } from '../events.js';
@@ -207,6 +208,10 @@ export class OverlayLayerController {
     runtime?.triggerChatbotToast(toast);
   }
 
+  setLongBets(entries: readonly LongBet[]): void {
+    const runtime = this.host.getOverlayRuntime();
+    runtime?.setLongBets(entries);
+  }
   setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
     const runtime = this.host.getOverlayRuntime();
     runtime?.setChatbotLeaderboard(entries);

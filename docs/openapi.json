@@ -3874,6 +3874,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_longbets",
                                 "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
@@ -6420,6 +6421,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_longbets",
                                 "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
@@ -7531,6 +7533,7 @@
                                 "match_hud",
                                 "chat",
                                 "chatbot",
+                                "chatbot_longbets",
                                 "chatbot_leaderboard",
                                 "gift_alerts"
                               ]
@@ -12293,6 +12296,88 @@
         }
       }
     },
+    "/api/chatbot/longbets": {
+      "post": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Langzeitwette erstellen, sperren, auflösen oder abbrechen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "lock",
+                      "resolve",
+                      "cancel"
+                    ]
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "option": {
+                    "type": "integer"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "closes_at": {
+                    "type": "integer"
+                  },
+                  "min": {
+                    "type": "integer"
+                  },
+                  "max": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Ungültige Anfrage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nicht authentifiziert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chatbot/poll": {
       "post": {
         "tags": [
@@ -16715,6 +16800,13 @@
                 "word_points": 100,
                 "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
               },
+              "longbets": {
+                "enabled": false,
+                "max_active": 5,
+                "output_mode": "inherit",
+                "min": 1,
+                "max": 10000
+              },
               "restream": {
                 "streamer": false,
                 "uptime": false,
@@ -17077,6 +17169,50 @@
                   }
                 }
               },
+              "longbets": {
+                "default": {
+                  "enabled": false,
+                  "max_active": 5,
+                  "output_mode": "inherit",
+                  "min": 1,
+                  "max": 10000
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "max_active": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "output_mode": {
+                    "default": "inherit",
+                    "type": "string",
+                    "enum": [
+                      "inherit",
+                      "overlay",
+                      "chat",
+                      "both"
+                    ]
+                  },
+                  "min": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  },
+                  "max": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  }
+                }
+              },
               "restream": {
                 "default": {
                   "streamer": false,
@@ -17275,6 +17411,18 @@
                     "type": "string"
                   },
                   "help": {
+                    "type": "string"
+                  },
+                  "langwette": {
+                    "type": "string"
+                  },
+                  "langwetten": {
+                    "type": "string"
+                  },
+                  "meinewetten": {
+                    "type": "string"
+                  },
+                  "wettadmin": {
                     "type": "string"
                   }
                 }
@@ -18309,6 +18457,7 @@
                         "match_hud",
                         "chat",
                         "chatbot",
+                        "chatbot_longbets",
                         "chatbot_leaderboard",
                         "gift_alerts"
                       ]
@@ -20587,6 +20736,13 @@
                 "word_points": 100,
                 "words": "Kamera, Mikrofon, Mischpult, Sendung, Publikum, Aufnahme, Regie, Bildschirm"
               },
+              "longbets": {
+                "enabled": false,
+                "max_active": 5,
+                "output_mode": "inherit",
+                "min": 1,
+                "max": 10000
+              },
               "restream": {
                 "streamer": false,
                 "uptime": false,
@@ -20949,6 +21105,50 @@
                   }
                 }
               },
+              "longbets": {
+                "default": {
+                  "enabled": false,
+                  "max_active": 5,
+                  "output_mode": "inherit",
+                  "min": 1,
+                  "max": 10000
+                },
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "max_active": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "output_mode": {
+                    "default": "inherit",
+                    "type": "string",
+                    "enum": [
+                      "inherit",
+                      "overlay",
+                      "chat",
+                      "both"
+                    ]
+                  },
+                  "min": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  },
+                  "max": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  }
+                }
+              },
               "restream": {
                 "default": {
                   "streamer": false,
@@ -21147,6 +21347,18 @@
                     "type": "string"
                   },
                   "help": {
+                    "type": "string"
+                  },
+                  "langwette": {
+                    "type": "string"
+                  },
+                  "langwetten": {
+                    "type": "string"
+                  },
+                  "meinewetten": {
+                    "type": "string"
+                  },
+                  "wettadmin": {
                     "type": "string"
                   }
                 }
@@ -22181,6 +22393,7 @@
                         "match_hud",
                         "chat",
                         "chatbot",
+                        "chatbot_longbets",
                         "chatbot_leaderboard",
                         "gift_alerts"
                       ]

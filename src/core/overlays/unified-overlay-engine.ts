@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -171,6 +172,7 @@ export class UnifiedOverlayEngine {
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
   private chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }> = [];
+  private longBets: LongBet[] = [];
   private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
 
   private outputStream?: NodeJS.WritableStream;
@@ -485,6 +487,7 @@ export class UnifiedOverlayEngine {
           return { ...toast, text: `${seconds} s · ${toast.text}` };
         }),
       chatbotOverlayEnabled: this.settings.chatbot.output_mode !== 'chat',
+      longBets: this.longBets,
       chatbotLeaderboard: this.chatbotLeaderboard,
       chatbotCurrencyName: this.settings.chatbot.currency_name,
       activeGiftAlert: this.giftAlerts.getActive(),
@@ -708,6 +711,11 @@ export class UnifiedOverlayEngine {
     if (index >= 0 || !toast.dismiss) this.dirty = true;
   }
 
+  setLongBets(entries: readonly LongBet[]): void {
+    this.longBets = entries.map((entry) => ({ ...entry }));
+    this.dirty = true;
+    this.postWorker({ type: 'setLongBets', entries: this.longBets });
+  }
   setChatbotLeaderboard(entries: readonly ChatbotLeaderboardEntry[]): void {
     this.chatbotLeaderboard = entries.map((entry) => ({ ...entry }));
     this.dirty = true;
@@ -1098,6 +1106,7 @@ export class UnifiedOverlayEngine {
           streamer: this.streamer,
           messages: this.messages,
           chatbotMessages: this.chatbotMessages,
+          longBets: this.longBets,
           chatbotLeaderboard: this.chatbotLeaderboard,
           earningsCard: this.earningsCard,
           earningsSnapshot: this.earningsSnapshot,

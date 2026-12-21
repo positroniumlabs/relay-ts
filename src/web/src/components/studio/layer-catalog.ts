@@ -1,3 +1,4 @@
+import { makeLayerDefaults } from '@/src/composables/overlay-studio-defaults';
 import type {
   OverlayLayer,
   OverlayLayerKind,
@@ -1463,6 +1464,12 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
     }),
   },
   {
+    id: 'chatbot-longbets',
+    label: 'Langzeitwetten',
+    description: 'Offene und gesperrte Wetten mit Pool, Optionen und Teilnehmerzahl',
+    build: () => makeLayerDefaults('chatbot_longbets'),
+  },
+  {
     id: 'chatbot-leaderboard',
     label: 'Punkte-Rangliste (Top 10)',
     description: 'Kompakte Top-10-Punkterangliste aus dem Chatbot mit automatischer Live-Aktualisierung',
@@ -1758,6 +1765,7 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   match_hud: 'Match-HUD (TikTok PK-Battle)',
   chat: 'Live-Chat Panel',
   chatbot: 'Chatbot-Fenster (Spiele & Punkte)',
+  chatbot_longbets: 'Langzeitwetten',
   chatbot_leaderboard: 'Punkte-Rangliste (Top 10)',
   gift_alerts: 'Gift-Alerts (TokTracker)',
 };

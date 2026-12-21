@@ -137,6 +137,7 @@ import {
 } from './layer-templates.js';
 import {
   drawAutoLiveHud,
+  drawLongBets, resolveLongBets,
   drawChatbotLeaderboardLayer,
   drawChatLayer,
   drawEarningsHud,
@@ -869,6 +870,7 @@ export class MultiLayerRenderer {
       if (!isLayerVisible(layer, ctx)) continue;
       if (
         layer.kind === 'countdown' ||
+        layer.kind === 'chatbot_longbets' ||
         layer.kind === 'shutdown_countdown' ||
         layer.kind === 'status_hud' ||
         layer.kind === 'autolive_hud' ||
@@ -980,6 +982,7 @@ export class MultiLayerRenderer {
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
       const queueHudData =
         layer.kind === 'queue_hud' ? resolveQueueHudData(layer, ctx) : null;
+      const bets = layer.kind === 'chatbot_longbets' ? resolveLongBets(ctx) : null;
       const leaderboardHudData =
         layer.kind === 'chatbot_leaderboard'
           ? resolveChatbotLeaderboardData(layer, ctx, mainText, subText)
@@ -1025,6 +1028,7 @@ export class MultiLayerRenderer {
         matchHudData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
+        bets?.key ??
         leaderboardHudData?.key ??
         (queueHudData
           ? `${queueHudData.activeIndex}:${layer.queue_max_entries}:${queueHudData.labels.join('\n')}`
@@ -1175,6 +1179,8 @@ export class MultiLayerRenderer {
             drawMusicHud(lctx, w, h, layer, musicHudLabel);
           } else if (layer.kind === 'queue_hud' && queueHudData) {
             drawQueueHud(lctx, w, h, layer, queueHudData);
+          } else if (bets) {
+            drawLongBets(lctx, w, h, layer, mainText, subText || ctx.chatbotCurrencyName || 'Punkte', bets);
           } else if (layer.kind === 'chatbot_leaderboard' && leaderboardHudData) {
             drawChatbotLeaderboardLayer(lctx, w, h, layer, leaderboardHudData);
           } else if (layer.kind === 'ticker') {

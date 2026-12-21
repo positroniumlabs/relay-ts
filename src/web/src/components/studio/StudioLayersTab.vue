@@ -353,6 +353,9 @@ function onPackFile(event: Event): void {
           <p v-else-if="selectedLayer.kind === 'chatbot'" class="field-hint">
             Bei „Overlay“ und „Overlay + Chat“ bleibt das Fenster sichtbar und wartet zwischen Antworten auf Chatbefehle. Position und Sichtbarkeit gelten auch für Testnachrichten.
           </p>
+          <p v-else-if="selectedLayer.kind === 'chatbot_longbets'" class="field-hint">
+            Zeigt bis zu drei Wetten pro Seite im Wechsel. Ohne laufende Wetten bleibt die Karte unsichtbar.
+          </p>
           <p v-else-if="selectedLayer.kind === 'chatbot_leaderboard'" class="field-hint">
             Zeigt die aktuellen Top-Punkte aus der Chatbot-Datenbank kompakt an und aktualisiert sich bei jeder Punkteänderung automatisch im laufenden Stream.
           </p>
@@ -415,7 +418,7 @@ function onPackFile(event: Event): void {
             <template v-if="selectedLayer.kind === 'autolive_hud'">
               Untertext / Zusatzinfo (z. B. <code>&#123;&#123;streamer&#125;&#125;</code>)
             </template>
-            <template v-else-if="selectedLayer.kind === 'chatbot_leaderboard'">
+            <template v-else-if="selectedLayer.kind === 'chatbot_leaderboard' || selectedLayer.kind === 'chatbot_longbets'">
               Währungs-Label (optional, leer = Chatbot-Währung)
             </template>
             <template v-else>Untertext (optional)</template>

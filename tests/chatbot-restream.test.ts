@@ -233,8 +233,15 @@ it('enforces configurable PK bet cutoff minutes while settling earlier bets', as
   say('?pk 1 40', 'a');
   expect(bot.store.getPoints('a')).toBe(60);
 
-  // Advance 60s -> 2 min elapsed >= 2 min cutoff: new bet is rejected
-  vi.advanceTimersByTime(60_000);
+  // Advance 62s -> 2 min 02 s elapsed (inside default 5s grace): late bet is still accepted
+  vi.advanceTimersByTime(62_000);
+  bot.setUserPoints('c', 'c', 100);
+  bridge.match({ ...earlyMatch, updated_at_ms: Date.now() });
+  say('?pk 1 30', 'c');
+  expect(bot.store.getPoints('c')).toBe(70);
+
+  // Advance 3s -> 2 min 05 s elapsed (>= cutoff + 5s grace): new bet is rejected
+  vi.advanceTimersByTime(3_000);
   bridge.match({ ...earlyMatch, updated_at_ms: Date.now() });
   say('?pk 2 20', 'b');
   expect(bot.store.getPoints('b')).toBe(100);
@@ -242,7 +249,7 @@ it('enforces configurable PK bet cutoff minutes while settling earlier bets', as
     true,
   );
 
-  // Earlier bet still wins 2x when the match finishes
+  // Earlier bets still win 2x when the match finishes
   bridge.match({
     ...earlyMatch,
     status: 'finished',
@@ -251,6 +258,7 @@ it('enforces configurable PK bet cutoff minutes while settling earlier bets', as
     updated_at_ms: Date.now(),
   });
   expect(bot.store.getPoints('a')).toBe(140);
+  expect(bot.store.getPoints('c')).toBe(130);
   expect(bot.store.getPoints('b')).toBe(100);
   await bot.shutdown();
 });
@@ -290,7 +298,7 @@ it('suppresses PK announcement when match already passed cutoff and uses detecti
   say('?pk 1 25', 'a');
   expect(bot.store.getPoints('a')).toBe(75);
 
-  vi.advanceTimersByTime(90_000);
+  vi.advanceTimersByTime(95_000);
   bot.setUserPoints('b', 'b', 100);
   say('?pk 2 25', 'b');
   expect(bot.store.getPoints('b')).toBe(100);
@@ -588,6 +596,118 @@ it('announces PK cutoff in chat only when Nightbot is sending and cancels timer 
   });
   vi.advanceTimersByTime(95_000);
   expect(enqueued).toHaveLength(1);
+
+  await bot.shutdown();
+});
+
+it('extends PK cutoff with grace period from relay delay_seconds while keeping closing notice on time and stopping at match end', async () => {
+  vi.useFakeTimers();
+  const logger = pino({ level: 'silent' });
+  const pointsPath = join(mkdtempSync(join(tmpdir(), 'relay-pk-grace-')), 'points.json');
+  const settings = ChatbotSettingsSchema.parse({
+    enabled: true,
+    output_mode: 'chat',
+    chat_provider: 'nightbot',
+    dry_run: true,
+    user_cooldown_seconds: 0,
+    restream: { wette: true, bet_cutoff_minutes: 2 },
+  });
+  let delaySeconds = 12;
+  const enqueued: string[] = [];
+  const bot = new ChatBotService({
+    pointsPath,
+    logger,
+    getSettings: () => settings,
+    quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+    relayStatus: () =>
+      ({ relay: { delay_seconds: delaySeconds }, uptime_seconds: 0, chat: { viewers: null } }) as never,
+  });
+  Object.assign(bot, { activeVideoId: 'video', readerState: 'connected' });
+  const origEnqueue = bot.sender.enqueue.bind(bot.sender);
+  vi.spyOn(bot.sender, 'enqueue').mockImplementation((reply) => {
+    enqueued.push(reply.text);
+    origEnqueue(reply);
+  });
+  const say = (text: string, channelId: string) =>
+    bot.restream.handleMessage({
+      text,
+      channelId,
+      displayName: channelId,
+      id: `${channelId}:${text}:${Date.now()}`,
+      kind: 'text',
+      isModerator: false,
+      isOwner: false,
+      isSponsor: false,
+      publishedAtMs: Date.now(),
+    });
+  for (const id of ['u1', 'u2', 'u3', 'u4']) bot.setUserPoints(id, id, 100);
+
+  const now = Date.now();
+  const m = {
+    ...sampleMatchSnapshot(now),
+    battle_id: 'b-grace-delay',
+    started_at: new Date(now).toISOString(),
+    ends_at: new Date(now + 300_000).toISOString(),
+    duration_seconds: 300,
+    updated_at_ms: now,
+  };
+  bot.restream.match(m);
+
+  // Cutoff announcement still triggers exactly at 2 min (120 s)
+  vi.advanceTimersByTime(120_000);
+  expect(enqueued).toContain('PK-Wettannahme geschlossen (2 Min. erreicht).');
+
+  // With delay_seconds = 12, grace period is 12 s: bet at +10 s is accepted
+  vi.advanceTimersByTime(10_000);
+  bot.restream.match({ ...m, updated_at_ms: Date.now() });
+  say('!wette 1 25', 'u1');
+  expect(bot.store.getPoints('u1')).toBe(75);
+
+  // At +12 s (cutoff + grace), new bet is rejected
+  vi.advanceTimersByTime(2_000);
+  bot.restream.match({ ...m, updated_at_ms: Date.now() });
+  say('!wette 2 25', 'u2');
+  expect(bot.store.getPoints('u2')).toBe(100);
+  expect(enqueued.some((m) => m.includes('PK-Wettannahme geschlossen (nur bis 2 Min. im Match).'))).toBe(true);
+
+  // Finished match must reject bets even while inside the grace period
+  delaySeconds = 0;
+  const now2 = Date.now();
+  const m2 = {
+    ...sampleMatchSnapshot(now2),
+    battle_id: 'b-grace-ended',
+    started_at: new Date(now2).toISOString(),
+    ends_at: new Date(now2 + 300_000).toISOString(),
+    duration_seconds: 300,
+    updated_at_ms: now2,
+  };
+  bot.restream.match(m2);
+  vi.advanceTimersByTime(121_000);
+  bot.restream.match({
+    ...m2,
+    status: 'finished',
+    active: false,
+    outcome: 'won',
+    updated_at_ms: Date.now(),
+  });
+  say('!wette 1 20', 'u3');
+  expect(bot.store.getPoints('u3')).toBe(100);
+
+  // Expired match deadline must reject bets even while inside the grace period
+  const now3 = Date.now();
+  const m3 = {
+    ...sampleMatchSnapshot(now3),
+    battle_id: 'b-grace-deadline',
+    started_at: new Date(now3).toISOString(),
+    ends_at: new Date(now3 + 123_000).toISOString(),
+    duration_seconds: 123,
+    updated_at_ms: now3,
+  };
+  bot.restream.match(m3);
+  vi.advanceTimersByTime(123_000);
+  say('!wette 1 20', 'u4');
+  expect(bot.store.getPoints('u4')).toBe(100);
+  expect(enqueued.filter((m) => m.includes('Keine offene PK-Wette.'))).toHaveLength(2);
 
   await bot.shutdown();
 });

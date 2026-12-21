@@ -1,3 +1,4 @@
+import type { LongBet, LongBetAction } from '../../../shared/longbets.js';
 import type { ChatbotCommandAliases } from '../../../shared/chatbot-commands.js';
 import type { ChatbotCommunitySettings, ChatbotSettings as PersistedChatbotSettings } from '../../../core/config/schema.js';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
@@ -73,6 +74,7 @@ export interface ChatbotSettings {
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;
+  longbets: PersistedChatbotSettings['longbets'];
   viewer: PersistedChatbotSettings['viewer'];
   minigames: {
     raid: boolean; raid_hp: number; raid_max: number; raid_seconds: number;
@@ -118,6 +120,7 @@ export interface ChatbotStatusResponse {
   commands_handled: number;
   overlay_toasts_sent: number;
   overflowed_to_overlay: number;
+  longbets: LongBet[];
   wishes: { id: string; handle: string; displayName: string; amount: number; createdAt: number }[];
   heist: {
     phase: 'idle' | 'recruiting' | 'cooldown';
@@ -199,6 +202,7 @@ export const chatbot = {
       `/api/chatbot/users/${encodeURIComponent(channelId)}/history`,
       { signal },
     ),
+  longBet: (body: LongBetAction) => request<{ message: string }>('/api/chatbot/longbets', { method: 'POST', body }),
   resolveWish: (id: string, decision: 'accept' | 'reject') =>
     request<Pick<ChatbotStatusResponse, 'wishes'>>(`/api/chatbot/wishes/${encodeURIComponent(id)}`, {
       method: 'POST', body: { decision },

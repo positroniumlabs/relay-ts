@@ -158,6 +158,18 @@ export class ChatBotSender {
       return;
     }
 
+    // Batch confirmations waiting for the same Nightbot send slot.
+    if (config.chatProvider === 'nightbot' && normalized.command === 'longbet_join') {
+      const previous = this.queue.at(-1);
+      if (previous?.command === normalized.command) {
+        const combined = previous.text + ' · ' + normalized.text;
+        if (Array.from(combined).length <= 190) {
+          previous.text = combined;
+          return;
+        }
+      }
+    }
+
     if (this.queue.length >= MAX_QUEUE_SIZE) {
       // Drop the lowest-priority queued item if the incoming reply outranks it.
       let lowestIndex = 0;

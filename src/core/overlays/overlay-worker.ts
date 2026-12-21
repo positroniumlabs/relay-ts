@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import { basename, join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { loadImage } from '@napi-rs/canvas';
@@ -47,6 +48,7 @@ export interface OverlayWorkerStateSnapshot {
   streamer: { name: string; tiktok: string; status: string } | null;
   messages: ChatMessage[];
   chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }>;
+  longBets?: LongBet[];
   chatbotLeaderboard?: ChatbotLeaderboardEntry[];
   earningsCard: ChatEarningsCard | null;
   earningsSnapshot: LayerEarningsMetrics | null;
@@ -115,6 +117,7 @@ export type OverlayWorkerInboundMessage =
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
+  | { type: 'setLongBets'; entries: LongBet[] }
   | { type: 'setChatbotLeaderboard'; entries: ChatbotLeaderboardEntry[] }
   | { type: 'stop' };
 
@@ -198,6 +201,9 @@ if (parentPort && workerData) {
     if (st.messages.length > 0) engine.setMessages(st.messages);
     for (const { toast, receivedAtMs } of st.chatbotMessages) {
       engine.triggerChatbotToast(toast, receivedAtMs);
+    }
+    if (st.longBets?.length) {
+      engine.setLongBets(st.longBets);
     }
     if (st.chatbotLeaderboard?.length) {
       engine.setChatbotLeaderboard(st.chatbotLeaderboard);
@@ -384,6 +390,9 @@ if (parentPort && workerData) {
       }
       case 'triggerChatbotToast':
         engine.triggerChatbotToast(msg.toast, msg.nowMs);
+        break;
+      case 'setLongBets':
+        engine.setLongBets(msg.entries);
         break;
       case 'setChatbotLeaderboard':
         engine.setChatbotLeaderboard(msg.entries);

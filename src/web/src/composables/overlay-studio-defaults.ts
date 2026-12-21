@@ -30,6 +30,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     match_hud: 'Match-HUD',
     chat: 'Live-Chat',
     chatbot: 'Chatbot',
+    chatbot_longbets: 'Langzeitwetten',
     chatbot_leaderboard: 'Punkte-Rangliste',
     gift_alerts: 'Gift-Alerts',
   };
@@ -38,7 +39,8 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
   const isMedia = kind === 'media';
   const isChat = kind === 'chat';
   const isChatbot = kind === 'chatbot';
-  const isLeaderboard = kind === 'chatbot_leaderboard';
+  const isLongBets = kind === 'chatbot_longbets';
+  const isLeaderboard = kind === 'chatbot_leaderboard' || isLongBets;
   const isGiftAlert = kind === 'gift_alerts';
   const isHud =
     kind === 'status_hud' ||
@@ -76,7 +78,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
             : isChatbot
               ? 62
               : isLeaderboard
-                ? 75
+                ? (isLongBets ? 60 : 75)
                 : isGiftAlert
                   ? 63
               : kind === 'status_hud' || kind === 'autolive_hud' || kind === 'shutdown_countdown'
@@ -124,7 +126,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               : isChatbot
                 ? 35
                 : isLeaderboard
-                  ? 22
+                  ? (isLongBets ? 37 : 22)
               : kind === 'shutdown_countdown'
                 ? 28
                   : kind === 'status_hud' || kind === 'queue_hud'
@@ -167,7 +169,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
         : isChatbot
           ? 'Chatbot'
           : isLeaderboard
-            ? 'Top 10 Rangliste'
+            ? (isLongBets ? names[kind] : 'Top 10 Rangliste')
             : isGiftAlert
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'

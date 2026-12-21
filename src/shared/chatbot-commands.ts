@@ -38,6 +38,10 @@ export const CHATBOT_BUILT_IN_COMMANDS = [
   { id: 'song', defaultName: 'song', legacyAliases: [], label: 'Aktueller Titel', group: 'viewer' },
   { id: 'wunsch', defaultName: 'wunsch', legacyAliases: [], label: 'Streamer-Wunsch', group: 'viewer' },
   { id: 'help', defaultName: 'help', legacyAliases: [], label: 'Befehlsübersicht', group: 'viewer' },
+  { id: 'langwette', defaultName: 'langwette', legacyAliases: [], label: 'Langzeitwette setzen', group: 'longbets' },
+  { id: 'langwetten', defaultName: 'langwetten', legacyAliases: [], label: 'Laufende Langzeitwetten', group: 'longbets' },
+  { id: 'meinewetten', defaultName: 'meinewetten', legacyAliases: [], label: 'Eigene Tipps', group: 'longbets' },
+  { id: 'wettadmin', defaultName: 'wettadmin', legacyAliases: [], label: 'Langzeitwetten verwalten', group: 'longbets' },
 ] as const;
 
 export type ChatbotBuiltInCommandId = (typeof CHATBOT_BUILT_IN_COMMANDS)[number]['id'];

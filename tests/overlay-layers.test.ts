@@ -1075,6 +1075,30 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });
 
+  it('hides empty long bets and refreshes the card at the deadline and on settlement', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.overlays.layers = [OverlayLayerSchema.parse({
+      id: 'bets', name: 'Wetten', kind: 'chatbot_longbets', width: 35, height: 40,
+      animation: { enter: 'none', enter_ms: 0, loop: 'none' },
+    })];
+    const engine = new UnifiedOverlayEngine({ settings, overlays: settings.overlays, logger });
+    const empty = engine.renderFrame(1000);
+    engine.setLongBets([{ id: 1, question: 'Wer?', options: ['A', 'B'], totals: [10, 0],
+      status: 'open', min: 1, max: 100, pool: 10, participants: 1, closes_at: 3000 }]);
+    const open = engine.renderFrame(1500);
+    expect(open.equals(empty)).toBe(false);
+    expect(engine.renderFrame(4000).equals(open)).toBe(false);
+    engine.setLongBets([1, 2, 3, 4].map((id) => ({
+      id, question: `Wette ${id}`, options: ['A', 'B'], totals: [10, 5],
+      status: 'open', min: 1, max: 100, pool: 15, participants: 2,
+    })));
+    const page1 = engine.renderFrame(1500);
+    expect(engine.renderFrame(11500).equals(page1)).toBe(false);
+    engine.setLongBets([]);
+    expect(engine.renderFrame(5000).equals(empty)).toBe(true);
+    engine.stop();
+  });
+
   it('renders compact top-10 chatbot_leaderboard layer and updates dynamically on score changes', () => {
     const lbLayer = OverlayLayerSchema.parse({
       id: 'lb-top10',

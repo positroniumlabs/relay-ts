@@ -1,3 +1,5 @@
+import { longBetAction } from '../../shared/longbets.js';
+import { BetError } from '../../core/chatbot/longbets.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
@@ -165,6 +167,19 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     }
     await chatbot.store.flush();
     return { wishes: chatbot.store.pendingWishes() };
+  });
+
+  app.post('/api/chatbot/longbets', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = longBetAction.safeParse(request.body);
+    if (!parsed.success) throw new ValidationError('Ungültige Wettaktion oder Einsatzgrenzen.');
+    try {
+      const message = await chatbot.manageLongBet(parsed.data);
+      return { message };
+    } catch (error) {
+      if (error instanceof BetError) throw new ValidationError(error.message);
+      throw error;
+    }
   });
 
   app.post('/api/chatbot/poll', async () => {

@@ -194,6 +194,7 @@ export class ViewerCommands {
       if (def.group === 'games' && !cfg[def.id].enabled) continue;
       if (def.group === 'viewer' && !cfg.viewer[def.id]) continue;
       if (def.group === 'minigames' && !cfg.minigames[def.id]) continue;
+      if (def.group === 'longbets' && (!cfg.longbets.enabled || id === 'wettadmin')) continue;
       if (def.group === 'restream' && !cfg.restream[def.id]) continue;
       if (
         (id === 'tipp' && round?.kind !== 'schätzen') ||

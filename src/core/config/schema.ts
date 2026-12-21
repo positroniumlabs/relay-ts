@@ -1,3 +1,4 @@
+import { longBetSettings } from '../../shared/longbets.js';
 import {
   CHATBOT_BUILT_IN_COMMANDS,
   CHATBOT_COMMAND_NAME_REGEX,
@@ -113,6 +114,7 @@ export const OverlayLayerKindSchema = z.enum([
   'match_hud',
   'chat',
   'chatbot',
+  'chatbot_longbets',
   'chatbot_leaderboard',
   'gift_alerts',
 ]);
@@ -1042,6 +1044,7 @@ export const ChatbotSettingsSchema = z.object({
   command_prefix: z.string().trim().min(1).max(4).default('!'),
   viewer: ViewerCommandsSchema.default(ViewerCommandsSchema.parse({})),
   minigames: MinigamesSchema.default(MinigamesSchema.parse({})),
+  longbets: longBetSettings.default(longBetSettings.parse({})),
   restream: RestreamSchema.default(RestreamSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
@@ -1062,7 +1065,8 @@ export const ChatbotSettingsSchema = z.object({
   for (const def of CHATBOT_BUILT_IN_COMMANDS) {
     // Existing aliases precede the optional defaults added in later releases.
     if (!data.command_aliases[def.id] && activeBuiltIns.has(def.defaultName) &&
-        ((def.group === 'viewer' && !data.viewer[def.id]) ||
+        ((def.group === 'longbets' && !data.longbets.enabled) ||
+         (def.group === 'viewer' && !data.viewer[def.id]) ||
          (def.group === 'minigames' && !data.minigames[def.id]))) continue;
     for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
       if (activeBuiltIns.has(trigger)) {
@@ -1079,7 +1083,8 @@ export const ChatbotSettingsSchema = z.object({
     const custom = data.community.commands[i]!;
     const inactiveDefault = !Object.values(data.command_aliases).includes(custom.name) &&
       CHATBOT_BUILT_IN_COMMANDS.some((def) =>
-        ((def.group === 'restream' && !data.restream[def.id]) ||
+        ((def.group === 'longbets' && !data.longbets.enabled) ||
+         (def.group === 'restream' && !data.restream[def.id]) ||
          (def.group === 'minigames' && !data.minigames[def.id]) ||
          (def.group === 'viewer' && !data.viewer[def.id])) &&
         !data.command_aliases[def.id] && def.defaultName === custom.name);

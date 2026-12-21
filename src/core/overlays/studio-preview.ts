@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { Logger } from 'pino';
 import type { ChatbotLeaderboardEntry } from '../chatbot/types.js';
@@ -50,6 +51,7 @@ export interface StudioPreviewOptions {
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
   multiview?: MultiViewState | null;
+  longBets?: readonly LongBet[];
   chatbotLeaderboard?: readonly ChatbotLeaderboardEntry[];
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
@@ -209,6 +211,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
               ? SAMPLE_MESSAGES
               : [],
         activeGiftAlert: sample ? createSampleGiftAlert({ streamer: options.streamer }) : null,
+        longBets: options.longBets,
         chatbotLeaderboard: options.chatbotLeaderboard,
         chatbotCurrencyName: settings.chatbot.currency_name,
         mediaImages: options.mediaImages,

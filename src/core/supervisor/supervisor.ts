@@ -1,3 +1,4 @@
+import type { LongBet } from '../../shared/longbets.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { WorkerCompositor } from '../relay/worker-compositor.js';
@@ -1861,6 +1862,9 @@ export class Supervisor {
     this.overlayLayers.triggerChatbotToast(toast);
   }
 
+  setLongBets(entries: readonly LongBet[]): void {
+    this.overlayLayers.setLongBets(entries);
+  }
   setChatbotLeaderboard(entries: readonly import('../chatbot/types.js').ChatbotLeaderboardEntry[]): void {
     this.overlayLayers.setChatbotLeaderboard(entries);
   }

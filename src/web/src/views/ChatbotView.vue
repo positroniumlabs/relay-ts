@@ -8,6 +8,7 @@ import type {
   ChatbotStatusResponse,
   ChatbotUserRecord,
 } from '@/src/api/chatbot';
+import ChatbotLongBets from '@/src/components/chatbot/ChatbotLongBets.vue';
 import ChatbotShop from '@/src/components/chatbot/ChatbotShop.vue';
 import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
@@ -28,7 +29,7 @@ const manualNightbotToken = ref('');
 const route = useRoute();
 const router = useRouter();
 const sections = {
-  overview: 'Übersicht', points: 'Punkte', games: 'Spiele',
+  overview: 'Übersicht', points: 'Punkte', games: 'Spiele', longbets: 'Langzeitwetten',
   commands: 'Befehle', shop: 'Shop', wishes: 'Wünsche', settings: 'Einstellungen',
 };
 const section = ref<keyof typeof sections>(
@@ -975,6 +976,10 @@ onBeforeUnmount(() => {
           @quiz-started="refreshAll()"
         />
       </article>
+
+      <ChatbotLongBets v-show="section === 'longbets'" v-model="form.longbets"
+        :bets="status.longbets" :currency="form.currency_name" :command="cmdLabel"
+        @changed="refreshAll()" />
 
       <article v-show="section === 'wishes'" class="card">
         <h2>Streamer-Wünsche</h2>
