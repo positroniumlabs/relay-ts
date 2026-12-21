@@ -10,6 +10,7 @@ import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MultiViewState } from '../multiview/schema.js';
 import {
+  computeMatchBetCutoff,
   computeMatchRemainingSeconds,
   isMatchVisible,
   sampleMatchSnapshot,
@@ -130,6 +131,8 @@ export interface LayerRenderContext {
   telemetry?: LayerStreamTelemetry | null;
   shutdownCountdown?: ShutdownCountdownSnapshot | null;
   match?: MatchSnapshot | null;
+  matchBetCutoffMinutes?: number;
+  matchDetectedAtMs?: number | null;
   multiview?: MultiViewState | null;
   /** Live active video rectangle from CompositorEngine (or Studio preview layout). */
   videoRect?: VideoRect | null;
@@ -685,6 +688,17 @@ export function resolveLayerTemplates(
 
   const matchSnap = ctx.match ?? (ctx.sample ? sampleMatchSnapshot(ctx.nowMs) : null);
   const matchRemainingSec = computeMatchRemainingSeconds(matchSnap, ctx.nowMs);
+  const matchCutoff = computeMatchBetCutoff(
+    matchSnap,
+    ctx.matchBetCutoffMinutes ?? 0,
+    ctx.nowMs,
+    ctx.matchDetectedAtMs,
+  );
+  const matchBetCutoffLabel = matchCutoff
+    ? matchCutoff.closed
+      ? 'Wette zu'
+      : `Wette ${formatRemainingShort(matchCutoff.remainingSeconds)}`
+    : '–';
   const matchSelfScore = matchSnap?.self?.score ?? null;
   const matchOppScore = matchSnap?.challenger?.score ?? null;
   const matchDiff =
@@ -843,6 +857,7 @@ export function resolveLayerTemplates(
       matchSnap?.challenger?.display_name || matchSnap?.challenger?.username || '–',
     match_opponent_score: matchOppScore !== null ? formatNumberDe(matchOppScore) : '–',
     match_remaining: matchRemainingSec !== null ? formatRemainingShort(matchRemainingSec) : '–',
+    match_bet_cutoff: matchBetCutoffLabel,
     match_diff:
       matchDiff !== null
         ? `${matchDiff > 0 ? '+' : ''}${formatNumberDe(matchDiff)}`

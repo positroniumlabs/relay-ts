@@ -16587,6 +16587,8 @@
               "dry_run": false,
               "allowlist_enabled": true,
               "allowlist_channels": [],
+              "admin_allowlist_enabled": false,
+              "admin_allowlist_channels": [],
               "blacklist_channels": [],
               "broadcast_id": "",
               "currency_name": "Coins",
@@ -16724,6 +16726,20 @@
                 "type": "boolean"
               },
               "allowlist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "admin_allowlist_enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "admin_allowlist_channels": {
                 "default": [],
                 "maxItems": 200,
                 "type": "array",
@@ -20204,6 +20220,8 @@
               "dry_run": false,
               "allowlist_enabled": true,
               "allowlist_channels": [],
+              "admin_allowlist_enabled": false,
+              "admin_allowlist_channels": [],
               "blacklist_channels": [],
               "broadcast_id": "",
               "currency_name": "Coins",
@@ -20341,6 +20359,20 @@
                 "type": "boolean"
               },
               "allowlist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "admin_allowlist_enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "admin_allowlist_channels": {
                 "default": [],
                 "maxItems": 200,
                 "type": "array",

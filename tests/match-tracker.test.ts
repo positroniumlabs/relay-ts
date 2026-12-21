@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OverlayLayerSchema } from '../src/core/config/schema.js';
 import {
+  computeMatchBetCutoff,
   computeMatchRemainingSeconds,
   emptyMatchSnapshot,
   isMatchOverlayEnabled,
@@ -10,7 +11,8 @@ import {
   sampleMatchSnapshot,
 } from '../src/core/earnings/match.js';
 import { isLayerVisible, resolveLayerTemplates } from '../src/core/overlays/layer-templates.js';
-import { resolveMatchHudData } from '../src/core/overlays/layer-hud-renderers.js';
+import { drawMatchHud, resolveMatchHudData } from '../src/core/overlays/layer-hud-renderers.js';
+import { createCanvas } from '@napi-rs/canvas';
 import { parseWebcastMatchEvent } from '../src/core/source/webcast/live-room-client.js';
 import { DirectWebcastClient } from '../src/core/source/webcast/direct-client.js';
 import pino from 'pino';
@@ -677,5 +679,108 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       { width: 1920, height: 1080, nowMs: Date.now(), match: cancelledSnap },
     );
     expect(hudCancel.statusBadge).toBe('ABBRUCH');
+  });
+
+  it('displays PK bet cutoff countdown and closed state in Match HUD and templates', () => {
+    const nowMs = Date.parse('2026-12-21T19:00:00.000Z');
+    const snap = {
+      ...sampleMatchSnapshot(nowMs),
+      started_at: new Date(nowMs - 75_000).toISOString(),
+      ends_at: new Date(nowMs + 225_000).toISOString(),
+      duration_seconds: 300,
+    };
+    const layer = OverlayLayerSchema.parse({ id: 'm-cutoff', kind: 'match_hud', enabled: true });
+
+    expect(computeMatchBetCutoff(snap, 2, nowMs)).toMatchObject({
+      closed: false,
+      remainingSeconds: 45,
+    });
+    const openHud = resolveMatchHudData(layer, {
+      width: 1920,
+      height: 1080,
+      nowMs,
+      match: snap,
+      matchBetCutoffMinutes: 2,
+    });
+    expect(openHud.betCutoffText).toBe('Wette 00:45');
+    expect(openHud.betCutoffClosed).toBe(false);
+
+    const closedHud = resolveMatchHudData(layer, {
+      width: 1920,
+      height: 1080,
+      nowMs: nowMs + 50_000,
+      match: snap,
+      matchBetCutoffMinutes: 2,
+    });
+    expect(closedHud.betCutoffText).toBe('Wette zu');
+    expect(closedHud.betCutoffClosed).toBe(true);
+    expect(closedHud.key).not.toBe(openHud.key);
+
+    const canvas = createCanvas(650, 110);
+    const lctx = canvas.getContext('2d');
+    expect(() => drawMatchHud(lctx, 650, 110, layer, openHud)).not.toThrow();
+    expect(() => drawMatchHud(lctx, 650, 110, layer, closedHud)).not.toThrow();
+
+    expect(
+      resolveLayerTemplates('{{match_bet_cutoff}}', layer, {
+        width: 1920,
+        height: 1080,
+        nowMs,
+        match: snap,
+        matchBetCutoffMinutes: 2,
+      }),
+    ).toBe('Wette 00:45');
+  });
+
+  it('preserves 60:0 scores in DirectWebcastClient when PunishFinish arrives without scores', () => {
+    const events: Array<{ status: string; self?: { score: number } | null; opponents: Array<{ score: number }> }> = [];
+    const client = new DirectWebcastClient({
+      handle: 'supergirl',
+      roomId: 'room-sg',
+      logger: pino({ level: 'silent' }),
+      onMatchEvent: (evt) => events.push(evt),
+    });
+
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: '777',
+      status: 'started',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 1_000,
+      hosts: [
+        { user: { userId: '1', uniqueId: 'supergirl', nickname: 'Supergirl', profilePictureUrl: '' } },
+        { user: { userId: '2', uniqueId: 'rival', nickname: 'Rival', profilePictureUrl: '' } },
+      ],
+    });
+    (client as any).handleLiveEvent({
+      type: 'battleScore',
+      battleId: '777',
+      reason: 'scoreUpdate',
+      timestamp: 2_000,
+      teams: [
+        { hostUserId: '1', score: 60, topGifters: [] },
+        { hostUserId: '2', score: 0, topGifters: [] },
+      ],
+    });
+    (client as any).handleLiveEvent({
+      type: 'battle',
+      battleId: '777',
+      status: 'punishStarted',
+      action: 'open',
+      durationSeconds: 300,
+      timestamp: 3_000,
+      hosts: [
+        { user: { userId: '1', uniqueId: 'supergirl', nickname: 'Supergirl', profilePictureUrl: '' } },
+        { user: { userId: '2', uniqueId: 'rival', nickname: 'Rival', profilePictureUrl: '' } },
+      ],
+    });
+
+    expect(events).toHaveLength(3);
+    expect(events[2]).toMatchObject({
+      status: 'punish',
+      self: { score: 60 },
+      opponents: [{ score: 0 }],
+    });
   });
 });

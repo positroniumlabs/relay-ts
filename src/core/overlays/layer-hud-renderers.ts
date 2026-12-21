@@ -2,6 +2,7 @@ import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
 import type { ChatbotLeaderboardEntry } from '../chatbot/types.js';
 import {
+  computeMatchBetCutoff,
   computeMatchRemainingSeconds,
   computeMatchSplitPct,
   sampleMatchSnapshot,
@@ -452,6 +453,8 @@ export interface MatchHudData {
   oppPct: number;
   participants: MatchHudParticipant[];
   remainingText: string;
+  betCutoffText: string | null;
+  betCutoffClosed: boolean;
   outcome: 'winning' | 'losing' | 'tie' | 'won' | 'lost' | null;
   key: string;
 }
@@ -483,6 +486,8 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
       oppPct: 50,
       participants: [],
       remainingText: '–',
+      betCutoffText: null,
+      betCutoffClosed: false,
       outcome: null,
       key: 'idle',
     };
@@ -538,6 +543,19 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     pct: p.score > 0 ? Math.max(6, Math.round((p.score / maxScore) * 100)) : 0,
   }));
 
+  const cutoffInfo = computeMatchBetCutoff(
+    snap,
+    ctx.matchBetCutoffMinutes ?? 0,
+    ctx.nowMs,
+    ctx.matchDetectedAtMs,
+  );
+  const betCutoffClosed = cutoffInfo?.closed ?? false;
+  const betCutoffText = cutoffInfo
+    ? cutoffInfo.closed
+      ? 'Wette zu'
+      : `Wette ${fmtSec(cutoffInfo.remainingSeconds)}`
+    : null;
+
   const statusBadge =
     snap.status === 'punish'
       ? 'STRAFZEIT'
@@ -557,7 +575,7 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
   const participantsKey = participants
     .map((p) => `${p.isSelf ? '1' : '0'}:${p.name}:${p.score}`)
     .join(',');
-  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.cancelled ? 1 : 0}|${snap.mode}|${snap.outcome ?? ''}|${participantsKey}|${remainingText}`;
+  const key = `${snap.battle_id ?? ''}|${snap.status}|${snap.cancelled ? 1 : 0}|${snap.mode}|${snap.outcome ?? ''}|${participantsKey}|${remainingText}|${betCutoffClosed ? 1 : 0}:${betCutoffText ?? ''}`;
   return {
     active: true,
     status: snap.status,
@@ -574,6 +592,8 @@ export function resolveMatchHudData(_layer: OverlayLayer, ctx: LayerRenderContex
     oppPct,
     participants,
     remainingText,
+    betCutoffText,
+    betCutoffClosed,
     outcome: snap.outcome,
     key,
   };
@@ -615,7 +635,9 @@ export function drawMatchHud(
         : data.outcome === 'lost'
           ? '#ef4444'
           : selfColor;
-  ctx.fillText(data.statusBadge, padX, padY + badgeSize * 0.55);
+  const topCy = padY + badgeSize * 0.55;
+  ctx.fillText(data.statusBadge, padX, topCy);
+  const badgeW = Math.ceil(ctx.measureText(data.statusBadge).width);
 
   if (!data.active) {
     ctx.textAlign = 'left';
@@ -630,11 +652,43 @@ export function drawMatchHud(
     return;
   }
 
+  let timerW = 0;
   if (data.remainingText !== '–') {
     ctx.textAlign = 'right';
     ctx.fillStyle = mainColor;
     ctx.font = `700 ${Math.max(10, Math.min(15, badgeSize + 1))}px ${font}`;
-    ctx.fillText(data.remainingText, w - padX, padY + badgeSize * 0.55);
+    timerW = Math.ceil(ctx.measureText(data.remainingText).width);
+    ctx.fillText(data.remainingText, w - padX, topCy);
+  }
+
+  if (data.betCutoffText) {
+    const pillFontSize = Math.max(9, Math.min(12, badgeSize));
+    ctx.font = `700 ${pillFontSize}px ${font}`;
+    const gapLeft = padX + badgeW + 8;
+    const gapRight = w - padX - (timerW > 0 ? timerW + 8 : 0);
+    const availW = gapRight - gapLeft;
+    if (availW >= 48) {
+      const pillPadX = 6;
+      const pillText = truncateHudText(ctx, data.betCutoffText, Math.max(24, availW - pillPadX * 2));
+      const pillW = Math.min(availW, Math.ceil(ctx.measureText(pillText).width) + pillPadX * 2);
+      const pillH = Math.max(14, pillFontSize + 5);
+      const pillX = gapLeft + Math.max(0, Math.round((availW - pillW) / 2));
+      const pillY = Math.round(topCy - pillH / 2);
+      ctx.save();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = data.betCutoffClosed ? 'rgba(245, 158, 11, 0.18)' : 'rgba(34, 197, 94, 0.18)';
+      ctx.strokeStyle = data.betCutoffClosed ? 'rgba(245, 158, 11, 0.55)' : 'rgba(34, 197, 94, 0.55)';
+      ctx.lineWidth = 1;
+      roundedRect(ctx, pillX, pillY, pillW, pillH, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = data.betCutoffClosed ? '#fcd34d' : '#86efac';
+      ctx.textAlign = 'center';
+      ctx.fillText(pillText, pillX + pillW / 2, topCy);
+      ctx.restore();
+    }
   }
 
   if (data.participants.length > 2) {

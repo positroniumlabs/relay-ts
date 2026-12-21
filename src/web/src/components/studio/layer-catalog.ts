@@ -1643,6 +1643,7 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{match_opponent_score}}', label: 'Gegner-Punkte', category: 'stream', sample: '9.820', hint: 'Punktestand des Gegners' },
   { token: '{{match_diff}}', label: 'Match-Differenz', category: 'stream', sample: '+2.630', hint: 'Punktevorsprung oder -rückstand' },
   { token: '{{match_remaining}}', label: 'Match-Restzeit', category: 'stream', sample: '01:45', hint: 'Verbleibende Matchzeit (falls bekannt)' },
+  { token: '{{match_bet_cutoff}}', label: 'PK-Wett-Cutoff', category: 'stream', sample: 'Wette 00:45', hint: 'Restzeit bis zur PK-Wettannahme-Sperre' },
 
   // Chat
   { token: '{{chat_messages}}', label: 'Chat-Nachrichten', category: 'chat', sample: '1.284', hint: 'Empfangene Chat-Nachrichten der Session' },

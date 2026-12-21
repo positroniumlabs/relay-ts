@@ -37,6 +37,8 @@ export interface ChatBotServiceStatus {
   video_id: string | null;
   allowlist_enabled: boolean;
   allowlist_channels: string[];
+  admin_allowlist_enabled: boolean;
+  admin_allowlist_channels: string[];
   blacklist_channels: string[];
   currency_name: string;
   users_count: number;
@@ -92,6 +94,8 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     dryRun: settings.dry_run,
     allowlistEnabled: settings.allowlist_enabled,
     allowlistChannels: settings.allowlist_channels,
+    adminAllowlistEnabled: settings.admin_allowlist_enabled,
+    adminAllowlistChannels: settings.admin_allowlist_channels,
     blacklistChannels: settings.blacklist_channels,
     broadcastId: settings.broadcast_id,
     currencyName: settings.currency_name,
@@ -228,6 +232,8 @@ export class ChatBotService {
       video_id: this.activeVideoId,
       allowlist_enabled: cfg.allowlistEnabled,
       allowlist_channels: cfg.allowlistChannels,
+      admin_allowlist_enabled: cfg.adminAllowlistEnabled,
+      admin_allowlist_channels: cfg.adminAllowlistChannels,
       blacklist_channels: cfg.blacklistChannels,
       currency_name: cfg.currencyName,
       users_count: this.store.size(),

@@ -67,6 +67,8 @@ export interface ChatbotSettings {
   dry_run: boolean;
   allowlist_enabled: boolean;
   allowlist_channels: string[];
+  admin_allowlist_enabled: boolean;
+  admin_allowlist_channels: string[];
   blacklist_channels: string[];
   broadcast_id: string;
   currency_name: string;
@@ -100,6 +102,8 @@ export interface ChatbotStatusResponse {
   video_id: string | null;
   allowlist_enabled: boolean;
   allowlist_channels: string[];
+  admin_allowlist_enabled: boolean;
+  admin_allowlist_channels: string[];
   blacklist_channels: string[];
   currency_name: string;
   users_count: number;

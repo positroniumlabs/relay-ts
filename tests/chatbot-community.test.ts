@@ -233,4 +233,75 @@ describe('Chatbot community', () => {
       community: { commands: [{ name: 'laden', text: 'x' }] },
     }).success).toBe(false);
   });
+
+  it('enforces adminAllowlistEnabled and adminAllowlistChannels on community admin commands', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-community-admin-'));
+    const store = new ChatbotPointsStore(join(dir, 'points.json'), pino({ level: 'silent' }));
+    const replies: OutboundReply[] = [];
+    const bot = new ChatbotCommunity({
+      store,
+      getConfig: () => ({
+        ...DEFAULT_CHATBOT_CONFIG,
+        adminAllowlistEnabled: true,
+        adminAllowlistChannels: ['UC_TRUSTED_ADMIN'],
+      }),
+      getSettings: () => ChatbotCommunitySettingsSchema.parse({}),
+      emitReply: (r) => replies.push(r),
+      runReward: async () => {},
+      now: Date.now,
+      random: () => 0.5,
+    });
+    cleanup.push(async () => {
+      await bot.stop();
+      await store.flush();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    // Unlisted YouTube moderator cannot start raffle or goal
+    expect(
+      bot.handleMessage({
+        id: 'a1', kind: 'text', channelId: 'UC_MOD', displayName: 'Mod',
+        text: '!verlosungstart 10 50', isModerator: true, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(false);
+    expect(
+      bot.handleMessage({
+        id: 'a2', kind: 'text', channelId: 'UC_MOD', displayName: 'Mod',
+        text: '!zielstart 100', isModerator: true, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(false);
+    expect(bot.status().round).toBeNull();
+    expect(bot.status().goal).toBeNull();
+
+    // Listed admin can start and cancel round/goal even without YouTube mod badge
+    expect(
+      bot.handleMessage({
+        id: 'a3', kind: 'text', channelId: 'UC_TRUSTED_ADMIN', displayName: 'Admin',
+        text: '!verlosungstart 10 50', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(true);
+    expect(bot.status().round?.kind).toBe('verlosung');
+    expect(
+      bot.handleMessage({
+        id: 'a4', kind: 'text', channelId: 'UC_TRUSTED_ADMIN', displayName: 'Admin',
+        text: '!rundeabbruch', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(true);
+    expect(bot.status().round).toBeNull();
+
+    expect(
+      bot.handleMessage({
+        id: 'a5', kind: 'text', channelId: 'UC_TRUSTED_ADMIN', displayName: 'Admin',
+        text: '!zielstart 100', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(true);
+    expect(bot.status().goal).toEqual({ target: 100, pledged: 0 });
+    expect(
+      bot.handleMessage({
+        id: 'a6', kind: 'text', channelId: 'UC_TRUSTED_ADMIN', displayName: 'Admin',
+        text: '!zielabbruch', isModerator: false, isOwner: false, isSponsor: false, publishedAtMs: Date.now(),
+      }),
+    ).toBe(true);
+    expect(bot.status().goal).toBeNull();
+  });
 });

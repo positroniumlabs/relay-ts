@@ -152,6 +152,7 @@ export class UnifiedOverlayEngine {
   private mediaCountdownEndMs: number | null = null;
   private shutdownCountdown: ShutdownCountdownSnapshot | null = null;
   private match: MatchSnapshot | null = null;
+  private matchDetected: { battleId: string; atMs: number } | null = null;
   private multiview: MultiViewState | null = null;
   private streamState: StreamState = 'idle';
   private pauseSituation: PauseSituation | null = null;
@@ -464,6 +465,14 @@ export class UnifiedOverlayEngine {
       telemetry: this.getTelemetry?.() ?? null,
       shutdownCountdown: this.shutdownCountdown,
       match: this.match,
+      matchBetCutoffMinutes:
+        this.settings.chatbot.enabled && this.settings.chatbot.restream.wette
+          ? this.settings.chatbot.restream.bet_cutoff_minutes
+          : 0,
+      matchDetectedAtMs:
+        this.match?.battle_id && this.matchDetected?.battleId === this.match.battle_id
+          ? this.matchDetected.atMs
+          : null,
       multiview: this.multiview,
       videoRect: videoRect ?? this.getVideoRect?.() ?? null,
       chatMessages: this.messages,
@@ -544,6 +553,12 @@ export class UnifiedOverlayEngine {
 
   setMatch(snapshot: MatchSnapshot | null): void {
     this.match = snapshot ? { ...snapshot } : null;
+    const battleId = this.match?.battle_id;
+    if (!battleId) {
+      this.matchDetected = null;
+    } else if (this.matchDetected?.battleId !== battleId) {
+      this.matchDetected = { battleId, atMs: Date.now() };
+    }
     this.dirty = true;
     this.postWorker({ type: 'setMatch', snapshot: this.match });
   }
@@ -1096,9 +1111,9 @@ export class UnifiedOverlayEngine {
           mediaInfo: this.mediaInfo,
           mediaCountdownEndMs: this.mediaCountdownEndMs,
           shutdownCountdown: this.shutdownCountdown,
-      match: this.match,
-      multiview: this.multiview,
-              streamContext: {
+          match: this.match,
+          multiview: this.multiview,
+          streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,
             mediaPlaying: this.mediaPlaying,

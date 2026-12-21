@@ -3,7 +3,13 @@ import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
 import type { ChatbotPointsStore } from './points-store.js';
-import { formatMention, type ChatbotConfig, type ChatbotToastInput, type YouTubeInnerTubeMessage } from './types.js';
+import {
+  formatMention,
+  isAdminCommandAllowed,
+  type ChatbotConfig,
+  type ChatbotToastInput,
+  type YouTubeInnerTubeMessage,
+} from './types.js';
 
 type Reward = NonNullable<ChatbotCommunitySettings['goal_reward']>;
 type Viewer = Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>;
@@ -91,7 +97,7 @@ export class ChatbotCommunity {
     const [rawCommand, ...args] = text.slice(commandPrefix.length).trim().split(/\s+/);
     const command = rawCommand?.toLowerCase();
     const resolved = resolveBuiltInCommand(command, config.commandAliases);
-    const admin = message.isOwner || message.isModerator;
+    const admin = isAdminCommandAllowed(config, message);
     switch (resolved) {
       case 'schaetzenstart':
       case 'verlosungstart':

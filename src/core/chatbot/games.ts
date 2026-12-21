@@ -2,6 +2,7 @@ import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatb
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import {
+  isAdminCommandAllowed,
   formatMention,
   type ChatBotPriority,
   type ChatbotConfig,
@@ -184,7 +185,7 @@ export class ChatBotGameEngine {
     const resolved = resolveBuiltInCommand(command, config.commandAliases);
     if (!resolved) return false;
 
-    const isPrivileged = message.isOwner || message.isModerator;
+    const isPrivileged = isAdminCommandAllowed(config, message);
 
     switch (resolved) {
       case 'points':

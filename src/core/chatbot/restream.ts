@@ -1,5 +1,5 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
-import type { MatchSnapshot } from '../earnings/match.js';
+import { resolveMatchStartTimeMs, type MatchSnapshot } from '../earnings/match.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { ChatBotServiceOptions } from './service.js';
 import type { ChatbotPointsStore } from './points-store.js';
@@ -15,6 +15,7 @@ type Round = {
   updated: number;
   bets: Map<string, Bet>;
   timer: NodeJS.Timeout;
+  cutoffTimer?: NodeJS.Timeout;
 };
 
 function normHandle(raw: string): string {
@@ -28,29 +29,6 @@ function fmtHandle(raw: string): string {
 
 function formatMinutes(minutes: number): string {
   return String(Math.round(minutes * 100) / 100).replace('.', ',');
-}
-
-function resolveMatchStart(snapshot: MatchSnapshot, fallbackNow: number): number {
-  const parsedStart = snapshot.started_at ? Date.parse(snapshot.started_at) : NaN;
-  if (Number.isFinite(parsedStart)) {
-    // Reject >30m old timestamps so timezone-skewed feeds fall back to detection time.
-    if (parsedStart <= fallbackNow && fallbackNow - parsedStart <= 1_800_000) {
-      return parsedStart;
-    }
-    if (parsedStart > fallbackNow && parsedStart - fallbackNow <= 30_000) {
-      return fallbackNow;
-    }
-  }
-  if (snapshot.ends_at && snapshot.duration_seconds && snapshot.duration_seconds > 0) {
-    const endsMs = Date.parse(snapshot.ends_at);
-    if (Number.isFinite(endsMs)) {
-      const derived = endsMs - snapshot.duration_seconds * 1000;
-      if (derived <= fallbackNow && fallbackNow - derived <= 1_800_000) {
-        return derived;
-      }
-    }
-  }
-  return fallbackNow;
 }
 
 export class RestreamBridge {
@@ -203,13 +181,12 @@ export class RestreamBridge {
         if (m.status === 'finished' || m.status === 'punish') {
           if (round.sides.length === 2) {
             const opponent = m.opponents[0]!;
-            // Both providers may synthesize zero when a final score is missing.
-            if (!m.self.score || !opponent.score) return this.finish(0, true);
+            // Both providers may synthesize 0:0 when final scores are missing;
+            // a single-sided 0 (e.g. 60:0) is a legitimate win.
+            if (!m.self.score && !opponent.score) return this.finish(0, true);
             const diff = m.self.score - opponent.score;
-            return this.finish(
-              m.outcome === 'won' && diff > 0 ? 1 : m.outcome === 'lost' && diff < 0 ? 2 : 0,
-              true,
-            );
+            if (diff === 0 || m.outcome === 'tie') return this.finish(0, true);
+            return this.finish(diff > 0 ? 1 : 2, true);
           }
           const scoreByHandle = new Map(rawSides.map((p) => [normHandle(p.username), p.score]));
           const ranked = round.sides
@@ -236,7 +213,7 @@ export class RestreamBridge {
         this.remember(this.closed, key);
         return;
       }
-      const started = resolveMatchStart(m, now);
+      const started = resolveMatchStartTimeMs(m, now);
       let deadline = m.ends_at
         ? Date.parse(m.ends_at)
         : m.started_at && m.duration_seconds
@@ -244,7 +221,7 @@ export class RestreamBridge {
           : now + 300000;
       if (!Number.isFinite(deadline) || deadline > now + 3600000) return;
       if (deadline <= now) deadline = now + 120_000;
-      this.round = {
+      const roundRef: Round = {
         key,
         sides: sideHandles,
         started,
@@ -253,10 +230,39 @@ export class RestreamBridge {
         bets: new Map(),
         timer: setTimeout(() => this.finish(0, true), deadline - now + 30000).unref(),
       };
+      this.round = roundRef;
       const cutoffMinutes = this.options.getSettings().restream.bet_cutoff_minutes;
       const cutoffMs = cutoffMinutes > 0 ? Math.round(cutoffMinutes * 60_000) : 0;
       if (cutoffMs > 0 && now - started >= cutoffMs) {
         return;
+      }
+      if (cutoffMs > 0) {
+        const remainingCutoffMs = Math.max(1, started + cutoffMs - now);
+        roundRef.cutoffTimer = setTimeout(() => {
+          this.safe(() => {
+            if (
+              this.round !== roundRef ||
+              !this.active() ||
+              !this.options.getSettings().restream.wette
+            ) {
+              return;
+            }
+            roundRef.cutoffTimer = undefined;
+            const cfg = this.options.getSettings();
+            const liveCutoff = cfg.restream.bet_cutoff_minutes;
+            if (liveCutoff <= 0) return;
+            if (cfg.chat_provider === 'nightbot' && cfg.output_mode !== 'overlay') {
+              this.emit({
+                command: 'wette',
+                text: `PK-Wettannahme geschlossen (${formatMinutes(liveCutoff)} Min. erreicht).`,
+                priority: 'heist_result',
+                triggeredBy: 'RELAY',
+                outputMode: cfg.output_mode,
+                isCurrent: () => this.round === roundRef && this.now() < roundRef.deadline,
+              });
+            }
+          });
+        }, remainingCutoffMs).unref();
       }
       const sideList = sideHandles.map((h, idx) => `${idx + 1} = ${fmtHandle(h)}`).join(', ');
       const sideRange = sideHandles.length === 2 ? '<1|2>' : `<1–${sideHandles.length}>`;
@@ -274,6 +280,7 @@ export class RestreamBridge {
     if (!round) return;
     this.round = undefined;
     clearTimeout(round.timer);
+    if (round.cutoffTimer) clearTimeout(round.cutoffTimer);
     if (markClosed || winner !== 0) {
       this.remember(this.closed, round.key);
     }

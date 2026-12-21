@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
-import { isChannelAllowed, isChannelBlacklisted } from '../src/core/chatbot/types.js';
+import { isAdminCommandAllowed, isChannelAllowed, isChannelBlacklisted } from '../src/core/chatbot/types.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -190,5 +190,56 @@ describe('isChannelAllowed', () => {
     expect(isChannelAllowed({ ...cfg, allowlistEnabled: true }, { channelId: 'UC_BOT', displayName: 'Bot' })).toBe(false);
     expect(isChannelAllowed(cfg, { channelId: 'UC_OTHER', displayName: 'Nightbot' })).toBe(false);
     expect(isChannelAllowed(cfg, { channelId: 'UC_VIEWER', displayName: 'Viewer' })).toBe(true);
+  });
+});
+
+describe('isAdminCommandAllowed', () => {
+  it('allows owner, moderators, and listed admin channels when admin allowlist restriction is off', () => {
+    const cfg = {
+      adminAllowlistEnabled: false,
+      adminAllowlistChannels: ['UC_COADMIN', '@Helper'],
+      blacklistChannels: ['UC_BLOCKED'],
+    };
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_OWNER', displayName: 'Owner', isOwner: true, isModerator: false }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_MOD', displayName: 'Mod', isOwner: false, isModerator: true }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_COADMIN', displayName: 'CoAdmin', isOwner: false, isModerator: false }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_OTHER', displayName: 'helper', isOwner: false, isModerator: false }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_USER', displayName: 'User', isOwner: false, isModerator: false }),
+    ).toBe(false);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_BLOCKED', displayName: 'Blocked', isOwner: false, isModerator: true }),
+    ).toBe(false);
+  });
+
+  it('restricts admin commands to owner and adminAllowlistChannels when enabled (denying unlisted moderators)', () => {
+    const cfg = {
+      adminAllowlistEnabled: true,
+      adminAllowlistChannels: ['UC_TRUSTED_MOD', '@Trusted'],
+      blacklistChannels: ['UC_BLOCKED'],
+    };
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_OWNER', displayName: 'Owner', isOwner: true, isModerator: false }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_TRUSTED_MOD', displayName: 'Mod1', isOwner: false, isModerator: true }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_OTHER', displayName: 'Trusted', isOwner: false, isModerator: false }),
+    ).toBe(true);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_UNLISTED_MOD', displayName: 'RandomMod', isOwner: false, isModerator: true }),
+    ).toBe(false);
+    expect(
+      isAdminCommandAllowed(cfg, { channelId: 'UC_BLOCKED', displayName: 'Trusted', isOwner: true, isModerator: true }),
+    ).toBe(false);
   });
 });

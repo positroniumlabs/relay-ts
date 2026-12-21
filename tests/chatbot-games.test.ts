@@ -312,4 +312,36 @@ describe('ChatBotGameEngine', () => {
     expect(h.replies.at(-1)?.text).toContain('!raub <Einsatz>');
     h.engine.shutdown();
   });
+
+  it('enforces adminAllowlistEnabled and adminAllowlistChannels for !addpoints and !setpoints', () => {
+    const h = createHarness([0.5], {
+      adminAllowlistEnabled: true,
+      adminAllowlistChannels: ['UC_TRUSTED'],
+    });
+    h.store.setPoints('UC_ALICE', 'Alice', 50);
+
+    // Unlisted YouTube moderator is blocked when adminAllowlistEnabled is true
+    expect(
+      h.engine.handleMessage(
+        makeMsg('!addpoints Alice 100', { channelId: 'UC_RANDOM_MOD', displayName: 'Mod', isModerator: true }),
+      ),
+    ).toBe(false);
+    expect(h.store.getPoints('UC_ALICE')).toBe(50);
+
+    // Listed admin (even without YouTube mod badge) is allowed
+    expect(
+      h.engine.handleMessage(
+        makeMsg('!addpoints Alice 100', { channelId: 'UC_TRUSTED', displayName: 'TrustedAdmin', isModerator: false }),
+      ),
+    ).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(150);
+
+    // Channel owner remains allowed
+    expect(
+      h.engine.handleMessage(
+        makeMsg('!setpoints Alice 75', { channelId: 'UC_OWNER', displayName: 'Owner', isOwner: true }),
+      ),
+    ).toBe(true);
+    expect(h.store.getPoints('UC_ALICE')).toBe(75);
+  });
 });

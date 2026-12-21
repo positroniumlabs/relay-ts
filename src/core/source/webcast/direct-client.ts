@@ -88,6 +88,7 @@ export class DirectWebcastClient {
       startedAtMs: number | null;
       hosts: Array<{ userId: string; username: string; displayName: string | null }>;
       teamGroups?: Array<string[]>;
+      scores: Map<string, number>;
     }
   >();
 
@@ -277,7 +278,7 @@ export class DirectWebcastClient {
       if (!cached || cached.status === 'finished') return;
       cached.status = 'finished';
       const selfNorm = this.normalizeSelfHandle();
-      const hosts = cached.hosts.map((h) => ({ ...h, score: 0 }));
+      const hosts = cached.hosts.map((h) => ({ ...h, score: cached.scores.get(h.userId) ?? 0 }));
       const selfEntry =
         hosts.find((h) => h.username.replace(/^@+/, '').toLowerCase() === selfNorm) ??
         hosts[0] ??
@@ -293,7 +294,7 @@ export class DirectWebcastClient {
         startedAtMs: cached.startedAtMs,
         updatedAtMs: Math.min(Date.now(), ref.timestamp),
         self: selfEntry
-          ? { username: selfEntry.username, displayName: selfEntry.displayName, score: 0 }
+          ? { username: selfEntry.username, displayName: selfEntry.displayName, score: selfEntry.score }
           : null,
         opponents,
       });
@@ -368,6 +369,13 @@ export class DirectWebcastClient {
         ? (event.startedAt < 1_000_000_000_000 ? Math.round(event.startedAt * 1000) : Math.round(event.startedAt))
         : (prev?.startedAtMs ?? null);
 
+    const cachedScores = new Map(prev?.scores);
+    for (const h of hosts) {
+      if (h.score > 0 || !cachedScores.has(h.userId)) {
+        cachedScores.set(h.userId, Math.max(h.score, cachedScores.get(h.userId) ?? 0));
+      }
+    }
+
     if (hosts.length > 0 || !prev) {
       this.battleCache.set(battleId, {
         status,
@@ -379,6 +387,7 @@ export class DirectWebcastClient {
           displayName,
         })),
         teamGroups: prev?.teamGroups,
+        scores: cachedScores,
       });
       if (this.battleCache.size > 16) {
         const oldest = this.battleCache.keys().next().value;
@@ -388,10 +397,19 @@ export class DirectWebcastClient {
       prev.status = status;
     }
 
+    const incomingScoreTotal = hosts.reduce((sum, h) => sum + h.score, 0);
+    const shouldRestoreCachedScores =
+      !isCancelled && (isFinished || isPunish) && incomingScoreTotal === 0 && cachedScores.size > 0;
     const effectiveHosts =
       hosts.length > 0
-        ? hosts
-        : (prev?.hosts ?? []).map((h) => ({ ...h, score: 0 }));
+        ? hosts.map((h) => ({
+            ...h,
+            score: shouldRestoreCachedScores ? (cachedScores.get(h.userId) ?? h.score) : h.score,
+          }))
+        : (prev?.hosts ?? []).map((h) => ({
+            ...h,
+            score: shouldRestoreCachedScores ? (cachedScores.get(h.userId) ?? 0) : 0,
+          }));
 
     if (!isFinished && effectiveHosts.length < 2) return;
 
@@ -500,7 +518,17 @@ export class DirectWebcastClient {
     const cached = this.battleCache.get(battleId);
     const status: 'active' | 'punish' | 'finished' =
       reason === 'battleEnd' ? 'finished' : (cached?.status ?? 'active');
-    if (cached) cached.status = status;
+    if (cached) {
+      cached.status = status;
+      for (const team of teams) {
+        for (const m of team.members) {
+          const score = m.score > 0 ? m.score : team.teamScore;
+          if (score > 0 || !cached.scores.has(m.hostUserId)) {
+            cached.scores.set(m.hostUserId, Math.max(score, cached.scores.get(m.hostUserId) ?? 0));
+          }
+        }
+      }
+    }
 
     const hostById = new Map((cached?.hosts ?? []).map((h) => [h.userId, h]));
     const resolveHost = (userId: string) => {

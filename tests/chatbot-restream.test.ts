@@ -97,7 +97,8 @@ it.each(['timeout', 'stop', 'reset', 'tie', 'disable', 'missing', 'zero'])(
       bridge.match({
         ...match,
         status: 'finished',
-        outcome: 'won',
+        outcome: 'tie',
+        self: { ...match.self!, score: 0 },
         opponents: [{ ...match.opponents[0]!, score: 0 }],
       });
     if (reason === 'missing') bridge.match({ ...match, status: 'finished', opponents: [] });
@@ -387,5 +388,206 @@ it('announces 4-player matches, pins side numbers across score sorting, and sett
   });
   expect(bot.store.getPoints('a')).toBe(140);
   expect(messages.some((m) => m.includes('PK abgebrochen. Alle Einsätze wurden erstattet.'))).toBe(true);
+  await bot.shutdown();
+});
+
+it('settles PK win when streamer supergirl wins 60:0 (and across webcast punish/finish 0:0 frames)', async () => {
+  const { bot, bridge, say, match, messages } = setup();
+  bot.setUserPoints('b', 'b', 100);
+
+  // 1v1: supergirl wins 60:0 (opponent has 0 points)
+  const sgMatch = {
+    ...match,
+    battle_id: 'b-supergirl-60',
+    self: { username: 'supergirl', display_name: 'Supergirl', score: 0 },
+    challenger: { username: 'rival_tv', display_name: 'Rival TV', score: 0 },
+    opponents: [{ username: 'rival_tv', display_name: 'Rival TV', score: 0 }],
+    outcome: 'tie' as const,
+    updated_at_ms: Date.now(),
+  };
+  bridge.match(sgMatch);
+  say('?pk 1 50', 'a');
+  say('?pk 2 40', 'b');
+  expect(bot.store.getPoints('a')).toBe(50);
+  expect(bot.store.getPoints('b')).toBe(60);
+
+  bridge.match({
+    ...sgMatch,
+    status: 'finished',
+    active: false,
+    self: { username: 'supergirl', display_name: 'Supergirl', score: 60 },
+    challenger: { username: 'rival_tv', display_name: 'Rival TV', score: 0 },
+    opponents: [{ username: 'rival_tv', display_name: 'Rival TV', score: 0 }],
+    outcome: 'won',
+    updated_at_ms: Date.now(),
+  });
+  expect(bot.store.getPoints('a')).toBe(150);
+  expect(bot.store.getPoints('b')).toBe(60);
+  expect(messages.some((m) => m.includes('PK: Seite 1 gewinnt!'))).toBe(true);
+
+  // 1v1: opponent wins 60:0 while self has 0 points -> side 2 wins
+  bridge.match({
+    ...sgMatch,
+    battle_id: 'b-opp-60',
+    updated_at_ms: Date.now(),
+  });
+  say('?pk 2 30', 'b');
+  expect(bot.store.getPoints('b')).toBe(30);
+  bridge.match({
+    ...sgMatch,
+    battle_id: 'b-opp-60',
+    status: 'finished',
+    active: false,
+    self: { username: 'supergirl', display_name: 'Supergirl', score: 0 },
+    challenger: { username: 'rival_tv', display_name: 'Rival TV', score: 60 },
+    opponents: [{ username: 'rival_tv', display_name: 'Rival TV', score: 60 }],
+    outcome: 'lost',
+    updated_at_ms: Date.now(),
+  });
+  expect(bot.store.getPoints('b')).toBe(90);
+
+  // 2v2: supergirl team wins 60:0
+  bridge.match({
+    ...sgMatch,
+    battle_id: 'b-sg-2v2-60',
+    mode: '2v2',
+    updated_at_ms: Date.now(),
+  });
+  say('?pk 1 25', 'a');
+  expect(bot.store.getPoints('a')).toBe(125);
+  bridge.match({
+    ...sgMatch,
+    battle_id: 'b-sg-2v2-60',
+    mode: '2v2',
+    status: 'finished',
+    active: false,
+    self: { username: 'supergirl', display_name: 'Supergirl & Mate', score: 60 },
+    challenger: { username: 'rival_tv', display_name: 'Rival & Co', score: 0 },
+    opponents: [{ username: 'rival_tv', display_name: 'Rival & Co', score: 0 }],
+    outcome: 'won',
+    updated_at_ms: Date.now(),
+  });
+  expect(bot.store.getPoints('a')).toBe(175);
+
+  // Webcast flow: 60:0 active score followed by scoreless (0:0) punishStarted event via MatchStateTracker
+  const tracker = new MatchStateTracker({ onChange: (m) => bridge.match(m) });
+  tracker.reset(sgMatch.streamer_id);
+  tracker.applyUpdate({ ...sgMatch, battle_id: 'b-sg-punish', source: 'webcast' }, undefined, Date.now());
+  say('?pk 1 50', 'a');
+  expect(bot.store.getPoints('a')).toBe(125);
+  tracker.applyUpdate(
+    {
+      ...sgMatch,
+      battle_id: 'b-sg-punish',
+      source: 'webcast',
+      self: { username: 'supergirl', display_name: 'Supergirl', score: 60 },
+      challenger: { username: 'rival_tv', display_name: 'Rival TV', score: 0 },
+      opponents: [{ username: 'rival_tv', display_name: 'Rival TV', score: 0 }],
+      outcome: 'winning',
+      updated_at_ms: Date.now() + 1000,
+    },
+    undefined,
+    Date.now() + 1000,
+  );
+  // TikTok LinkMicBattle punishStarted arrives without scores (0:0)
+  tracker.applyUpdate(
+    {
+      ...sgMatch,
+      battle_id: 'b-sg-punish',
+      source: 'webcast',
+      status: 'punish',
+      self: { username: 'supergirl', display_name: 'Supergirl', score: 0 },
+      challenger: { username: 'rival_tv', display_name: 'Rival TV', score: 0 },
+      opponents: [{ username: 'rival_tv', display_name: 'Rival TV', score: 0 }],
+      outcome: 'tie',
+      updated_at_ms: Date.now() + 2000,
+    },
+    undefined,
+    Date.now() + 2000,
+  );
+  expect(bot.store.getPoints('a')).toBe(225);
+  await bot.shutdown();
+});
+
+it('announces PK cutoff in chat only when Nightbot is sending and cancels timer on early finish', async () => {
+  vi.useFakeTimers();
+  const logger = pino({ level: 'silent' });
+  const pointsPath = join(mkdtempSync(join(tmpdir(), 'relay-pk-nb-')), 'points.json');
+  const settings = ChatbotSettingsSchema.parse({
+    enabled: true,
+    output_mode: 'chat',
+    chat_provider: 'nightbot',
+    dry_run: true,
+    restream: { wette: true, bet_cutoff_minutes: 2 },
+  });
+  const enqueued: Array<{ text: string; outputMode?: string }> = [];
+  const bot = new ChatBotService({
+    pointsPath,
+    logger,
+    getSettings: () => settings,
+    quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+  });
+  Object.assign(bot, { activeVideoId: 'video', readerState: 'connected' });
+  const origEnqueue = bot.sender.enqueue.bind(bot.sender);
+  vi.spyOn(bot.sender, 'enqueue').mockImplementation((reply) => {
+    enqueued.push({ text: reply.text, outputMode: reply.outputMode });
+    origEnqueue(reply);
+  });
+
+  const now = Date.now();
+  const match = {
+    ...sampleMatchSnapshot(now),
+    battle_id: 'b-nb-cutoff',
+    started_at: new Date(now - 30_000).toISOString(),
+    ends_at: new Date(now + 270_000).toISOString(),
+    duration_seconds: 300,
+    updated_at_ms: now,
+  };
+  bot.restream.match(match);
+  expect(enqueued).toHaveLength(1);
+  expect(enqueued[0]?.text).toContain('Annahme bis 2 Min.');
+
+  // Advance remaining 90s -> cutoff expires -> Nightbot announces in chat
+  vi.advanceTimersByTime(90_000);
+  expect(enqueued).toHaveLength(2);
+  expect(enqueued[1]?.text).toBe('PK-Wettannahme geschlossen (2 Min. erreicht).');
+
+  // With youtube_api provider in chat mode, cutoff announcement is NOT sent to chat
+  enqueued.length = 0;
+  settings.chat_provider = 'youtube_api';
+  const now2 = Date.now();
+  bot.restream.match({
+    ...match,
+    battle_id: 'b-yt-cutoff',
+    started_at: new Date(now2 - 30_000).toISOString(),
+    ends_at: new Date(now2 + 270_000).toISOString(),
+    updated_at_ms: now2,
+  });
+  expect(enqueued).toHaveLength(1);
+  vi.advanceTimersByTime(90_000);
+  expect(enqueued).toHaveLength(1);
+
+  // With Nightbot, early match finish cancels the pending cutoff announcement
+  enqueued.length = 0;
+  settings.chat_provider = 'nightbot';
+  const now3 = Date.now();
+  bot.restream.match({
+    ...match,
+    battle_id: 'b-nb-early-end',
+    started_at: new Date(now3 - 30_000).toISOString(),
+    ends_at: new Date(now3 + 270_000).toISOString(),
+    updated_at_ms: now3,
+  });
+  expect(enqueued).toHaveLength(1);
+  bot.restream.match({
+    ...match,
+    battle_id: 'b-nb-early-end',
+    status: 'finished',
+    active: false,
+    updated_at_ms: now3 + 5_000,
+  });
+  vi.advanceTimersByTime(95_000);
+  expect(enqueued).toHaveLength(1);
+
   await bot.shutdown();
 });

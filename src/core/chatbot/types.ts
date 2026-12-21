@@ -67,6 +67,10 @@ export interface ChatbotConfig {
   allowlistEnabled: boolean;
   /** Allowed YouTube channel IDs (UC...) or @handles (case-insensitive). */
   allowlistChannels: string[];
+  /** Restricts chat admin commands to channel owner + `adminAllowlistChannels`. */
+  adminAllowlistEnabled: boolean;
+  /** YouTube channel IDs (UC...) or @handles allowed to run chat admin commands. */
+  adminAllowlistChannels: string[];
   /** Blocked YouTube channel IDs (UC...) or @handles/display names (never earn points or trigger commands). */
   blacklistChannels: string[];
   /** Optional broadcast/video ID override (empty = active RELAY broadcast). */
@@ -114,6 +118,8 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   dryRun: false,
   allowlistEnabled: true,
   allowlistChannels: [],
+  adminAllowlistEnabled: false,
+  adminAllowlistChannels: [],
   blacklistChannels: [],
   broadcastId: '',
   currencyName: 'Coins',
@@ -221,4 +227,24 @@ export function isChannelAllowed(
   if (!config.allowlistEnabled) return true;
   if (config.allowlistChannels.length === 0) return false;
   return matchesChannelList(config.allowlistChannels, author);
+}
+
+/**
+ * Checks whether a chat author is allowed to run chatbot admin/moderator commands.
+ * When `adminAllowlistEnabled` is true, only the channel owner and `adminAllowlistChannels`
+ * entries are permitted (YouTube moderators not in the list are denied). When disabled,
+ * owners, YouTube moderators, and explicitly listed `adminAllowlistChannels` entries are allowed.
+ */
+export function isAdminCommandAllowed(
+  config: Partial<
+    Pick<ChatbotConfig, 'adminAllowlistEnabled' | 'adminAllowlistChannels' | 'blacklistChannels'>
+  >,
+  author: Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName' | 'isOwner' | 'isModerator'>,
+): boolean {
+  if (isChannelBlacklisted(config, author)) return false;
+  const adminList = config.adminAllowlistChannels ?? [];
+  if (config.adminAllowlistEnabled) {
+    return author.isOwner || matchesChannelList(adminList, author);
+  }
+  return author.isOwner || author.isModerator || matchesChannelList(adminList, author);
 }

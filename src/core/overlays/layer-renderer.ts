@@ -877,7 +877,7 @@ export class MultiLayerRenderer {
         return true;
       }
       if (
-        /\{\{\s*(time|time_short|date|countdown|shutdown_countdown|shutdown_target|shutdown_label|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|auto_live_timer|scene|playlist|playlist_pos|reconnects|multiview_layout|slot_[1-4]_(?:name|status)|match_(?:status|self_score|opponent|opponent_score|remaining|diff))\s*\}\}/i.test(
+        /\{\{\s*(time|time_short|date|countdown|shutdown_countdown|shutdown_target|shutdown_label|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|auto_live_timer|scene|playlist|playlist_pos|reconnects|multiview_layout|slot_[1-4]_(?:name|status)|match_(?:status|self_score|opponent|opponent_score|remaining|bet_cutoff|diff))\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {

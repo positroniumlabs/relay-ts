@@ -195,6 +195,10 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         telemetry: options.telemetry,
         shutdownCountdown: options.shutdownCountdown,
         match: options.match,
+        matchBetCutoffMinutes:
+          settings.chatbot.enabled && settings.chatbot.restream.wette
+            ? settings.chatbot.restream.bet_cutoff_minutes
+            : 0,
         multiview: options.multiview,
         videoRect,
         videoAspect: previewAspect,

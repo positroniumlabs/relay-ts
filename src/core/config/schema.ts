@@ -998,6 +998,8 @@ export const ChatbotSettingsSchema = z.object({
   dry_run: z.boolean().default(false),
   allowlist_enabled: z.boolean().default(true),
   allowlist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
+  admin_allowlist_enabled: z.boolean().default(false),
+  admin_allowlist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
   blacklist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
   broadcast_id: z.string().trim().max(64).default(''),
   currency_name: z.string().trim().min(1).max(32).default('Coins'),

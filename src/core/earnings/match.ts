@@ -160,6 +160,57 @@ export function computeMatchOutcome(
   return 'tie';
 }
 
+export function resolveMatchStartTimeMs(
+  snapshot: Pick<MatchSnapshot, 'started_at' | 'ends_at' | 'duration_seconds'>,
+  fallbackNow: number,
+): number {
+  const parsedStart = snapshot.started_at ? Date.parse(snapshot.started_at) : NaN;
+  if (Number.isFinite(parsedStart)) {
+    // Reject >30m old timestamps so timezone-skewed feeds fall back to detection time.
+    if (parsedStart <= fallbackNow && fallbackNow - parsedStart <= 1_800_000) {
+      return parsedStart;
+    }
+    if (parsedStart > fallbackNow && parsedStart - fallbackNow <= 30_000) {
+      return fallbackNow;
+    }
+  }
+  if (snapshot.ends_at && snapshot.duration_seconds && snapshot.duration_seconds > 0) {
+    const endsMs = Date.parse(snapshot.ends_at);
+    if (Number.isFinite(endsMs)) {
+      const derived = endsMs - snapshot.duration_seconds * 1000;
+      if (derived <= fallbackNow && fallbackNow - derived <= 1_800_000) {
+        return derived;
+      }
+    }
+  }
+  return fallbackNow;
+}
+
+export interface MatchBetCutoffInfo {
+  closed: boolean;
+  deadlineMs: number;
+  remainingSeconds: number;
+}
+
+export function computeMatchBetCutoff(
+  snapshot: MatchSnapshot | null | undefined,
+  cutoffMinutes: number,
+  nowMs = Date.now(),
+  fallbackStartMs?: number | null,
+): MatchBetCutoffInfo | null {
+  if (!snapshot || snapshot.status !== 'active' || cutoffMinutes <= 0) return null;
+  const cutoffMs = Math.round(cutoffMinutes * 60_000);
+  if (cutoffMs <= 0) return null;
+  const startedMs = resolveMatchStartTimeMs(snapshot, fallbackStartMs ?? nowMs);
+  const deadlineMs = startedMs + cutoffMs;
+  const remainingMs = Math.max(0, deadlineMs - nowMs);
+  return {
+    closed: remainingMs === 0,
+    deadlineMs,
+    remainingSeconds: Math.ceil(remainingMs / 1000),
+  };
+}
+
 export function computeMatchRemainingSeconds(
   snapshot: MatchSnapshot | null | undefined,
   nowMs = Date.now(),
@@ -821,8 +872,14 @@ export class MatchStateTracker {
       Boolean(this.current.battle_id) &&
       Boolean(incoming.battle_id) &&
       this.current.battle_id === incoming.battle_id;
+    const preserveScoresOnEnd =
+      sameBattle &&
+      !incoming.cancelled &&
+      (incoming.status === 'punish' || incoming.status === 'finished') &&
+      incomingScoreTotal === 0 &&
+      currentScoreTotal > 0;
     const isNumericOnly = (val: string | null | undefined) => /^\d+$/.test((val ?? '').trim());
-    const mergedSelf =
+    const baseSelf =
       sameBattle &&
       incoming.self &&
       isNumericOnly(incoming.self.username) &&
@@ -833,22 +890,46 @@ export class MatchStateTracker {
             username: this.current.self.username,
             display_name: incoming.self.display_name ?? this.current.self.display_name,
           }
-        : incoming.self;
-    const mergedOpponents = incoming.opponents.map((opp, idx) => {
-      const prevOpp = sameBattle ? this.current.opponents[idx] : undefined;
+        : (incoming.self ?? (preserveScoresOnEnd ? this.current.self : null));
+    const mergedSelf =
+      preserveScoresOnEnd && baseSelf && this.current.self
+        ? { ...baseSelf, score: this.current.self.score }
+        : baseSelf;
+    const rawOpponents =
+      preserveScoresOnEnd && incoming.opponents.length === 0
+        ? this.current.opponents
+        : incoming.opponents;
+    const mergedOpponents = rawOpponents.map((opp, idx) => {
+      const prevOpp = sameBattle
+        ? (this.current.opponents.find(
+            (p) => normalizeHandle(p.username) && normalizeHandle(p.username) === normalizeHandle(opp.username),
+          ) ?? this.current.opponents[idx])
+        : undefined;
+      let nextOpp = opp;
       if (prevOpp && isNumericOnly(opp.username) && !isNumericOnly(prevOpp.username)) {
-        return {
-          ...opp,
+        nextOpp = {
+          ...nextOpp,
           username: prevOpp.username,
           display_name: opp.display_name ?? prevOpp.display_name,
         };
       }
-      return opp;
+      if (preserveScoresOnEnd && prevOpp) {
+        nextOpp = { ...nextOpp, score: prevOpp.score };
+      }
+      return nextOpp;
     });
+    const recomputedOutcome = preserveScoresOnEnd
+      ? computeMatchOutcome(
+          incoming.status,
+          mergedSelf?.score ?? 0,
+          mergedOpponents.reduce((sum, opp) => sum + opp.score, 0),
+        )
+      : incoming.outcome;
 
     // Avoid redundant emissions when nothing meaningful changed
     const normalized: MatchSnapshot = {
       ...incoming,
+      outcome: recomputedOutcome,
       self: mergedSelf,
       opponents: mergedOpponents,
       challenger: mergedOpponents[0] ?? null,

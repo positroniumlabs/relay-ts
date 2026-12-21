@@ -29,6 +29,7 @@ const router = useRouter();
 const status = ref<ChatbotStatusResponse | null>(null);
 const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
+const adminAllowlistText = ref('');
 const blacklistText = ref('');
 const manualVideoId = ref('');
 const searchQuery = ref('');
@@ -135,8 +136,14 @@ const nightbotStatusClass = computed(() => {
   return nb?.oauth_configured ? 'warn' : 'muted';
 });
 
-function syncChannelLists(settings: Pick<ChatbotSettings, 'allowlist_channels' | 'blacklist_channels'>) {
+function syncChannelLists(
+  settings: Pick<
+    ChatbotSettings,
+    'allowlist_channels' | 'admin_allowlist_channels' | 'blacklist_channels'
+  >,
+) {
   allowlistText.value = settings.allowlist_channels.join('\n');
+  adminAllowlistText.value = (settings.admin_allowlist_channels ?? []).join('\n');
   blacklistText.value = (settings.blacklist_channels ?? []).join('\n');
 }
 
@@ -196,6 +203,7 @@ async function saveSettings() {
       ...form.value,
       command_aliases: cleanAliases(form.value.command_aliases ?? {}),
       allowlist_channels: parseChannelListText(allowlistText.value),
+      admin_allowlist_channels: parseChannelListText(adminAllowlistText.value),
       blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const res = await api.chatbot.saveSettings(payload);
@@ -220,6 +228,7 @@ async function connectNightbot() {
     const payload: ChatbotSettings = {
       ...form.value,
       allowlist_channels: parseChannelListText(allowlistText.value),
+      admin_allowlist_channels: parseChannelListText(adminAllowlistText.value),
       blacklist_channels: parseChannelListText(blacklistText.value),
     };
     const saved = await api.chatbot.saveSettings(payload);
@@ -610,6 +619,29 @@ onBeforeUnmount(() => {
             class="hw-input textarea"
             rows="6"
             placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;Dein Anzeigename"
+          />
+        </article>
+
+        <article class="card">
+          <h2>Admin-Allow-List</h2>
+          <label class="toggle-row">
+            <input v-model="form.admin_allowlist_enabled" type="checkbox" />
+            <span>Admin-Befehle auf Kanalinhaber &amp; Liste beschränken</span>
+          </label>
+          <p class="muted small">
+            Steuert <code>{{ cmdLabel('addpoints') }}</code>, <code>{{ cmdLabel('setpoints') }}</code>,
+            <code>{{ cmdLabel('schaetzenstart') }}</code>, <code>{{ cmdLabel('verlosungstart') }}</code>,
+            <code>{{ cmdLabel('rundeabbruch') }}</code>, <code>{{ cmdLabel('zielstart') }}</code> und
+            <code>{{ cmdLabel('zielabbruch') }}</code>. Wenn aktiv, dürfen nur Kanalinhaber und
+            hier eingetragene Kanäle (möglichst <code>UC…</code>) diese Befehle nutzen – sonstige
+            YouTube-Moderatoren nicht. Wenn aus, dürfen Kanalinhaber, alle Moderatoren sowie
+            eingetragene Kanäle Admin-Befehle ausführen.
+          </p>
+          <textarea
+            v-model="adminAllowlistText"
+            class="hw-input textarea"
+            rows="6"
+            placeholder="Ein Eintrag pro Zeile, z. B.:&#10;UCxxxxxxxxxxxxxxxxxxxxxx&#10;@CoAdmin"
           />
         </article>
 
