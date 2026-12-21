@@ -1,3 +1,4 @@
+import type { ChatbotMessageTemplates } from '../../shared/chatbot-templates.js';
 import { LongBetBook } from './longbets.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -76,6 +77,8 @@ export type ChatbotTransferResult =
 export interface ChatbotPointsStoreOptions {
   onLongBetsChange?: () => void;
   onBalanceChange?: () => void;
+  getTemplates?: () => ChatbotMessageTemplates | undefined;
+  getCurrency?: () => string;
 }
 
 /**
@@ -94,6 +97,8 @@ export class ChatbotPointsStore {
       this.options.onLongBetsChange?.();
       this.notifyBalanceChange();
     },
+    templates: () => this.options.getTemplates?.(),
+    currency: () => this.options.getCurrency?.() ?? 'Coins',
   });
   private readonly wishes = new Map<string, StreamerWish>();
   private readonly pendingRewards = new Map<number, RewardDebit[]>();

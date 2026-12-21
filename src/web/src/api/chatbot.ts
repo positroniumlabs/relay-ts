@@ -1,5 +1,6 @@
 import type { LongBet, LongBetAction } from '../../../shared/longbets.js';
 import type { ChatbotCommandAliases } from '../../../shared/chatbot-commands.js';
+import type { ChatbotMessageTemplates } from '../../../shared/chatbot-templates.js';
 import type { ChatbotCommunitySettings, ChatbotSettings as PersistedChatbotSettings } from '../../../core/config/schema.js';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { request } from './http.js';
@@ -86,6 +87,7 @@ export interface ChatbotSettings {
     max_bet: number; bet_cutoff_minutes: number; gift_coins: number; claim_seconds: number; claim_points: number;
   };
   command_aliases: ChatbotCommandAliases;
+  command_templates: ChatbotMessageTemplates;
   daily_quota_budget: number;
   points_per_interval: number;
   interval_minutes: number;

@@ -4,6 +4,7 @@ import {
   resolveBuiltInCommand,
   type ChatbotBuiltInCommandId,
 } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import type { ChatbotCommunity } from './community.js';
 import type { OutboundReply } from './games.js';
 import type { ChatbotPointsStore } from './points-store.js';
@@ -30,7 +31,7 @@ function page(
   limit = Infinity,
 ) {
   const pages: string[] = [];
-  const budget = YOUTUBE_CHAT_MAX_LENGTH - label.length - command.length - 18;
+  const budget = Math.max(20, YOUTUBE_CHAT_MAX_LENGTH - label.length - command.length - 18);
   let line = '';
   let count = 0;
   for (const entry of entries) {
@@ -124,14 +125,19 @@ export class ViewerCommands {
   }
 
   private song() {
+    const cfg = this.options.getSettings();
     const board = this.options.soundboard?.();
     const track = board?.music;
     if (!board?.enabled || !board.attached || !track)
-      return 'Gerade läuft keine Musik im Soundboard.';
-    const time = this.options.getSettings().viewer.song_time
+      return formatChatbotMessage('song_empty', cfg.command_templates);
+    const time = cfg.viewer.song_time
       ? ` · ${clock(track.position)} / ${clock(track.duration)}`
       : '';
-    return (track.paused ? 'Pausiert: ' : 'Jetzt läuft: ') + track.name + time;
+    return formatChatbotMessage(
+      track.paused ? 'song_paused' : 'song_playing',
+      cfg.command_templates,
+      { title: track.name, time },
+    );
   }
 
   private sfx(raw?: string) {
@@ -142,12 +148,15 @@ export class ViewerCommands {
     const entries = cfg.community.shop
       .filter((item) => item.kind === 'sound' && ids.has(item.target_id))
       .map((item) => `${item.name}${item.alias ? ' [' + item.alias + ']' : ''} (${item.price})`);
-    if (!entries.length) return 'Aktuell sind keine Sounds im Shop verfügbar.';
+    if (!entries.length) return formatChatbotMessage('sfx_empty', cfg.command_templates);
+    const header = formatChatbotMessage('sfx_header', cfg.command_templates, {
+      redeem_command: this.command('einloesen'),
+    });
     return page(
       entries,
       raw,
       this.command('sfx'),
-      `Sounds · ${this.command('einloesen')} → `,
+      header.endsWith(' ') ? header : `${header} `,
       cfg.viewer.sfx_page_size,
     );
   }
@@ -155,9 +164,9 @@ export class ViewerCommands {
   private wish(msg: YouTubeInnerTubeMessage, handle?: string) {
     const cfg = this.options.getSettings();
     const cost = `${cfg.viewer.wish_price} ${cfg.currency_name}`;
-    const mention = formatMention(msg.displayName) + ' · ';
+    const mention = formatMention(msg.displayName);
     if (!handle) {
-      return mention + `Nutzung: ${this.command('wunsch')} @TikTokName (${cost})`;
+      return `${mention} · Nutzung: ${this.command('wunsch')} @TikTokName (${cost})`;
     }
     const result = this.store.submitWish(
       msg.channelId,
@@ -166,14 +175,22 @@ export class ViewerCommands {
       cfg.viewer.wish_price,
       this.now(),
     );
+    if (result === 'submitted') {
+      return formatChatbotMessage('wunsch_submitted', cfg.command_templates, {
+        user: mention,
+        handle,
+        cost,
+        price: cfg.viewer.wish_price,
+        currency: cfg.currency_name,
+      });
+    }
     return (
-      mention +
+      `${mention} · ` +
       {
         duplicate: 'Dieser Wunsch liegt der Regie schon vor.',
         pending: 'Du hast bereits einen offenen Wunsch.',
         full: 'Die Wunschliste ist voll.',
         insufficient: `Für einen Wunsch brauchst du ${cost}.`,
-        submitted: `@${handle} für ${cost} bei der Regie vorgeschlagen.`,
       }[result]
     );
   }
@@ -209,6 +226,12 @@ export class ViewerCommands {
     if (cfg.viewer.help_custom) {
       for (const item of cfg.community.commands) entries.push(cfg.command_prefix + item.name);
     }
-    return page(entries, raw, this.command('help'), 'Befehle: ');
+    const helpPrefix = formatChatbotMessage('help_prefix', cfg.command_templates);
+    return page(
+      entries,
+      raw,
+      this.command('help'),
+      helpPrefix.endsWith(' ') ? helpPrefix : `${helpPrefix} `,
+    );
   }
 }

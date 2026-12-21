@@ -511,7 +511,7 @@ for full setup, quota, and automation details.
 
 ## YouTube-Chatbot
 
-Unter **Chatbot → Befehle** lassen sich drei Zuschauerbefehle einzeln einschalten und umbenennen. Alle verwenden das konfigurierte Präfix und den gewählten Ausgabemodus.
+Unter **Chatbot → Befehle** lassen sich drei Zuschauerbefehle einzeln einschalten und umbenennen. Alle verwenden das konfigurierte Präfix und den gewählten Ausgabemodus. Unter **Chatbot → Ausgabe** lassen sich die vom Bot gelieferten Antwort- und Statusnachrichten aller eingebauten Commands über modulare Vorlagen samt Platzhaltern (z. B. `{{user}}`, `{{points}}`, `{{currency}}`) und Live-Vorschau individuell anpassen.
 
 - `!sfx` listet Sounds aus dem Shop, die im aktiven Soundboard vorhanden sind, mit Preis und optionalem Kürzel. Mit `!sfx 2` geht es zur nächsten Seite. Einlösen funktioniert zum Beispiel mit `!einlösen gong`.
 - `!song` nennt den laufenden oder pausierten Soundboard-Titel, auf Wunsch mit Position und Dauer.

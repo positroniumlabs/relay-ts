@@ -1,4 +1,5 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import {
@@ -234,7 +235,11 @@ export class ChatBotGameEngine {
     if (!this.checkUserCooldown(message.channelId, config)) return true;
     const balance = this.options.store.getPoints(message.channelId);
     this.reply(
-      `${formatMention(message.displayName)} Du hast ${balance} ${config.currencyName}.`,
+      formatChatbotMessage('points', config.commandTemplates, {
+        user: formatMention(message.displayName),
+        points: balance,
+        currency: config.currencyName,
+      }),
       'info',
       'points',
       message.displayName,
@@ -246,11 +251,24 @@ export class ChatBotGameEngine {
     if (!this.checkUserCooldown(message.channelId, config)) return true;
     const top = this.options.store.leaderboard(5);
     if (top.length === 0) {
-      this.reply(`Noch keine ${config.currencyName} vergeben.`, 'info', 'top', message.displayName);
+      this.reply(
+        formatChatbotMessage('top_empty', config.commandTemplates, { currency: config.currencyName }),
+        'info',
+        'top',
+        message.displayName,
+      );
       return true;
     }
     const list = top.map((u, idx) => `${idx + 1}. ${u.display_name}: ${u.points}`).join(' | ');
-    this.reply(`Top ${config.currencyName}: ${list}`, 'info', 'top', message.displayName);
+    this.reply(
+      formatChatbotMessage('top', config.commandTemplates, {
+        currency: config.currencyName,
+        list,
+      }),
+      'info',
+      'top',
+      message.displayName,
+    );
     return true;
   }
 
@@ -331,7 +349,14 @@ export class ChatBotGameEngine {
     }
 
     this.reply(
-      `${formatMention(transfer.from.display_name)} gibt ${amount} ${config.currencyName} an ${formatMention(transfer.to.display_name)} (Stand: ${transfer.from.points} / ${transfer.to.points}).`,
+      formatChatbotMessage('give', config.commandTemplates, {
+        from: formatMention(transfer.from.display_name),
+        to: formatMention(transfer.to.display_name),
+        amount,
+        currency: config.currencyName,
+        from_points: transfer.from.points,
+        to_points: transfer.to.points,
+      }),
       'info',
       'give',
       message.displayName,
@@ -365,16 +390,16 @@ export class ChatBotGameEngine {
     const winThreshold = 101 - Math.min(100, Math.max(0, config.gamble.winChancePercent));
 
     let netDelta: number;
-    let outcome: string;
+    let templateId: 'gamble_jackpot' | 'gamble_win' | 'gamble_loss';
     if (config.gamble.jackpotChancePercent > 0 && roll >= jackpotThreshold) {
       netDelta = parsed.amount * 2;
-      outcome = `JACKPOT (3x)! +${netDelta}`;
+      templateId = 'gamble_jackpot';
     } else if (config.gamble.winChancePercent > 0 && roll >= winThreshold) {
       netDelta = parsed.amount;
-      outcome = `Gewonnen! +${netDelta}`;
+      templateId = 'gamble_win';
     } else {
       netDelta = -parsed.amount;
-      outcome = `Verloren! -${parsed.amount}`;
+      templateId = 'gamble_loss';
     }
 
     const updated = this.options.store.recordGameResult(
@@ -386,7 +411,14 @@ export class ChatBotGameEngine {
       'gamble',
     );
     this.reply(
-      `${formatMention(message.displayName)} [🎲 ${roll}] ${outcome} ${config.currencyName} (Stand: ${updated.points})`,
+      formatChatbotMessage(templateId, config.commandTemplates, {
+        user: formatMention(message.displayName),
+        roll,
+        delta: Math.max(0, netDelta),
+        amount: parsed.amount,
+        currency: config.currencyName,
+        points: updated.points,
+      }),
       'game',
       'gamble',
       message.displayName,
@@ -453,7 +485,15 @@ export class ChatBotGameEngine {
           ? `${netDelta}`
           : '±0';
     this.reply(
-      `${formatMention(message.displayName)} [${r1}|${r2}|${r3}] ${label}! ${deltaText} ${config.currencyName} (Stand: ${updated.points})`,
+      formatChatbotMessage(netDelta >= 0 && multiplier > 0 ? 'slots_win' : 'slots_loss', config.commandTemplates, {
+        user: formatMention(message.displayName),
+        reels: `${r1}|${r2}|${r3}`,
+        label,
+        delta: deltaText,
+        amount: parsed.amount,
+        currency: config.currencyName,
+        points: updated.points,
+      }),
       'game',
       'slots',
       message.displayName,
@@ -473,7 +513,10 @@ export class ChatBotGameEngine {
       const waitSec = Math.ceil((this.heistCooldownUntilMs - nowMs) / 1000);
       if (this.checkUserCooldown(message.channelId, config)) {
         this.reply(
-          `${formatMention(message.displayName)} Nächster Heist in ${waitSec}s.`,
+          formatChatbotMessage('heist_cooldown', config.commandTemplates, {
+            user: formatMention(message.displayName),
+            seconds: waitSec,
+          }),
           'game',
           'heist',
           message.displayName,
@@ -523,7 +566,13 @@ export class ChatBotGameEngine {
         timer,
       };
       this.reply(
-        `Heist gestartet von ${formatMention(message.displayName)} mit ${participant.wager} ${config.currencyName}! Macht mit: ${config.commandPrefix}${getBuiltInCommandName('heist', config.commandAliases)} <Einsatz> (${Math.round(joinMs / 1000)}s).`,
+        formatChatbotMessage('heist_start', config.commandTemplates, {
+          user: formatMention(message.displayName),
+          amount: participant.wager,
+          currency: config.currencyName,
+          command: `${config.commandPrefix}${getBuiltInCommandName('heist', config.commandAliases)}`,
+          seconds: Math.round(joinMs / 1000),
+        }),
         'heist_result',
         'heist',
         message.displayName,
@@ -538,7 +587,11 @@ export class ChatBotGameEngine {
       this.options.emitReply({
         command: 'heist_join',
         triggeredBy: participant.displayName,
-        text: `${formatMention(participant.displayName)} beim Heist dabei mit ${participant.wager} ${config.currencyName}!`,
+        text: formatChatbotMessage('heist_join', config.commandTemplates, {
+          user: formatMention(participant.displayName),
+          amount: participant.wager,
+          currency: config.currencyName,
+        }),
         priority: 'game',
         outputMode: config.chatProvider === 'nightbot' ? config.outputMode : 'overlay',
         isCurrent: () => this.activeHeist === round && this.now() < round.endsAtMs,
@@ -593,14 +646,22 @@ export class ChatBotGameEngine {
 
     let text: string;
     if (survivors.length === 0) {
-      text = `Heist fehlgeschlagen! Alle ${total} Teilnehmer wurden erwischt.`;
+      text = formatChatbotMessage('heist_fail', config.commandTemplates, {
+        total,
+        currency: config.currencyName,
+      });
     } else {
       const summary = survivors
         .slice(0, 4)
         .map((s) => `${s.name} +${s.gain}`)
         .join(', ');
       const extra = survivors.length > 4 ? ` (+${survivors.length - 4})` : '';
-      text = `Heist vorbei (${survivors.length}/${total} geschafft): ${summary}${extra} ${config.currencyName}!`;
+      text = formatChatbotMessage('heist_win', config.commandTemplates, {
+        survivors: survivors.length,
+        total,
+        summary: `${summary}${extra}`,
+        currency: config.currencyName,
+      });
     }
 
     const reply: OutboundReply = {
@@ -662,7 +723,12 @@ export class ChatBotGameEngine {
         : this.options.store.setPoints(channelId, displayName, amount, this.now());
 
     this.reply(
-      `${formatMention(updated.display_name)} hat jetzt ${updated.points} ${config.currencyName}.`,
+      formatChatbotMessage(mode === 'add' ? 'addpoints' : 'setpoints', config.commandTemplates, {
+        target: formatMention(updated.display_name),
+        points: updated.points,
+        currency: config.currencyName,
+        amount,
+      }),
       'mod',
       `${mode}points`,
       message.displayName,

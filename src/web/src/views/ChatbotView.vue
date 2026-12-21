@@ -8,6 +8,7 @@ import type {
   ChatbotStatusResponse,
   ChatbotUserRecord,
 } from '@/src/api/chatbot';
+import ChatbotCommandTemplates from '@/src/components/chatbot/ChatbotCommandTemplates.vue';
 import ChatbotLongBets from '@/src/components/chatbot/ChatbotLongBets.vue';
 import ChatbotShop from '@/src/components/chatbot/ChatbotShop.vue';
 import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
@@ -19,6 +20,10 @@ import {
   type ChatbotBuiltInCommandId,
   type ChatbotCommandAliases,
 } from '../../../shared/chatbot-commands.js';
+import {
+  cleanChatbotMessageTemplates,
+  type ChatbotMessageTemplates,
+} from '../../../shared/chatbot-templates.js';
 import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js';
 
 const loading = ref(true);
@@ -30,7 +35,7 @@ const route = useRoute();
 const router = useRouter();
 const sections = {
   overview: 'Übersicht', points: 'Punkte', games: 'Spiele', longbets: 'Langzeitwetten',
-  commands: 'Befehle', shop: 'Shop', wishes: 'Wünsche', settings: 'Einstellungen',
+  commands: 'Befehle', output: 'Ausgabe', shop: 'Shop', wishes: 'Wünsche', settings: 'Einstellungen',
 };
 const section = ref<keyof typeof sections>(
   route.query.nightbot || route.query.nightbot_error ? 'settings' : 'overview',
@@ -61,6 +66,9 @@ const pointsAmountInput = ref<HTMLInputElement | null>(null);
 const pointsAction = ref<'add' | 'remove' | 'set'>('add');
 const savingPoints = ref(false);
 const activePrefix = computed(() => form.value?.command_prefix ?? status.value?.settings?.command_prefix ?? '!');
+const customTemplateCount = computed(() =>
+  Object.keys(cleanChatbotMessageTemplates(form.value?.command_templates)).length,
+);
 const activeAliases = computed(() => form.value?.command_aliases ?? status.value?.settings?.command_aliases);
 function cmdLabel(id: ChatbotBuiltInCommandId): string {
   return `${activePrefix.value}${getBuiltInCommandName(id, activeAliases.value)}`;
@@ -174,6 +182,7 @@ function applySettings(settings: ChatbotSettings) {
   savedSettings = settings;
   form.value = structuredClone(settings);
   form.value.command_aliases ??= {};
+  form.value.command_templates ??= {};
   syncChannelLists(settings);
   baseline.value = snapshot.value;
 }
@@ -252,6 +261,7 @@ async function saveSettings() {
     const payload: ChatbotSettings = {
       ...form.value,
       command_aliases: cleanAliases(form.value.command_aliases ?? {}),
+      command_templates: cleanChatbotMessageTemplates(form.value.command_templates) as ChatbotMessageTemplates,
       allowlist_channels: parseChannelListText(allowlistText.value),
       admin_allowlist_channels: parseChannelListText(adminAllowlistText.value),
       blacklist_channels: parseChannelListText(blacklistText.value),
@@ -472,6 +482,7 @@ onBeforeUnmount(() => {
         <button v-for="(label, key) in sections" :key="key" type="button"
           :aria-pressed="section === key" @click="section = key">
           {{ label }}
+          <span v-if="key === 'output' && customTemplateCount > 0" aria-hidden="true">{{ customTemplateCount }}</span>
           <span v-if="key === 'wishes'" aria-hidden="true">{{ status.wishes.length }}</span>
           <span v-if="key === 'shop'" aria-hidden="true">{{ form.community.shop.length }}</span>
         </button>
@@ -977,6 +988,15 @@ onBeforeUnmount(() => {
         />
       </article>
 
+      <ChatbotCommandTemplates
+        v-show="section === 'output'"
+        v-model="form.command_templates"
+        :currency="form.currency_name"
+        :prefix="form.command_prefix"
+        :aliases="form.command_aliases"
+        :command="cmdLabel"
+      />
+
       <ChatbotLongBets v-show="section === 'longbets'" v-model="form.longbets"
         :bets="status.longbets" :currency="form.currency_name" :command="cmdLabel"
         @changed="refreshAll()" />
@@ -1351,7 +1371,7 @@ onBeforeUnmount(() => {
 .save-bar span { color: var(--accent-text); margin-right: auto; font-size: .82rem; }
 .section-nav {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   padding: 4px;
   gap: 4px;
   background: var(--surface);

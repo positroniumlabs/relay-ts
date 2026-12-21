@@ -1,4 +1,5 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
@@ -108,7 +109,10 @@ export class ChatbotCommunity {
         if (!admin) return false;
         if (this.round) {
           this.cancelRound();
-          this.reply(command ?? resolved, 'Die Runde wurde abgebrochen.');
+          this.reply(
+            command ?? resolved,
+            formatChatbotMessage('runde_cancelled', config.commandTemplates),
+          );
         }
         return true;
       case 'tipp':
@@ -131,7 +135,10 @@ export class ChatbotCommunity {
         if (this.goal) {
           this.goal = undefined;
           this.updateOverlay();
-          this.reply(command ?? resolved, 'Gemeinschaftsziel abgebrochen. Zusagen wurden freigegeben.');
+          this.reply(
+            command ?? resolved,
+            formatChatbotMessage('ziel_cancelled', config.commandTemplates),
+          );
         }
         return true;
       case 'spenden':
@@ -168,7 +175,13 @@ export class ChatbotCommunity {
       prize: input.prize,
       fastestBonus: input.fastestBonus ?? 0,
       prizeLabel: '',
-      announcement: `Quiz: ${input.question} · A: ${a} · B: ${b} · C: ${c} · ${cfg.commandPrefix}${antwortCmd} A/B/C`,
+      announcement: formatChatbotMessage('quiz_open', cfg.commandTemplates, {
+        question: input.question,
+        a,
+        b,
+        c,
+        command: `${cfg.commandPrefix}${antwortCmd}`,
+      }),
     });
   }
 
@@ -268,8 +281,15 @@ export class ChatbotCommunity {
       fastestBonus: 0,
       prizeLabel,
       announcement: guessing
-        ? `Schätzrunde: Welche Zahl zwischen ${min} und ${max} ist gesucht? ${prefix}${tippCmd} <Zahl>`
-        : `Verlosung${prizeLabel ? ` · ${prizeLabel}` : ''}! Mit ${prefix}${losCmd} teilnehmen.`,
+        ? formatChatbotMessage('schaetzen_open', cfg.commandTemplates, {
+            min,
+            max,
+            command: `${prefix}${tippCmd}`,
+          })
+        : formatChatbotMessage('verlosung_open', cfg.commandTemplates, {
+            prize_note: prizeLabel ? ` · ${prizeLabel}` : '',
+            command: `${prefix}${losCmd}`,
+          }),
     });
   }
 
@@ -371,7 +391,16 @@ export class ChatbotCommunity {
     });
     const cfg = getConfig();
     const acceptCmd = getBuiltInCommandName('annehmen', cfg.commandAliases);
-    this.reply('duell', `${formatMention(target.display_name)} · Duell gegen ${formatMention(message.displayName)} um ${bet.amount} ${cfg.currencyName}. ${cfg.commandPrefix}${acceptCmd} (60 s)`);
+    this.reply(
+      'duell',
+      formatChatbotMessage('duell_challenge', cfg.commandTemplates, {
+        target: formatMention(target.display_name),
+        user: formatMention(message.displayName),
+        amount: bet.amount,
+        currency: cfg.currencyName,
+        command: `${cfg.commandPrefix}${acceptCmd}`,
+      }),
+    );
   }
 
   private accept(message: Viewer): void {
@@ -388,7 +417,16 @@ export class ChatbotCommunity {
       ? [duel.challenger, message] : [message, duel.challenger];
     store.recordGameResult(loser.channelId, loser.displayName, duel.stake, -duel.stake, now(), 'duell');
     store.recordGameResult(winner.channelId, winner.displayName, duel.stake, duel.stake, now(), 'duell');
-    this.reply('duell', `${winner.displayName} gewinnt das Duell und erhält ${duel.stake} ${getConfig().currencyName}.`);
+    const cfg = getConfig();
+    this.reply(
+      'duell',
+      formatChatbotMessage('duell_win', cfg.commandTemplates, {
+        winner: winner.displayName,
+        loser: loser.displayName,
+        amount: duel.stake,
+        currency: cfg.currencyName,
+      }),
+    );
   }
 
   private startGoal(rawTarget: string | undefined): void {
@@ -402,13 +440,27 @@ export class ChatbotCommunity {
     this.goal = { target, total: 0, entries: new Map() };
     this.updateOverlay();
     const spendenCmd = getBuiltInCommandName('spenden', cfg.commandAliases);
-    this.reply('ziel', `${this.goalText()} · ${cfg.commandPrefix}${spendenCmd} <Anzahl>. Abbuchung bei Zielerreichung.`);
+    this.reply(
+      'ziel',
+      formatChatbotMessage('ziel_open', cfg.commandTemplates, {
+        status: this.goalText(),
+        command: `${cfg.commandPrefix}${spendenCmd}`,
+        total: 0,
+        target,
+        currency: cfg.currencyName,
+      }),
+    );
   }
 
   private goalText(): string {
+    const cfg = this.options.getConfig();
     return this.goal
-      ? `Gemeinschaftsziel: ${this.goal.total} / ${this.goal.target} ${this.options.getConfig().currencyName} zugesagt.`
-      : 'Aktuell läuft kein Gemeinschaftsziel.';
+      ? formatChatbotMessage('ziel_status', cfg.commandTemplates, {
+          total: this.goal.total,
+          target: this.goal.target,
+          currency: cfg.currencyName,
+        })
+      : formatChatbotMessage('ziel_empty', cfg.commandTemplates);
   }
 
   private pledge(message: Viewer, rawAmount: string | undefined): void {
@@ -441,7 +493,7 @@ export class ChatbotCommunity {
     const reward = this.options.getSettings().goal_reward;
     if (!reward) {
       for (const { viewer, value } of entries) this.credit(viewer, -value, 'ziel');
-      this.reply('ziel', 'Gemeinschaftsziel erreicht!');
+      this.reply('ziel', formatChatbotMessage('ziel_reached', this.options.getConfig().commandTemplates));
       return;
     }
     const booking = this.options.store.reserveReward(
@@ -450,7 +502,7 @@ export class ChatbotCommunity {
       this.options.now(),
     );
     this.trackReward(reward, booking, () => {
-      this.reply('ziel', 'Gemeinschaftsziel erreicht! Die Belohnung wurde ausgelöst.');
+      this.reply('ziel', formatChatbotMessage('ziel_reward', this.options.getConfig().commandTemplates));
     }, () => {
       this.reply('ziel', 'Belohnung fehlgeschlagen. Die Punkte wurden erstattet.');
     });
@@ -469,7 +521,16 @@ export class ChatbotCommunity {
     const shopCmd = getBuiltInCommandName('shop', cfg.commandAliases);
     const redeemCmd = getBuiltInCommandName('einloesen', cfg.commandAliases);
     const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}${shopCmd} <Seite>` : '';
-    this.reply('shop', entries ? `Shop: ${entries}${more} · ${prefix}${redeemCmd} <Name/Kürzel>` : 'Der Shop ist leer.');
+    this.reply(
+      'shop',
+      entries
+        ? formatChatbotMessage('shop_list', cfg.commandTemplates, {
+            entries,
+            more,
+            redeem_command: `${prefix}${redeemCmd}`,
+          })
+        : formatChatbotMessage('shop_empty', cfg.commandTemplates),
+    );
   }
 
   private redeem(message: Viewer, name: string): void {
@@ -495,7 +556,16 @@ export class ChatbotCommunity {
       [{ ...viewerOf(message), amount: item.price }], 'shop', this.options.now(),
     );
     this.trackReward(item, booking, () => {
-      this.reply('shop', `${formatMention(message.displayName)} hat „${item.name}“ eingelöst.`);
+      const cfg = this.options.getConfig();
+      this.reply(
+        'shop',
+        formatChatbotMessage('shop_redeem', cfg.commandTemplates, {
+          user: formatMention(message.displayName),
+          item: item.name,
+          price: item.price,
+          currency: cfg.currencyName,
+        }),
+      );
     }, () => {
       this.cooldowns.delete(cooldownKey);
       this.reply('shop', `${formatMention(message.displayName)} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);

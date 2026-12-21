@@ -1,4 +1,5 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import type { ChatBotServiceOptions } from './service.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import type { OutboundReply } from './games.js';
@@ -152,20 +153,18 @@ export class ChatMinigames {
           cfg.minigames.streak_bonus,
           id === 'daily',
         );
-        const award =
-          id === 'streak'
-            ? ''
-            : points
-              ? '+' + points + ' ' + cfg.currency_name + ' · '
-              : 'Heute schon abgeholt · ';
+        const daysLabel = streak === 1 ? 'Tag' : 'Tage';
+        const templateId =
+          id === 'streak' ? 'streak' : points > 0 ? 'daily' : 'daily_claimed';
         this.send(
           id,
-          formatMention(msg.displayName) +
-            ' ' +
-            award +
-            'Serie: ' +
-            streak +
-            (streak === 1 ? ' Tag' : ' Tage'),
+          formatChatbotMessage(templateId, cfg.command_templates, {
+            user: formatMention(msg.displayName),
+            points,
+            currency: cfg.currency_name,
+            streak,
+            days_label: daysLabel,
+          }),
           msg.displayName,
           'info',
         );
@@ -239,7 +238,11 @@ export class ChatMinigames {
           triggeredBy: displayName,
           priority: 'game',
           outputMode: 'chat',
-          text: `${formatMention(displayName)} beim Raid dabei mit ${amount} ${this.settings.currency_name}!`,
+          text: formatChatbotMessage('raid_join', this.settings.command_templates, {
+            user: formatMention(displayName),
+            amount,
+            currency: this.settings.currency_name,
+          }),
           isCurrent: () => this.raid === raid && this.now() < raid.deadline,
         }),
       );
@@ -253,7 +256,14 @@ export class ChatMinigames {
     this.live(
       'raid',
       r,
-      `Boss: ${r.hp - r.damage}/${r.hp} HP · ${this.command('raid')} <Einsatz> (1–${r.max}) · ${r.players.size} im Raid${joined}`,
+      formatChatbotMessage('raid_status', this.settings.command_templates, {
+        hp: r.hp - r.damage,
+        max_hp: r.hp,
+        command: this.command('raid'),
+        max_bet: r.max,
+        players: r.players.size,
+        joined,
+      }),
       1 - r.damage / r.hp,
       opening,
     );
@@ -274,14 +284,12 @@ export class ChatMinigames {
     if (!cancel)
       this.send(
         'raid',
-        'Raid · ' +
-          r.players.size +
-          ' dabei · ' +
-          r.damage +
-          ' Schaden · ' +
-          (won
-            ? `${formatMention(lastHit)} besiegt den Boss! Alle erhalten den doppelten Einsatz.`
-            : 'Boss entkommen! Einsätze verloren.'),
+        formatChatbotMessage(won ? 'raid_win' : 'raid_loss', this.settings.command_templates, {
+          players: r.players.size,
+          damage: r.damage,
+          winner: lastHit ? formatMention(lastHit) : '',
+          currency: this.settings.currency_name,
+        }),
       );
   }
 
@@ -305,14 +313,13 @@ export class ChatMinigames {
       this.live(
         'vote',
         p,
-        p.question +
-          ' · ' +
-          p.choices
-            .map((choice, i) => i + 1 + ' ' + choice + ' (' + p.counts[i] + ')')
-            .join(' · ') +
-          ' · ' +
-          this.command('vote') +
-          ' 1|2|3',
+        formatChatbotMessage('vote_open', this.settings.command_templates, {
+          question: p.question,
+          choices: p.choices
+            .map((choice, i) => `${i + 1} ${choice} (${p.counts[i]})`)
+            .join(' · '),
+          command: this.command('vote'),
+        }),
         undefined,
         opening,
       );
@@ -333,7 +340,10 @@ export class ChatMinigames {
         : 'Gewonnen: ' + winners[0];
     this.send(
       'vote',
-      result + ' · ' + p.choices.map((choice, i) => choice + ': ' + p.counts[i]).join(' · '),
+      formatChatbotMessage('vote_result', this.settings.command_templates, {
+        result,
+        breakdown: p.choices.map((choice, i) => `${choice}: ${p.counts[i]}`).join(' · '),
+      }),
     );
   }
 
@@ -357,14 +367,12 @@ export class ChatMinigames {
       this.live(
         'wort',
         p,
-        'Buchstabensalat: ' +
-          p.mixed +
-          ' · ' +
-          this.command('wort') +
-          ' Lösung · ' +
-          p.prize +
-          ' ' +
-          this.settings.currency_name,
+        formatChatbotMessage('wort_open', this.settings.command_templates, {
+          mixed: p.mixed,
+          command: this.command('wort'),
+          prize: p.prize,
+          currency: this.settings.currency_name,
+        }),
         undefined,
         opening,
       );
@@ -381,16 +389,12 @@ export class ChatMinigames {
       this.store.adjustPoints(winner.channelId, winner.displayName, p.prize, this.now(), 'wort');
     this.send(
       'wort',
-      'Lösung: ' +
-        p.word +
-        ' · ' +
-        (winner
-          ? formatMention(winner.displayName) +
-            ' gewinnt ' +
-            p.prize +
-            ' ' +
-            this.settings.currency_name
-          : 'Niemand hat das Wort erraten.'),
+      formatChatbotMessage(winner ? 'wort_win' : 'wort_timeout', this.settings.command_templates, {
+        word: p.word,
+        user: winner ? formatMention(winner.displayName) : '',
+        prize: p.prize,
+        currency: this.settings.currency_name,
+      }),
     );
   }
 }

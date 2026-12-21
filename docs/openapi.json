@@ -16823,6 +16823,7 @@
                 "claim_points": 25
               },
               "command_aliases": {},
+              "command_templates": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
               "interval_minutes": 5,
@@ -17424,6 +17425,296 @@
                   },
                   "wettadmin": {
                     "type": "string"
+                  }
+                }
+              },
+              "command_templates": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "top": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "top_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "give": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "addpoints": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "setpoints": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_jackpot": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "slots_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "slots_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_start": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_join": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_fail": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_cooldown": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_status": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_join": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "daily": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "daily_claimed": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streak": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "vote_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "vote_result": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_timeout": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streamer": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streamer_announce": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "next": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "queue": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "uptime": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "zuschauer": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_placed": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_cutoff": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_refund": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "claim_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "claim_end": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "sfx_header": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "sfx_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_playing": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_paused": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wunsch_submitted": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "help_prefix": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "schaetzen_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "verlosung_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "quiz_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "runde_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "duell_challenge": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "duell_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_status": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_reached": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_reward": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_list": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_redeem": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "langwette_joined": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "langwetten_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "meinewetten_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_created": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_locked": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_resolved": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_refunded": {
+                    "type": "string",
+                    "maxLength": 240
                   }
                 }
               },
@@ -20759,6 +21050,7 @@
                 "claim_points": 25
               },
               "command_aliases": {},
+              "command_templates": {},
               "daily_quota_budget": 6000,
               "points_per_interval": 10,
               "interval_minutes": 5,
@@ -21360,6 +21652,296 @@
                   },
                   "wettadmin": {
                     "type": "string"
+                  }
+                }
+              },
+              "command_templates": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "top": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "top_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "give": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "addpoints": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "setpoints": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_jackpot": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "gamble_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "slots_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "slots_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_start": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_join": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_fail": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "heist_cooldown": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_status": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_join": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "raid_loss": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "daily": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "daily_claimed": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streak": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "vote_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "vote_result": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wort_timeout": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streamer": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "streamer_announce": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "next": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "queue": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "uptime": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "zuschauer": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_placed": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_cutoff": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_refund": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wette_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "claim_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "claim_end": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "sfx_header": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "sfx_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_playing": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_paused": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "song_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wunsch_submitted": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "help_prefix": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "schaetzen_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "verlosung_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "quiz_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "runde_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "duell_challenge": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "duell_win": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_open": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_cancelled": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_status": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_reached": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "ziel_reward": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_list": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "shop_redeem": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "langwette_joined": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "langwetten_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "meinewetten_empty": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_created": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_locked": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_resolved": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "wettadmin_refunded": {
+                    "type": "string",
+                    "maxLength": 240
                   }
                 }
               },

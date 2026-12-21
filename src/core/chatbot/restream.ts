@@ -1,4 +1,5 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { resolveMatchStartTimeMs, type MatchSnapshot } from '../earnings/match.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
 import type { ChatBotServiceOptions } from './service.js';
@@ -107,7 +108,13 @@ export class RestreamBridge {
             return;
           if (state.current.channel === this.lastSource) return;
           this.lastSource = state.current.channel;
-          this.send('streamer', 'Jetzt live: ' + state.current.label, 'info');
+          this.send(
+            'streamer',
+            formatChatbotMessage('streamer_announce', this.options.getSettings().command_templates, {
+              label: state.current.label,
+            }),
+            'info',
+          );
         });
       check();
       this.watcher = setInterval(check, 2000).unref();
@@ -182,7 +189,11 @@ export class RestreamBridge {
         }
         round.updated = Math.max(round.updated, effectiveUpdated);
         if (m.cancelled) {
-          return this.finish(0, true, 'PK abgebrochen. Alle Einsätze wurden erstattet.');
+          return this.finish(
+            0,
+            true,
+            formatChatbotMessage('wette_cancelled', this.options.getSettings().command_templates),
+          );
         }
         if (m.status === 'finished' || m.status === 'punish') {
           if (round.sides.length === 2) {
@@ -260,7 +271,9 @@ export class RestreamBridge {
             if (cfg.chat_provider === 'nightbot' && cfg.output_mode !== 'overlay') {
               this.emit({
                 command: 'wette',
-                text: `PK-Wettannahme geschlossen (${formatMinutes(liveCutoff)} Min. erreicht).`,
+                text: formatChatbotMessage('wette_cutoff', cfg.command_templates, {
+                  minutes: formatMinutes(liveCutoff),
+                }),
                 priority: 'heist_result',
                 triggeredBy: 'RELAY',
                 outputMode: cfg.output_mode,
@@ -276,7 +289,12 @@ export class RestreamBridge {
         cutoffMinutes > 0 ? ` · Annahme bis ${formatMinutes(cutoffMinutes)} Min.` : '';
       this.send(
         'wette',
-        `PK: ${sideList}. ${this.trigger('wette')} ${sideRange} <Einsatz> · Gewinn 2×${cutoffNote}`,
+        formatChatbotMessage('wette_open', this.options.getSettings().command_templates, {
+          sides: sideList,
+          command: this.trigger('wette'),
+          range: sideRange,
+          cutoff_note: cutoffNote,
+        }),
       );
     });
   }
@@ -298,13 +316,19 @@ export class RestreamBridge {
         wins++;
       }
     }
-    if (round.bets.size)
+    if (round.bets.size) {
+      const templates = this.options.getSettings().command_templates;
       this.send(
         'wette',
         winner
-          ? `PK: Seite ${winner} gewinnt! ${wins} von ${round.bets.size} erhalten den doppelten Einsatz.`
-          : refundReason ?? 'PK ohne eindeutiges Ergebnis. Alle Einsätze wurden erstattet.',
+          ? formatChatbotMessage('wette_win', templates, {
+              winner,
+              winners: wins,
+              total: round.bets.size,
+            })
+          : refundReason ?? formatChatbotMessage('wette_refund', templates),
       );
+    }
   }
 
   gift(event: Pick<GiftAlertEvent, 'id' | 'coins' | 'is_test'>) {
@@ -337,7 +361,11 @@ export class RestreamBridge {
                 this.store.adjustPoints(id, name, r.claim_points, this.now(), 'coin_rain');
               this.send(
                 'claim',
-                `Coin-Regen beendet! ${rain.users.size} Teilnehmer erhalten je ${r.claim_points} ${cfg.currency_name}.`,
+                formatChatbotMessage('claim_end', cfg.command_templates, {
+                  participants: rain.users.size,
+                  points: r.claim_points,
+                  currency: cfg.currency_name,
+                }),
               );
             }),
           ms,
@@ -345,7 +373,12 @@ export class RestreamBridge {
       };
       this.send(
         'claim',
-        `Coin-Regen! Jetzt ${this.trigger('claim')} für ${r.claim_points} ${cfg.currency_name} · ${r.claim_seconds} s`,
+        formatChatbotMessage('claim_open', cfg.command_templates, {
+          command: this.trigger('claim'),
+          points: r.claim_points,
+          currency: cfg.currency_name,
+          seconds: r.claim_seconds,
+        }),
       );
     });
   }
@@ -379,7 +412,8 @@ export class RestreamBridge {
         const cutoffMinutes = cfg.restream.bet_cutoff_minutes;
         const cutoffMs = cutoffMinutes > 0 ? Math.round(cutoffMinutes * 60_000) : 0;
         const graceMs = cutoffMs > 0 ? this.betGraceMs() : 0;
-        let result: string;
+        let result: string | undefined;
+        let preformatted = false;
         if (!round || now >= round.deadline || now - round.updated > 60000)
           result = 'Keine offene PK-Wette.';
         else if (round.bets.has(user)) return;
@@ -409,37 +443,59 @@ export class RestreamBridge {
             amount: n,
             name: msg.displayName,
           });
-          result = `${n} ${cfg.currency_name} auf Seite ${side} gesetzt.`;
+          preformatted = true;
+          result = formatChatbotMessage('wette_placed', cfg.command_templates, {
+            user: formatMention(msg.displayName),
+            amount: n,
+            currency: cfg.currency_name,
+            side: side ?? sideNum,
+          });
         }
-        this.send(id, formatMention(msg.displayName) + ' ' + result, 'info', msg.displayName);
+        this.send(
+          id,
+          preformatted ? result : `${formatMention(msg.displayName)} ${result}`,
+          'info',
+          msg.displayName,
+        );
         return;
       }
+      const templates = cfg.command_templates;
       let response: string;
       switch (id) {
         case 'streamer':
-          response = 'Aktuell: ' + (this.options.playback?.().current?.label ?? 'Keine Quelle');
+          response = formatChatbotMessage('streamer', templates, {
+            label: this.options.playback?.().current?.label ?? 'Keine Quelle',
+          });
           break;
         case 'next':
-          response = 'Als Nächstes: ' + (this.options.playback?.().next?.label ?? 'Kein Eintrag');
+          response = formatChatbotMessage('next', templates, {
+            label: this.options.playback?.().next?.label ?? 'Kein Eintrag',
+          });
           break;
         case 'queue': {
           const q = this.options.queue?.();
-          response =
-            'Regie-Queue: ' +
-            (q?.entries
-              .slice(q.index ?? 0, (q.index ?? 0) + 5)
-              .map((e) => e.label)
-              .join(' → ') || 'leer');
+          response = formatChatbotMessage('queue', templates, {
+            list:
+              q?.entries
+                .slice(q.index ?? 0, (q.index ?? 0) + 5)
+                .map((e) => e.label)
+                .join(' → ') || 'leer',
+          });
           break;
         }
         case 'uptime': {
           const seconds = Math.floor(this.options.relayStatus?.().uptime_seconds ?? 0);
-          response = `Streamdauer: ${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min ${seconds % 60} s`;
+          response = formatChatbotMessage('uptime', templates, {
+            hours: Math.floor(seconds / 3600),
+            minutes: Math.floor(seconds / 60) % 60,
+            seconds: seconds % 60,
+          });
           break;
         }
         case 'zuschauer':
-          response =
-            'TikTok-Zuschauer: ' + (this.options.relayStatus?.().chat.viewers ?? 'unbekannt');
+          response = formatChatbotMessage('zuschauer', templates, {
+            viewers: this.options.relayStatus?.().chat.viewers ?? 'unbekannt',
+          });
           break;
         default:
           return;

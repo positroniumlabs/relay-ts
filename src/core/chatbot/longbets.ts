@@ -1,3 +1,4 @@
+import { formatChatbotMessage, type ChatbotMessageTemplates } from '../../shared/chatbot-templates.js';
 import { longBetAction, type LongBet, type LongBetAction } from '../../shared/longbets.js';
 import { parseBetAmount } from './games.js';
 
@@ -23,6 +24,8 @@ export class LongBetBook {
       balance: (channel: string) => number;
       post: (channel: string, delta: number, reason: string, now: number) => void;
       changed: () => void;
+      templates?: () => ChatbotMessageTemplates | undefined;
+      currency?: () => string;
     },
   ) {}
   load(bets: StoredBet[]) {
@@ -58,6 +61,16 @@ export class LongBetBook {
     return b;
   }
   place(id: number, option: number, raw: string, channel: string, now: number, currency: string) {
+    return this.placeDetailed(id, option, raw, channel, now, currency).receipt;
+  }
+  placeDetailed(
+    id: number,
+    option: number,
+    raw: string,
+    channel: string,
+    now: number,
+    currency: string,
+  ) {
     const b = this.find(id);
     if (b.status !== 'open' || (b.closes_at !== undefined && now >= b.closes_at))
       throw new BetError('Annahme geschlossen.');
@@ -67,13 +80,19 @@ export class LongBetBook {
     const parsed = parseBetAmount(raw, this.ledger.balance(channel), b.min, b.max, currency);
     if (!parsed.ok) throw new BetError(parsed.reason);
     const { amount } = parsed;
+    const optionLabel = b.options[option - 1]!;
     b.stakes.push({ channel, amount, option });
     b.pool += amount;
     b.participants++;
     b.totals[option - 1] = b.totals[option - 1]! + amount;
     this.ledger.post(channel, -amount, `Langwette #${id} Einsatz`, now);
     this.ledger.changed();
-    return `#${id} · ${amount} ${currency} auf ${b.options[option - 1]}`;
+    return {
+      id,
+      amount,
+      option: optionLabel,
+      receipt: `#${id} · ${amount} ${currency} auf ${optionLabel}`,
+    };
   }
   manage(input: LongBetAction, now: number, limit: number) {
     const parsed = longBetAction.safeParse(input);
@@ -98,13 +117,17 @@ export class LongBetBook {
         totals: a.options.map(() => 0),
       });
       this.ledger.changed();
-      return `#${id} ${a.question} · ${a.options.map((o, i) => `${i + 1} ${o}`).join(' / ')}`;
+      return formatChatbotMessage('wettadmin_created', this.ledger.templates?.(), {
+        id,
+        question: a.question,
+        options: a.options.map((o, i) => `${i + 1} ${o}`).join(' / '),
+      });
     }
     const b = this.find(a.id);
     if (a.action === 'lock') {
       b.status = 'locked';
       this.ledger.changed();
-      return `#${b.id} gesperrt.`;
+      return formatChatbotMessage('wettadmin_locked', this.ledger.templates?.(), { id: b.id });
     }
     const winner = a.action === 'resolve' ? a.option : undefined;
     if (winner !== undefined && !b.options[winner - 1])
@@ -144,6 +167,24 @@ export class LongBetBook {
     );
     this.bets = this.bets.filter((x) => active(x) || recent.has(x));
     this.ledger.changed();
-    return `#${b.id} ${winner ? 'Gewonnen: ' + b.options[winner - 1] : 'Abgebrochen'} · ${paid} Punkte an ${count} ${refund ? 'erstattet' : 'ausgezahlt'}.`;
+    const currency = this.ledger.currency?.() || 'Coins';
+    if (!refund && winner) {
+      return formatChatbotMessage('wettadmin_resolved', this.ledger.templates?.(), {
+        id: b.id,
+        option: b.options[winner - 1]!,
+        paid,
+        count,
+        currency,
+        currency_label: 'Punkte',
+      });
+    }
+    return formatChatbotMessage('wettadmin_refunded', this.ledger.templates?.(), {
+      id: b.id,
+      status: winner ? `Gewonnen: ${b.options[winner - 1]}` : 'Abgebrochen',
+      paid,
+      count,
+      currency,
+      currency_label: 'Punkte',
+    });
   }
 }

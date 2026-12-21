@@ -1,5 +1,6 @@
 import type { LongBet, LongBetAction } from '../../shared/longbets.js';
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { BetError, active } from './longbets.js';
 import { ViewerCommands } from './viewer-commands.js';
 import type { SoundboardState } from '../soundboard/types.js';
@@ -112,6 +113,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     currencyName: settings.currency_name,
     commandPrefix: settings.command_prefix,
     commandAliases: settings.command_aliases,
+    commandTemplates: settings.command_templates,
     dailyQuotaBudget: settings.daily_quota_budget,
     pointsPerInterval: settings.points_per_interval,
     intervalMinutes: settings.interval_minutes,
@@ -185,6 +187,8 @@ export class ChatBotService {
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
       onLongBetsChange: () => this.publishLongBets(),
       onBalanceChange: () => this.publishLeaderboard(),
+      getTemplates: () => this.options.getSettings().command_templates,
+      getCurrency: () => this.options.getSettings().currency_name,
     });
     this.minigames = new ChatMinigames(options, this.store, reply => this.handleReply(reply), this.now);
     this.restream = new RestreamBridge(options, this.store,
@@ -532,30 +536,40 @@ export class ChatBotService {
             reply(
               `#${b.id} · ${b.status === 'open' ? b.min + '–' + b.max : 'gesperrt'} · ${b.options.map((o, i) => i + 1 + ' ' + truncateChatMessage(o, Math.floor(100 / b.options.length)) + ' (' + b.totals[i] + ')').join(' / ')}`,
             );
-          } else
-            reply(
-              bets
-                .map(
-                  (b) =>
-                    `#${b.id}${b.status === 'locked' ? ' 🔒' : ''} ${truncateChatMessage(b.question, 30)}`,
-                )
-                .join(' · ') || 'Keine laufenden Wetten.',
-            );
+          } else {
+            const list = bets
+              .map(
+                (b) =>
+                  `#${b.id}${b.status === 'locked' ? ' 🔒' : ''} ${truncateChatMessage(b.question, 30)}`,
+              )
+              .join(' · ');
+            reply(list || formatChatbotMessage('langwetten_empty', cfg.commandTemplates));
+          }
           break;
         }
         case 'meinewetten':
-          reply(book.mine(m.channelId, now).join(' · ') || 'Keine laufenden Tipps.');
+          reply(
+            book.mine(m.channelId, now).join(' · ') ||
+              formatChatbotMessage('meinewetten_empty', cfg.commandTemplates),
+          );
           break;
         case 'langwette': {
           if (args.length !== 3)
             throw new BetError(
               `${prefix}${getBuiltInCommandName(cmd, cfg.commandAliases)} ID Option Einsatz`,
             );
-          const receipt = book.place(
+          const placed = book.placeDetailed(
             id(args[0]), Number(args[1]), args[2]!, m.channelId, now, cfg.currencyName,
           );
+          const text = formatChatbotMessage('langwette_joined', cfg.commandTemplates, {
+            user: m.displayName,
+            id: placed.id,
+            amount: placed.amount,
+            currency: cfg.currencyName,
+            option: placed.option,
+          });
           void this.store.flush(true).then(
-            () => this.sendBet(`${m.displayName} · ${receipt}`, 'game', m.displayName, 'longbet_join'),
+            () => this.sendBet(text, 'game', m.displayName, 'longbet_join'),
             () => reply('Einsatz konnte noch nicht gespeichert werden.'),
           );
           break;

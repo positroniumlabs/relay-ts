@@ -1,4 +1,5 @@
 import type { ChatbotCommandAliases } from '../../shared/chatbot-commands.js';
+import type { ChatbotMessageTemplates } from '../../shared/chatbot-templates.js';
 
 export type ChatMessageKind = 'text' | 'super_chat' | 'membership';
 
@@ -78,6 +79,7 @@ export interface ChatbotConfig {
   currencyName: string;
   commandPrefix: string;
   commandAliases: ChatbotCommandAliases;
+  commandTemplates?: ChatbotMessageTemplates;
   dailyQuotaBudget: number;
   pointsPerInterval: number;
   intervalMinutes: number;
@@ -125,6 +127,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   currencyName: 'Coins',
   commandPrefix: '!',
   commandAliases: {},
+  commandTemplates: {},
   dailyQuotaBudget: 6_000,
   pointsPerInterval: 10,
   intervalMinutes: 5,

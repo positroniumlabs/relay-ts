@@ -5,6 +5,10 @@ import {
   getBuiltInCommandTriggers,
   type ChatbotBuiltInCommandId,
 } from '../../shared/chatbot-commands.js';
+import {
+  CHATBOT_MESSAGE_TEMPLATES,
+  type ChatbotMessageTemplateId,
+} from '../../shared/chatbot-templates.js';
 import { chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../shared/chatbot-shop.js';
 import { DEFAULT_DELAY_MIB, requiredDelayMiB } from '../../shared/compositor-budget.js';
 import { z } from 'zod';
@@ -937,6 +941,12 @@ const ChatbotCommandAliasesShape = Object.fromEntries(
 ) as Record<ChatbotBuiltInCommandId, z.ZodOptional<typeof ChatbotAliasValueSchema>>;
 export const ChatbotCommandAliasesSchema = z.object(ChatbotCommandAliasesShape).default({});
 
+const ChatbotTemplateValueSchema = z.string().trim().max(240);
+const ChatbotCommandTemplatesShape = Object.fromEntries(
+  CHATBOT_MESSAGE_TEMPLATES.map((t) => [t.id, ChatbotTemplateValueSchema.optional()]),
+) as Record<ChatbotMessageTemplateId, z.ZodOptional<typeof ChatbotTemplateValueSchema>>;
+export const ChatbotCommandTemplatesSchema = z.object(ChatbotCommandTemplatesShape).default({});
+
 export const ChatbotCommunitySettingsSchema = z.object({
   commands: z.array(z.object({
     name: ChatbotCommandNameSchema,
@@ -1047,6 +1057,7 @@ export const ChatbotSettingsSchema = z.object({
   longbets: longBetSettings.default(longBetSettings.parse({})),
   restream: RestreamSchema.default(RestreamSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
+  command_templates: ChatbotCommandTemplatesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
   points_per_interval: z.number().int().min(0).max(10_000).default(10),
   interval_minutes: z.number().int().min(1).max(120).default(5),
