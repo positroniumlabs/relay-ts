@@ -2,7 +2,7 @@ import type { Logger } from 'pino';
 import type { SourceCookieMode } from '../../config/schema.js';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 import type { TikTokRoomCache } from '../live-cache.js';
-import { fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
+import { extractRoomIdAndLiveFromPayload, fetchTikTokRoomPayload, readCookieHeader, readCookieSession } from '../resolver.js';
 import { DirectWebcastClient } from './direct-client.js';
 
 export interface WebcastLiveRoomStats {
@@ -194,6 +194,7 @@ export class WebcastLiveRoomClient {
   private currentTitle: string | null = null;
   private notLivePolls = 0;
   private lastWebcastEventAt: number | null = null;
+  private socketStartedAt = 0;
   private lastDirectErrorLogAt = 0;
   private ageWarningLogged = false;
   private directCooldownUntil = 0;
@@ -274,7 +275,7 @@ export class WebcastLiveRoomClient {
       const availableCookie = this.cookiesFile ? readCookieHeader(this.cookiesFile) : null;
       const useCookieInitially =
         this.cookieMode === 'always' ||
-        (this.cookieMode === 'fallback' && this.roomAgeRestricted && Boolean(availableCookie));
+        (this.cookieMode === 'fallback' && this.shouldUseCookieForWs() && Boolean(availableCookie));
       let result = await fetchTikTokRoomPayload({
         handle: this.handle,
         cookie: useCookieInitially ? availableCookie : null,
@@ -283,11 +284,12 @@ export class WebcastLiveRoomClient {
         cachedRoomId: this.roomId,
       });
 
+      const anonymousRoom = extractRoomIdAndLiveFromPayload(result.payload);
       if (
         this.cookieMode === 'fallback' &&
         !useCookieInitially &&
         availableCookie &&
-        (!result.ok || !result.payload || this.payloadAgeRestricted(result.payload))
+        (!result.ok || anonymousRoom.live !== true || !anonymousRoom.roomId || this.payloadAgeRestricted(result.payload))
       ) {
         this.logCookieFallback('Room-Info-Poll benötigt Session-Cookie');
         result = await fetchTikTokRoomPayload({
@@ -297,6 +299,9 @@ export class WebcastLiveRoomClient {
           roomCache: this.roomCache,
           cachedRoomId: this.roomId,
         });
+        if (result.ok && extractRoomIdAndLiveFromPayload(result.payload).live === true) {
+          this.directCookieFallback = true;
+        }
       }
 
       if (!result.ok || !result.payload || typeof result.payload !== 'object') return;
@@ -339,6 +344,24 @@ export class WebcastLiveRoomClient {
             ? parseInt(rawViewers, 10) || 0
             : null;
 
+      const roomId = user?.roomId ? String(user.roomId) : liveRoom?.roomId ? String(liveRoom.roomId) : null;
+      if (roomIsLive && this.hasActiveSocket()) {
+        const changedRoom = roomId && roomId !== this.roomId;
+        const silentMs = Date.now() - (this.lastWebcastEventAt ?? this.socketStartedAt);
+        if (changedRoom || silentMs >= WebcastLiveRoomClient.WEBCAST_EVENT_GRACE_MS) {
+          this.logger.warn(
+            { handle: this.handle, silentMs, reason: changedRoom ? 'room-change' : 'no-events' },
+            'TikTok-Webcast wird neu verbunden',
+          );
+          this.disconnectDirectConnection();
+          this.lastWebcastEventAt = null;
+        }
+      }
+      if (roomId) {
+        this.roomId = roomId;
+        if (roomIsLive) this.roomCache?.rememberRoomId(this.handle, roomId);
+      }
+
       // The unauthenticated poll may return 0 while the webcast socket is
       // already delivering accurate counts; keep the socket authoritative.
       const socketFresh =
@@ -352,12 +375,6 @@ export class WebcastLiveRoomClient {
 
       const title = typeof liveRoom?.title === 'string' ? liveRoom.title.trim() : null;
       if (title) this.currentTitle = title;
-
-      const roomId = user?.roomId ? String(user.roomId) : liveRoom?.roomId ? String(liveRoom.roomId) : null;
-      if (roomId) {
-        this.roomId = roomId;
-        if (roomIsLive) this.roomCache?.rememberRoomId(this.handle, roomId);
-      }
 
       const ageRestricted = Boolean(
         liveRoom?.ageRestricted ?? liveRoom?.age_restricted ?? data?.ageRestricted ?? data?.age_restricted,
@@ -514,9 +531,9 @@ export class WebcastLiveRoomClient {
         this.emitViewerUpdate(viewerCount);
       },
       onGift: (gift) => {
-        if (!this.running || this.directConnection !== client || !this.onGift) return;
+        if (!this.running || this.directConnection !== client) return;
         this.lastWebcastEventAt = Date.now();
-        this.onGift(gift);
+        this.onGift?.(gift);
       },
       onMatchEvent: this.enableMatchEvents
         ? (event) => {
@@ -570,6 +587,8 @@ export class WebcastLiveRoomClient {
       },
     });
 
+    this.socketStartedAt = now;
+    this.lastWebcastEventAt = null;
     this.directConnection = client;
     client.start();
     return true;

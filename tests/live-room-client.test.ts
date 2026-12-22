@@ -152,7 +152,7 @@ describe('WebcastLiveRoomClient (tiklive direct)', () => {
     }
   });
 
-  it('polls anonymously first in fallback mode and retries with cookie only for age-restricted rooms', async () => {
+  it.each([true, false])('retries anonymous room lookup with cookie (age restricted: %s)', async (restricted) => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-cookie-fallback-'));
     const cookiesFile = join(dir, 'cookies.txt');
     writeFileSync(
@@ -165,8 +165,8 @@ describe('WebcastLiveRoomClient (tiklive direct)', () => {
         ok: true,
         json: async () => ({
           data: {
-            user: { status: 2, roomId: '1234567890' },
-            liveRoom: { ageRestricted: true, liveRoomStats: { userCount: 2 } },
+            user: restricted ? { status: 2, roomId: '1234567890' } : { status: 4 },
+            liveRoom: restricted ? { ageRestricted: true, liveRoomStats: { userCount: 2 } } : null,
           },
         }),
       })
@@ -175,7 +175,7 @@ describe('WebcastLiveRoomClient (tiklive direct)', () => {
         json: async () => ({
           data: {
             user: { status: 2, roomId: '1234567890' },
-            liveRoom: { ageRestricted: true, liveRoomStats: { userCount: 9 } },
+            liveRoom: { ageRestricted: restricted, liveRoomStats: { userCount: 9 } },
           },
         }),
       });
@@ -199,6 +199,7 @@ describe('WebcastLiveRoomClient (tiklive direct)', () => {
       expect(firstInit.headers.cookie).toBeUndefined();
       expect(secondInit.headers.cookie).toContain('sessionid=secret123');
       expect(onViewerUpdate).toHaveBeenCalledWith(9);
+      expect(client['shouldUseCookieForWs']()).toBe(true);
       client.stop();
     } finally {
       vi.unstubAllGlobals();
@@ -339,4 +340,37 @@ describe('WebcastLiveRoomClient (tiklive direct)', () => {
 
     client.stop();
   });
+});
+
+it('recovers a silent socket and follows room changes without toggling Regie-Chat', async () => {
+  let roomId = '1234567890';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ data: { user: { status: 2, roomId }, liveRoom: { userCount: 6 } } }),
+  }));
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  directConnectMock.mockClear().mockImplementation(() => Stream.never);
+  const client = new WebcastLiveRoomClient({ handle: 'creator', logger });
+  try {
+    client['running'] = true;
+    await client['pollRoomInfo']();
+    expect(directConnectMock).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_800_000_120_000);
+    await client['pollRoomInfo']();
+    expect(directConnectMock).toHaveBeenCalledTimes(2);
+    now.mockReturnValue(1_800_000_230_000);
+    client['emitViewerUpdate'](7);
+    now.mockReturnValue(1_800_000_245_000);
+    await client['pollRoomInfo']();
+    expect(directConnectMock).toHaveBeenCalledTimes(2);
+    roomId = '9876543210';
+    await client['pollRoomInfo']();
+    expect(directConnectMock).toHaveBeenCalledTimes(3);
+    expect(directConnectMock).toHaveBeenLastCalledWith('creator', expect.objectContaining({ roomId }));
+  } finally {
+    client.stop();
+    directConnectMock.mockReset();
+    now.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
