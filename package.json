@@ -1,6 +1,6 @@
 {
   "name": "restreamer-ts",
-  "version": "0.80.18",
+  "version": "0.80.19",
   "private": true,
   "description": "TikTok to YouTube restreaming service with delay buffer, watchdog and web dashboard",
   "license": "MIT",
