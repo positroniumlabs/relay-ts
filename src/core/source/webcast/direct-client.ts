@@ -4,7 +4,7 @@ import * as Layer from 'effect/Layer';
 import * as Socket from 'effect/socket/Socket';
 import * as Stream from 'effect/Stream';
 import type { Logger } from 'pino';
-import { LiveConnection, TikTokWeb, type LiveEvent } from 'tiklive/core';
+import { decodeLiveEvent, LiveConnection, TikTokWeb, type LiveEvent } from 'tiklive/core';
 import type { ChatMessage } from '../../overlays/chat-service.js';
 import type { WebcastMatchEvent } from './live-room-client.js';
 import {
@@ -20,6 +20,7 @@ export interface DirectWebcastClientOptions {
   /** Optional Netscape cookie header (for 18+ rooms), sent directly to TikTok. */
   cookieHeader?: string | null;
   onConnected?: (roomId: string) => void;
+  onChatHistory?: (msg: ChatMessage) => void;
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   onViewerUpdate?: (viewers: number) => void;
@@ -179,7 +180,7 @@ export class DirectWebcastClient {
     }
   }
 
-  private handleLiveEvent(event: LiveEvent): void {
+  private handleLiveEvent(event: LiveEvent, history = false): void {
     if (event.type === 'chat') {
       const text = event.comment.trim();
       if (!text) return;
@@ -191,7 +192,8 @@ export class DirectWebcastClient {
         Number.isFinite(event.timestamp) && event.timestamp > 0
           ? new Date(event.timestamp)
           : undefined;
-      this.options.onChatMessage?.({
+      const deliver = history ? this.options.onChatHistory : this.options.onChatMessage;
+      deliver?.({
         id,
         username,
         displayName,
@@ -249,7 +251,18 @@ export class DirectWebcastClient {
     isHistory: boolean;
     payload: Uint8Array;
   }): void {
-    if (!this.options.onMatchEvent || raw.isHistory) return;
+    if (raw.isHistory) {
+      if (raw.method !== 'WebcastChatMessage' || !this.options.onChatHistory) return;
+      let event: LiveEvent | undefined;
+      try {
+        event = decodeLiveEvent(raw);
+      } catch {
+        return;
+      }
+      if (event?.type === 'chat') this.handleLiveEvent(event, true);
+      return;
+    }
+    if (!this.options.onMatchEvent) return;
     if (raw.msgId) {
       if (this.seenRawMsgIds.has(raw.msgId)) return;
       this.rememberBounded(this.seenRawMsgIds, raw.msgId);

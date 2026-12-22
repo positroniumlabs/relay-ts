@@ -108,6 +108,7 @@ export class ChatService {
       cookiesFile: this.options.cookiesFile,
       cookieMode: this.options.settings.source.cookie_mode,
       roomCache: this.options.roomCache,
+      onChatHistory: (this.config.enabled || hasProChat) ? (msg) => this.addHistory(msg) : undefined,
       onChatMessage: (msg) => {
         this.addIncomingMessage(msg);
       },
@@ -165,7 +166,17 @@ export class ChatService {
     this.options.onMessages([]);
   }
 
-  private addIncomingMessage(msg: ChatMessage, immediatePublish = true): boolean {
+  private addHistory(msg: ChatMessage): void {
+    const at = msg.timestamp?.getTime();
+    if (!at || !Number.isFinite(at)) return;
+    const age = Date.now() - at;
+    const limit = Math.min(this.config.max_age_seconds || 600, 600) * 1000;
+    if (age < 0 || age > limit) return;
+    // Keep the original time and never send history to live subscribers.
+    this.addIncomingMessage({ ...msg, receivedAt: new Date(at) }, false, true);
+  }
+
+  private addIncomingMessage(msg: ChatMessage, immediatePublish = true, history = false): boolean {
     if (this.seen.has(msg.id)) return false;
 
     // Deduplication by user (username or displayName) + text within a 60-second window
@@ -203,8 +214,13 @@ export class ChatService {
       if (dropped) this.seen.delete(dropped);
     }
 
-    this.options.onIncoming?.(msg);
-    this.messages.push(msg);
+    if (!history) this.options.onIncoming?.(msg);
+    if (history) {
+      const index = this.messages.findIndex(item => item.receivedAt > msg.receivedAt);
+      this.messages.splice(index < 0 ? this.messages.length : index, 0, msg);
+    } else {
+      this.messages.push(msg);
+    }
     if (this.messages.length > 80) this.messages = this.messages.slice(-80);
 
     if (immediatePublish) {

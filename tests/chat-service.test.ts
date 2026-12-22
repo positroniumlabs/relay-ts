@@ -181,3 +181,26 @@ describe('ChatService', () => {
     }
   });
 });
+
+it('seeds the overlay with recent history without replaying it to live subscribers', () => {
+  const onIncoming = vi.fn();
+  const onMessages = vi.fn();
+  const service = new ChatService({
+    streamer, settings: DEFAULT_SETTINGS, logger, onIncoming, onMessages,
+    chat: { ...DEFAULT_SETTINGS.overlays.chat, delay: 12, max_age_seconds: 120 },
+  });
+  const entry = (id: string, seconds: number) => ({
+    id, username: 'viewer', text: id, receivedAt: new Date(),
+    timestamp: new Date(Date.now() - seconds * 1000),
+  });
+  service['addHistory'](entry('old', 130));
+  service['addHistory'](entry('recent', 30));
+  service['addHistory'](entry('recent', 30));
+  service['addHistory'](entry('earlier', 90));
+  service['addHistory'](entry('delayed', 2));
+  service['publish']();
+  expect(onMessages.mock.calls[0]?.[0].map((m: ChatMessage) => m.id)).toEqual(['earlier', 'recent']);
+  expect(onIncoming).not.toHaveBeenCalled();
+  service['addIncomingMessage'](entry('live', 0));
+  expect(onIncoming).toHaveBeenCalledTimes(1);
+});

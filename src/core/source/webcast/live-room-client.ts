@@ -155,6 +155,7 @@ export interface WebcastLiveRoomOptions {
   cookiesFile?: string;
   cookieMode?: SourceCookieMode;
   roomCache?: TikTokRoomCache;
+  onChatHistory?: (msg: ChatMessage) => void;
   onChatMessage?: (msg: ChatMessage) => void;
   onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   onViewerUpdate?: (viewers: number) => void;
@@ -200,6 +201,7 @@ export class WebcastLiveRoomClient {
   private directCooldownUntil = 0;
   private consecutiveDirectFailures = 0;
 
+  private readonly onChatHistory?: (msg: ChatMessage) => void;
   private onChatMessage?: (msg: ChatMessage) => void;
   private onGift?: (gift: { username: string; giftName: string; coins: number; count: number }) => void;
   private onViewerUpdate?: (viewers: number) => void;
@@ -213,6 +215,7 @@ export class WebcastLiveRoomClient {
     this.cookiesFile = options.cookiesFile;
     this.cookieMode = options.cookieMode ?? 'fallback';
     this.roomCache = options.roomCache;
+    this.onChatHistory = options.onChatHistory;
     this.onChatMessage = options.onChatMessage;
     this.onGift = options.onGift;
     this.onViewerUpdate = options.onViewerUpdate;
@@ -504,6 +507,7 @@ export class WebcastLiveRoomClient {
     }
     const cookieHeader = useCookie ? availableCookie : null;
     let failedThisAttempt = false;
+    let receivedChat = false;
 
     const client = new DirectWebcastClient({
       handle: this.handle,
@@ -521,9 +525,16 @@ export class WebcastLiveRoomClient {
           'TikTok Live Room verbunden (tiklive Direkt-WebSocket)',
         );
       },
+      onChatHistory: this.onChatHistory ? (msg) => {
+        if (this.running && this.directConnection === client && !receivedChat) this.onChatHistory?.(msg);
+      } : undefined,
       onChatMessage: (msg) => {
         if (!this.running || this.directConnection !== client) return;
         this.lastWebcastEventAt = Date.now();
+        if (!receivedChat) {
+          this.logger.info({ handle: this.handle }, 'Erster Live-Kommentar über tiklive empfangen');
+          receivedChat = true;
+        }
         this.onChatMessage?.(msg);
       },
       onViewerUpdate: (viewerCount) => {
