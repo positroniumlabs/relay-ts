@@ -179,6 +179,17 @@ export class SettingsService {
     if (raw.secondary_sink && !('stream_key' in raw.secondary_sink)) {
       merged.secondary_sink.stream_key = this.current.secondary_sink.stream_key;
     }
+    if (raw.chatbot && typeof raw.chatbot === 'object') {
+      const cleanChatbot = (clean as { chatbot?: Record<string, unknown> }).chatbot;
+      if ('command_templates' in raw.chatbot && cleanChatbot) {
+        merged.chatbot.command_templates =
+          (cleanChatbot.command_templates as Settings['chatbot']['command_templates']) ?? {};
+      }
+      if ('command_aliases' in raw.chatbot && cleanChatbot) {
+        merged.chatbot.command_aliases =
+          (cleanChatbot.command_aliases as Settings['chatbot']['command_aliases']) ?? {};
+      }
+    }
     if (raw.rtmp_ingest) {
       // An absent or empty stream_key keeps the stored secret.
       if (!('stream_key' in raw.rtmp_ingest) || !String(raw.rtmp_ingest.stream_key ?? '').trim()) {
