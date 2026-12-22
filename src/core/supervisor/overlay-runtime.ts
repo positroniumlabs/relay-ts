@@ -60,6 +60,7 @@ import type { ChatbotLeaderboardEntry, ChatbotToastInput } from '../chatbot/type
 import type { TikTokRoomCache } from '../source/live-cache.js';
 
 export interface OverlayRuntimeDeps {
+  regieChat?: import('../regie-chat.js').RegieChat;
   onBotMatch?: (snapshot: MatchSnapshot) => void;
   settings: Settings;
   overlays: OverlayManager;
@@ -106,6 +107,7 @@ export class OverlayRuntime {
   private readonly ffprobeBin?: string;
   private readonly onMediaStateChange?: () => void;
   private readonly onUnderlayFrame?: (rgba: Buffer | null) => void;
+  private readonly regieChat?: OverlayRuntimeDeps['regieChat'];
   private readonly onBotMatch?: (snapshot: MatchSnapshot) => void;
   private readonly getVideoRect?: () => VideoRect | null;
   private readonly getTelemetry?: () => LayerStreamTelemetry;
@@ -154,6 +156,7 @@ export class OverlayRuntime {
     this.settings = deps.settings;
     this.overlays = deps.overlays;
     this.earnings = deps.earnings;
+    this.regieChat = deps.regieChat;
     this.onBotMatch = deps.onBotMatch;
     this.matchTracker = new MatchStateTracker({
       sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
@@ -290,6 +293,7 @@ export class OverlayRuntime {
       timestamp: new Date(),
       receivedAt: new Date(),
     };
+    this.regieChat?.tiktok(slotLabel, { ...msg, username });
     const next = [...this.currentMessages.slice(-49), msg];
     this.currentMessages = next;
     this.recordSeenMessages([msg]);
@@ -682,6 +686,7 @@ export class OverlayRuntime {
       onMatchEvent: (event) => {
         this.applyWebcastMatchEvent(streamer, event);
       },
+      onIncoming: (msg) => this.regieChat?.tiktok(streamer.tiktok, msg),
       onMessages: (messages) => {
         this.currentMessages = messages;
         this.recordSeenMessages(messages);

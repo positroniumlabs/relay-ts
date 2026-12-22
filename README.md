@@ -511,6 +511,10 @@ for full setup, quota, and automation details.
 
 ## YouTube-Chatbot
 
+Im **Cockpit → Telemetrie → Regie-Chat** lassen sich TikTok und YouTube getrennt einschalten. Beide Schalter sind standardmäßig aus und gelten für alle Cockpits. YouTube verwendet die Video-ID aus den Chatbot-Einstellungen oder den aktiven RELAY-Broadcast. Der Chatbot kann dabei ausgeschaltet bleiben. Beim Ausschalten einer Quelle verschwinden ihre Nachrichten aus dem gemeinsamen Verlauf (maximal 150 Nachrichten im Arbeitsspeicher). Ein laufender Chatbot liest unabhängig davon weiter.
+
+Die Quellenwahl und „Mit Badge“ filtern nur die eigene Ansicht. Hochscrollen pausiert das automatische Mitlesen. Der Regie-Chat leitet keine Nachrichten weiter und verändert das Stream-Overlay nicht.
+
 Unter **Chatbot → Befehle** lassen sich drei Zuschauerbefehle einzeln einschalten und umbenennen. Alle verwenden das konfigurierte Präfix und den gewählten Ausgabemodus. Unter **Chatbot → Ausgabe** lassen sich die vom Bot gelieferten Antwort- und Statusnachrichten aller eingebauten Commands über modulare Vorlagen samt Platzhaltern (z. B. `{{user}}`, `{{points}}`, `{{currency}}`) und Live-Vorschau individuell anpassen.
 
 - `!sfx` listet Sounds aus dem Shop, die im aktiven Soundboard vorhanden sind, mit Preis und optionalem Kürzel. Mit `!sfx 2` geht es zur nächsten Seite. Einlösen funktioniert zum Beispiel mit `!einlösen gong`.

@@ -185,10 +185,15 @@ export const chatbot = {
       body: videoId ? { video_id: videoId } : {},
     }),
   stop: () => request<ChatbotStatusResponse>('/api/chatbot/stop', { method: 'POST' }),
+  setRegieChat: (platform: 'tiktok' | 'youtube', enabled: boolean) =>
+    request('/api/chatbot/settings', {
+      method: 'PUT',
+      body: { regie_chat: { [platform]: enabled } },
+    }),
   saveSettings: (settings: ChatbotSettings) =>
     request<{ settings: ChatbotSettings; status: ChatbotStatusResponse }>('/api/chatbot/settings', {
       method: 'PUT',
-      body: settings,
+      body: { ...settings, regie_chat: undefined },
     }),
   leaderboard: (limit = 50, q = '') =>
     request<{ items: ChatbotUserRecord[]; currency_name: string }>(

@@ -37,6 +37,7 @@ import { ensureDir } from './utils/fs.js';
 import { ValidationError } from './utils/errors.js';
 import { YouTubeAuthStore } from './core/youtube/auth-store.js';
 import { YouTubeAuthService } from './core/youtube/service.js';
+import { RegieChat } from './core/regie-chat.js';
 import { ChatBotService } from './core/chatbot/service.js';
 import { resolveRelayIngestKey } from './core/youtube/ingest.js';
 import { YouTubeBroadcastStore } from './core/youtube/broadcast-store.js';
@@ -169,7 +170,9 @@ async function main(): Promise<void> {
     initialTargetIdc: config.media.tiktokTargetIdc,
   });
 
+  const regieChat = new RegieChat(bus);
   const supervisor = new Supervisor({
+    regieChat,
     onBotMatch: (snapshot) => chatbotRef?.restream.match(snapshot),
     onBotGift: (gift) => chatbotRef?.restream.gift(gift),
     config,
@@ -675,6 +678,7 @@ async function main(): Promise<void> {
   automationsRef = automations;
 
   const chatbot = new ChatBotService({
+    regieChat,
     soundboard: () => supervisor.getSoundboardState(),
     playback: () => supervisor.buildPlaybackState(),
     relayStatus: () => supervisor.buildStatus(),

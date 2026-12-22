@@ -1,3 +1,4 @@
+import { appendMessage, type RegieSnapshot, type RegieMessage } from '../../../shared/regie-chat.js';
 import { markRaw, reactive } from 'vue';
 import { api } from '@/src/api/client';
 import type {
@@ -38,6 +39,7 @@ export interface StoreState {
   soundboard: SoundboardState | null;
   overlayMedia: OverlayMediaLiveState | null;
   overlayAlerts: MediaAlertLiveState | null;
+  regieChat: RegieSnapshot | null;
   logs: LogEntry[];
   sseConnected: boolean;
   connectionMode: ConnectionMode;
@@ -65,6 +67,7 @@ export const store = reactive<StoreState>({
   soundboard: null,
   overlayMedia: null,
   overlayAlerts: null,
+  regieChat: null,
   logs: [],
   sseConnected: false,
   connectionMode: 'connecting',
@@ -261,6 +264,23 @@ function connectEvents(): void {
     stopPolling();
   });
 
+  source.addEventListener('regie_chat', (event) => {
+    try {
+      const snapshot = JSON.parse((event as MessageEvent<string>).data) as RegieSnapshot;
+      if (snapshot?.enabled && Array.isArray(snapshot.messages)) store.regieChat = markRaw(snapshot);
+    } catch { /* ignore malformed events */ }
+  });
+
+  source.addEventListener('regie_message', (event) => {
+    const chat = store.regieChat;
+    if (!chat) return;
+    try {
+      const message = JSON.parse((event as MessageEvent<string>).data) as RegieMessage;
+      if (!chat.enabled[message.platform]) return;
+      store.regieChat = markRaw({ ...chat, messages: appendMessage(chat.messages, message) });
+    } catch { /* ignore malformed events */ }
+  });
+
   source.addEventListener('status', (event) => {
     try {
       const payload = JSON.parse((event as MessageEvent<string>).data) as StatusPayload;
@@ -437,6 +457,7 @@ export function resetSession(): void {
   store.soundboard = null;
   store.overlayMedia = null;
   store.overlayAlerts = null;
+  store.regieChat = null;
   store.logs = [];
   store.loading.status = false;
   store.loading.streamers = false;

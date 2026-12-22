@@ -204,6 +204,8 @@ export interface QueueSnapshot {
 }
 
 export type SystemEvent =
+  | { type: 'regie_chat'; data: import('../shared/regie-chat.js').RegieSnapshot }
+  | { type: 'regie_message'; data: import('../shared/regie-chat.js').RegieMessage }
   | { type: 'status'; data: StatusSnapshot }
   | { type: 'streamers'; data: StreamerView[] }
   | { type: 'log'; data: LogEntry }

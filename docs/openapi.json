@@ -16764,6 +16764,10 @@
               "admin_allowlist_enabled": false,
               "admin_allowlist_channels": [],
               "blacklist_channels": [],
+              "regie_chat": {
+                "tiktok": false,
+                "youtube": false
+              },
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
@@ -16972,6 +16976,23 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                }
+              },
+              "regie_chat": {
+                "default": {
+                  "tiktok": false,
+                  "youtube": false
+                },
+                "type": "object",
+                "properties": {
+                  "tiktok": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "youtube": {
+                    "default": false,
+                    "type": "boolean"
+                  }
                 }
               },
               "broadcast_id": {
@@ -20991,6 +21012,10 @@
               "admin_allowlist_enabled": false,
               "admin_allowlist_channels": [],
               "blacklist_channels": [],
+              "regie_chat": {
+                "tiktok": false,
+                "youtube": false
+              },
               "broadcast_id": "",
               "currency_name": "Coins",
               "command_prefix": "!",
@@ -21199,6 +21224,23 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                }
+              },
+              "regie_chat": {
+                "default": {
+                  "tiktok": false,
+                  "youtube": false
+                },
+                "type": "object",
+                "properties": {
+                  "tiktok": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "youtube": {
+                    "default": false,
+                    "type": "boolean"
+                  }
                 }
               },
               "broadcast_id": {

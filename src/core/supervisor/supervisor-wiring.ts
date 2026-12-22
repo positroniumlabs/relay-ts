@@ -484,6 +484,7 @@ export async function createSupervisorSubsystems(
   });
 
   const overlayRuntime = new OverlayRuntime({
+    regieChat: host.deps.regieChat,
     onBotMatch: host.deps.onBotMatch,
     settings: host.settings,
     overlays,

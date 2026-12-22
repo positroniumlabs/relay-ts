@@ -64,6 +64,7 @@ export interface ChatBotServiceStatus {
 }
 
 export interface ChatBotServiceOptions {
+  regieChat?: import('../regie-chat.js').RegieChat;
   soundboard?: () => SoundboardState;
   playback?: () => PlaybackState;
   queue?: () => QueueSnapshot;
@@ -171,6 +172,7 @@ export class ChatBotService {
   private readonly serviceLogs: ChatBotServiceLogEntry[] = [];
   private readonly recentSentTexts = new Map<string, number>();
 
+  private readerVideoId: string | null = null;
   private reader: InnerTubeChatReader | null = null;
   private activeVideoId: string | null = null;
   private readerState: InnerTubeReaderState = 'stopped';
@@ -249,8 +251,8 @@ export class ChatBotService {
       output_mode: cfg.outputMode,
       chat_provider: cfg.chatProvider,
       dry_run: cfg.dryRun,
-      reader_state: this.readerState,
-      reader_detail: this.readerDetail,
+      reader_state: this.activeVideoId ? this.readerState : 'stopped',
+      reader_detail: this.activeVideoId ? this.readerDetail : null,
       video_id: this.activeVideoId,
       allowlist_enabled: cfg.allowlistEnabled,
       allowlist_channels: cfg.allowlistChannels,
@@ -357,28 +359,14 @@ export class ChatBotService {
       return this.status();
     }
 
-    await this.stopLocked();
+    await this.stopBotLocked();
     this.activeVideoId = videoId;
-    this.readerDetail = null;
-    this.readerState = 'connecting';
-
-    this.reader = new InnerTubeChatReader({
-      videoId,
-      logger: this.options.logger.child({ module: 'innertube' }),
-      now: this.now,
-      fetchImpl: this.options.fetchImpl,
-      onMessage: (msg) => this.handleIncomingMessage(msg),
-      onStateChange: (state, detail) => {
-        if (state !== this.readerState) {
-          this.minigames.reconcile(state === 'connected' && !!this.activeVideoId, state === 'ended' || !this.activeVideoId);
-        }
-        this.readerState = state;
-        if (state === 'connected' || state === 'ended') this.restream.reconcile(state === 'ended');
-        this.readerDetail = detail ?? null;
-        this.community.updateTimers(this.config().enabled && state === 'connected');
-      },
-    });
-    this.reader.start();
+    await this.syncReader(videoId, true);
+    if (this.readerState === 'connected') {
+      this.minigames.reconcile(true);
+      this.restream.reconcile();
+      this.community.updateTimers(cfg.enabled);
+    }
     this.options.logger.info(
       { videoId, outputMode: cfg.outputMode, allowlistEnabled: cfg.allowlistEnabled },
       'YouTube-Chatbot gestartet (InnerTube)',
@@ -386,11 +374,72 @@ export class ChatBotService {
     return this.status();
   }
 
-  stop(): Promise<void> {
-    return this.lifecycle.run(() => this.stopLocked());
+  applyRegieSettings(): Promise<void> {
+    return this.lifecycle.run(() => this.syncReader(this.activeVideoId || this.dashboardTarget()));
   }
 
-  private async stopLocked(): Promise<void> {
+  regieSnapshot() {
+    return this.options.regieChat?.snapshot();
+  }
+
+  private dashboardTarget(): string | null {
+    const settings = this.options.getSettings();
+    if (!settings.regie_chat.youtube) return null;
+    return settings.broadcast_id.trim() || this.options.resolveActiveBroadcastId?.() || null;
+  }
+
+  // The dashboard and bot share one poll loop. Only the bot owns game timers and replies.
+  private async syncReader(videoId: string | null, restartEnded = false): Promise<void> {
+    const bridge = this.options.regieChat;
+    const publish = () => bridge?.configure(this.options.getSettings().regie_chat, this.readerState);
+    if (this.reader && this.readerVideoId === videoId && (!restartEnded || this.readerState !== 'ended')) {
+      publish();
+      return;
+    }
+    const previous = this.reader;
+    this.reader = null;
+    await previous?.stop();
+    this.readerVideoId = videoId;
+    this.readerDetail = null;
+    this.readerState = videoId ? 'connecting' : 'stopped';
+    publish();
+    if (!videoId) return;
+
+    const reader = new InnerTubeChatReader({
+      videoId,
+      logger: this.options.logger.child({ module: 'innertube' }),
+      now: this.now,
+      fetchImpl: this.options.fetchImpl,
+      onMessage: (msg) => {
+        if (reader !== this.reader) return;
+        bridge?.youtube(videoId, msg);
+        if (this.activeVideoId === videoId) this.handleIncomingMessage(msg);
+      },
+      onStateChange: (state, detail) => {
+        if (reader !== this.reader) return;
+        const changed = state !== this.readerState;
+        this.readerState = state;
+        this.readerDetail = detail ?? null;
+        publish();
+        if (!this.activeVideoId) return;
+        if (changed) this.minigames.reconcile(state === 'connected', state === 'ended');
+        if (state === 'connected' || state === 'ended') this.restream.reconcile(state === 'ended');
+        this.community.updateTimers(this.config().enabled && state === 'connected');
+      },
+    });
+    this.reader = reader;
+    reader.start();
+  }
+
+  stop(): Promise<void> {
+    return this.lifecycle.run(async () => {
+      const target = this.dashboardTarget();
+      await this.stopBotLocked();
+      await this.syncReader(target);
+    });
+  }
+
+  private async stopBotLocked(): Promise<void> {
     this.activeVideoId = null;
     this.viewer.reset();
     this.minigames.reconcile(false, true);
@@ -398,13 +447,6 @@ export class ChatBotService {
     this.games.shutdown();
     const communityStopped = this.community.stop();
     this.sender.stop();
-    if (this.reader) {
-      const reader = this.reader;
-      this.reader = null;
-      await reader.stop();
-    }
-    this.readerState = 'stopped';
-    this.readerDetail = null;
     await communityStopped;
   }
 
@@ -413,14 +455,19 @@ export class ChatBotService {
     return this.lifecycle.run(async () => {
       const cfg = this.config();
       if (!cfg.enabled) {
-        await this.stopLocked();
+        const target = this.dashboardTarget();
+        if (this.activeVideoId) await this.stopBotLocked();
+        await this.syncReader(target);
         return;
       }
       const targetVideoId =
-        cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || '';
-      if (targetVideoId && targetVideoId !== this.activeVideoId) {
+        cfg.broadcastId.trim() || this.options.resolveActiveBroadcastId?.() || this.activeVideoId;
+      if (!targetVideoId) {
+        await this.syncReader(null);
+      } else if (targetVideoId !== this.activeVideoId) {
         await this.startLocked(targetVideoId);
       } else {
+        this.options.regieChat?.configure(this.options.getSettings().regie_chat, this.readerState);
         this.minigames.reconcile(this.readerState === 'connected');
         this.restream.reconcile();
         this.community.updateTimers(this.readerState === 'connected', true);
@@ -432,7 +479,8 @@ export class ChatBotService {
 
   shutdown(): Promise<void> {
     return this.lifecycle.run(async () => {
-      await this.stopLocked();
+      await this.stopBotLocked();
+      await this.syncReader(null);
       await this.store.flush();
     });
   }

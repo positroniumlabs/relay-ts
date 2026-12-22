@@ -110,7 +110,11 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
     }
     const { next, previous } = ctx.settingsService.update({ chatbot: request.body });
     await ctx.supervisor.applySettings(next, previous);
-    await chatbot.applySettings();
+    if (Object.keys(request.body).length === 1 && 'regie_chat' in request.body) {
+      await chatbot.applyRegieSettings();
+    } else {
+      await chatbot.applySettings();
+    }
     return {
       settings: ctx.settingsService.sanitized().chatbot,
       status: chatbot.status(),

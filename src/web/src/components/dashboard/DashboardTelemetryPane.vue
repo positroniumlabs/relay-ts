@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RegieChat from './RegieChat.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
 import type { ChatAnalyticsSnapshot, EarningsPeriod, TitlePreview } from '@/src/api/types';
@@ -408,6 +409,8 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </section>
+
+      <RegieChat />
 
       <!-- 2. Live Chat & Overlay-Einblendung -->
       <section class="rack-section" aria-label="Live Chat und Overlay-Nachricht">

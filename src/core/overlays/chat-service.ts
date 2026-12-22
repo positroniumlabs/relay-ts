@@ -29,6 +29,7 @@ export interface ChatServiceOptions {
   /** Netscape cookie file; the live-room poll needs a TikTok session. */
   cookiesFile?: string;
   roomCache?: TikTokRoomCache;
+  onIncoming?: (message: ChatMessage) => void;
   onMessages: (messages: ChatMessage[]) => void;
   onViewerUpdate?: (viewers: number) => void;
   onRoomStats?: (stats: { roomId: string | null; isLive: boolean; viewers: number | null; title: string | null }) => void;
@@ -93,7 +94,7 @@ export class ChatService {
       Boolean(this.options.onMatchEvent) &&
       (isMatchOverlayEnabled(layers) || (bot?.enabled && bot.restream.wette)) &&
       matchMode !== 'toktracker';
-    if (!this.config.enabled && !hasProChat && !wantsMatchWebcast && !wantsViewers) return;
+    if (!this.config.enabled && !hasProChat && !wantsMatchWebcast && !wantsViewers && !bot?.regie_chat?.tiktok) return;
 
     this.stopped = false;
     this.pollInFlight = false;
@@ -202,6 +203,7 @@ export class ChatService {
       if (dropped) this.seen.delete(dropped);
     }
 
+    this.options.onIncoming?.(msg);
     this.messages.push(msg);
     if (this.messages.length > 80) this.messages = this.messages.slice(-80);
 

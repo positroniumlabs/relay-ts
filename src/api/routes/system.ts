@@ -516,6 +516,8 @@ export async function registerSystemRoutes(app: FastifyInstance, ctx: ApiContext
       response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
     send('status', ctx.supervisor.buildStatus());
+    const chat = ctx.chatbot?.regieSnapshot?.();
+    if (chat) send('regie_chat', chat);
     send('streamers', ctx.supervisor.streamersView());
     send('earnings', ctx.supervisor.earningsStatus());
     send('queue', ctx.supervisor.buildQueueSnapshot());

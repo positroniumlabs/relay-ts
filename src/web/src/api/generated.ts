@@ -357,6 +357,10 @@ export type ApiSchema_Settings = {
     admin_allowlist_enabled?: boolean;
     admin_allowlist_channels?: Array<string>;
     blacklist_channels?: Array<string>;
+    regie_chat?: {
+      tiktok?: boolean;
+      youtube?: boolean;
+    };
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;
@@ -1013,6 +1017,10 @@ export type ApiSchema_SettingsUpdate = {
     admin_allowlist_enabled?: boolean;
     admin_allowlist_channels?: Array<string>;
     blacklist_channels?: Array<string>;
+    regie_chat?: {
+      tiktok?: boolean;
+      youtube?: boolean;
+    };
     broadcast_id?: string;
     currency_name?: string;
     command_prefix?: string;

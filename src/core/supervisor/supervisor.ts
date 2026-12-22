@@ -107,6 +107,7 @@ import {
 } from './shutdown-countdown.js';
 
 export interface SupervisorDeps {
+  regieChat?: import('../regie-chat.js').RegieChat;
   onBotMatch?: (snapshot: import('../earnings/match.js').MatchSnapshot) => void;
   onBotGift?: (event: GiftAlertEvent) => void;
   config: LoadedConfig;
