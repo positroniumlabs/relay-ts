@@ -4,6 +4,7 @@ import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/c
 import type { ChatbotPointsStore } from './points-store.js';
 import {
   isAdminCommandAllowed,
+  isExcludedFromLeaderboard,
   formatMention,
   type ChatBotPriority,
   type ChatbotConfig,
@@ -249,7 +250,7 @@ export class ChatBotGameEngine {
 
   private handleTop(message: YouTubeInnerTubeMessage, config: ChatbotConfig): boolean {
     if (!this.checkUserCooldown(message.channelId, config)) return true;
-    const top = this.options.store.leaderboard(5);
+    const top = this.options.store.leaderboard(5, '', (user) => isExcludedFromLeaderboard(config, user));
     if (top.length === 0) {
       this.reply(
         formatChatbotMessage('top_empty', config.commandTemplates, { currency: config.currencyName }),

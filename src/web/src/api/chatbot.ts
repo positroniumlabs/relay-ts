@@ -72,6 +72,7 @@ export interface ChatbotSettings {
   admin_allowlist_enabled: boolean;
   admin_allowlist_channels: string[];
   blacklist_channels: string[];
+  leaderboard_blacklist: string[];
   broadcast_id: string;
   currency_name: string;
   command_prefix: string;

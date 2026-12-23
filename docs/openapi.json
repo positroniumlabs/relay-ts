@@ -16786,6 +16786,7 @@
               "admin_allowlist_enabled": false,
               "admin_allowlist_channels": [],
               "blacklist_channels": [],
+              "leaderboard_blacklist": [],
               "regie_chat": {
                 "tiktok": false,
                 "youtube": false
@@ -16991,6 +16992,16 @@
                 }
               },
               "blacklist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "leaderboard_blacklist": {
                 "default": [],
                 "maxItems": 200,
                 "type": "array",
@@ -21034,6 +21045,7 @@
               "admin_allowlist_enabled": false,
               "admin_allowlist_channels": [],
               "blacklist_channels": [],
+              "leaderboard_blacklist": [],
               "regie_chat": {
                 "tiktok": false,
                 "youtube": false
@@ -21239,6 +21251,16 @@
                 }
               },
               "blacklist_channels": {
+                "default": [],
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "leaderboard_blacklist": {
                 "default": [],
                 "maxItems": 200,
                 "type": "array",

@@ -357,6 +357,7 @@ export type ApiSchema_Settings = {
     admin_allowlist_enabled?: boolean;
     admin_allowlist_channels?: Array<string>;
     blacklist_channels?: Array<string>;
+    leaderboard_blacklist?: Array<string>;
     regie_chat?: {
       tiktok?: boolean;
       youtube?: boolean;
@@ -1017,6 +1018,7 @@ export type ApiSchema_SettingsUpdate = {
     admin_allowlist_enabled?: boolean;
     admin_allowlist_channels?: Array<string>;
     blacklist_channels?: Array<string>;
+    leaderboard_blacklist?: Array<string>;
     regie_chat?: {
       tiktok?: boolean;
       youtube?: boolean;

@@ -74,6 +74,7 @@ export interface ChatbotConfig {
   adminAllowlistChannels: string[];
   /** Blocked YouTube channel IDs (UC...) or @handles/display names (never earn points or trigger commands). */
   blacklistChannels: string[];
+  leaderboardBlacklist: string[];
   /** Optional broadcast/video ID override (empty = active RELAY broadcast). */
   broadcastId: string;
   currencyName: string;
@@ -123,6 +124,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   adminAllowlistEnabled: false,
   adminAllowlistChannels: [],
   blacklistChannels: [],
+  leaderboardBlacklist: [],
   broadcastId: '',
   currencyName: 'Coins',
   commandPrefix: '!',
@@ -204,6 +206,16 @@ export function matchesChannelList(
     if (entryWithoutAt && entryWithoutAt === displayWithoutAt) return true;
   }
   return false;
+}
+
+export function isExcludedFromLeaderboard(
+  config: Pick<ChatbotConfig, 'leaderboardBlacklist'>,
+  user: { channel_id: string; display_name: string },
+): boolean {
+  return matchesChannelList(config.leaderboardBlacklist, {
+    channelId: user.channel_id,
+    displayName: user.display_name,
+  });
 }
 
 /**

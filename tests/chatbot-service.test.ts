@@ -162,6 +162,14 @@ describe('ChatBotService', () => {
     expect(snapshots.length).toBe(countAfterSetup + 1);
     expect(snapshots.at(-1)?.[0]).toMatchObject({ display_name: 'User1', points: 1100 });
     expect(snapshots.at(-1)?.[1]).toMatchObject({ display_name: 'User3', points: 1100 });
+
+    settings.leaderboard_blacklist = ['@uSeR1', 'UC_U3'];
+    svc.publishLeaderboard();
+    expect(svc.leaderboard(1)[0]?.display_name).toBe('User2');
+    expect(svc.leaderboard(10, 'User3')).toEqual([]);
+    expect(snapshots.at(-1)?.map((user) => user.channel_id)).not.toContain('UC_U1');
+    expect(snapshots.at(-1)?.map((user) => user.channel_id)).not.toContain('UC_U3');
+    expect(svc.store.get('UC_U1')?.points).toBe(1100);
   });
 
   it('ignores echoed Nightbot replies in InnerTube even when author is not channel owner', async () => {

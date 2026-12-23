@@ -45,6 +45,7 @@ const form = ref<ChatbotSettings | null>(null);
 const allowlistText = ref('');
 const adminAllowlistText = ref('');
 const blacklistText = ref('');
+const leaderboardBlacklistText = ref('');
 const manualVideoId = ref('');
 const searchQuery = ref('');
 const pointsChannelId = ref('');
@@ -158,12 +159,13 @@ const nightbotStatusClass = computed(() => {
 function syncChannelLists(
   settings: Pick<
     ChatbotSettings,
-    'allowlist_channels' | 'admin_allowlist_channels' | 'blacklist_channels'
+    'allowlist_channels' | 'admin_allowlist_channels' | 'blacklist_channels' | 'leaderboard_blacklist'
   >,
 ) {
   allowlistText.value = settings.allowlist_channels.join('\n');
   adminAllowlistText.value = (settings.admin_allowlist_channels ?? []).join('\n');
   blacklistText.value = (settings.blacklist_channels ?? []).join('\n');
+  leaderboardBlacklistText.value = (settings.leaderboard_blacklist ?? []).join('\n');
 }
 
 function parseChannelListText(raw: string): string[] {
@@ -175,7 +177,7 @@ function parseChannelListText(raw: string): string[] {
 
 const baseline = ref('');
 let savedSettings: ChatbotSettings | undefined;
-const snapshot = computed(() => JSON.stringify([form.value, allowlistText.value, adminAllowlistText.value, blacklistText.value]));
+const snapshot = computed(() => JSON.stringify([form.value, allowlistText.value, adminAllowlistText.value, blacklistText.value, leaderboardBlacklistText.value]));
 const dirty = computed(() => Boolean(baseline.value) && snapshot.value !== baseline.value);
 
 function applySettings(settings: ChatbotSettings) {
@@ -265,11 +267,13 @@ async function saveSettings() {
       allowlist_channels: parseChannelListText(allowlistText.value),
       admin_allowlist_channels: parseChannelListText(adminAllowlistText.value),
       blacklist_channels: parseChannelListText(blacklistText.value),
+      leaderboard_blacklist: leaderboardBlacklistText.value.split('\n').map((entry) => entry.trim()).filter(Boolean),
     };
     const res = await api.chatbot.saveSettings(payload);
     applySettings(res.settings);
     status.value = res.status;
     pushToast('Chatbot-Einstellungen gespeichert.', 'success');
+    await refreshAll(false);
   } catch (err) {
     pushToast(errorMessage(err), 'error');
   } finally {
@@ -286,6 +290,7 @@ async function connectNightbot() {
       allowlist_channels: parseChannelListText(allowlistText.value),
       admin_allowlist_channels: parseChannelListText(adminAllowlistText.value),
       blacklist_channels: parseChannelListText(blacklistText.value),
+      leaderboard_blacklist: leaderboardBlacklistText.value.split('\n').map((entry) => entry.trim()).filter(Boolean),
     };
     const saved = await api.chatbot.saveSettings(payload);
     applySettings(saved.settings);
@@ -718,6 +723,21 @@ onBeforeUnmount(() => {
           />
         </article>
       </div>
+
+      <article v-show="section === 'settings'" class="card">
+        <h2>Ranglisten-Blacklist</h2>
+        <p id="leaderboard-blacklist-help" class="muted small">
+          Ein Anzeigename, @Handle oder eine YouTube-Kanal-ID pro Zeile.
+          Ausgeschlossene Konten sammeln weiter Punkte und können sie einlösen.
+        </p>
+        <textarea
+          v-model="leaderboardBlacklistText"
+          class="hw-input textarea"
+          rows="4"
+          aria-label="Ranglisten-Blacklist"
+          aria-describedby="leaderboard-blacklist-help"
+        />
+      </article>
 
       <article v-show="section === 'settings'" class="card">
         <div class="card-head-row">

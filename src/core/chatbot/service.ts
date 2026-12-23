@@ -24,6 +24,7 @@ import {
   isAdminCommandAllowed,
   isChannelAllowed,
   isChannelBlacklisted,
+  isExcludedFromLeaderboard,
   type ChatbotConfig,
   type ChatbotLeaderboardEntry,
   type ChatbotToastInput,
@@ -111,6 +112,7 @@ export function toChatbotConfig(settings: ChatbotSettings): ChatbotConfig {
     adminAllowlistEnabled: settings.admin_allowlist_enabled,
     adminAllowlistChannels: settings.admin_allowlist_channels,
     blacklistChannels: settings.blacklist_channels,
+    leaderboardBlacklist: settings.leaderboard_blacklist,
     broadcastId: settings.broadcast_id,
     currencyName: settings.currency_name,
     commandPrefix: settings.command_prefix,
@@ -287,13 +289,15 @@ export class ChatBotService {
   }
 
   leaderboard(limit = 25, query = ''): ChatbotUserRecord[] {
-    return this.store.leaderboard(limit, query);
+    const cfg = this.config();
+    return this.store.leaderboard(limit, query, (user) => isExcludedFromLeaderboard(cfg, user));
   }
 
   leaderboardTop(limit = 10): ChatbotLeaderboardEntry[] {
     const cfg = this.config();
     return this.store
       .leaderboard(limit, '', (user) =>
+        isExcludedFromLeaderboard(cfg, user) ||
         isChannelBlacklisted(cfg, { channelId: user.channel_id, displayName: user.display_name }),
       )
       .map(({ channel_id, display_name, points }) => ({
@@ -460,6 +464,7 @@ export class ChatBotService {
         const target = this.dashboardTarget();
         if (this.activeVideoId) await this.stopBotLocked();
         await this.syncReader(target);
+        this.publishLeaderboard();
         return;
       }
       const targetVideoId =

@@ -1049,6 +1049,7 @@ export const ChatbotSettingsSchema = z.object({
   admin_allowlist_enabled: z.boolean().default(false),
   admin_allowlist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
   blacklist_channels: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
+  leaderboard_blacklist: z.array(z.string().trim().min(1).max(128)).max(200).default([]),
   regie_chat: z.object({
     tiktok: z.boolean().default(false),
     youtube: z.boolean().default(false),
