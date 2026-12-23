@@ -375,9 +375,14 @@ it('loads Orion earnings without calling the retired battle endpoint', async () 
     }
     if (url.pathname === '/v1/streamers/alice-id/analytics') {
       return Response.json({
-        live: { gifts: 2, gift_diamond_delta: 50 },
+        live: { gifts: 2, gift_diamond_delta: 50, recent_sessions: [{
+          id: 'alice-live', status: 'live', room_id: 'room-one', first_seen_at: '2026-12-23T12:00:00Z',
+        }] },
         history: { gifts: 3, total_coins: '100', eur_net: '1.00' },
       });
+    }
+    if (url.pathname === '/v1/sessions/alice-live/analytics') {
+      return Response.json({ totals: { gifts: 1, gift_diamond_delta: 30, latest_viewers: 42, peak_viewers: 60 } });
     }
     throw new Error(`Unexpected request: ${url.pathname}`);
   });
@@ -395,9 +400,10 @@ it('loads Orion earnings without calling the retired battle endpoint', async () 
   vi.stubGlobal('fetch', request);
   try {
     await monitor.refresh();
-    expect(monitor.get()).toMatchObject({ status: 'ok', coins: 150, gifts: 5, net: null });
+    expect(monitor.get()).toMatchObject({ status: 'ok', coins: 150, gifts: 5, net: null, viewers: 42,
+      session: { id: 'alice-live', coins: 30, gifts: 1, peak_viewers: 60 } });
     expect(request.mock.calls.map(([url]) => url.pathname)).toEqual([
-      '/v1/streamers', '/v1/streamers/alice-id/analytics',
+      '/v1/streamers', '/v1/streamers/alice-id/analytics', '/v1/sessions/alice-live/analytics',
     ]);
   } finally {
     monitor.stop();

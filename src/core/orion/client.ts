@@ -33,6 +33,7 @@ interface OrionSession {
   id: string;
   status: string;
   first_seen_at: string;
+  room_id: string;
 }
 
 export interface OrionEvent {
@@ -131,7 +132,7 @@ export class OrionClient {
     if (!streamer) return null;
     const from = periodStart(period);
     const analytics = await this.get<{
-      live: { gifts: number; gift_diamond_delta: number };
+      live: { gifts: number; gift_diamond_delta: number; recent_sessions?: OrionSession[] };
       history: { gifts: number; total_coins: string } & Record<'eur_net' | 'eur_gross' | 'usd_net' | 'usd_gross', string>;
     }>(`/v1/streamers/${encodeURIComponent(streamer.id)}/analytics`, from ? { from } : {});
     const { history, live } = analytics;
@@ -140,11 +141,31 @@ export class OrionClient {
       gifts: Math.max(0, live.gifts - earlier.gifts),
       diamonds: Math.max(0, live.gift_diamond_delta - earlier.diamonds),
     };
+    const session = live.recent_sessions?.find((item) => item.status === 'live');
+    const active = session ? await this.get<{
+      totals: {
+        gifts: number;
+        gift_diamond_delta: number;
+        gift_repeat_delta: number;
+        peak_viewers: number | null;
+        latest_viewers: number | null;
+      };
+    }>(`/v1/sessions/${encodeURIComponent(session.id)}/analytics`) : null;
     return {
       period,
+      active_session: session && active ? {
+        id: session.id,
+        started_at: session.first_seen_at,
+        status: 'active',
+        session_coins: active.totals.gift_diamond_delta,
+        gift_events: active.totals.gifts,
+        peak_viewers: active.totals.peak_viewers,
+      } : null,
       streamer: {
         username: streamer.handle,
         is_live: streamer.live_status === 'unknown' ? null : streamer.live_status === 'live',
+        room_id: session?.room_id,
+        current_viewers: active?.totals.latest_viewers,
         total_coins: Number(history.total_coins) + totals.diamonds,
         gift_events_count: history.gifts + totals.gifts,
         ...(totals.gifts === 0 && history.gifts > 0 ? {
