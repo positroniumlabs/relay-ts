@@ -85,7 +85,10 @@ export interface ChatBotServiceOptions {
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
   emitLongBets?: (entries: LongBet[]) => void;
   emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
-  runCommunityReward?: (reward: NonNullable<ChatbotCommunitySettings['goal_reward']>) => Promise<void>;
+  runCommunityReward?: (
+    reward: NonNullable<ChatbotCommunitySettings['goal_reward']>,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   now?: () => number;
   fetchImpl?: typeof fetch;
 }
@@ -524,6 +527,7 @@ export class ChatBotService {
     ) {
       this.commandsHandled += 1;
     }
+    if (message.text.trim()) this.games.recordChatter(message.channelId, message.displayName);
   }
 
   publishLongBets(): void {

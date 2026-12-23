@@ -700,12 +700,11 @@ async function main(): Promise<void> {
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
     emitLongBets: (entries) => supervisor.setLongBets(entries),
     emitLeaderboard: (entries) => supervisor.setChatbotLeaderboard(entries),
-    runCommunityReward: async (reward) => {
+    runCommunityReward: async (reward, signal) => {
       if (!supervisor.buildStatus().sink.running) throw new Error('Kein RELAY-Stream aktiv.');
       switch (reward.kind) {
         case 'sound':
-          if (!supervisor.soundboard.engine.attached) throw new Error('Soundboard ist nicht aktiv.');
-          await supervisor.soundboard.engine.play(reward.target_id, { target: 'sfx' });
+          await supervisor.soundboard.engine.enqueueSfx(reward.target_id, signal);
           break;
         case 'alert':
           if (!(await supervisor.triggerOverlayAlert(reward.target_id))) {

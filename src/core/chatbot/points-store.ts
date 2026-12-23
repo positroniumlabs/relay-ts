@@ -308,6 +308,25 @@ export class ChatbotPointsStore {
     return { ...record };
   }
 
+  creditAirdrop(channelIds: string[], amount: number, nowMs: number): number | null {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return null;
+    const recipients: ChatbotUserRecord[] = [];
+    for (const channelId of new Set(channelIds)) {
+      const record = this.users.get(channelId);
+      if (!record) continue;
+      if (!Number.isSafeInteger(record.points + amount)) return null;
+      recipients.push(record);
+    }
+    for (const record of recipients) {
+      this.applyBalance(record, record.points + amount, nowMs, 'airdrop');
+    }
+    if (recipients.length > 0) {
+      this.scheduleSave();
+      this.notifyBalanceChange();
+    }
+    return recipients.length;
+  }
+
   /**
    * Transfers `amount` points from `fromChannelId` to an existing user `toChannelId`.
    * Never creates a new database entry for the recipient.

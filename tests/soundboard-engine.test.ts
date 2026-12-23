@@ -111,6 +111,57 @@ describe('SoundboardEngine mixer', () => {
     expect(engine.getState().playing).toHaveLength(0);
   });
 
+  it('plays queued SFX in order through the final PCM frame and skips missing sounds', async () => {
+    vi.useFakeTimers();
+    const first: SoundEntry = {
+      id: 'first',
+      name: 'First',
+      file: 'first.wav',
+      kind: 'sfx',
+      duration: 1,
+      gain_db: 0,
+      color: '#22d3ee',
+      hotkey: '',
+      created_at: new Date().toISOString(),
+    };
+    const second = { ...first, id: 'second', name: 'Second' };
+    const store = makeFakeStore([first, second], {
+      first: makeConstantPcm(1000, 2),
+      second: makeConstantPcm(2000, 1),
+    });
+    const settings = { ...SettingsSchema.parse({}).soundboard, enabled: true };
+    const engine = new SoundboardEngine({ store, settings, logger });
+    try {
+      engine.attach(new PassThrough());
+      const firstPlayed = engine.enqueueSfx('first');
+      const missing = expect(engine.enqueueSfx('missing')).rejects.toThrow('nicht gefunden');
+      const secondPlayed = engine.enqueueSfx('second');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine.getState().playing.map(({ id }) => id)).toEqual(['first']);
+      expect(engine.mixFrame().readInt16LE(SOUNDBOARD_FRAME_BYTES - 4)).toBe(1000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine.getState().playing.map(({ id }) => id)).toEqual(['first']);
+
+      expect(engine.mixFrame().readInt16LE(SOUNDBOARD_FRAME_BYTES - 4)).toBe(1000);
+      await firstPlayed;
+      await missing;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine.getState().playing.map(({ id }) => id)).toEqual(['second']);
+      expect(engine.mixFrame().readInt16LE(SOUNDBOARD_FRAME_BYTES - 4)).toBe(2000);
+      await secondPlayed;
+
+      const interrupted = expect(engine.enqueueSfx('first')).rejects.toThrow();
+      const cancelled = expect(engine.enqueueSfx('second')).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
+      engine.stop('sfx');
+      await Promise.all([interrupted, cancelled]);
+      expect(engine.getState().playing).toHaveLength(0);
+    } finally {
+      engine.detach();
+      vi.useRealTimers();
+    }
+  });
+
   it('writes continuous frames to an attached sink pipe without restarting', async () => {
     const s1: SoundEntry = {
       id: 's1',

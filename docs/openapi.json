@@ -17378,6 +17378,9 @@
                   "setpoints": {
                     "type": "string"
                   },
+                  "airdrop": {
+                    "type": "string"
+                  },
                   "schaetzenstart": {
                     "type": "string"
                   },
@@ -21635,6 +21638,9 @@
                     "type": "string"
                   },
                   "setpoints": {
+                    "type": "string"
+                  },
+                  "airdrop": {
                     "type": "string"
                   },
                   "schaetzenstart": {

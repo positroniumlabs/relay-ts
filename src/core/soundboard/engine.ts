@@ -31,6 +31,14 @@ interface ActiveSlot {
   fadeOutTotal: number;
   fadeOutRemaining: number;
   stopping: boolean;
+  onFinish?: (completed: boolean) => void;
+}
+
+type PlayOptions = { gain_db?: number; target?: 'sfx' | 'music' };
+
+interface QueuedSfx {
+  signal: AbortSignal;
+  onFinish: (completed: boolean) => void;
 }
 
 function dbToLinear(db: number): number {
@@ -49,6 +57,8 @@ export class SoundboardEngine {
   private readonly onPadPlay?: (id: string) => void;
 
   private sfxSlots: ActiveSlot[] = [];
+  private sfxQueue = Promise.resolve();
+  private sfxQueueLifetime = new AbortController();
   private musicSlot: ActiveSlot | null = null;
   private musicCrossfadeOut: ActiveSlot | null = null;
   private musicPaused = false;
@@ -119,17 +129,58 @@ export class SoundboardEngine {
       this.timer = null;
     }
     this.stream = null;
+    this.cancelSfxQueue();
     this.backpressured = false;
     this.emitState();
   }
 
-  async play(
-    id: string,
-    options?: { gain_db?: number; target?: 'sfx' | 'music' },
-  ): Promise<SoundEntry> {
+  play(id: string, options?: PlayOptions): Promise<SoundEntry> {
+    return this.startSound(id, options);
+  }
+
+  /** Queued SFX wait for the mixer to consume the previous sound's PCM. */
+  async enqueueSfx(id: string, signal?: AbortSignal): Promise<void> {
+    if (!this.stream) throw new Error('Soundboard ist nicht aktiv.');
+    const lifetime = this.sfxQueueLifetime.signal;
+    const queuedSignal = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
+    const pending = this.sfxQueue.then(() => {
+      queuedSignal.throwIfAborted();
+      return new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          const slot = this.sfxSlots.find((slot) => slot.onFinish === onFinish);
+          if (slot) this.sfxSlots = this.sfxSlots.filter((active) => active !== slot);
+          onFinish(false);
+          if (slot) this.emitState();
+        };
+        const onFinish = (completed: boolean) => {
+          queuedSignal.removeEventListener('abort', onAbort);
+          if (completed) resolve();
+          else reject(new Error('Sound-Wiedergabe abgebrochen.'));
+        };
+        queuedSignal.addEventListener('abort', onAbort, { once: true });
+        void this.startSound(id, { target: 'sfx' }, { signal: queuedSignal, onFinish }).catch((error: unknown) => {
+          queuedSignal.removeEventListener('abort', onAbort);
+          reject(error);
+        });
+      });
+    });
+    this.sfxQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  private cancelSfxQueue(): void {
+    this.sfxQueueLifetime.abort();
+    this.sfxQueueLifetime = new AbortController();
+  }
+
+  private async startSound(id: string, options?: PlayOptions, queued?: QueuedSfx): Promise<SoundEntry> {
     const entry = this.store.get(id);
     if (!entry) throw new Error(`Sound "${id}" nicht gefunden`);
     const pcm = await this.store.getPcm(id);
+    queued?.signal.throwIfAborted();
+    if (queued && pcm.byteLength < SOUNDBOARD_CHANNELS * SOUNDBOARD_BYTES_PER_SAMPLE) {
+      throw new Error('Sound enthält keine Audiodaten.');
+    }
     const target = options?.target ?? entry.kind;
 
     if (target === 'music') {
@@ -153,7 +204,7 @@ export class SoundboardEngine {
       this.musicPaused = false;
     } else {
       while (this.sfxSlots.length >= this.settings.max_concurrent) {
-        this.sfxSlots.shift();
+        this.sfxSlots.shift()?.onFinish?.(false);
       }
       this.sfxSlots.push({
         entry,
@@ -165,6 +216,7 @@ export class SoundboardEngine {
         fadeOutTotal: FADE_SAMPLES,
         fadeOutRemaining: FADE_SAMPLES,
         stopping: false,
+        onFinish: queued?.onFinish,
       });
     }
     this.emitState();
@@ -175,6 +227,7 @@ export class SoundboardEngine {
   stop(scope: SoundStopScope = 'all'): void {
     let changed = false;
     if (scope === 'sfx' || scope === 'all') {
+      this.cancelSfxQueue();
       for (const slot of this.sfxSlots) {
         if (!slot.stopping) {
           slot.stopping = true;
@@ -310,6 +363,7 @@ export class SoundboardEngine {
       const gain = masterLinear * sfxCatLinear * dbToLinear(slot.gainOverrideDb ?? slot.entry.gain_db);
       const finished = this.mixSlotInto(slot, mix, gain);
       if (finished) {
+        slot.onFinish?.(!slot.stopping);
         stateChanged = true;
       } else {
         nextSfx.push(slot);
@@ -377,7 +431,7 @@ export class SoundboardEngine {
       mix[idx + 1] = mix[idx + 1]! + r * gain * env;
       slot.byteOffset += 4;
     }
-    return slot.stopping && slot.fadeOutRemaining <= 0;
+    return slot.byteOffset >= totalBytes || (slot.stopping && slot.fadeOutRemaining <= 0);
   }
 
   private handleMusicFinished(): void {

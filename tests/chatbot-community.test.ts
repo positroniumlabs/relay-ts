@@ -143,7 +143,7 @@ describe('Chatbot community', () => {
     expect(replies.at(-1)?.text).toContain('Lücker Laugh!');
     say('Alice', '!einlösen LU\u0308CKER   LAUGH!');
     await vi.advanceTimersByTimeAsync(0);
-    expect(runReward).toHaveBeenCalledWith(expect.objectContaining({ target_id: 'sound-2' }));
+    expect(runReward).toHaveBeenCalledWith(expect.objectContaining({ target_id: 'sound-2' }), expect.any(AbortSignal));
     expect(store.getPoints('Alice')).toBe(80);
 
     const article = { kind: 'sound', target_id: 'sound-2', price: 20 };

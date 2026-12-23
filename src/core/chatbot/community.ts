@@ -38,7 +38,7 @@ interface CommunityOptions {
   publicShopUrl?: string;
   emitReply: (reply: OutboundReply) => void;
   updateOverlay?: (toast: ChatbotToastInput) => void;
-  runReward?: (reward: Reward) => Promise<void>;
+  runReward?: (reward: Reward, signal?: AbortSignal) => Promise<void>;
   now: () => number;
   random?: () => number;
 }
@@ -63,6 +63,7 @@ export class ChatbotCommunity {
   private readonly overlayState = new Map<string, string>();
   private readonly cooldowns = new Map<string, number>();
   private readonly purchases = new Set<Promise<void>>();
+  private soundRewards = new AbortController();
   private timers: ReturnType<typeof setInterval>[] = [];
   private live = false;
 
@@ -90,7 +91,9 @@ export class ChatbotCommunity {
     this.updateOverlay();
     this.duels.clear();
     this.cooldowns.clear();
+    this.soundRewards.abort();
     await Promise.allSettled(this.purchases);
+    this.soundRewards = new AbortController();
   }
 
   handleMessage(message: YouTubeInnerTubeMessage): boolean {
@@ -618,7 +621,11 @@ export class ChatbotCommunity {
   private trackReward(reward: Reward, booking: number, onSuccess: () => void, onFailure: () => void): void {
     const play = async () => {
       if (!this.options.runReward) throw new Error('Chatbot rewards unavailable');
-      await this.options.runReward(reward);
+      if (reward.kind === 'sound') {
+        await this.options.runReward(reward, this.soundRewards.signal);
+      } else {
+        await this.options.runReward(reward);
+      }
     };
     const pending = play().then(() => {
       this.options.store.settleReward(booking, true, this.options.now());

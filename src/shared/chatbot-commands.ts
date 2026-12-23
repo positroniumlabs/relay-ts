@@ -7,6 +7,7 @@ export const CHATBOT_BUILT_IN_COMMANDS = [
   { id: 'heist', defaultName: 'heist', legacyAliases: [], label: 'Heist', group: 'games' },
   { id: 'addpoints', defaultName: 'addpoints', legacyAliases: ['punktegeben'], label: 'Mod: Punkte geben', group: 'mod' },
   { id: 'setpoints', defaultName: 'setpoints', legacyAliases: [], label: 'Mod: Punkte setzen', group: 'mod' },
+  { id: 'airdrop', defaultName: 'airdrop', legacyAliases: [], label: 'Mod: Airdrop', group: 'mod' },
   { id: 'schaetzenstart', defaultName: 'schätzenstart', legacyAliases: [], label: 'Mod: Schätzrunde starten', group: 'community' },
   { id: 'tipp', defaultName: 'tipp', legacyAliases: [], label: 'Schätz-Tipp', group: 'community' },
   { id: 'verlosungstart', defaultName: 'verlosungstart', legacyAliases: [], label: 'Mod: Verlosung starten', group: 'community' },

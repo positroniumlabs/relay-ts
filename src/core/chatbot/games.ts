@@ -4,6 +4,7 @@ import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/c
 import type { ChatbotPointsStore } from './points-store.js';
 import {
   isAdminCommandAllowed,
+  isChannelAllowed,
   isExcludedFromLeaderboard,
   formatMention,
   type ChatBotPriority,
@@ -11,6 +12,8 @@ import {
   type ChatbotOutputMode,
   type YouTubeInnerTubeMessage,
 } from './types.js';
+
+const AIRDROP_ACTIVITY_WINDOW_MS = 10 * 60_000;
 
 export interface OutboundReply {
   text: string;
@@ -124,6 +127,8 @@ export class ChatBotGameEngine {
   private readonly now: () => number;
   private readonly userCooldowns = new Map<string, number>();
 
+  private readonly chatters = new Map<string, { displayName: string; seenAt: number }>();
+
   private activeHeist: ActiveHeist | null = null;
   private heistCooldownUntilMs = 0;
 
@@ -155,8 +160,13 @@ export class ChatBotGameEngine {
     return { phase: 'idle', participants: 0, totalPool: 0, endsAtMs: null };
   }
 
-  /** Cancels any recruiting heist without charging participants. */
+  recordChatter(channelId: string, displayName: string): void {
+    this.chatters.set(channelId, { displayName, seenAt: this.now() });
+  }
+
+  /** Clears stream activity and cancels any recruiting heist without charging participants. */
   shutdown(): void {
+    this.chatters.clear();
     if (this.activeHeist?.timer) {
       clearTimeout(this.activeHeist.timer);
       this.activeHeist.timer = null;
@@ -205,6 +215,9 @@ export class ChatBotGameEngine {
       case 'addpoints':
         if (!isPrivileged) return false;
         return this.handleModAdjust(message, args, 'add', config);
+      case 'airdrop':
+        if (!isPrivileged) return true;
+        return this.handleAirdrop(message, args, config);
       case 'setpoints':
         if (!isPrivileged) return false;
         return this.handleModAdjust(message, args, 'set', config);
@@ -673,6 +686,43 @@ export class ChatBotGameEngine {
     };
     this.options.emitReply(reply);
     return reply;
+  }
+
+  private handleAirdrop(message: YouTubeInnerTubeMessage, args: string[], config: ChatbotConfig): boolean {
+    const rawAmount = args[0] ?? '';
+    const amount = Number(rawAmount);
+    if (
+      args.length !== 1 ||
+      !/^\d+$/.test(rawAmount) ||
+      amount <= 0 ||
+      amount > MAX_CHATBOT_POINT_ADJUSTMENT
+    ) {
+      const command = getBuiltInCommandName('airdrop', config.commandAliases);
+      this.reply(
+        `Nutzung: ${config.commandPrefix}${command} <Betrag von 1 bis ${MAX_CHATBOT_POINT_ADJUSTMENT}>`,
+        'mod',
+        'airdrop',
+        message.displayName,
+      );
+      return true;
+    }
+
+    const now = this.now();
+    const recipients: string[] = [];
+    for (const [channelId, { displayName, seenAt }] of this.chatters) {
+      if (seenAt < now - AIRDROP_ACTIVITY_WINDOW_MS) {
+        this.chatters.delete(channelId);
+      } else if (isChannelAllowed(config, { channelId, displayName })) {
+        recipients.push(channelId);
+      }
+    }
+
+    const count = this.options.store.creditAirdrop(recipients, amount, now);
+    let text = `🎁 Airdrop: ${amount} ${config.currencyName} pro Kanal an ${count} aktive Chatter verteilt.`;
+    if (count === 0) text = 'Airdrop: In den letzten 10 Minuten waren keine Chatter aktiv.';
+    if (count === null) text = 'Airdrop fehlgeschlagen: Ein Guthaben würde den maximalen Kontostand überschreiten.';
+    this.reply(text, 'mod', 'airdrop', message.displayName);
+    return true;
   }
 
   private handleModAdjust(

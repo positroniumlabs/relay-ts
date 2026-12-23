@@ -425,6 +425,7 @@ export type ApiSchema_Settings = {
       heist?: string;
       addpoints?: string;
       setpoints?: string;
+      airdrop?: string;
       schaetzenstart?: string;
       tipp?: string;
       verlosungstart?: string;
@@ -1086,6 +1087,7 @@ export type ApiSchema_SettingsUpdate = {
       heist?: string;
       addpoints?: string;
       setpoints?: string;
+      airdrop?: string;
       schaetzenstart?: string;
       tipp?: string;
       verlosungstart?: string;
