@@ -57,7 +57,8 @@ defineEmits<{
       <div class="settings-grid">
         <div class="field">
           <label for="earnings-url">Quell-URL</label>
-          <input id="earnings-url" v-model="earnings.source_url" type="url" placeholder="https://orion.positronium.dev/v1" spellcheck="false" />
+          <input id="earnings-url" v-model="earnings.source_url" type="url" placeholder="Quell-URL eingeben" spellcheck="false" />
+          <p class="field-hint">Für Orion <code>https://orion.positronium.dev/v1</code> eintragen und speichern.</p>
         </div>
         <div class="field">
           <label for="earnings-key">API-Key</label>

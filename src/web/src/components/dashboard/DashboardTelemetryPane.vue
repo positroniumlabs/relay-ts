@@ -2,7 +2,7 @@
 import RegieChat from './RegieChat.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { api, errorMessage } from '@/src/api/client';
-import type { ChatAnalyticsSnapshot, EarningsPeriod, TitlePreview } from '@/src/api/types';
+import type { ChatAnalyticsSnapshot, EarningsPeriod, EarningsSnapshot, TitlePreview } from '@/src/api/types';
 import { useAutoLive } from '@/src/composables/useAutoLive';
 import { useStore } from '@/src/composables/useStore';
 import { useToast } from '@/src/composables/useToast';
@@ -52,6 +52,23 @@ const EARNINGS_PERIODS: { value: EarningsPeriod; label: string }[] = [
 ];
 
 const currentEarningsPeriod = computed(() => (store.earnings?.period as EarningsPeriod) ?? 'today');
+function earningsStatusMessage(earnings: EarningsSnapshot | null | undefined): string {
+  switch (earnings?.status) {
+    case 'ok': return '';
+    case 'error': return earnings.error || 'Einnahmen konnten nicht abgerufen werden.';
+    case 'missing':
+      return earnings.streamer_handle
+        ? `Keine Daten für @${earnings.streamer_handle} in der Einnahmenquelle.`
+        : 'Keine Daten für den aktiven Streamer in der Einnahmenquelle.';
+    case 'inactive': return 'Kein aktiver TikTok-Streamer.';
+    case 'disabled': return 'Der Einnahmen-Monitor ist deaktiviert.';
+    case 'unconfigured': return 'Keine Einnahmenquelle konfiguriert.';
+    case 'checking': return 'Einnahmen werden geladen…';
+    default: return 'Der Einnahmenstatus ist nicht verfügbar.';
+  }
+}
+
+const earningsNotice = computed(() => earningsStatusMessage(store.earnings));
 const earningsAmountText = computed(() => {
   const val = store.earnings?.net;
   if (val == null || !Number.isFinite(val)) return '– €';
@@ -175,9 +192,11 @@ watch(
 async function refreshEarnings(): Promise<void> {
   refreshingEarnings.value = true;
   try {
-    await api.earnings.refresh();
+    const { earnings } = await api.earnings.refresh();
     await syncEarnings();
-    pushToast('Einnahmen aktualisiert.', 'success');
+    const message = earningsStatusMessage(earnings);
+    if (message) pushToast(message, earnings?.status === 'error' ? 'error' : 'info');
+    else pushToast('Einnahmen aktualisiert.', 'success');
   } catch (error) {
     pushToast(errorMessage(error), 'error');
   } finally {
@@ -511,6 +530,7 @@ onBeforeUnmount(() => {
                 {{ refreshingEarnings ? '…' : '↻' }}
               </button>
             </div>
+            <p v-if="earningsNotice" class="muted small" role="status">{{ earningsNotice }}</p>
             <div class="oled wb-earnings-oled">
               <span class="wb-earn-val mono tabular">{{ earningsAmountText }}</span>
               <span class="wb-earn-sub mono tabular">{{ earningsCoinsText }} · {{ earningsGiftsText }}</span>
