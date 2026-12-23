@@ -576,7 +576,7 @@ export const StartupSettingsSchema = z.object({
 
 export const OnlineSettingsSchema = z.object({
   enabled: z.boolean().default(false),
-  // TokTracker first, with direct TikTok checks for unknown handles.
+  // Orion first, with direct TikTok checks for unknown handles.
   provider: z.enum(['toktracker', 'external', 'tiktok']).default('toktracker'),
   // TikTok account for direct and fallback checks ('' = the active account).
 

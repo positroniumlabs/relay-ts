@@ -219,7 +219,7 @@ describe('TokTracker recent_gifts extraction & combo tracker', () => {
       earnings: {
         ...DEFAULT_SETTINGS.earnings,
         enabled: true,
-        source_url: 'https://positronium.dev/track/api/public/overview',
+        source_url: 'https://tracker.example/api/public/overview',
         gift_source_url: '',
         gift_poll_interval: 2,
         interval: 300,

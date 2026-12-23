@@ -47,7 +47,7 @@ defineEmits<{
             id="chat-url"
             v-model="chat.api_url"
             type="url"
-            placeholder="https://toktracker.example/api/chat-logs"
+            placeholder="https://orion.positronium.dev/v1"
             spellcheck="false"
           />
           <p class="field-hint">Gilt global für alle Streamer.</p>

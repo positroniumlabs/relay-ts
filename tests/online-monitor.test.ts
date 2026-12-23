@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
-import { OnlineMonitor, parseTokTrackerStatuses, TOKTRACKER_OVERVIEW_URL } from '../src/core/online/monitor.js';
+import { OnlineMonitor, parseTokTrackerStatuses } from '../src/core/online/monitor.js';
 import { fetchFollowingLiveRooms } from '../src/core/source/discovery/following-provider.js';
 import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 
@@ -56,22 +56,24 @@ describe('OnlineMonitor', () => {
   });
 
 
-  it('uses TokTracker live and offline states and checks only uncovered TikTok handles', async () => {
-    const settings = settingsWith({ provider: 'toktracker' });
-    settings.earnings = {
-      ...settings.earnings,
+  it('migrates the retired URL to Orion and checks uncovered handles through TikTok', async () => {
+    vi.stubEnv('RELAY_ORION_URL', 'https://orion.example/v1');
+    vi.stubEnv('RELAY_ORION_TOKEN', 'orion-test-key');
+    const settings = settingsWith({
+      provider: 'toktracker',
       source_url: 'https://positronium.dev/track/api/public/overview',
-      api_key: 'tracker-key',
-    };
+      api_key: 'retired-key',
+    });
+    const orionUrl = 'https://orion.example/v1/streamers?offset=0';
     const fetchMock = vi.fn(async (url: string | URL) => {
-      if (String(url) === TOKTRACKER_OVERVIEW_URL) {
-        return { ok: true, json: async () => ({ streamers: [
-          { username: '@Alice', is_live: true },
-          { username: 'bob', is_live: false },
-          { username: 'carol', is_live: false, is_tracking_active: false },
-        ] }) };
+      if (String(url) === orionUrl) {
+        return Response.json([
+          { handle: 'alice', active: true, live_status: 'live' },
+          { handle: 'bob', active: true, live_status: 'offline' },
+          { handle: 'carol', active: false, live_status: 'offline' },
+        ]);
       }
-      return { ok: true, json: async () => livePayload('carol') };
+      return Response.json(livePayload('carol'));
     });
     vi.stubGlobal('fetch', fetchMock);
     const onStatuses = vi.fn();
@@ -81,8 +83,8 @@ describe('OnlineMonitor', () => {
     });
     try {
       await monitor.checkNow();
-      expect(fetchMock).toHaveBeenNthCalledWith(1, TOKTRACKER_OVERVIEW_URL, expect.objectContaining({
-        headers: { accept: 'application/json', 'x-api-key': 'tracker-key' },
+      expect(fetchMock).toHaveBeenNthCalledWith(1, new URL(orionUrl), expect.objectContaining({
+        headers: { accept: 'application/json', authorization: 'Bearer orion-test-key' },
         redirect: 'error',
       }));
       expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -91,38 +93,43 @@ describe('OnlineMonitor', () => {
     } finally {
       monitor.stop();
       vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
     }
   });
 
-  it('keeps the previous status if TokTracker and the TikTok fallback both fail', async () => {
+  it('keeps the previous status if Orion and the TikTok fallback both fail', async () => {
+    vi.useFakeTimers();
     let unavailable = false;
     const fetchMock = vi.fn(async (url: string | URL) => {
-      if (String(url) === TOKTRACKER_OVERVIEW_URL) {
-        return unavailable ? { ok: false, status: 401 } : {
-          ok: true, json: async () => ({ streamers: [{ username: 'alice', is_live: true }] }),
-        };
+      if (String(url).startsWith('https://orion.example/')) {
+        return unavailable ? new Response(null, { status: 401 }) : Response.json([
+          { handle: 'alice', active: true, live_status: 'live' },
+        ]);
       }
-      // An API response for this handle, but no authoritative live/offline state.
       if (String(url).includes('/api-live/')) {
-        return { ok: true, json: async () => ({ data: { user: { uniqueId: 'alice' } } }) };
+        return Response.json({ data: { user: { uniqueId: 'alice' } } });
       }
       throw new Error('TikTok SSR unavailable');
     });
     vi.stubGlobal('fetch', fetchMock);
     const monitor = new OnlineMonitor({
-      settings: settingsWith({ provider: 'toktracker' }),
+      settings: settingsWith({
+        provider: 'toktracker', source_url: 'https://orion.example/v1', api_key: 'outage-test',
+      }),
       logger, onStatuses: vi.fn(), listStreamers: () => [streamer('alice')],
     });
     try {
       await monitor.checkNow();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       unavailable = true;
+      await vi.advanceTimersByTimeAsync(10_001);
       await monitor.checkNow();
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes('uniqueId=alice'))).toBe(true);
       expect(monitor.isOnline(streamer('alice'))).toBe(true);
     } finally {
       monitor.stop();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 

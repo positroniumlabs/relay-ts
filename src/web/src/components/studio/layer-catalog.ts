@@ -904,7 +904,7 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
   {
     id: 'earnings-text',
     label: 'Einnahmen-Text',
-    description: 'Mehrzeilige TokTracker-Einnahmen (Coins, Umsatz, Queue)',
+    description: 'Mehrzeilige Einnahmen (Coins, Umsatz, Queue)',
     build: () => ({
       name: 'Einnahmen-Text',
       kind: 'text',
@@ -1202,7 +1202,7 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
   {
     id: 'earnings-hud',
     label: 'Einnahmen-HUD',
-    description: 'Kompakte TokTracker-Pill mit Coins, Betrag und optionalem Zielbalken',
+    description: 'Kompakte Einnahmen-Pill mit Coins, Betrag und optionalem Zielbalken',
     build: () => ({
       name: 'Einnahmen-HUD',
       kind: 'earnings_hud',
@@ -1741,7 +1741,7 @@ export const VISIBILITY_GROUPS: {
       { value: 'recording', label: 'Nur während Aufnahme (REC)' },
       { value: 'chat_active', label: 'Nur bei Chat-Aktivität' },
       { value: 'gift_received', label: 'Nur wenn Gifts vorhanden' },
-      { value: 'earnings_available', label: 'Nur wenn TokTracker-Daten vorhanden' },
+      { value: 'earnings_available', label: 'Nur wenn Einnahmendaten vorhanden' },
       { value: 'in_match', label: 'Nur während aktivem Match' },
     ],
   },
@@ -1767,5 +1767,5 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   chatbot: 'Chatbot-Fenster (Spiele & Punkte)',
   chatbot_longbets: 'Langzeitwetten',
   chatbot_leaderboard: 'Punkte-Rangliste (Top 10)',
-  gift_alerts: 'Gift-Alerts (TokTracker)',
+  gift_alerts: 'Gift-Alerts',
 };

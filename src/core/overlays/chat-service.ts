@@ -1,3 +1,4 @@
+import { isOrionUrl, isRetiredTrackerUrl, OrionClient, OrionEventFeed } from '../orion/client.js';
 import type { Logger } from 'pino';
 import type { ChatOverlayConfig, Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
@@ -76,6 +77,8 @@ export class ChatService {
     return this.currentViewers;
   }
 
+  private orionChat = new OrionEventFeed();
+
   private get apiUrl(): string {
     return (this.config.api_url || this.options.settings.chat.api_url || '').trim();
   }
@@ -87,7 +90,7 @@ export class ChatService {
   start(): void {
     const layers = this.options.settings.overlays.layers ?? [];
     const hasProChat = layers.some((layer) => layer.enabled && layer.kind === 'chat');
-    const matchMode = resolveMatchSourceMode(layers);
+    const matchMode = resolveMatchSourceMode(layers, this.options.settings.earnings.source_url);
     const bot = this.options.settings.chatbot;
     const wantsViewers = bot?.enabled && bot.restream.zuschauer;
     const wantsMatchWebcast =
@@ -96,6 +99,7 @@ export class ChatService {
       matchMode !== 'toktracker';
     if (!this.config.enabled && !hasProChat && !wantsMatchWebcast && !wantsViewers && !bot?.regie_chat?.tiktok) return;
 
+    this.orionChat = new OrionEventFeed();
     this.stopped = false;
     this.pollInFlight = false;
     this.consecutivePollFailures = 0;
@@ -141,9 +145,11 @@ export class ChatService {
       return;
     }
     void this.poll();
-    this.timer = setInterval(() => void this.poll(), Math.max(1, this.config.poll_interval) * 1000);
+    const usingOrion = isOrionUrl(this.apiUrl) || isRetiredTrackerUrl(this.apiUrl);
+    const interval = Math.max(usingOrion ? 3 : 1, this.config.poll_interval);
+    this.timer = setInterval(() => void this.poll(), interval * 1000);
     this.options.logger.info(
-      { streamer: this.options.streamer.id, interval: this.config.poll_interval },
+      { streamer: this.options.streamer.id, interval },
       'Chat-Overlay gestartet',
     );
   }
@@ -265,20 +271,33 @@ export class ChatService {
     if (!url) return;
     this.pollInFlight = true;
     try {
-      const headers: Record<string, string> = { accept: 'application/json' };
-      if (this.apiKey) {
-        headers['x-api-key'] = this.apiKey;
-        headers.authorization = `Bearer ${this.apiKey}`;
+      const feed = this.orionChat;
+      const orion = isOrionUrl(this.apiUrl) || isRetiredTrackerUrl(this.apiUrl);
+      let payload: unknown;
+      if (orion) {
+        const events = await feed.poll(new OrionClient(this.apiUrl, this.apiKey), this.options.streamer.tiktok, 'chat', true);
+        payload = events.map((event) => ({
+          ...event.data,
+          id: event.message_id ?? event.cursor,
+          created_at: event.occurred_at ?? event.received_at,
+        }));
+      } else {
+        const headers: Record<string, string> = { accept: 'application/json' };
+        if (this.apiKey) {
+          headers['x-api-key'] = this.apiKey;
+          headers.authorization = `Bearer ${this.apiKey}`;
+        }
+        const response = await fetch(url, {
+          headers,
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) {
+          this.recordPollFailure(`Chat-API antwortete mit HTTP ${response.status}`);
+          return;
+        }
+        payload = await response.json();
       }
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) {
-        this.recordPollFailure(`Chat-API antwortete mit HTTP ${response.status}`);
-        return;
-      }
-      const payload = (await response.json()) as unknown;
+      if (this.stopped || feed !== this.orionChat) return;
       this.consecutivePollFailures = 0;
       this.nextPollAllowedAt = 0;
       const parsed = extractMessages(payload);
@@ -288,7 +307,7 @@ export class ChatService {
       } catch {
         descending = false;
       }
-      if (descending) parsed.reverse();
+      if (!orion && descending) parsed.reverse();
       const activeHandle = normalizeHandle(this.options.streamer.tiktok);
       let added = 0;
       for (const item of parsed) {

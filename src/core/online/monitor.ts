@@ -1,3 +1,4 @@
+import { isOrionUrl, isRetiredTrackerUrl, OrionClient } from '../orion/client.js';
 import type { Logger } from 'pino';
 import type { Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
@@ -9,7 +10,7 @@ export interface OnlineMonitorOptions {
   settings: Settings;
   logger: Logger;
   onStatuses: (statuses: Map<string, boolean>) => void;
-  /** Enabled streamers to check for direct TikTok checks or the TokTracker fallback. */
+  /** Enabled streamers to check for direct TikTok checks or the Orion fallback. */
   listStreamers?: () => StreamerConfig[];
   /** Netscape cookie file; TikTok's api-live needs a session for real data. */
   cookiesFile?: string;
@@ -58,8 +59,6 @@ const TIKTOK_USER_AGENT =
 
 const TRUE_VALUES = new Set(['live', 'online', 'true', '1', 'yes', 'streaming']);
 const FALSE_VALUES = new Set(['offline', 'false', '0', 'no', 'ended']);
-
-export const TOKTRACKER_OVERVIEW_URL = 'https://track.positronium.dev/api/public/overview';
 
 export function isTokTrackerUrl(sourceUrl: string): boolean {
   try {
@@ -200,7 +199,7 @@ export class OnlineMonitor {
       previous.online.api_key !== settings.online.api_key ||
       previous.online.interval !== settings.online.interval ||
       ((settings.online.provider === 'toktracker' ||
-        (settings.online.provider === 'external' && isTokTrackerUrl(settings.online.source_url))) &&
+        isOrionUrl(settings.online.source_url) || isRetiredTrackerUrl(settings.online.source_url)) &&
         (previous.earnings.source_url !== settings.earnings.source_url ||
           previous.earnings.api_key !== settings.earnings.api_key))
     ) {
@@ -263,24 +262,30 @@ export class OnlineMonitor {
   private async runPoll(generation: number, force = false): Promise<void> {
     const throttled = !force && Boolean(this.options.shouldThrottle?.());
     const { online, earnings } = this.options.settings;
-    const useTokTracker = online.provider === 'toktracker' ||
-      (online.provider === 'external' && isTokTrackerUrl(online.source_url));
-    if (online.provider === 'tiktok' || useTokTracker) {
+    const useOrion = online.provider === 'toktracker' || isOrionUrl(online.source_url) ||
+      isRetiredTrackerUrl(online.source_url);
+    if (online.provider === 'tiktok' || useOrion) {
       if (throttled && !this.options.listStreamers?.().some(
         (streamer) => streamer.enabled && (streamer.monitored || streamer.preferred),
       )) return;
 
       let knownStatuses: Map<string, boolean> | undefined;
-      if (useTokTracker) {
-        const source = online.source_url.trim() ||
-          (isTokTrackerUrl(earnings.source_url) ? earnings.source_url.trim() : TOKTRACKER_OVERVIEW_URL);
-        const apiKey = online.api_key ||
-          (isTokTrackerUrl(source) && isTokTrackerUrl(earnings.source_url) ? earnings.api_key : '');
-        // The legacy TokTracker host redirects. Send credentials directly to the current host.
-        const url = isTokTrackerUrl(source)
-          ? TOKTRACKER_OVERVIEW_URL + new URL(source).search
-          : source;
-        knownStatuses = await this.fetchOverview(url, apiKey, parseTokTrackerStatuses, 'TokTracker', generation);
+      if (useOrion && online.provider !== 'tiktok') {
+        const useEarningsSource = !online.source_url.trim() && isOrionUrl(earnings.source_url);
+        const source = useEarningsSource ? earnings.source_url : online.source_url;
+        const key = online.api_key || (useEarningsSource ? earnings.api_key : '');
+        try {
+          const streamers = await new OrionClient(source, key).streamers();
+          knownStatuses = new Map(streamers.flatMap((item) =>
+            item.active && item.live_status !== 'unknown'
+              ? [[normalizeHandle(item.handle), item.live_status === 'live'] as const]
+              : [],
+          ));
+        } catch (error) {
+          if (generation === this.generation) {
+            this.logError(error instanceof Error ? error.message : 'Orion-Anfrage fehlgeschlagen');
+          }
+        }
         if (generation !== this.generation) return;
       }
 
@@ -310,7 +315,6 @@ export class OnlineMonitor {
       const response = await fetch(url, {
         headers,
         signal: AbortSignal.timeout(10_000),
-        ...(provider === 'TokTracker' ? { redirect: 'error' as const } : {}),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return parse(await response.json());

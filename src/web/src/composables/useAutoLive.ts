@@ -180,7 +180,7 @@ export function useAutoLive() {
               : 'AUTOLIVE ausgeschaltet (laufender Stream läuft manuell weiter).';
       pushToast(
         res.switched_monitor_provider
-          ? `${msg} Online-Monitor wurde auf TokTracker mit TikTok-Fallback umgestellt.`
+          ? `${msg} Online-Monitor wurde auf Orion mit TikTok-Fallback umgestellt.`
           : msg,
         'success',
       );

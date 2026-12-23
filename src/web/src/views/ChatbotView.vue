@@ -926,8 +926,8 @@ onBeforeUnmount(() => {
             <label>Teilnahme (Sekunden)<input class="hw-input" v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
             <label>Punkte pro Person<input class="hw-input" v-model.number="form.restream.claim_points" type="number" min="1" max="100000" /></label>
           </div>
-          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TokTracker-Feed; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Gleichstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
-          <p class="muted small">Große Geschenke im TokTracker-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
+          <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TikTok-Webcast; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Gleichstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
+          <p class="muted small">Große Geschenke im Orion-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
         </details>
       </article>
 

@@ -553,7 +553,7 @@ function onPackFile(event: Event): void {
               <option value="coins">Live Coins (Zeitraum)</option>
               <option value="net">Netto-Umsatz (EUR/USD)</option>
               <option value="session_coins">Session Coins (aktueller Stream)</option>
-              <option value="gifts">Live Gifts (TokTracker)</option>
+              <option value="gifts">Live-Geschenke</option>
               <option value="viewers">Live Zuschauer</option>
               <option value="peak_viewers">Zuschauer-Peak (Session)</option>
               <option value="followers">Follower-Stand</option>
@@ -641,8 +641,8 @@ function onPackFile(event: Event): void {
           <div class="field">
             <label for="layer-match-source">Match-Datenquelle</label>
             <select id="layer-match-source" v-model="selectedLayer.match_source_mode">
-              <option value="auto">Auto (Webcast bevorzugt, Fallback TokTracker)</option>
-              <option value="toktracker">Nur TokTracker (bestehender Poll)</option>
+              <option value="auto">Auto (Webcast bevorzugt)</option>
+              <option value="toktracker">Externe Battle-API (falls eingerichtet)</option>
               <option value="webcast">Nur TikTok Live-Room Webcast</option>
             </select>
           </div>

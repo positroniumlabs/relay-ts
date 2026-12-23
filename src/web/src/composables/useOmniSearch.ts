@@ -139,7 +139,7 @@ export function buildOmniSearchIndex(
     'settings-startup': ['startbildschirm', 'startup', 'countdown', 'intro', 'start-video', 'dauer'],
     'settings-pause': ['pause', 'pausenbildschirm', 'hintergrund', 'grace', 'max_minutes', 'svg', 'assets'],
     'settings-monitor': ['online-monitor', 'monitor', 'check', 'intervall', 'status'],
-    'settings-earnings': ['einnahmen', 'earnings', 'coins', 'geld', 'toktracker', 'zeitraum', 'template'],
+    'settings-earnings': ['einnahmen', 'earnings', 'coins', 'geld', 'orion', 'zeitraum', 'template'],
     'settings-chat': ['chat', 'chat-overlay', 'live-chat', 'kommentare', 'schriftgröße', 'transparenz', 'filter'],
     'settings-title': ['youtube', 'stream-key', 'titel', 'ingest', 'rtmp', 'global_youtube_key', 'live-stream'],
     'settings-webhooks': ['webhooks', 'discord', 'slack', 'benachrichtigung', 'alert', 'signature', 'hmac'],

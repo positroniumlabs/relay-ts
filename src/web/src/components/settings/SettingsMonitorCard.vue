@@ -48,7 +48,7 @@ onMounted(() => {
       <div class="settings-section-actions">
         <span v-if="dirty" class="badge tone-warning">Ungespeichert</span>
         <span v-if="online.provider === 'tiktok'" class="badge tone-success">TikTok Live-API</span>
-        <span v-else-if="online.provider === 'toktracker'" class="badge tone-success">TokTracker + TikTok</span>
+        <span v-else-if="online.provider === 'toktracker'" class="badge tone-success">Orion + TikTok</span>
         <span v-else-if="online.api_key_set" class="badge tone-success">API-Key gesetzt</span>
         <span v-else class="badge tone-muted">Kein API-Key</span>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="checkingOnline" @click="$emit('checkOnline')">
@@ -80,12 +80,12 @@ onMounted(() => {
         <div class="field">
           <label for="online-provider">Quelle</label>
           <select id="online-provider" v-model="online.provider">
-            <option value="toktracker">TokTracker mit TikTok-Fallback</option>
+            <option value="toktracker">Orion mit TikTok-Fallback</option>
             <option value="tiktok">TikTok Live-API (direkt)</option>
             <option value="external">Externe Überwachungs-API</option>
           </select>
           <p class="field-hint">
-            TokTracker liefert den ersten Status. TikTok prüft Kanäle ohne gültigen TokTracker-Status.
+            Orion liefert den ersten Status. TikTok prüft Kanäle ohne gültigen Orion-Status.
             Für TikTok wird der Monitoring-Account oder die aktive Session verwendet.
           </p>
         </div>
@@ -108,11 +108,11 @@ onMounted(() => {
               id="online-url"
               v-model="online.source_url"
               type="url"
-              :placeholder="online.provider === 'toktracker' ? 'https://track.positronium.dev/api/public/overview' : 'https://api.example.com/check'"
+              :placeholder="online.provider === 'toktracker' ? 'https://orion.positronium.dev/v1' : 'https://api.example.com/check'"
               spellcheck="false"
             />
             <p v-if="online.provider === 'toktracker'" class="field-hint">
-              Leer übernimmt die TokTracker-Quelle aus den Einnahmen, sofern vorhanden, oder die Standardadresse.
+              Leer übernimmt die Orion-URL aus den Einnahmen, sofern vorhanden, oder die Standardadresse.
             </p>
           </div>
           <div class="field">

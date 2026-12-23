@@ -70,7 +70,7 @@ playlist templates, schedules, Telegram login/control, and mobile navigation.
 | **Overlays & Studio**| Multi-layer engine (Ebenen Pro: text, widgets, goals, GIFs, battle/match, broadcast banner, chat, queue, logo `pipe:4`), server-rendered stage preview, undo/redo, scenes |
 | **Discovery**        | Trending, keyword/handle search, following feed, Live Zapper (MSE preview player), multi-TikTok accounts, one-click queue |
 | **Playlists**        | Saved templates (load/append into queue), auto-advance, wrap, duration or daily end time                                  |
-| **Earnings**         | TokTracker-compatible, history/charts, delta, quick period switcher, sessions, gifts/gifters, rates, goal progress bar    |
+| **Earnings**         | Orion, history/charts, delta, quick period switcher, sessions, gifts/gifters, rates, goal progress bar    |
 | **YouTube**          | OAuth connection, broadcast management, auto-create & auto-transition, modular title/description builder, global stream key |
 | **Auth & Ops**       | Password, TOTP 2FA, scoped API keys, RTMP ingest, Telegram bot, webhooks, Prometheus metrics, MCP server, Docker          |
 
@@ -158,12 +158,12 @@ src/
 ├── core/
 │   ├── account/          Multi-TikTok account store & cookie management
 │   ├── config/           Zod schemas, YAML/ENV loader
-│   ├── earnings/         TokTracker-compatible earnings monitor & history
+│   ├── earnings/         Orion earnings monitor & history
 │   ├── mcp/              Model Context Protocol server & tool registry
 │   ├── media/            Local videos (data/media/), ffprobe & thumbnails
 │   ├── notifications/    Alerting webhooks (Discord, Slack, Generic JSON)
 │   ├── overlays/         Canvas chat, broadcast, music, logo, Ebenen Pro, battle/match, studio preview, scenes
-│   ├── online/           Online status monitor (TokTracker & TikTok API)
+│   ├── online/           Online status monitor (Orion & TikTok API)
 │   ├── program/          TV program planner, EPG engine, slots & filler controller
 │   ├── automations/      Visual node-based automation engine & IF conditions
 │   ├── multiview/        Multi-slot layout schema & controller (core/API)
@@ -541,8 +541,8 @@ Unter **Chatbot → Punkte & Spiele** sind die folgenden Spiele einzeln zuschalt
 Unter **Chatbot → Restream & TikTok** lassen sich die folgenden Funktionen einzeln aktivieren. Sie sind anfangs ausgeschaltet und verwenden den gewählten Ausgabemodus, das Präfix und die Befehlsnamen des Bots.
 
 - `!streamer`, `!uptime`, `!zuschauer`, `!queue` und `!next` zeigen die aktuelle Quelle, die Streamdauer, die TikTok-Zuschauerzahl, bis zu fünf Queue-Einträge und den nächsten Programmpunkt. Die optionale Ansage nennt die erste aktive Quelle und folgende Wechsel.
-- Für PK-Wetten die Einnahmen mit einem TokTracker-Feed mit Match-ID und Ergebnissen aktivieren. Bei 1:1-, 2:2-, 3er- oder 4er-Matches setzt `!wette 1 50` einmalig 50 Punkte auf die eigene Seite, `!wette 2 50` (bzw. `3`/`4` bei 3er/4er-Matches) auf eine Gegenseite. Der Einsatz wird sofort reserviert. Gewinner erhalten das Doppelte. Optional begrenzt die Annahmeschwelle (in Match-Minuten, `0` = gesamtes Match) den spätesten Wettzeitpunkt; nach ihrem Ablauf nimmt der Bot laufende Tipps still noch während einer kurzen Nachfrist (mindestens 5 Sekunden bzw. entsprechend dem Stream-Delay) an. Gleichstand, unvollständige Daten (auch Nullstände), Quellenwechsel, Abschalten und Neustart führen zur Erstattung. Fehlt das Ergebnis 30 Sekunden nach dem geplanten Ende, wird ebenfalls erstattet. Ohne Zeitangaben gilt eine Matchdauer von fünf Minuten ab Erkennung.
-- Ein neues Geschenk aus dem TokTracker-Geschenkfeed ab 1.000 TikTok-Coins öffnet standardmäßig 30 Sekunden lang den Coin-Regen. Mit `!claim` erhält jeder teilnehmende Kanal am Ende einmalig 25 Punkte. Weitere Geschenke während des Fensters starten keine zweite Runde. Schwelle, Dauer und Punkte sind einstellbar.
+- Für PK-Wetten den TikTok-Webcast für Match-IDs und Ergebnisse verwenden. Bei 1:1-, 2:2-, 3er- oder 4er-Matches setzt `!wette 1 50` einmalig 50 Punkte auf die eigene Seite, `!wette 2 50` (bzw. `3`/`4` bei 3er/4er-Matches) auf eine Gegenseite. Der Einsatz wird sofort reserviert. Gewinner erhalten das Doppelte. Optional begrenzt die Annahmeschwelle (in Match-Minuten, `0` = gesamtes Match) den spätesten Wettzeitpunkt; nach ihrem Ablauf nimmt der Bot laufende Tipps still noch während einer kurzen Nachfrist (mindestens 5 Sekunden bzw. entsprechend dem Stream-Delay) an. Gleichstand, unvollständige Daten (auch Nullstände), Quellenwechsel, Abschalten und Neustart führen zur Erstattung. Fehlt das Ergebnis 30 Sekunden nach dem geplanten Ende, wird ebenfalls erstattet. Ohne Zeitangaben gilt eine Matchdauer von fünf Minuten ab Erkennung.
+- Ein neues Geschenk aus dem Orion-Geschenkfeed ab 1.000 TikTok-Coins öffnet standardmäßig 30 Sekunden lang den Coin-Regen. Mit `!claim` erhält jeder teilnehmende Kanal am Ende einmalig 25 Punkte. Weitere Geschenke während des Fensters starten keine zweite Runde. Schwelle, Dauer und Punkte sind einstellbar.
 
 Unter **Chatbot** kannst du den Ausgabemodus, die Test-Allow-List und die Punktevergabe einstellen. Neue Befehle und Timer übernehmen auf Wunsch den globalen Ausgabemodus oder senden gezielt ans Overlay, in den YouTube-Chat oder an beide. Timer laufen bei verbundener Chat-Lesung. YouTube-Ausgaben nutzen das Chatbot-Quota-Budget.
 
@@ -630,14 +630,12 @@ as a 48 kHz stereo PCM stream (`pipe:5`) directly into the YouTube sink:
 
 ## Earnings
 
-The earnings monitor reads TokTracker-compatible JSON and displays values in the
-dashboard and optionally in the stream overlay (`data/earnings-history.json`,
-90 days / max 4000 points).
+Der Einnahmen-Monitor liest Orion-Analytics und Geschenk-Events. Beträge in EUR und USD sind für importierte historische Daten verfügbar. Sobald ein Zeitraum auch neue Orion-Geschenke enthält, zeigt RELAY für die Gesamtsumme die gesammelten Geschenk-Diamanten an. Der Verlauf liegt in `data/earnings-history.json` (90 Tage, maximal 4.000 Punkte).
 
 ```dotenv
 EARNINGS_ENABLED=true
-EARNINGS_SOURCE_URL=https://positronium.dev/track/api/public/overview
-EARNINGS_SOURCE_API_KEY=your-key
+EARNINGS_SOURCE_URL=https://orion.positronium.dev/v1
+RELAY_ORION_TOKEN=your-key
 EARNINGS_REFRESH_SECONDS=300
 EARNINGS_PERIOD=today
 EARNINGS_VIEW=detailed
@@ -652,11 +650,11 @@ Supported overlay placeholders: `{period}`, `{net}`, `{gross}`, `{coins}`,
 
 ## Online Monitor
 
-Im Dashboard unter **Einstellungen → Online-Monitor → Quelle** wählst du **TokTracker mit TikTok-Fallback**. Dieser Modus (`toktracker`) fragt zuerst die TokTracker-Übersicht ab. Die TikTok-Prüfung mit dem Monitoring-Account oder der aktiven Session übernimmt nur Kanäle ohne gültigen TokTracker-Status. Wenn beide Quellen ausfallen, bleibt der letzte bekannte Stand sichtbar.
+Unter **Einstellungen → Online-Monitor → Quelle** wählst du **Orion mit TikTok-Fallback**. Orion liefert den Status freigegebener, aktiv überwachter Streamer. TikTok prüft die übrigen Kanäle. Wenn beide Abfragen scheitern, bleibt der letzte bekannte Status sichtbar.
 
-Eine leere Quell-URL übernimmt eine konfigurierte TokTracker-Übersicht aus den Einnahmen oder verwendet `https://track.positronium.dev/api/public/overview`. Der API-Key aus dem Online-Monitor hat Vorrang. Für die bekannte TokTracker-Übersicht kann RELAY andernfalls den dort konfigurierten Schlüssel aus den Einnahmen verwenden. Direkte TikTok-Abfragen (`tiktok`) und eigene JSON-Quellen (`external`) sind weiterhin auswählbar.
+Für Orion braucht RELAY einen HTTPS-Endpunkt und einen Orion-Key mit `streamers:read`, `sessions:read` und `events:read` für die benötigten Streamer. Trage `https://orion.positronium.dev/v1` und den neuen Key in den jeweiligen Einstellungen ein oder hinterlege `RELAY_ORION_TOKEN` serverseitig. `RELAY_ORION_URL` kann die Standardadresse ersetzen. Bestehende URLs auf `track.positronium.dev` und `positronium.dev/track/` nutzen automatisch diese Standardadresse und den serverseitigen Orion-Key. Die Chat-API verwendet die gleiche Orion-URL und liest Chats aus der aktiven Session.
 
-**Dynamische Matchanzeige** – Hinterlege unter Einnahmen die TokTracker-Quell-URL und den API-Key. RELAY fragt bei aktiver Quelle und Matchanzeige, Match-Variablen oder PK-Wetten alle 2,5 Sekunden `/api/public/battles` am selben Server ab. Der Einnahmen-Monitor darf dabei ausgeschaltet bleiben. Im Modus „Webcast“ entfällt die Abfrage. „Auto“ bevorzugt frische Webcast-Daten. Eine leere Live-Liste beendet die TokTracker-Anzeige.
+**Matchanzeige und PK-Wetten** verwenden bei Orion den direkten TikTok-Webcast. Historische Chatdateien lassen sich weiterhin für Replays importieren.
 
 Supports three preferred-streamer modes via
 `online.preferred_auto_mode`:

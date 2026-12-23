@@ -159,7 +159,7 @@ export class OverlayRuntime {
     this.regieChat = deps.regieChat;
     this.onBotMatch = deps.onBotMatch;
     this.matchTracker = new MatchStateTracker({
-      sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers),
+      sourceMode: resolveMatchSourceMode(deps.settings.overlays.layers, deps.settings.earnings.source_url),
       onChange: (snapshot) => {
         this.match = snapshot;
         deps.onBotMatch?.(snapshot);
@@ -313,7 +313,7 @@ export class OverlayRuntime {
   }
 
   beginMatchRequest(): MatchEpochToken {
-    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers, this.settings.earnings.source_url));
     return this.matchTracker.beginRequest();
   }
 
@@ -323,7 +323,7 @@ export class OverlayRuntime {
     token: MatchEpochToken,
   ): void {
     if (!this.isMatchEnabled()) return;
-    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers, this.settings.earnings.source_url));
     const before = this.matchTracker.getSnapshot();
     const activeBattleId =
       before.active && before.streamer_id === streamer.id ? before.battle_id : null;
@@ -349,7 +349,7 @@ export class OverlayRuntime {
 
   applyWebcastMatchEvent(streamer: StreamerConfig, event: WebcastMatchEvent): void {
     if (!this.isMatchEnabled()) return;
-    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers));
+    this.matchTracker.setSourceMode(resolveMatchSourceMode(this.settings.overlays.layers, this.settings.earnings.source_url));
     const self = event.self
       ? {
           username: event.self.username,

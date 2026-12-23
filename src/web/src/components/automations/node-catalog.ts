@@ -72,7 +72,7 @@ export const NODE_CATALOG: NodeTypeDef[] = [
   },
   {
     type: 'trigger_gift',
-    label: 'Gift-Event (TokTracker)',
+    label: 'Gift-Event',
     category: 'trigger',
     categoryLabel: 'Trigger',
     domainBadge: 'Einnahmen',

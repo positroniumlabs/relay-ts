@@ -366,74 +366,41 @@ it('polls battles independently and clears ended matches without reading history
   }
 });
 
-it('falls back to online TokTracker config and resolves finished battles by activeBattleId', async () => {
-  const { DEFAULT_SETTINGS } = await import('../src/core/config/schema.js');
+it('loads Orion earnings without calling the retired battle endpoint', async () => {
   const { EarningsMonitor } = await import('../src/core/earnings/monitor.js');
-  const liveRow = {
-    username: 'kiyan_069',
-    battle: {
-      battle_id: 'b-99',
-      battle_mode: '1v1',
-      streamer_score: 250,
-      opponent_username: 'rival',
-      opponent_score: 120,
-    },
-  };
-  const finishedRow = {
-    battle_id: 'b-99',
-    battle_mode: '1v1',
-    streamer_username: 'kiyan_069',
-    streamer_score: 450,
-    opponent_username: 'rival',
-    opponent_score: 300,
-    result: 'WIN',
-  };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ live_active_battles: [liveRow], battles: [] }))
-    .mockResolvedValueOnce(Response.json({ live_active_battles: [], battles: [finishedRow] }));
-  const matches: ReturnType<typeof parseStreamerMatch>[] = [];
+  const { DEFAULT_SETTINGS } = await import('../src/core/config/schema.js');
+  const request = vi.fn(async (url: URL) => {
+    if (url.pathname === '/v1/streamers') {
+      return Response.json([{ id: 'alice-id', handle: 'kiyan_069', active: true, live_status: 'live' }]);
+    }
+    if (url.pathname === '/v1/streamers/alice-id/analytics') {
+      return Response.json({
+        live: { gifts: 2, gift_diamond_delta: 50 },
+        history: { gifts: 3, total_coins: '100', eur_net: '1.00' },
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  });
   const monitor = new EarningsMonitor({
     settings: {
       ...DEFAULT_SETTINGS,
-      earnings: { ...DEFAULT_SETTINGS.earnings, enabled: false, source_url: '', api_key: '' },
-      online: {
-        ...DEFAULT_SETTINGS.online,
-        enabled: true,
-        provider: 'toktracker',
-        source_url: 'https://track.positronium.dev/api/public/overview',
-        api_key: 'online-key',
-      },
+      earnings: { ...DEFAULT_SETTINGS.earnings, enabled: true, period: 'all',
+        source_url: 'https://orion.example/v1', api_key: 'earnings-test' },
     },
-    logger: { warn: vi.fn() } as any,
+    logger: { warn: vi.fn(), info: vi.fn() } as any,
     getActive: () => streamer,
     isMatchEnabled: () => true,
-    beginMatchRequest: () => ({ streamerId: streamer.id, epoch: 1 }),
-    onMatchPayload: (data, active) => {
-      const prevBattleId = matches[0]?.battle_id ?? null;
-      matches.push(parseStreamerMatch(data, active, prevBattleId));
-    },
     onUpdate: () => {},
   });
-  vi.useFakeTimers();
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', request);
   try {
-    monitor.start();
-    await vi.advanceTimersByTimeAsync(2500);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://track.positronium.dev/api/public/battles?limit=20');
-    expect(fetchMock.mock.calls[0]?.[1].headers['x-api-key']).toBe('online-key');
-    expect(matches[0]).toMatchObject({ active: true, battle_id: 'b-99', self: { score: 250 } });
-    expect(matches[1]).toMatchObject({
-      active: false,
-      status: 'finished',
-      battle_id: 'b-99',
-      outcome: 'won',
-      self: { score: 450 },
-      challenger: { score: 300 },
-    });
+    await monitor.refresh();
+    expect(monitor.get()).toMatchObject({ status: 'ok', coins: 150, gifts: 5, net: null });
+    expect(request.mock.calls.map(([url]) => url.pathname)).toEqual([
+      '/v1/streamers', '/v1/streamers/alice-id/analytics',
+    ]);
   } finally {
     monitor.stop();
     vi.unstubAllGlobals();
-    vi.useRealTimers();
   }
 });

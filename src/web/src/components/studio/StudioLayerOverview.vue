@@ -50,7 +50,7 @@ const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
   recording: 'REC',
   chat_active: 'Chat',
   gift_received: 'Gifts',
-  earnings_available: 'TokTracker',
+  earnings_available: 'Einnahmen',
   in_match: 'Match aktiv',
 };
 

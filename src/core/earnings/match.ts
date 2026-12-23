@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isOrionUrl, isRetiredTrackerUrl } from '../orion/client.js';
 import type { OverlayLayer } from '../config/schema.js';
 
 export const MatchSourceModeSchema = z.enum(['auto', 'toktracker', 'webcast']);
@@ -134,6 +135,7 @@ export function isMatchOverlayEnabled(layers: readonly OverlayLayer[] | undefine
  */
 export function resolveMatchSourceMode(
   layers: readonly OverlayLayer[] | undefined | null,
+  externalSource?: string,
 ): MatchSourceMode {
   if (!layers || layers.length === 0) return 'auto';
   let best: OverlayLayer | null = null;
@@ -141,7 +143,12 @@ export function resolveMatchSourceMode(
     if (!layer.enabled || layer.kind !== 'match_hud') continue;
     if (!best || layer.z_index >= best.z_index) best = layer;
   }
-  return best?.match_source_mode ?? 'auto';
+  const mode = best?.match_source_mode ?? 'auto';
+  if (mode === 'toktracker' && externalSource !== undefined &&
+      (!externalSource.trim() || isOrionUrl(externalSource) || isRetiredTrackerUrl(externalSource))) {
+    return 'webcast';
+  }
+  return mode;
 }
 
 export function computeMatchOutcome(

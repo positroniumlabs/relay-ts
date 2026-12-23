@@ -31,7 +31,7 @@ defineEmits<{
     <div class="card-head">
       <div>
         <h2 class="card-title">Einnahmen</h2>
-        <p class="card-sub">TokTracker-Format.</p>
+        <p class="card-sub">Orion oder eigene JSON-Quelle.</p>
       </div>
       <div class="settings-section-actions">
         <span v-if="dirty" class="badge tone-warning">Ungespeichert</span>
@@ -57,7 +57,7 @@ defineEmits<{
       <div class="settings-grid">
         <div class="field">
           <label for="earnings-url">Quell-URL</label>
-          <input id="earnings-url" v-model="earnings.source_url" type="url" spellcheck="false" />
+          <input id="earnings-url" v-model="earnings.source_url" type="url" placeholder="https://orion.positronium.dev/v1" spellcheck="false" />
         </div>
         <div class="field">
           <label for="earnings-key">API-Key</label>
@@ -83,7 +83,7 @@ defineEmits<{
             spellcheck="false"
             placeholder="Leer = Quell-URL verwenden"
           />
-          <p class="field-hint">Für TokTracker-Overview (recent_gifts) reicht die Quell-URL.</p>
+          <p class="field-hint">Orion verwendet die Quell-URL auch für Geschenke.</p>
         </div>
         <div class="field">
           <label for="earnings-gift-interval">Gift-Feed-Intervall (Sekunden)</label>
