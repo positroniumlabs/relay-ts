@@ -1751,5 +1751,6 @@ export type ApiPath =
   | "/api/youtube/status"
   | "/api/youtube/thumbnail/slate/preview"
   | "/health"
+  | "/shop"
 ;
 

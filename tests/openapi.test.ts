@@ -75,6 +75,7 @@ describe('OpenAPI specification', () => {
   it('marks only the documented endpoints as public', () => {
     const publicRoutes = new Set([
       'GET /health',
+      'GET /shop',
       'GET /api/auth/methods',
       'POST /api/auth/login',
       'POST /api/auth/telegram/request',

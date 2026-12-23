@@ -73,6 +73,7 @@ export interface ChatBotServiceOptions {
   pointsPath: string;
   nightbotAuthPath?: string;
   nightbotRedirectUri?: string;
+  publicShopUrl?: string;
   logger: Logger;
   quotaTracker: YouTubeQuotaTracker;
   getSettings: () => ChatbotSettings;
@@ -230,6 +231,7 @@ export class ChatBotService {
       store: this.store,
       getConfig: () => this.config(),
       getSettings: () => this.options.getSettings().community,
+      publicShopUrl: options.publicShopUrl,
       emitReply: (reply) => this.handleReply(reply),
       runReward: options.runCommunityReward,
       updateOverlay: options.emitOverlayToast,

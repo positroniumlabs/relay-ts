@@ -3,7 +3,7 @@ import { YouTubeApiError, insertLiveChatMessage } from '../youtube/client.js';
 import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
 import { ptDateKey } from '../youtube/service-types.js';
 import type { OutboundReply } from './games.js';
-import { NIGHTBOT_MIN_SEND_INTERVAL_MS, NightbotApiError } from './nightbot.js';
+import { NIGHTBOT_MAX_MESSAGE_LENGTH, NIGHTBOT_MIN_SEND_INTERVAL_MS, NightbotApiError } from './nightbot.js';
 import {
   YOUTUBE_CHAT_MAX_LENGTH,
   YOUTUBE_LIVE_CHAT_INSERT_COST,
@@ -137,7 +137,10 @@ export class ChatBotSender {
   enqueue(reply: OutboundReply): void {
     this.ensureDate();
     const config = this.options.getConfig();
-    const text = truncateChatMessage(reply.text);
+    const maxLength = config.chatProvider === 'nightbot' && reply.command === 'shop'
+      ? NIGHTBOT_MAX_MESSAGE_LENGTH
+      : YOUTUBE_CHAT_MAX_LENGTH;
+    const text = truncateChatMessage(reply.text, maxLength);
     if (!text) return;
 
     const normalized: OutboundReply = { ...reply, text };

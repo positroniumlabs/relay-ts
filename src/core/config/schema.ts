@@ -9,7 +9,7 @@ import {
   CHATBOT_MESSAGE_TEMPLATES,
   type ChatbotMessageTemplateId,
 } from '../../shared/chatbot-templates.js';
-import { chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../shared/chatbot-shop.js';
+import { chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_ITEMS, MAX_CHATBOT_SHOP_NAME_LENGTH } from '../../shared/chatbot-shop.js';
 import { DEFAULT_DELAY_MIB, requiredDelayMiB } from '../../shared/compositor-budget.js';
 import { z } from 'zod';
 
@@ -970,7 +970,7 @@ export const ChatbotCommunitySettingsSchema = z.object({
       .default(''),
     price: z.number().int().min(1).max(1_000_000),
     cooldown_seconds: z.number().int().min(5).max(3600).default(30),
-  })).max(30).default([]),
+  })).max(MAX_CHATBOT_SHOP_ITEMS).default([]),
   goal_reward: ChatbotRewardSchema.nullable().default(null),
 }).refine(
   ({ commands }) => new Set(commands.map(({ name }) => name)).size === commands.length,

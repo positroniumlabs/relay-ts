@@ -7,17 +7,18 @@ import { ChatbotCommunity } from '../src/core/chatbot/community.js';
 import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
 import { DEFAULT_CHATBOT_CONFIG, type YouTubeInnerTubeMessage } from '../src/core/chatbot/types.js';
 import { ChatbotCommunitySettingsSchema, ChatbotSettingsSchema } from '../src/core/config/schema.js';
+import type { ChatbotCommunitySettings } from '../src/core/config/schema.js';
 import type { OutboundReply } from '../src/core/chatbot/games.js';
 
 const cleanup: Array<() => Promise<void>> = [];
 
-function setup() {
+function setup(config = DEFAULT_CHATBOT_CONFIG, shop?: ChatbotCommunitySettings['shop'], publicShopUrl?: string) {
   vi.useFakeTimers();
   const dir = mkdtempSync(join(tmpdir(), 'relay-community-'));
   const store = new ChatbotPointsStore(join(dir, 'points.json'), pino({ level: 'silent' }));
   const replies: OutboundReply[] = [];
   const settings = ChatbotCommunitySettingsSchema.parse({
-    shop: [
+    shop: shop ?? [
       { kind: 'sound', name: 'applaus', target_id: 'sound-1', price: 30 },
       { kind: 'sound', name: 'Lücker Laugh!', alias: 'LL', target_id: 'sound-2', price: 20 },
     ],
@@ -27,8 +28,9 @@ function setup() {
   const runReward = vi.fn(async () => {});
   const bot = new ChatbotCommunity({
     store,
-    getConfig: () => DEFAULT_CHATBOT_CONFIG,
+    getConfig: () => config,
     getSettings: () => settings,
+    publicShopUrl,
     emitReply: (reply) => replies.push(reply),
     runReward,
     now: Date.now,
@@ -106,6 +108,33 @@ describe('Chatbot community', () => {
     expect(store.getPoints('Bob')).toBe(95);
     expect(bot.status().goal).toBeNull();
   });
+
+  it.each([['youtube_api', 200], ['nightbot', 400]] as const)(
+    'searches and paginates large shops within the %s message limit',
+    async (chatProvider, limit) => {
+      const shop = Array.from({ length: 42 }, (_, index) => ({
+        kind: 'sound' as const,
+        name: `Lücker Soundeffekt ${index + 1}`,
+        alias: `sound-${index + 1}`,
+        target_id: 'sound-1',
+        price: 100,
+        cooldown_seconds: 30,
+      }));
+      const url = 'https://relay.example.com/shop';
+      const { say, replies } = setup({ ...DEFAULT_CHATBOT_CONFIG, chatProvider }, shop, url);
+      say('Alice', '!shop');
+      expect(Array.from(replies.at(-1)!.text).length).toBeLessThanOrEqual(limit);
+      expect(replies.at(-1)?.text).toContain('!shop 2');
+      expect(replies.at(-1)?.text).toMatch(/https:\/\/relay\.example\.com\/shop$/);
+      await vi.advanceTimersByTimeAsync(5000);
+      say('Alice', '!shop LU\u0308CKER  SOUNDEFFEKT 42');
+      expect(replies.at(-1)?.text).toContain('Lücker Soundeffekt 42 [sound-42] (100)');
+      await vi.advanceTimersByTimeAsync(5000);
+      say('Alice', '!shop 2 sound');
+      expect(Array.from(replies.at(-1)!.text).length).toBeLessThanOrEqual(limit);
+      expect(replies.at(-1)?.text).toMatch(/\(2\/\d+\).*<Suche>/);
+    },
+  );
 
   it('lists display names as entered and redeems Unicode names with spaces case-insensitively', async () => {
     const { say, store, replies, runReward } = setup();

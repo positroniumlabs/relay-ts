@@ -3,6 +3,15 @@ import type { RouteDoc } from '../helpers.js';
 export const chatbotRoutes: RouteDoc[] = [
   {
     method: 'get',
+    path: '/shop',
+    tag: 'chatbot',
+    summary: 'Öffentlichen Punkte-Shop als HTML anzeigen',
+    public: true,
+    responseType: 'text/html',
+    response: { type: 'string' },
+  },
+  {
+    method: 'get',
     path: '/api/chatbot/status',
     tag: 'chatbot',
     summary: 'Chatbot-Status, Quota, Heist-State und aktuelle Einstellungen abrufen',

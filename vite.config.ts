@@ -83,7 +83,7 @@ export default defineConfig({
         ],
         navigateFallback: '/index.html',
         // Never let the service worker intercept or cache API traffic.
-        navigateFallbackDenylist: [/^\/api\//, /^\/health/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/shop(?:[?]|$)/],
         runtimeCaching: [
           {
             urlPattern: /^https?:\/\/[^/]+\/api\/.*/,

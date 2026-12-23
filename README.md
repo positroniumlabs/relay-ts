@@ -282,7 +282,7 @@ startup.
 | `SIGN_API_URL` / `SIGN_API_KEY`                | Optional custom/EulerStream sign server for `tiktok-live-connector` |
 | `TELEGRAM_BOT_TOKEN`                           | Bot token for login approvals & control      |
 | `TELEGRAM_ALLOWED_USER_IDS`                    | Allowed numeric Telegram user IDs            |
-| `DASHBOARD_URL`                                | Public URL for Telegram links                |
+| `DASHBOARD_URL`                                | Öffentliche Basis-URL für Telegram-Links, OAuth und den Punkte-Shop                |
 | `ONLINE_SOURCE_URL` / `ONLINE_SOURCE_API_KEY`  | External live status JSON source             |
 | `ONLINE_AUTO_SWITCH_PREFERRED`                 | Auto-switch to preferred online streamers    |
 | `CHAT_API_URL` / `CHAT_API_KEY`                | External chat source                         |
@@ -556,7 +556,7 @@ Die Beispiele verwenden das Standardpräfix `!`. Kanalinhaber und Moderatoren st
 | Duell | `!duell @Name 100` | `!annehmen` durch den eingeladenen Zuschauer binnen 60 Sekunden |
 | Gemeinschaftsziel | `!zielstart 1000` | `!spenden 50`, Stand mit `!ziel` |
 
-`!rundeabbruch` beendet eine Schätzrunde, ein Quiz oder eine Verlosung. `!zielabbruch` gibt offene Zusagen frei. Punkte für das Gemeinschaftsziel werden bei Erreichen des Ziels gebucht. Unter **Punkte-Shop und Zielbelohnung** kannst du Soundboard-Sounds und Overlay-Alerts anbieten. Mit `!shop` und `!shop 2` sehen Zuschauer die Angebote, mit `!einlösen <Name oder Kürzel>` lösen sie eines ein. Ein optionales Kürzel wird in der Shop-Liste neben dem Namen angezeigt. Ein Gemeinschaftsziel kann zusätzlich eine Szene aktivieren.
+`!rundeabbruch` beendet eine Schätzrunde, ein Quiz oder eine Verlosung. `!zielabbruch` gibt offene Zusagen frei. Punkte für das Gemeinschaftsziel werden bei Erreichen des Ziels gebucht. Unter **Punkte-Shop und Zielbelohnung** kannst du bis zu 150 Soundboard-Sounds und Overlay-Alerts anbieten. Zuschauer blättern mit `!shop` und `!shop 2`, suchen mit `!shop Applaus` nach Name oder Kürzel und öffnen mit `!shop 2 Applaus` die zweite Seite der Treffer. Mit `!einlösen <Name oder Kürzel>` lösen sie einen Artikel ein. Wenn `DASHBOARD_URL` gesetzt ist, enthält die Chatübersicht einen Link zur öffentlichen Liste unter `/shop`. Ein optionales Kürzel wird in der Shop-Liste neben dem Namen angezeigt. Ein Gemeinschaftsziel kann zusätzlich eine Szene aktivieren.
 
 Die **Punkteverwaltung** zeigt beim Auswählen eines Zuschauers seine letzten 100 Buchungen. Der Verlauf wird zusammen mit den Punkteständen gespeichert und beginnt ab Einführung der Funktion. Fehlgeschlagene oder beim Neustart noch offene Belohnungsbuchungen werden erstattet.
 

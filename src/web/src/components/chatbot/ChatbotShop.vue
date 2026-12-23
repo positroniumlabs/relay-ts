@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import type { ChatbotCommunitySettings } from '../../../../core/config/schema.js';
 import {
-  chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_NAME_LENGTH,
+  chatbotShopNameKey, MAX_CHATBOT_SHOP_ALIAS_LENGTH, MAX_CHATBOT_SHOP_ITEMS, MAX_CHATBOT_SHOP_NAME_LENGTH,
 } from '../../../../shared/chatbot-shop.js';
 import { api } from '@/src/api/client';
 
@@ -104,10 +104,12 @@ function remove(index: number, name: string) {
 <template>
   <div class="shop">
     <header>
-      <h2>Punkte-Shop <small>{{ config.shop.length }} / 30</small></h2>
-      <button class="btn btn-primary" :disabled="config.shop.length >= 30" @click="edit()">+ Artikel hinzufügen</button>
+      <h2>Punkte-Shop <small>{{ config.shop.length }} / {{ MAX_CHATBOT_SHOP_ITEMS }}</small></h2>
+      <button class="btn btn-primary" :disabled="config.shop.length >= MAX_CHATBOT_SHOP_ITEMS" @click="edit()">+ Artikel hinzufügen</button>
     </header>
-    <p>Mit <code>{{ shopCommand }}</code> sieht der Chat je zwei Artikel pro Seite.
+    <p>Im Chat öffnet <code>{{ shopCommand }}</code> die Übersicht.
+      Blättern mit <code>{{ shopCommand }} 2</code>, suchen mit <code>{{ shopCommand }} Applaus</code>
+      und Suchergebnisse blättern mit <code>{{ shopCommand }} 2 Applaus</code>.
       Einlösen mit <code>{{ redeemCommand }} &lt;Name oder Kürzel&gt;</code>.</p>
     <div v-if="targetError" role="alert">{{ targetError }} <button class="btn" @click="loadTargets">Erneut laden</button></div>
     <div v-if="config.shop.length || search || filter" class="filters">
@@ -141,7 +143,7 @@ function remove(index: number, name: string) {
             <button class="btn" :aria-label="item.name + ' nach unten'" :disabled="index === config.shop.length - 1" @click="move(index, 1)">↓</button>
           </template>
           <button class="btn" @click="edit(index)">Bearbeiten</button>
-          <button class="btn" :disabled="config.shop.length >= 30" @click="edit(index, true)">Duplizieren</button>
+          <button class="btn" :disabled="config.shop.length >= MAX_CHATBOT_SHOP_ITEMS" @click="edit(index, true)">Duplizieren</button>
           <button class="btn warning" @click="remove(index, item.name)">Entfernen</button>
         </div>
       </li>

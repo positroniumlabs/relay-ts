@@ -3,9 +3,11 @@ import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
+import { NIGHTBOT_MAX_MESSAGE_LENGTH } from './nightbot.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import {
   formatMention,
+  YOUTUBE_CHAT_MAX_LENGTH,
   isAdminCommandAllowed,
   type ChatbotConfig,
   type ChatbotToastInput,
@@ -33,6 +35,7 @@ interface CommunityOptions {
   store: ChatbotPointsStore;
   getConfig: () => ChatbotConfig;
   getSettings: () => ChatbotCommunitySettings;
+  publicShopUrl?: string;
   emitReply: (reply: OutboundReply) => void;
   updateOverlay?: (toast: ChatbotToastInput) => void;
   runReward?: (reward: Reward) => Promise<void>;
@@ -148,7 +151,7 @@ export class ChatbotCommunity {
         if (this.canReply('ziel')) this.reply(command ?? resolved, this.goalText());
         return true;
       case 'shop':
-        this.listShop(args[0]);
+        this.listShop(args);
         return true;
       case 'einloesen':
         this.redeem(message, args.join(' '));
@@ -508,29 +511,69 @@ export class ChatbotCommunity {
     });
   }
 
-  private listShop(rawPage: string | undefined): void {
+  private listShop(args: string[]): void {
     if (!this.canReply('shop')) return;
     const { shop } = this.options.getSettings();
-    const pageSize = 2;
-    const pages = Math.ceil(shop.length / pageSize);
-    const page = integer(rawPage, 1, pages) ?? 1;
-    const entries = shop.slice((page - 1) * pageSize, page * pageSize)
-      .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${item.price})`).join(', ');
+    const [first, ...rest] = args;
+    const hasPage = /^\d+$/.test(first ?? '');
+    const query = chatbotShopNameKey((hasPage ? rest : args).join(' '));
     const cfg = this.options.getConfig();
-    const prefix = cfg.commandPrefix;
-    const shopCmd = getBuiltInCommandName('shop', cfg.commandAliases);
-    const redeemCmd = getBuiltInCommandName('einloesen', cfg.commandAliases);
-    const more = pages > 1 ? ` (${page}/${pages}) · ${prefix}${shopCmd} <Seite>` : '';
-    this.reply(
-      'shop',
-      entries
-        ? formatChatbotMessage('shop_list', cfg.commandTemplates, {
-            entries,
-            more,
-            redeem_command: `${prefix}${redeemCmd}`,
-          })
-        : formatChatbotMessage('shop_empty', cfg.commandTemplates),
-    );
+    if (!shop.length) {
+      this.reply('shop', formatChatbotMessage('shop_empty', cfg.commandTemplates));
+      return;
+    }
+
+    const entries = shop
+      .filter((item) => chatbotShopNameKey(item.name).includes(query) || item.alias.includes(query))
+      .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${item.price})`);
+    if (!entries.length) {
+      this.reply('shop', 'Keine passenden Artikel gefunden.');
+      return;
+    }
+
+    const shopCommand = cfg.commandPrefix + getBuiltInCommandName('shop', cfg.commandAliases);
+    const redeemCommand = cfg.commandPrefix + getBuiltInCommandName('einloesen', cfg.commandAliases);
+    const limit = cfg.chatProvider === 'nightbot' ? NIGHTBOT_MAX_MESSAGE_LENGTH : YOUTUBE_CHAT_MAX_LENGTH;
+    const url = this.options.publicShopUrl ?? '';
+    const link = url && Array.from(url).length <= limit ? ` · ${url}` : '';
+    const render = (items: string, page: number, total: number, templates = cfg.commandTemplates) =>
+      formatChatbotMessage('shop_list', templates, {
+        entries: items,
+        more: total > 1
+          ? ` (${page}/${total}) · ${shopCommand} ${page % total + 1}${query ? ' <Suche>' : ''}`
+          : '',
+        redeem_command: redeemCommand,
+      }) + link;
+
+    // Reserve room for the largest possible page numbers before packing entries.
+    const maxPages = entries.length;
+    const fits = (value: string) => Array.from(value).length <= limit;
+    const templates = entries.every((entry) => fits(render(entry, maxPages - 1, maxPages)))
+      ? cfg.commandTemplates
+      : {};
+    if (link && !entries.every((entry) => fits(render(entry, maxPages - 1, maxPages, templates)))) {
+      this.reply('shop', url);
+      return;
+    }
+    const pages: string[] = [];
+    let line = '';
+    for (const entry of entries) {
+      const combined = line ? `${line}, ${entry}` : entry;
+      if (line && !fits(render(combined, maxPages - 1, maxPages, templates))) {
+        pages.push(line);
+        line = entry;
+      } else {
+        line = combined;
+      }
+    }
+    pages.push(line);
+    const page = integer(hasPage ? first : undefined, 1, pages.length);
+    if (hasPage && page === undefined) {
+      this.reply('shop', `Verfügbare Seiten: 1–${pages.length}.`);
+      return;
+    }
+    const selected = page ?? 1;
+    this.reply('shop', render(pages[selected - 1]!, selected, pages.length, templates));
   }
 
   private redeem(message: Viewer, name: string): void {

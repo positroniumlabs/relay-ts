@@ -29,6 +29,7 @@ import { registerMediaRoutes } from './routes/media.js';
 import { registerRecordingRoutes } from './routes/recordings.js';
 import { registerPreviewRoutes } from './routes/preview.js';
 import { registerYouTubeRoutes } from './routes/youtube.js';
+import { registerPublicShop } from './routes/public-shop.js';
 import { registerChatbotRoutes } from './routes/chatbot.js';
 import { registerOpenApiRoutes } from './routes/openapi.js';
 import { registerSceneRoutes } from './routes/scenes.js';
@@ -290,6 +291,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
   await registerPreviewRoutes(app, ctx);
   await registerYouTubeRoutes(app, ctx);
   await registerChatbotRoutes(app, ctx);
+  registerPublicShop(app, () => ctx.settingsService.get().chatbot);
   await registerSceneRoutes(app, ctx);
   await registerProgramRoutes(app, ctx);
   await registerDiscoveryRoutes(app, ctx);

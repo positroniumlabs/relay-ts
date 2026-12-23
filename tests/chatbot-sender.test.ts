@@ -127,7 +127,7 @@ describe('ChatBotSender', () => {
     expect(sender.getStats().dropped_budget).toBe(1);
   });
 
-  it('dispatches via Nightbot with 0 YouTube quota units and retries once on 429', async () => {
+  it('dispatches a full shop page via Nightbot with 0 YouTube quota units and retries once on 429', async () => {
     const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
     const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });
     const insertMock = vi.fn();
@@ -159,12 +159,13 @@ describe('ChatBotSender', () => {
       now: () => nowMs,
     });
 
-    sender.enqueue({ text: 'Hallo über Nightbot', priority: 'game', command: 'gamble', triggeredBy: 'Alice' });
+    const shopPage = 'Shop: ' + 'Soundeffekt (100), '.repeat(15).trimEnd() + ' (1/3) · !shop 2';
+    sender.enqueue({ text: shopPage, priority: 'game', command: 'shop', triggeredBy: 'Alice' });
     await sender.flush();
 
     expect(insertMock).not.toHaveBeenCalled();
     expect(sendNightbot).toHaveBeenCalledTimes(2);
-    expect(sent).toEqual([{ text: 'Hallo über Nightbot', chatId: 'yt-room-9' }]);
+    expect(sent).toEqual([{ text: shopPage, chatId: 'yt-room-9' }]);
     expect(tracker.status().used_today).toBe(0);
     expect(sender.getStats()).toMatchObject({ sent_today: 1, quota_used_today: 0 });
   });

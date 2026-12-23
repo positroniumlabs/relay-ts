@@ -11952,6 +11952,28 @@
         }
       }
     },
+    "/shop": {
+      "get": {
+        "tags": [
+          "chatbot"
+        ],
+        "summary": "Öffentlichen Punkte-Shop als HTML anzeigen",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chatbot/status": {
       "get": {
         "tags": [
@@ -18043,7 +18065,7 @@
                   },
                   "shop": {
                     "default": [],
-                    "maxItems": 30,
+                    "maxItems": 150,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -22291,7 +22313,7 @@
                   },
                   "shop": {
                     "default": [],
-                    "maxItems": 30,
+                    "maxItems": 150,
                     "type": "array",
                     "items": {
                       "type": "object",

@@ -686,6 +686,9 @@ async function main(): Promise<void> {
     currentMatch: () => supervisor.getMatchSnapshot(),
     pointsPath: join(config.paths.dataDir, 'chatbot-points.json'),
     nightbotAuthPath: join(config.paths.dataDir, 'nightbot-auth.json'),
+    publicShopUrl: config.server.publicUrl
+      ? `${config.server.publicUrl.replace(/\/+$/, '')}/shop`
+      : undefined,
     nightbotRedirectUri: config.server.publicUrl
       ? `${config.server.publicUrl.replace(/\/+$/, '')}/api/chatbot/nightbot/oauth/callback`
       : `http://localhost:${config.server.port}/api/chatbot/nightbot/oauth/callback`,
