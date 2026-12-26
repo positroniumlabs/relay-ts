@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import type { LongBet, LongBetAction } from '../../shared/longbets.js';
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
@@ -593,7 +594,7 @@ export class ChatBotService {
             const b = bets.find((x) => x.id === id(args[0]));
             if (!b) throw new BetError('Keine laufende Wette mit dieser ID.');
             reply(
-              `#${b.id} · ${b.status === 'open' ? b.min + '–' + b.max : 'gesperrt'} · ${b.options.map((o, i) => i + 1 + ' ' + truncateChatMessage(o, Math.floor(100 / b.options.length)) + ' (' + b.totals[i] + ')').join(' / ')}`,
+              `#${b.id} · ${b.status === 'open' ? formatChatbotPoints(b.min) + '–' + formatChatbotPoints(b.max) : 'gesperrt'} · ${b.options.map((o, i) => i + 1 + ' ' + truncateChatMessage(o, Math.floor(100 / b.options.length)) + ' (' + formatChatbotPoints(b.totals[i]!) + ')').join(' / ')}`,
             );
           } else {
             const list = bets

@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import type { ChatBotServiceOptions } from './service.js';
@@ -204,12 +205,12 @@ export class ChatMinigames {
     if (previous)
       return hint(
         'duplicate',
-        `Du bist schon mit ${previous.amount} ${this.settings.currency_name} dabei.`,
+        `Du bist schon mit ${formatChatbotPoints(previous.amount)} ${this.settings.currency_name} dabei.`,
       );
     if (!/^\d+$/.test(arg) || amount < 1 || amount > max) {
       return hint(
         'usage',
-        `Bitte Einsatz angeben (1–${max}), z. B. ${this.command('raid')} ${Math.min(10, max)}.`,
+        `Bitte Einsatz angeben (1–${formatChatbotPoints(max)}), z. B. ${this.command('raid')} ${Math.min(10, max)}.`,
       );
     }
     if (amount > this.store.getPoints(channelId)) {

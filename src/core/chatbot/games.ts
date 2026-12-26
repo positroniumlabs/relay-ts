@@ -1,6 +1,6 @@
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
-import { isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
+import { formatChatbotPoints, isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
 import {
   isAdminCommandAllowed,
@@ -64,7 +64,7 @@ export function parseBetAmount(
   currencyName: string,
 ): ParsedBetResult {
   if (!rawArg) {
-    return { ok: false, reason: `Einsatz angeben (Min ${minBet} ${currencyName}).` };
+    return { ok: false, reason: `Einsatz angeben (Min ${formatChatbotPoints(minBet)} ${currencyName}).` };
   }
   const normalized = rawArg.trim().toLowerCase();
   let amount: number;
@@ -90,13 +90,13 @@ export function parseBetAmount(
     return { ok: false, reason: `Du hast nicht genug ${currencyName}.` };
   }
   if (amount < minBet) {
-    return { ok: false, reason: `Mindesteinsatz: ${minBet} ${currencyName}.` };
+    return { ok: false, reason: `Mindesteinsatz: ${formatChatbotPoints(minBet)} ${currencyName}.` };
   }
   if (amount > maxBet) {
-    return { ok: false, reason: `Maximaleinsatz: ${maxBet} ${currencyName}.` };
+    return { ok: false, reason: `Maximaleinsatz: ${formatChatbotPoints(maxBet)} ${currencyName}.` };
   }
   if (amount > balance) {
-    return { ok: false, reason: `Zu wenig ${currencyName} (Stand: ${balance}).` };
+    return { ok: false, reason: `Zu wenig ${currencyName} (Stand: ${formatChatbotPoints(balance)}).` };
   }
   return { ok: true, amount };
 }
@@ -273,7 +273,7 @@ export class ChatBotGameEngine {
       );
       return true;
     }
-    const list = top.map((u, idx) => `${idx + 1}. ${u.display_name}: ${u.points}`).join(' | ');
+    const list = top.map((u, idx) => `${idx + 1}. ${u.display_name}: ${formatChatbotPoints(u.points)}`).join(' | ');
     this.reply(
       formatChatbotMessage('top', config.commandTemplates, {
         currency: config.currencyName,
@@ -352,7 +352,7 @@ export class ChatBotGameEngine {
     if (!transfer.ok) {
       const reasonText =
         transfer.reason === 'insufficient_funds'
-          ? `Zu wenig ${config.currencyName} (Stand: ${transfer.balance}).`
+          ? `Zu wenig ${config.currencyName} (Stand: ${formatChatbotPoints(transfer.balance)}).`
           : transfer.reason === 'not_found'
             ? `„${targetIdentifier}“ ist nicht in der Datenbank.`
             : transfer.reason === 'self'
@@ -494,9 +494,9 @@ export class ChatBotGameEngine {
 
     const deltaText =
       netDelta > 0
-        ? `+${netDelta}`
+        ? `+${formatChatbotPoints(netDelta)}`
         : netDelta < 0
-          ? `${netDelta}`
+          ? `${formatChatbotPoints(netDelta)}`
           : '±0';
     this.reply(
       formatChatbotMessage(netDelta >= 0 && multiplier > 0 ? 'slots_win' : 'slots_loss', config.commandTemplates, {
@@ -667,7 +667,7 @@ export class ChatBotGameEngine {
     } else {
       const summary = survivors
         .slice(0, 4)
-        .map((s) => `${s.name} +${s.gain}`)
+        .map((s) => `${s.name} +${formatChatbotPoints(s.gain)}`)
         .join(', ');
       const extra = survivors.length > 4 ? ` (+${survivors.length - 4})` : '';
       text = formatChatbotMessage('heist_win', config.commandTemplates, {
@@ -699,7 +699,7 @@ export class ChatBotGameEngine {
     ) {
       const command = getBuiltInCommandName('airdrop', config.commandAliases);
       this.reply(
-        `Nutzung: ${config.commandPrefix}${command} <Betrag von 1 bis ${MAX_CHATBOT_POINT_ADJUSTMENT}>`,
+        `Nutzung: ${config.commandPrefix}${command} <Betrag von 1 bis ${formatChatbotPoints(MAX_CHATBOT_POINT_ADJUSTMENT)}>`,
         'mod',
         'airdrop',
         message.displayName,
@@ -718,7 +718,7 @@ export class ChatBotGameEngine {
     }
 
     const count = this.options.store.creditAirdrop(recipients, amount, now);
-    let text = `🎁 Airdrop: ${amount} ${config.currencyName} pro Kanal an ${count} aktive Chatter verteilt.`;
+    let text = `🎁 Airdrop: ${formatChatbotPoints(amount)} ${config.currencyName} pro Kanal an ${count} aktive Chatter verteilt.`;
     if (count === 0) text = 'Airdrop: In den letzten 10 Minuten waren keine Chatter aktiv.';
     if (count === null) text = 'Airdrop fehlgeschlagen: Ein Guthaben würde den maximalen Kontostand überschreiten.';
     this.reply(text, 'mod', 'airdrop', message.displayName);

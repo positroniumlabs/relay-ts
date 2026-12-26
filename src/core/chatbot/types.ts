@@ -1,3 +1,4 @@
+import { DEFAULT_CHATBOT_POINTS_PER_INTERVAL } from '../../shared/chatbot-points.js';
 import type { ChatbotCommandAliases } from '../../shared/chatbot-commands.js';
 import type { ChatbotMessageTemplates } from '../../shared/chatbot-templates.js';
 
@@ -131,7 +132,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
   commandAliases: {},
   commandTemplates: {},
   dailyQuotaBudget: 6_000,
-  pointsPerInterval: 10,
+  pointsPerInterval: DEFAULT_CHATBOT_POINTS_PER_INTERVAL,
   intervalMinutes: 5,
   pointsPerMessage: 0,
   messageAwardCooldownSeconds: 60,

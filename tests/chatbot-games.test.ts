@@ -217,7 +217,7 @@ describe('ChatBotGameEngine', () => {
 
     h.store.setPoints('UC_OTHER', 'Alice Live', 10);
     h.engine.handleMessage(makeMsg('!addpoints Alice Live 200', mod));
-    h.engine.handleMessage(makeMsg(`!addpoints ${newChannel} 100000001`, mod));
+    h.engine.handleMessage(makeMsg(`!addpoints ${newChannel} 1000000001`, mod));
     expect(h.store.getPoints('UC_ALICE')).toBe(75);
     expect(h.store.getPoints('UC_OTHER')).toBe(10);
     expect(h.store.getPoints(newChannel)).toBe(125);

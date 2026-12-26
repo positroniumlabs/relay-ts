@@ -1,3 +1,4 @@
+import { DEFAULT_CHATBOT_POINTS_PER_INTERVAL, MAX_CHATBOT_BET, MAX_CHATBOT_POINTS_PER_INTERVAL } from '../../shared/chatbot-points.js';
 import { longBetSettings } from '../../shared/longbets.js';
 import {
   CHATBOT_BUILT_IN_COMMANDS,
@@ -887,16 +888,16 @@ export const MultiViewSettingsSchema = z.object({
 
 export const ChatbotGambleSettingsSchema = z.object({
   enabled: z.boolean().default(true),
-  min_bet: z.number().int().min(1).max(1_000_000).default(10),
-  max_bet: z.number().int().min(1).max(1_000_000).default(10_000),
+  min_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(10),
+  max_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(10_000),
   win_chance_percent: z.number().int().min(1).max(100).default(48),
   jackpot_chance_percent: z.number().int().min(0).max(50).default(2),
 });
 
 export const ChatbotSlotsSettingsSchema = z.object({
   enabled: z.boolean().default(true),
-  min_bet: z.number().int().min(1).max(1_000_000).default(10),
-  max_bet: z.number().int().min(1).max(1_000_000).default(10_000),
+  min_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(10),
+  max_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(10_000),
   symbols: z.array(z.string().min(1).max(16)).min(2).max(12).default(['🍒', '🍋', '🔔', '⭐', '💎']),
   two_of_kind_multiplier: z.number().min(1).max(100).default(1.5),
   three_of_kind_multiplier: z.number().min(1).max(500).default(5),
@@ -906,8 +907,8 @@ export const ChatbotSlotsSettingsSchema = z.object({
 
 export const ChatbotHeistSettingsSchema = z.object({
   enabled: z.boolean().default(true),
-  min_bet: z.number().int().min(1).max(1_000_000).default(50),
-  max_bet: z.number().int().min(1).max(1_000_000).default(5_000),
+  min_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(50),
+  max_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(5_000),
   join_seconds: z.number().int().min(5).max(300).default(60),
   cooldown_seconds: z.number().int().min(0).max(3600).default(300),
   success_chance_percent: z.number().int().min(1).max(100).default(55),
@@ -998,8 +999,8 @@ const ViewerCommandsSchema = z.object({
 
 const MinigamesSchema = z.object({
   raid: z.boolean().default(false),
-  raid_hp: z.number().int().min(2).max(1000000).default(500),
-  raid_max: z.number().int().min(1).max(100000).default(200),
+  raid_hp: z.number().int().min(2).max(MAX_CHATBOT_BET).default(500),
+  raid_max: z.number().int().min(1).max(MAX_CHATBOT_BET).default(200),
   raid_seconds: z.number().int().min(15).max(300).default(60),
   daily: z.boolean().default(false),
   streak: z.boolean().default(false),
@@ -1030,7 +1031,7 @@ const RestreamSchema = z.object({
   wette: z.boolean().default(false),
   claim: z.boolean().default(false),
   announce: z.boolean().default(false),
-  max_bet: z.number().int().min(1).max(1000000).default(5000),
+  max_bet: z.number().int().min(1).max(MAX_CHATBOT_BET).default(5000),
   bet_cutoff_minutes: z.number().min(0).max(60).default(0),
   gift_coins: z.number().int().min(1).max(1000000).default(1000),
   claim_seconds: z.number().int().min(10).max(300).default(30),
@@ -1064,7 +1065,7 @@ export const ChatbotSettingsSchema = z.object({
   command_aliases: ChatbotCommandAliasesSchema,
   command_templates: ChatbotCommandTemplatesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
-  points_per_interval: z.number().int().min(0).max(10_000).default(10),
+  points_per_interval: z.number().int().min(0).max(MAX_CHATBOT_POINTS_PER_INTERVAL).default(DEFAULT_CHATBOT_POINTS_PER_INTERVAL),
   interval_minutes: z.number().int().min(1).max(120).default(5),
   points_per_message: z.number().int().min(0).max(1_000).default(0),
   message_award_cooldown_seconds: z.number().int().min(5).max(3600).default(60),

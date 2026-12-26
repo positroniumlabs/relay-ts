@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { resolveMatchStartTimeMs, type MatchSnapshot } from '../earnings/match.js';
@@ -429,7 +430,7 @@ export class RestreamBridge {
           n > cfg.restream.max_bet
         ) {
           const sideRange = round.sides.length === 2 ? '<1|2>' : `<1–${round.sides.length}>`;
-          result = `${this.trigger('wette')} ${sideRange} <1–${cfg.restream.max_bet}>`;
+          result = `${this.trigger('wette')} ${sideRange} <1–${formatChatbotPoints(cfg.restream.max_bet)}>`;
         } else if (this.store.getPoints(user) < n) result = 'Zu wenig Guthaben.';
         else {
           const reservation = this.store.reserveReward(

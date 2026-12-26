@@ -111,10 +111,10 @@ describe('ChatBotService', () => {
 
     expect(svcWithReader.status().commands_handled).toBe(1);
     expect(svcWithReader.store.get('UC_STRANGER')).toBeUndefined();
-    expect(svcWithReader.store.get('UC_TESTER')?.points).toBe(10);
+    expect(svcWithReader.store.get('UC_TESTER')?.points).toBe(100);
     expect(resolveTarget).not.toHaveBeenCalled();
     expect(quota.status().used_today).toBe(0);
-    expect(toasts.at(-1)?.text).toContain('Du hast 10 Coins');
+    expect(toasts.at(-1)?.text).toContain('Du hast 100 Coins');
   });
 
   it('emits dynamic top-10 leaderboard snapshots when balances change and deduplicates unchanged tops', () => {
@@ -219,7 +219,7 @@ describe('ChatBotService', () => {
                     timestampUsec: String(1_766_268_002_000 * 1000),
                     authorExternalChannelId: 'UC_NIGHTBOT',
                     authorName: { simpleText: 'Nightbot' },
-                    message: { runs: [{ text: '@Alice Du hast 10 Coins.' }] },
+                    message: { runs: [{ text: '@Alice Du hast 100 Coins.' }] },
                   },
                 },
               },

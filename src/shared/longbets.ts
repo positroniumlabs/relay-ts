@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { MAX_CHATBOT_BET } from './chatbot-points.js';
 
-const amount = z.number().int().min(1).max(1_000_000_000);
+const amount = z.number().int().min(1).max(MAX_CHATBOT_BET);
 export const longBetSettings = z
   .object({
     enabled: z.boolean().default(false),

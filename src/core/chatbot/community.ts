@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
@@ -218,7 +219,7 @@ export class ChatbotCommunity {
     this.publishOverlay({
       id: 'chatbot-round',
       command: round?.kind ?? 'runde',
-      text: round ? `${round.announcement} · ${round.entries.size} dabei · ${round.prize} ${this.options.getConfig().currencyName}` : '',
+      text: round ? `${round.announcement} · ${round.entries.size} dabei · ${formatChatbotPoints(round.prize)} ${this.options.getConfig().currencyName}` : '',
       durationMs: 0,
       triggeredBy: 'Chatbot',
       priority: 'game',
@@ -366,7 +367,7 @@ export class ChatbotCommunity {
     const currency = this.options.getConfig().currencyName;
     const bonus = fastest ? ` Bonus für ${fastest.displayName}: +${round.fastestBonus}.` : '';
     const payout = names && round.prize > 0
-      ? ` ${names}${remaining > 0 ? ` +${remaining}` : ''} erhalten je ${round.prize} ${currency}.`
+      ? ` ${names}${remaining > 0 ? ` +${remaining}` : ''} erhalten je ${formatChatbotPoints(round.prize)} ${currency}.`
       : names && !round.prizeLabel ? ` Gewinner: ${names}${remaining > 0 ? ` +${remaining}` : ''}.` : '';
     const outcome = names ? `${result}${bonus}${payout}` : `${result} Keine Gewinner.`;
     this.reply(round.kind, outcome);
@@ -528,7 +529,7 @@ export class ChatbotCommunity {
 
     const entries = shop
       .filter((item) => chatbotShopNameKey(item.name).includes(query) || item.alias.includes(query))
-      .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${item.price})`);
+      .map((item) => `${item.name}${item.alias ? ` [${item.alias}]` : ''} (${formatChatbotPoints(item.price)})`);
     if (!entries.length) {
       this.reply('shop', 'Keine passenden Artikel gefunden.');
       return;

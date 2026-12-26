@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import { formatChatbotMessage, type ChatbotMessageTemplates } from '../../shared/chatbot-templates.js';
 import { longBetAction, type LongBet, type LongBetAction } from '../../shared/longbets.js';
 import { parseBetAmount } from './games.js';
@@ -50,7 +51,7 @@ export class LongBetBook {
       const stake = this.bets[i]!.stakes.find((s) => s.channel === channel);
       return stake
         ? [
-            `#${b.id} ${b.options[stake.option - 1]} · ${stake.amount} (${b.status === 'open' ? 'offen' : 'gesperrt'})`,
+            `#${b.id} ${b.options[stake.option - 1]} · ${formatChatbotPoints(stake.amount)} (${b.status === 'open' ? 'offen' : 'gesperrt'})`,
           ]
         : [];
     });
@@ -91,7 +92,7 @@ export class LongBetBook {
       id,
       amount,
       option: optionLabel,
-      receipt: `#${id} · ${amount} ${currency} auf ${optionLabel}`,
+      receipt: `#${id} · ${formatChatbotPoints(amount)} ${currency} auf ${optionLabel}`,
     };
   }
   manage(input: LongBetAction, now: number, limit: number) {

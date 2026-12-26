@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatChatbotPoints } from '../../../../shared/chatbot-points.js';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import type { ChatbotCommunitySettings } from '../../../../core/config/schema.js';
 import {
@@ -136,7 +137,7 @@ function remove(index: number, name: string) {
           <div><strong>{{ item.name }}</strong><code>{{ redeemCommand }} {{ item.alias || item.name }}</code></div>
         </div>
         <div><small>{{ kinds[item.kind] }}</small><span :class="{ warning: !reward }">{{ reward ?? 'Belohnung fehlt' }}</span></div>
-        <div><strong>{{ item.price.toLocaleString('de-DE') }} {{ currency }}</strong><small>{{ item.cooldown_seconds }} s Cooldown</small></div>
+        <div><strong>{{ formatChatbotPoints(item.price) }} {{ currency }}</strong><small>{{ item.cooldown_seconds }} s Cooldown</small></div>
         <div class="actions">
           <template v-if="!filter && !search">
             <button class="btn" :aria-label="item.name + ' nach oben'" :disabled="!index" @click="move(index, -1)">↑</button>

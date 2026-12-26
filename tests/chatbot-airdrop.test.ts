@@ -42,7 +42,7 @@ it('reports an empty chat and rejects invalid amounts', () => {
   expect(toasts.at(-1)?.text).toContain('keine Chatter aktiv');
   say('Hallo', 'alice');
 
-  for (const amount of ['', '0', '-1', '1.5', '1e2', '100000001', '5 extra']) {
+  for (const amount of ['', '0', '-1', '1.5', '1e2', '1000000001', '5 extra']) {
     say(`?airdrop ${amount}`, 'admin');
     expect(toasts.at(-1)?.text).toContain('Nutzung: ?airdrop');
   }

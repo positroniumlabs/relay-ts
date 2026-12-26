@@ -10,6 +10,7 @@ import { YouTubeQuotaTracker } from '../src/core/youtube/quota-tracker.js';
 import {
   CHATBOT_MESSAGE_TEMPLATES,
   cleanChatbotMessageTemplates,
+  formatChatbotMessage,
   previewChatbotMessage,
   renderChatbotTemplate,
 } from '../src/shared/chatbot-templates.js';
@@ -24,6 +25,14 @@ afterEach(() => {
 });
 
 describe('chatbot-templates', () => {
+  it('formats large point amounts in replies without rounding them', () => {
+    const reply = formatChatbotMessage('points', { points: '{{points}} {{currency}}' }, {
+      points: 1_250_001,
+      currency: 'Coins',
+    });
+    expect(reply).toBe('1,250001 x 10^6 Coins');
+  });
+
   it('renders single-pass templates without expanding tokens inside user values', () => {
     const rendered = renderChatbotTemplate('{{user}} -> {{points}} {{currency}}', {
       user: '@{{points}}',

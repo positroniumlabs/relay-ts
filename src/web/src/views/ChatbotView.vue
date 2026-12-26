@@ -24,7 +24,7 @@ import {
   cleanChatbotMessageTemplates,
   type ChatbotMessageTemplates,
 } from '../../../shared/chatbot-templates.js';
-import { MAX_CHATBOT_POINT_ADJUSTMENT } from '../../../shared/chatbot-points.js';
+import { formatChatbotPoints, MAX_CHATBOT_BET, MAX_CHATBOT_POINT_ADJUSTMENT, MAX_CHATBOT_POINTS_PER_INTERVAL } from '../../../shared/chatbot-points.js';
 
 const loading = ref(true);
 const saving = ref(false);
@@ -419,7 +419,7 @@ async function savePoints() {
     });
     pointsAmount.value = '';
     void loadPointsHistory();
-    pushToast(`${user.display_name} hat jetzt ${user.points} ${status.value?.currency_name ?? 'Punkte'}.`, 'success');
+    pushToast(`${user.display_name} hat jetzt ${formatChatbotPoints(user.points)} ${status.value?.currency_name ?? 'Punkte'}.`, 'success');
     await refreshAll();
   } catch (err) {
     pushToast(errorMessage(err), 'error');
@@ -518,7 +518,7 @@ onBeforeUnmount(() => {
               <strong>
                 {{
                   status.heist.phase === 'recruiting'
-                    ? `Läuft (${status.heist.participants} / ${status.heist.totalPool} ${status.currency_name})`
+                    ? `Läuft (${status.heist.participants} / ${formatChatbotPoints(status.heist.totalPool)} ${status.currency_name})`
                     : status.heist.phase === 'cooldown'
                       ? 'Cooldown'
                       : 'Bereit'
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
         <div class="form-grid cols-4">
           <label>
             <span>Punkte / Intervall</span>
-            <input v-model.number="form.points_per_interval" type="number" min="0" class="hw-input" />
+            <input v-model.number="form.points_per_interval" type="number" min="0" :max="MAX_CHATBOT_POINTS_PER_INTERVAL" class="hw-input" />
           </label>
           <label>
             <span>Intervall (Min.)</span>
@@ -840,6 +840,33 @@ onBeforeUnmount(() => {
           </label>
         </div>
 
+        <details class="alias-panel" open>
+          <summary>Einsatzlimits</summary>
+          <div class="games-grid">
+            <div v-for="game in (['gamble', 'slots', 'heist'] as const)" :key="game" class="game-box">
+              <strong>{{ cmdLabel(game) }}</strong>
+              <div class="form-grid">
+                <label>Minimum<input v-model.number="form[game].min_bet" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+                <label>Maximum<input v-model.number="form[game].max_bet" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+              </div>
+            </div>
+            <div class="game-box">
+              <strong>Bosskampf und PK-Wetten</strong>
+              <div class="form-grid">
+                <label>Bosskampf-Maximum<input v-model.number="form.minigames.raid_max" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+                <label>PK-Maximum<input v-model.number="form.restream.max_bet" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+              </div>
+            </div>
+            <div class="game-box">
+              <strong>Langzeitwetten</strong>
+              <div class="form-grid">
+                <label>Standard-Minimum<input v-model.number="form.longbets.min" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+                <label>Standard-Maximum<input v-model.number="form.longbets.max" type="number" min="1" :max="MAX_CHATBOT_BET" class="hw-input" /></label>
+              </div>
+            </div>
+          </div>
+        </details>
+
         <div class="games-grid">
           <div class="game-box">
             <label class="toggle-row">
@@ -847,8 +874,6 @@ onBeforeUnmount(() => {
               <strong>{{ cmdLabel('gamble') }}</strong>
             </label>
             <div class="form-grid">
-              <label><span>Min</span><input v-model.number="form.gamble.min_bet" type="number" min="1" class="hw-input" /></label>
-              <label><span>Max</span><input v-model.number="form.gamble.max_bet" type="number" min="1" class="hw-input" /></label>
               <label><span>Gewinnchance %</span><input v-model.number="form.gamble.win_chance_percent" type="number" min="1" max="100" class="hw-input" /></label>
               <label><span>Jackpot %</span><input v-model.number="form.gamble.jackpot_chance_percent" type="number" min="0" max="50" class="hw-input" /></label>
             </div>
@@ -860,8 +885,6 @@ onBeforeUnmount(() => {
               <strong>{{ cmdLabel('slots') }}</strong>
             </label>
             <div class="form-grid">
-              <label><span>Min</span><input v-model.number="form.slots.min_bet" type="number" min="1" class="hw-input" /></label>
-              <label><span>Max</span><input v-model.number="form.slots.max_bet" type="number" min="1" class="hw-input" /></label>
               <label><span>2 Gleiche ×</span><input v-model.number="form.slots.two_of_kind_multiplier" type="number" min="1" step="0.1" class="hw-input" /></label>
               <label><span>Jackpot ×</span><input v-model.number="form.slots.jackpot_multiplier" type="number" min="1" step="0.5" class="hw-input" /></label>
             </div>
@@ -873,8 +896,6 @@ onBeforeUnmount(() => {
               <strong>{{ cmdLabel('heist') }}</strong>
             </label>
             <div class="form-grid">
-              <label><span>Min</span><input v-model.number="form.heist.min_bet" type="number" min="1" class="hw-input" /></label>
-              <label><span>Max</span><input v-model.number="form.heist.max_bet" type="number" min="1" class="hw-input" /></label>
               <label><span>Beitritt (s)</span><input v-model.number="form.heist.join_seconds" type="number" min="5" max="300" class="hw-input" /></label>
               <label><span>Cooldown (s)</span><input v-model.number="form.heist.cooldown_seconds" type="number" min="0" max="3600" class="hw-input" /></label>
             </div>
@@ -886,8 +907,7 @@ onBeforeUnmount(() => {
           <summary>Bosskampf</summary>
           <div class="form-grid cols-4 restream">
             <label class="toggle-row"><input v-model="form.minigames.raid" type="checkbox" /> {{ cmdLabel('raid') }}</label>
-            <label>Boss-HP<input class="hw-input" v-model.number="form.minigames.raid_hp" type="number" min="2" max="1000000" /></label>
-            <label>Max. Einsatz<input class="hw-input" v-model.number="form.minigames.raid_max" type="number" min="1" max="100000" /></label>
+            <label>Boss-HP<input class="hw-input" v-model.number="form.minigames.raid_hp" type="number" min="2" :max="MAX_CHATBOT_BET" /></label>
             <label>Dauer (s)<input class="hw-input" v-model.number="form.minigames.raid_seconds" type="number" min="15" max="300" /></label>
           </div>
           <p class="muted small">Start und Teilnahme mit {{ cmdLabel('raid') }} und Einsatz, z. B. {{ cmdLabel('raid') }} {{ Math.min(10, form.minigames.raid_max) }}. Pro Person ein Angriff. Jeder Punkt kostet den Boss 1 HP. Bei Sieg erhalten alle den doppelten Einsatz, bei Zeitablauf verlieren sie ihn.</p>
@@ -940,7 +960,6 @@ onBeforeUnmount(() => {
               <input v-model="form.restream[id]" type="checkbox" /> {{ cmdLabel(id) }}
             </label>
             <label class="toggle-row"><input v-model="form.restream.announce" type="checkbox" /> Quellenwechsel ansagen</label>
-            <label>Max. PK-Einsatz<input class="hw-input" v-model.number="form.restream.max_bet" type="number" min="1" max="1000000" /></label>
             <label>PK-Annahmeschwelle (Min, 0 = aus)<input class="hw-input" v-model.number="form.restream.bet_cutoff_minutes" type="number" min="0" max="60" step="0.5" /></label>
             <label>Geschenk ab (TikTok-Coins)<input class="hw-input" v-model.number="form.restream.gift_coins" type="number" min="1" max="1000000" /></label>
             <label>Teilnahme (Sekunden)<input class="hw-input" v-model.number="form.restream.claim_seconds" type="number" min="10" max="300" /></label>
@@ -1037,7 +1056,7 @@ onBeforeUnmount(() => {
                 <td>{{ new Date(wish.createdAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</td>
                 <td><a :href="`https://www.tiktok.com/@${encodeURIComponent(wish.handle)}/live`" target="_blank" rel="noopener noreferrer">@{{ wish.handle }}</a></td>
                 <td>{{ wish.displayName }}</td>
-                <td>{{ wish.amount }}</td>
+                <td>{{ formatChatbotPoints(wish.amount) }}</td>
                 <td><div class="row-actions">
                   <button type="button" class="hw-btn sm" :disabled="decidingWish" @click="resolveWish(wish.id, 'accept')">Annehmen</button>
                   <button type="button" class="hw-btn sm" :disabled="decidingWish" @click="resolveWish(wish.id, 'reject')">Ablehnen &amp; erstatten</button>
@@ -1114,8 +1133,8 @@ onBeforeUnmount(() => {
                 <tr v-for="(entry, index) in pointsHistory" :key="index">
                   <td>{{ new Date(entry.at_ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</td>
                   <td>{{ pointReasons[entry.reason] ?? entry.reason }}</td>
-                  <td class="num">{{ entry.delta > 0 ? '+' : '' }}{{ entry.delta }}</td>
-                  <td class="num">{{ entry.balance }}</td>
+                  <td class="num">{{ entry.delta > 0 ? '+' : '' }}{{ formatChatbotPoints(entry.delta) }}</td>
+                  <td class="num">{{ formatChatbotPoints(entry.balance) }}</td>
                 </tr>
               </tbody>
             </table></div>
@@ -1140,7 +1159,7 @@ onBeforeUnmount(() => {
                   <div>{{ u.display_name }}</div>
                   <div class="muted tiny">{{ u.channel_id }}</div>
                 </td>
-                <td class="num"><strong>{{ u.points }}</strong><span class="mobile-label"> {{ status.currency_name }}</span></td>
+                <td class="num"><strong>{{ formatChatbotPoints(u.points) }}</strong><span class="mobile-label"> {{ status.currency_name }}</span></td>
                 <td class="num">{{ u.wins }}/{{ u.losses }}<span class="mobile-label"> W/L</span></td>
                 <td class="num">
                   <button type="button" class="hw-btn sm" :disabled="savingPoints" @click="selectPointsUser(u)">Auswählen</button>

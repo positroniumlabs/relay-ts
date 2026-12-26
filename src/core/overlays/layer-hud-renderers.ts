@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
 import type { ChatbotLeaderboardEntry } from '../chatbot/types.js';
@@ -1380,7 +1381,7 @@ export function drawChatbotLeaderboardLayer(
     ctx.fillStyle = rankColor;
     ctx.fillText(`${i + 1}.`, innerX + rankColW, cy);
 
-    const pointsText = formatNumberDe(entry.points);
+    const pointsText = formatChatbotPoints(entry.points);
     const pointsW = Math.ceil(ctx.measureText(pointsText).width);
     ctx.fillStyle = i === 0 ? accentRgba : mainColor;
     ctx.fillText(pointsText, innerRight, cy);
@@ -1474,13 +1475,13 @@ export function drawLongBets(
     label(`#${b.id}  ${b.question}`, main, true);
     y += step;
     label(
-      `${b.locked ? 'GESPERRT' : 'OFFEN'} · ${b.pool} ${currency} · ${b.participants} Tipps`,
+      `${b.locked ? 'GESPERRT' : 'OFFEN'} · ${formatChatbotPoints(b.pool)} ${currency} · ${b.participants} Tipps`,
       sub,
     );
     b.options.forEach((option, i) => {
       if (i % 2 === 0) y += step;
       label(
-        `${i + 1}  ${option} · ${b.totals[i]}`,
+        `${i + 1}  ${option} · ${formatChatbotPoints(b.totals[i]!)}`,
         main,
         false,
         ((i % 2) * width) / 2,

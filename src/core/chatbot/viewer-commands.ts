@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import {
   CHATBOT_BUILT_IN_COMMANDS,
   getBuiltInCommandName,
@@ -147,7 +148,7 @@ export class ViewerCommands {
     const ids = new Set(board.sounds.map((sound) => sound.id));
     const entries = cfg.community.shop
       .filter((item) => item.kind === 'sound' && ids.has(item.target_id))
-      .map((item) => `${item.name}${item.alias ? ' [' + item.alias + ']' : ''} (${item.price})`);
+      .map((item) => `${item.name}${item.alias ? ' [' + item.alias + ']' : ''} (${formatChatbotPoints(item.price)})`);
     if (!entries.length) return formatChatbotMessage('sfx_empty', cfg.command_templates);
     const header = formatChatbotMessage('sfx_header', cfg.command_templates, {
       redeem_command: this.command('einloesen'),
@@ -163,7 +164,7 @@ export class ViewerCommands {
 
   private wish(msg: YouTubeInnerTubeMessage, handle?: string) {
     const cfg = this.options.getSettings();
-    const cost = `${cfg.viewer.wish_price} ${cfg.currency_name}`;
+    const cost = `${formatChatbotPoints(cfg.viewer.wish_price)} ${cfg.currency_name}`;
     const mention = formatMention(msg.displayName);
     if (!handle) {
       return `${mention} · Nutzung: ${this.command('wunsch')} @TikTokName (${cost})`;

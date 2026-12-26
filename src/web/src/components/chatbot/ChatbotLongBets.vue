@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatChatbotPoints, MAX_CHATBOT_BET } from '../../../../shared/chatbot-points.js';
 import { computed, reactive, ref } from 'vue';
 import type { LongBet, LongBetAction } from '../../../../shared/longbets.js';
 import type { ChatbotBuiltInCommandId } from '../../../../shared/chatbot-commands.js';
@@ -88,20 +89,6 @@ function create() {
             max="20"
         /></label>
         <label
-          >Standard-Minimum<input
-            class="hw-input"
-            v-model.number="config.min"
-            type="number"
-            min="1"
-        /></label>
-        <label
-          >Standard-Maximum<input
-            class="hw-input"
-            v-model.number="config.max"
-            type="number"
-            min="1"
-        /></label>
-        <label
           >Bot-Antworten<select class="hw-input" v-model="config.output_mode">
             <option value="inherit">Wie Chatbot</option>
             <option value="overlay">Overlay</option>
@@ -170,6 +157,7 @@ function create() {
             class="hw-input"
             type="number"
             min="1"
+            :max="MAX_CHATBOT_BET"
             :placeholder="String(config.min)"
             v-model="draft.min"
         /></label>
@@ -178,6 +166,7 @@ function create() {
             class="hw-input"
             type="number"
             min="1"
+            :max="MAX_CHATBOT_BET"
             :placeholder="String(config.max)"
             v-model="draft.max"
         /></label>
@@ -191,14 +180,14 @@ function create() {
         <h2>#{{ b.id }} {{ b.question }}</h2>
       </div>
       <p>
-        {{ b.pool }} {{ currency }} · {{ b.participants }} Tipps · Einsatz {{ b.min }}–{{ b.max }}
+        {{ formatChatbotPoints(b.pool) }} {{ currency }} · {{ b.participants }} Tipps · Einsatz {{ formatChatbotPoints(b.min) }}–{{ formatChatbotPoints(b.max) }}
         <span v-if="b.closes_at">
           · Annahmeschluss {{ new Date(b.closes_at).toLocaleString('de-DE') }}</span
         >
       </p>
       <div class="choice" v-for="(opt, i) in b.options" :key="i">
         <span>{{ i + 1 }} · {{ opt }} {{ b.winner === i + 1 ? '✓' : '' }}</span
-        ><progress :max="b.pool || 1" :value="b.totals[i]" /><strong>{{ b.totals[i] }}</strong>
+        ><progress :max="b.pool || 1" :value="b.totals[i]" /><strong>{{ formatChatbotPoints(b.totals[i]!) }}</strong>
       </div>
       <p v-if="b.refunded">Alle Einsätze erstattet.</p>
       <div v-if="running(b)" class="actions">

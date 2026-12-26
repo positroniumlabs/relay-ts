@@ -1,3 +1,4 @@
+import { formatChatbotPoints } from './chatbot-points.js';
 import {
   getBuiltInCommandName,
   type ChatbotBuiltInCommandId,
@@ -891,6 +892,11 @@ export function renderChatbotTemplate(
   });
 }
 
+const pointPlaceholders = new Set([
+  'amount', 'cost', 'damage', 'delta', 'from_points', 'hp', 'max_bet', 'max_hp',
+  'paid', 'points', 'price', 'prize', 'to_points',
+]);
+
 /** Resolves a built-in command output template, falling back to its default text. */
 export function formatChatbotMessage(
   id: ChatbotMessageTemplateId,
@@ -900,7 +906,15 @@ export function formatChatbotMessage(
   const def = CHATBOT_MESSAGE_TEMPLATE_MAP.get(id)!;
   const custom = customTemplates?.[id]?.trim();
   const template = custom && custom.length > 0 ? custom : def.defaultText;
-  return renderChatbotTemplate(template, vars);
+  const displayVars = { ...vars };
+  for (const [key, value] of Object.entries(vars)) {
+    const isGoalAmount = (id === 'ziel_open' || id === 'ziel_status') &&
+      (key === 'total' || key === 'target');
+    if (typeof value === 'number' && (pointPlaceholders.has(key) || isGoalAmount)) {
+      displayVars[key] = formatChatbotPoints(value);
+    }
+  }
+  return renderChatbotTemplate(template, displayVars);
 }
 
 /** Strips empty entries so settings files only persist customized templates. */
