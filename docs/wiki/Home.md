@@ -1,5 +1,7 @@
 # RELAY Wiki
 
+<img src="../../src/web/public/logo.svg" width="72" height="72" alt="RELAY" />
+
 Willkommen im **RELAY**-Wiki (Stand: **v0.75.1+**).
 
 **RELAY** ist ein Node.js/TypeScript-Restreamer (**TikTok-Live → interner MPEG-TS-Relay / OBS-Compositor → ffmpeg-Sink → YouTube**) mit Vue-3-Dashboard im Industrial-Broadcast-Workbench-Design.

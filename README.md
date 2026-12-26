@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./src/web/public/logo.svg" width="96" height="96" alt="" />
+
 # RELAY
 
 **TikTok → YouTube Restreamer**

@@ -7,8 +7,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = join(root, 'src/web/public/logo.png');
 const outDir = join(root, 'src/web/public/icons');
 
-async function render(size: number, logoFraction: number, background: string, out: string): Promise<void> {
-  const logo = await loadImage(source);
+async function render(
+  logo: Awaited<ReturnType<typeof loadImage>>,
+  size: number,
+  logoFraction: number,
+  background: string,
+  out: string,
+): Promise<void> {
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d');
 
@@ -23,18 +28,24 @@ async function render(size: number, logoFraction: number, background: string, ou
 }
 
 async function main(): Promise<void> {
+  const logo = await loadImage(join(root, 'src/web/public/logo.svg'));
+  const canvas = createCanvas(1024, 1024);
+  canvas.getContext('2d').drawImage(logo, 0, 0, canvas.width, canvas.height);
+  writeFileSync(source, await canvas.encode('png'));
+  writeFileSync(join(root, 'src/web/public/logo.webp'), await canvas.encode('webp'));
+
   mkdirSync(outDir, { recursive: true });
 
   // "any" icons — full bleed.
-  await render(192, 1, 'transparent', join(outDir, 'pwa-192x192.png'));
-  await render(512, 1, 'transparent', join(outDir, 'pwa-512x512.png'));
+  await render(logo, 192, 1, 'transparent', join(outDir, 'pwa-192x192.png'));
+  await render(logo, 512, 1, 'transparent', join(outDir, 'pwa-512x512.png'));
 
   // maskable — logo within the 80% safe circle on a solid background.
-  await render(512, 0.6, '#05070b', join(outDir, 'pwa-maskable-512x512.png'));
-  await render(192, 0.6, '#05070b', join(outDir, 'pwa-maskable-192x192.png'));
+  await render(logo, 512, 0.6, '#05070b', join(outDir, 'pwa-maskable-512x512.png'));
+  await render(logo, 192, 0.6, '#05070b', join(outDir, 'pwa-maskable-192x192.png'));
 
   // Apple touch icon — opaque, full bleed.
-  await render(180, 1, '#05070b', join(outDir, 'apple-touch-icon.png'));
+  await render(logo, 180, 1, '#05070b', join(outDir, 'apple-touch-icon.png'));
 
   console.log('PWA icons generated in', outDir);
 }
