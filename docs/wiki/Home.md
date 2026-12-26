@@ -1,6 +1,6 @@
 # RELAY Wiki
 
-<img src="../../src/web/public/logo.svg" width="72" height="72" alt="RELAY" />
+<img src="./assets/relay-logo.svg" width="72" height="72" alt="RELAY" />
 
 Willkommen im **RELAY**-Wiki (Stand: **v0.75.1+**).
 
