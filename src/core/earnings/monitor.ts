@@ -3,9 +3,9 @@ import type { Settings, StreamerConfig } from '../config/schema.js';
 import type { QueueSnapshot } from '../events.js';
 import { normalizeHandle } from '../../utils/format.js';
 import { incMetric } from '../metrics.js';
-import { isOrionUrl, isRetiredTrackerUrl, OrionClient, OrionEventFeed } from '../orion/client.js';
+import { isOrionUrl, isRetiredTrackerUrl, OrionClient } from '../orion/client.js';
 import { extractRecentGifts, GiftFeedTracker, type GiftAlertEvent } from './gift-feed.js';
-import { resolveMatchSourceMode, parseTokTrackerMatch, type MatchEpochToken } from './match.js';
+import { parseExternalMatch, type MatchEpochToken } from './match.js';
 import {
   EarningsHistoryStore,
   type EarningsDelta,
@@ -127,7 +127,7 @@ export interface EarningsMonitorOptions {
   history?: EarningsHistoryStore;
   /** Current regie queue for the `{queue}` overlay placeholder (#95). */
   queue?: () => QueueSnapshot;
-  /** Emitted when a new gift event arrives from the TokTracker feed (#106). */
+  /** Emitted when a new gift event arrives from the external feed (#106). */
   onGiftAlert?: (event: GiftAlertEvent) => void;
   /** When true, forwards gift events for all streamers instead of filtering by active handle. */
   giftMatchAll?: () => boolean;
@@ -608,18 +608,18 @@ export function parseStreamerMatch(
   const entry = entries.find((item) => handle && handleOf(item) === handle);
   if (entries.length && !entry && entries[0] !== payload) return null;
   if (entry && entry !== payload) {
-    const match = parseTokTrackerMatch(entry, options);
+    const match = parseExternalMatch(entry, options);
     if (match) return match;
     if (typeof entry === 'object' && entry !== null) {
       const rec = entry as Record<string, unknown>;
       const diag = rec.worker_diagnostics ?? rec.workerDiagnostics;
       if (diag && typeof diag === 'object') {
-        const diagMatch = parseTokTrackerMatch(diag, options);
+        const diagMatch = parseExternalMatch(diag, options);
         if (diagMatch) return diagMatch;
       }
     }
   }
-  return parseTokTrackerMatch(payload, options);
+  return parseExternalMatch(payload, options);
 }
 
 export function parseEarningsPayload(
@@ -777,19 +777,15 @@ export function formatEarningsOverlay(
 }
 
 /**
- * Optional TokTracker-compatible earnings source. Polls the active streamer's
+ * Optional earnings monitor. Polls the active streamer's
  * earnings and feeds both the dashboard and an optional text overlay.
  */
 export class EarningsMonitor {
   private options: EarningsMonitorOptions;
   private timer?: NodeJS.Timeout;
   private giftTimer?: NodeJS.Timeout;
-  private battleTimer?: NodeJS.Timeout;
-  private battleRequest?: AbortController;
-  private battleFeedActive = false;
-  private lastBattleError = 0;
   private giftPolling = false;
-  private orionGifts = new OrionEventFeed();
+  private stopOrionGifts?: () => void;
   private pollGeneration = 0;
   private earningsRequest = 0;
   private readonly giftTracker = new GiftFeedTracker();
@@ -817,10 +813,6 @@ export class EarningsMonitor {
     };
     this.lastQueueText = null;
     this.emit();
-    if (this.resolveBattleEndpoint(this.options.settings)) {
-      this.battleTimer = setInterval(() => void this.pollBattles(), 2500);
-      void this.pollBattles();
-    }
     if (!settings.enabled || (!configured && !giftConfigured)) return;
     if (configured) {
       void this.poll();
@@ -829,9 +821,13 @@ export class EarningsMonitor {
     if (giftConfigured) {
       const giftSource = settings.gift_source_url?.trim() || settings.source_url.trim();
       const usingOrion = isOrionUrl(giftSource) || isRetiredTrackerUrl(giftSource);
-      const giftIntervalSec = Math.max(usingOrion ? 4 : 2, settings.gift_poll_interval ?? 4);
-      this.giftTimer = setInterval(() => void this.pollGifts(), giftIntervalSec * 1000);
-      if (!configured) void this.pollGifts();
+      if (usingOrion) {
+        this.subscribeOrionGifts();
+      } else {
+        const giftIntervalSec = Math.max(2, settings.gift_poll_interval ?? 4);
+        this.giftTimer = setInterval(() => void this.pollGifts(), giftIntervalSec * 1000);
+        if (!configured) void this.pollGifts();
+      }
     }
     this.options.logger.info(
       { interval: settings.interval, gift_poll_interval: settings.gift_poll_interval ?? 4 },
@@ -841,12 +837,8 @@ export class EarningsMonitor {
 
   stop(): void {
     this.pollGeneration += 1;
-    this.orionGifts = new OrionEventFeed();
-    this.battleFeedActive = false;
-    clearInterval(this.battleTimer);
-    this.battleTimer = undefined;
-    this.battleRequest?.abort();
-    this.battleRequest = undefined;
+    this.stopOrionGifts?.();
+    this.stopOrionGifts = undefined;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     if (this.giftTimer) clearInterval(this.giftTimer);
@@ -887,10 +879,12 @@ export class EarningsMonitor {
   setActive(): void {
     const active = this.options.getActive();
     const settings = this.options.settings.earnings;
-    const sameStreamer = active?.id === this.snapshot.streamer_id;
+    const sameStreamer = (active?.id ?? null) === this.snapshot.streamer_id &&
+      (active ? normalizeHandle(active.tiktok) : null) === this.snapshot.streamer_handle;
     if (!sameStreamer) {
       this.pollGeneration += 1;
-      this.orionGifts = new OrionEventFeed();
+      this.stopOrionGifts?.();
+      this.stopOrionGifts = undefined;
       this.giftTracker.reset();
     }
     const next: EarningsSnapshot = {
@@ -918,12 +912,8 @@ export class EarningsMonitor {
     }
     this.snapshot = next;
     this.emit();
+    if (!sameStreamer) this.subscribeOrionGifts();
     if (this.snapshot.configured && this.snapshot.enabled && active) void this.poll();
-    if (!sameStreamer && this.battleRequest) {
-      this.battleRequest.abort();
-      this.battleRequest = undefined;
-    }
-    if (this.battleTimer && active) void this.pollBattles();
   }
 
   get(): EarningsSnapshot {
@@ -1107,22 +1097,20 @@ export class EarningsMonitor {
     }
   }
 
-  private async pollGifts(): Promise<void> {
-    if (this.giftPolling) return;
+  private subscribeOrionGifts(): void {
     const settings = this.options.settings.earnings;
-    const rawUrl = (settings.gift_source_url ?? '').trim() || settings.source_url.trim();
+    const source = settings.gift_source_url?.trim() || settings.source_url.trim();
     const streamer = this.options.getActive();
-    if (!settings.enabled || !rawUrl || !streamer) return;
+    if (this.stopOrionGifts || !settings.enabled || !streamer ||
+      (!isOrionUrl(source) && !isRetiredTrackerUrl(source))) return;
 
-    this.giftPolling = true;
+    const handle = normalizeHandle(streamer.tiktok);
     try {
-      const generation = this.pollGeneration;
-      if (isOrionUrl(rawUrl) || isRetiredTrackerUrl(rawUrl)) {
-        const events = await this.orionGifts.poll(new OrionClient(rawUrl, settings.api_key), streamer.tiktok, 'gift');
-        if (generation !== this.pollGeneration) return;
-        const handle = normalizeHandle(streamer.tiktok);
-        this.giftTracker.ingest([], handle, { matchAllStreamers: this.options.giftMatchAll?.() ?? false });
-        this.applyGiftFeed(events.filter((event) => (event.data.deltaRepeatCount ?? 0) > 0).map((event) => ({
+      const client = new OrionClient(source, settings.api_key);
+      this.giftTracker.ingest([], handle, { matchAllStreamers: this.options.giftMatchAll?.() ?? false });
+      this.stopOrionGifts = client.subscribe(handle, 'gift', (event) => {
+        if ((event.data.deltaRepeatCount ?? 0) <= 0) return;
+        this.applyGiftFeed([{
           event_uid: event.cursor,
           streamer_username: handle,
           sender_username: event.data.user?.uniqueId,
@@ -1133,78 +1121,30 @@ export class EarningsMonitor {
           total_coins: event.data.deltaDiamonds ?? 0,
           combo_count: event.data.deltaRepeatCount,
           created_at: event.occurred_at ?? event.received_at,
-        })), streamer, false);
-        return;
-      }
+        }], streamer, false);
+      });
+    } catch (error) {
+      this.options.logger.warn({ reason: error instanceof Error ? error.message : String(error) },
+        'Orion-Geschenkfeed konnte nicht gestartet werden');
+    }
+  }
+
+  private async pollGifts(): Promise<void> {
+    if (this.giftPolling) return;
+    const settings = this.options.settings.earnings;
+    const rawUrl = (settings.gift_source_url ?? '').trim() || settings.source_url.trim();
+    const streamer = this.options.getActive();
+    if (!settings.enabled || !rawUrl || !streamer) return;
+
+    this.giftPolling = true;
+    try {
+      const generation = this.pollGeneration;
       const payload = await this.fetchExternal(streamer, settings.api_key, rawUrl);
       if (generation === this.pollGeneration) this.applyGiftFeed(payload, streamer, true);
     } catch {
       // Fast gift poll stays silent on transient errors; full poll logs & tracks error state
     } finally {
       this.giftPolling = false;
-    }
-  }
-
-  private resolveBattleEndpoint(settings: Settings): { url: URL; apiKey: string } | null {
-    const rawBase = settings.earnings.source_url.trim();
-    if (!rawBase || isOrionUrl(rawBase) || isRetiredTrackerUrl(rawBase)) return null;
-    const apiKey = settings.earnings.api_key;
-    try {
-      const url = new URL(rawBase);
-      if (/\/api(?:\/.*)?$/i.test(url.pathname)) {
-        url.pathname = url.pathname.replace(/\/api(?:\/.*)?$/i, '/api/public/battles');
-      } else {
-        url.pathname = '/api/public/battles';
-      }
-      url.search = '?limit=20';
-      return { url, apiKey };
-    } catch {
-      return null;
-    }
-  }
-
-  private async pollBattles(): Promise<void> {
-    const { settings, onMatchPayload, beginMatchRequest } = this.options;
-    if (
-      this.battleRequest ||
-      !this.options.isMatchEnabled?.() ||
-      !onMatchPayload ||
-      !beginMatchRequest ||
-      resolveMatchSourceMode(settings.overlays.layers) === 'webcast'
-    ) {
-      return;
-    }
-    const streamer = this.options.getActive();
-    if (!streamer) return;
-    const endpoint = this.resolveBattleEndpoint(settings);
-    if (!endpoint) return;
-    const controller = new AbortController();
-    this.battleRequest = controller;
-    try {
-      const headers: Record<string, string> = { accept: 'application/json' };
-      if (endpoint.apiKey) headers['x-api-key'] = endpoint.apiKey;
-      const token = beginMatchRequest();
-      const response = await fetch(endpoint.url, {
-        headers,
-        redirect: 'error',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = (await response.json()) as { live_active_battles?: unknown };
-      if (!Array.isArray(payload?.live_active_battles)) throw new Error('Invalid battle response');
-      if (!controller.signal.aborted && this.options.getActive()?.id === streamer.id) {
-        this.battleFeedActive = true;
-        onMatchPayload(payload, streamer, token);
-      }
-    } catch (error) {
-      if (!controller.signal.aborted && Date.now() - this.lastBattleError > 60_000) {
-        this.lastBattleError = Date.now();
-        const reason = error instanceof Error && /^HTTP [0-9]{3}$/.test(error.message)
-          ? error.message : 'Request failed or invalid response';
-        this.options.logger.warn({ reason }, 'TokTracker battle poll failed');
-      }
-    } finally {
-      if (this.battleRequest === controller) this.battleRequest = undefined;
     }
   }
 
@@ -1250,7 +1190,7 @@ export class EarningsMonitor {
         ? await new OrionClient(source, settings.api_key).earnings(streamer.tiktok, settings.period)
         : await this.fetchExternal(streamer, settings.api_key);
       if (generation !== this.earningsRequest || pollGeneration !== this.pollGeneration) return;
-      if (!orion && !this.battleFeedActive && matchEnabled && matchToken && this.options.onMatchPayload) {
+      if (!orion && matchEnabled && matchToken && this.options.onMatchPayload) {
         this.options.onMatchPayload(payload, streamer, matchToken);
       }
       const parsed = parseEarningsPayload(payload, streamer);

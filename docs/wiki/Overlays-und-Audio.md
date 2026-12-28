@@ -11,7 +11,7 @@ Alle Overlays sind **global** in `config/settings.yml` gespeichert (Alt-Per-Stre
 - **Chat-Canvas (`settings.overlays.chat`)**: Gerendert auf `pipe:3` mit +5 % Taktreserve. Unterstützt eine integrierte **Queue-Leiste** (`queue_*`), die per `OverlayRuntime.updateQueue()` ohne Sink-Neustart aktualisiert wird.
 - **Logo-Overlay (`settings.overlays.logo`)**: Eigene `rawvideo`-Pipe (`pipe:4`), einmaliges Schreiben + EOF (`eof_action=repeat:repeatlast=1`). Asset: `web/dist/logo.png`.
 - **Clock / Text / Einnahmen**: Bearbeitbar im Overlay-Studio (`PUT /api/overlays`).
-- **Einnahmen-Overlay**: Speist sich aus TokTracker-kompatiblem JSON (`today`, `24h`, `7d`, `30d`, `all`), Verlauf in `data/earnings-history.json` (90 Tage, max. 4000 Punkte). Der Platzhalter `{queue}` zeigt die Regie-Queue live im Overlay an.
+- **Einnahmen-Overlay**: Speist sich aus Orion-Analytics oder einer externen JSON-Quelle (`today`, `24h`, `7d`, `30d`, `all`), Verlauf in `data/earnings-history.json` (90 Tage, max. 4000 Punkte). Der Platzhalter `{queue}` zeigt die Regie-Queue live im Overlay an.
 - **Preview-Caching**: `/api/overlays/preview.png` liefert `ETag` und antwortet bei unverändertem Stand mit `304 Not Modified`.
 
 > **Hinweis:** Änderungen an Overlays oder `video.layout` beim aktiven Stream bauen Sink/Chat-Engine bewusst kontrolliert neu auf.

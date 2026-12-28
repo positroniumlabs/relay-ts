@@ -123,7 +123,7 @@ Kurz-Spezifikation für den ausführenden Agenten. `#65` ist das Umbrella-Issue 
 - **Header & Suchleiste:**
   - Suchfeld (`input[type="search"]`, 16 px Font gegen iOS-Zoom, Enter/Button löst `search(q)` aus) + Mode-Umschalter `Trending` / `Suche` + Live-Filter-Toggle + Refresh-Button.
   - **Provider-Status-Leiste:** Zeigt Badges für `providers` (`live_page`, `room_info`, `search_api`) mit Status (`ONLINE` grün, `OFFLINE` gedimmt/warn, `RATE-LIMITED` gelb). Kein Crash-Screen bei Provider-Ausfall.
-- **Karten-Grid (TokTracker-Stil):**
+- **Karten-Grid:**
   - 1-px-Border, max. 2 px Radius, Mono-Badges, fokussierbare Liste (`role="list"` / `role="listitem"`).
   - Pro Karte: Avatar (mit Fallback-Initialen und `referrerpolicy="no-referrer"`), Display-Name, `@handle`, Live-Badge (`aria-label`), Zuschauerzahl, Raum-Titel, Provider-Herkunft (`source`) sowie Markierung, falls bereits in `store.streamers` vorhanden (`IN LISTE (AUS)` / `IN LISTE (AKTIV)`).
 - **Drei Quick-Actions pro Karte (Touch-Ziele ≥ 38 px):**

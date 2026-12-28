@@ -58,8 +58,8 @@ afterEach(() => {
   }
 });
 
-describe('TokTracker recent_gifts extraction & combo tracker', () => {
-  it('parses TokTracker overview recent_gifts and emits only new events after startup watermark', () => {
+describe('external recent_gifts extraction & combo tracker', () => {
+  it('parses external overview recent_gifts and emits only new events after startup watermark', () => {
     const samplePayload = {
       streamers: [
         {

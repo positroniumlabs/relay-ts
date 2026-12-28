@@ -228,7 +228,7 @@ export function formatDecimalDe(amount: number): string {
   }
 }
 
-export function hasToktrackerData(ctx: LayerRenderContext): boolean {
+export function hasEarningsData(ctx: LayerRenderContext): boolean {
   if (ctx.sample) return true;
   if (ctx.earnings?.missing) return false;
   if (ctx.earnings?.status && ctx.earnings.status !== 'ok') return false;
@@ -369,7 +369,7 @@ export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): bo
       return (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? 0) > 0 || Boolean(ctx.lastGift);
     case 'earnings_available':
       return (
-        hasToktrackerData(ctx) &&
+        hasEarningsData(ctx) &&
         ((ctx.earningsCard?.coins !== null && ctx.earningsCard?.coins !== undefined) ||
           (ctx.earnings?.coins !== null && ctx.earnings?.coins !== undefined) ||
           (ctx.earningsCard?.net !== null && ctx.earningsCard?.net !== undefined) ||
@@ -489,11 +489,11 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   unavailable?: boolean;
 } {
   const target = Math.max(1, layer.goal_target || 100);
-  const tokOk = hasToktrackerData(ctx);
+  const earningsAvailable = hasEarningsData(ctx);
   let value = layer.goal_value || 0;
   let unavailable = false;
   if (layer.goal_source === 'coins') {
-    const raw = tokOk ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? null) : null;
+    const raw = earningsAvailable ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? null) : null;
     if (raw !== null && raw !== undefined) value = raw;
     else if (ctx.sample) value = Math.round(target * 0.64);
     else {
@@ -501,7 +501,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       unavailable = true;
     }
   } else if (layer.goal_source === 'net') {
-    const raw = tokOk
+    const raw = earningsAvailable
       ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? null)
       : null;
     if (raw !== null && raw !== undefined) value = raw;
@@ -513,7 +513,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   } else if (layer.goal_source === 'viewers') {
     value = ctx.viewers ?? (ctx.sample ? Math.round(target * 0.58) : 0);
   } else if (layer.goal_source === 'gifts') {
-    const raw = tokOk ? (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? null) : null;
+    const raw = earningsAvailable ? (ctx.earnings?.gifts ?? ctx.earnings?.session?.gifts ?? null) : null;
     if (raw !== null && raw !== undefined) value = raw;
     else if (ctx.sample) value = Math.round(target * 0.42);
     else {
@@ -521,7 +521,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       unavailable = true;
     }
   } else if (layer.goal_source === 'followers') {
-    const raw = tokOk ? (ctx.earnings?.followers ?? null) : null;
+    const raw = earningsAvailable ? (ctx.earnings?.followers ?? null) : null;
     if (raw !== null && raw !== undefined) value = raw;
     else if (ctx.sample) value = Math.round(target * 0.72);
     else {
@@ -529,7 +529,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       unavailable = true;
     }
   } else if (layer.goal_source === 'session_coins') {
-    const raw = tokOk ? (ctx.earnings?.session?.coins ?? null) : null;
+    const raw = earningsAvailable ? (ctx.earnings?.session?.coins ?? null) : null;
     if (raw !== null && raw !== undefined) value = raw;
     else if (ctx.sample) value = Math.round(target * 0.48);
     else {
@@ -537,7 +537,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
       unavailable = true;
     }
   } else if (layer.goal_source === 'peak_viewers') {
-    const raw = tokOk
+    const raw = earningsAvailable
       ? (ctx.earnings?.session?.peak_viewers ?? ctx.earnings?.diagnostics?.peak_viewers ?? null)
       : null;
     if (raw !== null && raw !== undefined) value = raw;
@@ -590,70 +590,70 @@ export function resolveLayerTemplates(
         ? 'Highlight Clip'
         : '–';
 
-  const tokOk = hasToktrackerData(ctx);
-  const coins = tokOk
+  const earningsAvailable = hasEarningsData(ctx);
+  const coins = earningsAvailable
     ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (ctx.sample ? 42505 : null))
     : ctx.sample
       ? 42505
       : null;
   const viewers = ctx.viewers ?? (ctx.sample ? 344 : null);
-  const gifts = tokOk ? (ctx.earnings?.gifts ?? (ctx.sample ? 148 : null)) : ctx.sample ? 148 : null;
-  const giftsSent = tokOk
+  const gifts = earningsAvailable ? (ctx.earnings?.gifts ?? (ctx.sample ? 148 : null)) : ctx.sample ? 148 : null;
+  const giftsSent = earningsAvailable
     ? (ctx.earnings?.gifts_sent ?? (ctx.sample ? 412 : null))
     : ctx.sample
       ? 412
       : null;
-  const gifters = tokOk ? (ctx.earnings?.gifters ?? (ctx.sample ? 64 : null)) : ctx.sample ? 64 : null;
-  const sessionGifts = tokOk
+  const gifters = earningsAvailable ? (ctx.earnings?.gifters ?? (ctx.sample ? 64 : null)) : ctx.sample ? 64 : null;
+  const sessionGifts = earningsAvailable
     ? (ctx.earnings?.session?.gifts ?? ctx.earnings?.gifts ?? (ctx.sample ? 148 : null))
     : ctx.sample
       ? 148
       : null;
-  const topGiftName = tokOk ? (ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–')) : ctx.sample ? 'Galaxy' : '–';
-  const topGiftCoins = tokOk ? (ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null)) : ctx.sample ? 1000 : null;
-  const topGiftCount = tokOk ? (ctx.earnings?.top_gift?.count ?? (ctx.sample ? 3 : null)) : ctx.sample ? 3 : null;
-  const topGifterName = tokOk
+  const topGiftName = earningsAvailable ? (ctx.earnings?.top_gift?.name ?? (ctx.sample ? 'Galaxy' : '–')) : ctx.sample ? 'Galaxy' : '–';
+  const topGiftCoins = earningsAvailable ? (ctx.earnings?.top_gift?.coins ?? (ctx.sample ? 1000 : null)) : ctx.sample ? 1000 : null;
+  const topGiftCount = earningsAvailable ? (ctx.earnings?.top_gift?.count ?? (ctx.sample ? 3 : null)) : ctx.sample ? 3 : null;
+  const topGifterName = earningsAvailable
     ? (ctx.earnings?.top_gifter?.display_name ||
         (ctx.earnings?.top_gifter?.username ? `@${ctx.earnings.top_gifter.username.replace(/^@/, '')}` : null) ||
         (ctx.sample ? '@max_live' : '–'))
     : ctx.sample
       ? '@max_live'
       : '–';
-  const followers = tokOk ? (ctx.earnings?.followers ?? (ctx.sample ? 76800 : null)) : ctx.sample ? 76800 : null;
-  const peakViewers = tokOk
+  const followers = earningsAvailable ? (ctx.earnings?.followers ?? (ctx.sample ? 76800 : null)) : ctx.sample ? 76800 : null;
+  const peakViewers = earningsAvailable
     ? (ctx.earnings?.session?.peak_viewers ??
         ctx.earnings?.diagnostics?.peak_viewers ??
         (ctx.sample ? 412 : null))
     : ctx.sample
       ? 412
       : null;
-  const sessionCoins = tokOk
+  const sessionCoins = earningsAvailable
     ? (ctx.earnings?.session?.coins ?? (ctx.sample ? 2450 : null))
     : ctx.sample
       ? 2450
       : null;
   const currency = ctx.earningsCard?.currency || ctx.earnings?.currency || 'EUR';
-  const netAmount = tokOk
+  const netAmount = earningsAvailable
     ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? (ctx.sample ? 42.5 : null))
     : ctx.sample
       ? 42.5
       : null;
-  const grossAmount = tokOk
+  const grossAmount = earningsAvailable
     ? (ctx.earningsCard?.gross ?? ctx.earnings?.gross ?? (ctx.sample ? 85 : null))
     : ctx.sample
       ? 85
       : null;
-  const sessionNetAmount = tokOk
+  const sessionNetAmount = earningsAvailable
     ? (ctx.earnings?.session?.net ?? (ctx.sample ? 12.4 : null))
     : ctx.sample
       ? 12.4
       : null;
-  const sessionGrossAmount = tokOk
+  const sessionGrossAmount = earningsAvailable
     ? (ctx.earnings?.session?.gross ?? (ctx.sample ? 24.8 : null))
     : ctx.sample
       ? 24.8
       : null;
-  const deltaCoins = tokOk ? (ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null)) : ctx.sample ? 1250 : null;
+  const deltaCoins = earningsAvailable ? (ctx.earnings?.delta?.coins ?? (ctx.sample ? 1250 : null)) : ctx.sample ? 1250 : null;
   const uptime = ctx.sessionStartedAtMs
     ? formatUptime(Math.max(0, ctx.nowMs - ctx.sessionStartedAtMs))
     : ctx.sample

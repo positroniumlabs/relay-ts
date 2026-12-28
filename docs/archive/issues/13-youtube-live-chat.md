@@ -43,7 +43,7 @@ Polling-Kosten (nur während aktivem Zuschauen):
 
 - Backend: `activeLiveChatId` ermitteln und `liveChatMessages.list` pollen.
 - Route `GET /api/youtube/chat?broadcast_id=…` (JSON) oder SSE für Live-Updates.
-- Frontend: eingebettete, schreibgeschützte Chat-Ansicht im TokTracker-Look
+- Frontend: eingebettete, schreibgeschützte Chat-Ansicht im damaligen Dashboard-Stil
   (Autor, Avatar, Nachricht), ersetzt den blockierten iframe.
 - Polling **nur** bei geöffneter Karte **und** sichtbarem Tab (Page Visibility
   API) und nur wenn ein Broadcast live ist. Kein Polling im Leerlauf.

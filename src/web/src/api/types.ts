@@ -290,7 +290,7 @@ export interface OverlayLayer {
   wow_flip_x?: boolean;
   wow_show_portrait?: boolean;
   wow_show_extra?: boolean;
-  match_source_mode?: 'auto' | 'toktracker' | 'webcast';
+  match_source_mode?: 'auto' | 'external' | 'webcast';
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }
@@ -441,7 +441,7 @@ export interface StatusPayload {
     session_origin: 'manual' | 'autolive_assist' | 'autolive_semi' | 'autolive_full' | null;
     disconnect_grace_remaining_seconds: number | null;
     monitor_usable: boolean;
-    monitor_provider: 'toktracker' | 'external' | 'tiktok';
+    monitor_provider: 'orion' | 'external' | 'tiktok';
     monitor_last_poll_at: string | null;
     last_decision?: string | null;
     last_decision_at?: string | null;
@@ -1021,7 +1021,7 @@ export interface AutoStartTimeWindow {
 
 export interface OnlineSettings {
   enabled: boolean;
-  provider: 'toktracker' | 'external' | 'tiktok';
+  provider: 'orion' | 'external' | 'tiktok';
   account_id: string;
   source_url: string;
   api_key_set: boolean;
@@ -1564,7 +1564,7 @@ export interface SettingsUpdate {
   startup: StartupSettings;
   online: {
     enabled: boolean;
-    provider: 'toktracker' | 'external' | 'tiktok';
+    provider: 'orion' | 'external' | 'tiktok';
     account_id: string;
     source_url: string;
     interval: number;

@@ -103,7 +103,7 @@ Per-Streamer-Overlays sind enthalten; OpenAPI bleibt als Folge-Issue offen.
 **Status: veröffentlicht in 0.24.0.**
 
 - **#66 (iOS YouTube Audio):** Re-Encoding und Sink auf striktes AAC-LC (`-profile:a aac_low`), 48 kHz Stereo und `aresample:first_pts=0` umgestellt, um Stuttering/Silence in der iOS YouTube-App zu beheben.
-- **#64 (System-Spezifikationen & Empfehlungen):** Diagnose erfasst CPU-Modell, Cores, Load-Average, RAM (Total/Used/Free), Swap und Disk. Regelbasierte Empfehlungen für Hardware-Encoder, RAM, Disk-Space und CPU-Last im TokTracker-Stil in `DiagnosticsView.vue`.
+- **#64 (System-Spezifikationen & Empfehlungen):** Diagnose erfasst CPU-Modell, Cores, Load-Average, RAM (Total/Used/Free), Swap und Disk. Regelbasierte Empfehlungen für Hardware-Encoder, RAM, Disk-Space und CPU-Last im damaligen Dashboard-Stil in `DiagnosticsView.vue`.
 - **#68 (Säulen-Monitor Layout):** Optionales Layout-Modell (`layout_mode: 'pillar_monitor'`) mit Top-Banner (Status, Uptime, Streamer, Stats, Coins, EUR und Zielbalken) und vertikalem Chat-Monitor in der linken ungenutzten Säule bei 9:16-Quellen (0 % Verdeckung des Videos, minimaler Overhead über dieselbe Canvas-Pipe).
 - **Stream-Umschalt-Fix (Blink/Vanish):** Streamer verschwinden beim Live-Schalten im Dashboard nicht mehr kurzzeitig aus dem Live-Menü oder der Übersicht, da `startingStreamerId` den Status nahtlos aktiv und online hält.
 
@@ -127,7 +127,7 @@ Per-Streamer-Overlays sind enthalten; OpenAPI bleibt als Folge-Issue offen.
   - **DiscoveryService & Provider-Kette (#69, #75):** 3-stufige Adapter-Kette (`live_page` via parallelem Webcast-Live-Feed `channel_id=87/89/1222001` + SSR-Fallback, `room_info` via User-Room API mit `sourceType=54`, `search_api` via Webcast-SEO-Raumsuche `pc_web_seo_query_room` / `channel_id=86` + User-Suggest-Fallback) mit Provider-Status-Tracking (`online`, `offline`, `rate_limited`).
   - **Protobuf-Parser & Disambiguierung (#75):** Korrekte Auswertung von `age_restricted: {}`-Objekten (`isAgeRestrictedValue`), `owner.display_id`, `avatar_large.url_list` sowie Trennung zwischen Freitext-Schlagwortsuche (`gaming`, `musik`, `talk`) und expliziter `@handle`-Suche.
   - **Add-Flow- & Queue-Live-Guards:** Neu entdeckte Streamer werden strikt mit `enabled: false, priority: 999, source: 'discovery'` angelegt; Queuing/Switching prüft vorab den echten Live-Status (409 Conflict bei Offline-Streams). Hard 18+-Filter vor Cache und API.
-  - **DiscoveryView (#70, #75):** Neuer Sub-Tab unter *Inhalte* im TokTracker-Design mit Provider-Status-Leiste, Trending/Suche-Umschalter, Themen-Schnellwahl-Chips (`Deutsch`, `Gaming`, `Musik`, `Talk`, `Fortnite`, `Lifestyle`), Live-Filter, Streamer-Karten und Quick-Actions (*Speichern* + *Aktivieren*, *In Queue*, *Umschalten*) inkl. `document.hidden`-Pausierung.
+  - **DiscoveryView (#70, #75):** Neuer Sub-Tab unter *Inhalte* im damaligen Dashboard-Design mit Provider-Status-Leiste, Trending/Suche-Umschalter, Themen-Schnellwahl-Chips (`Deutsch`, `Gaming`, `Musik`, `Talk`, `Fortnite`, `Lifestyle`), Live-Filter, Streamer-Karten und Quick-Actions (*Speichern* + *Aktivieren*, *In Queue*, *Umschalten*) inkl. `document.hidden`-Pausierung.
   - End-to-End API- und Parser-Tests sowie Audit-Log-Integration für alle Discovery-Aktionen.
 
 ### v0.28.0 – TikTok Live-Zapper, Globaler YouTube-Stream-Key & Broadcast-Persistenz

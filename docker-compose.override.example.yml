@@ -1,4 +1,4 @@
-# Optional deployment-specific settings (reverse proxy, extra networks).
+# Optional deployment-specific settings (reverse proxy).
 # Copy to docker-compose.override.yml and adjust the values:
 #   cp docker-compose.override.example.yml docker-compose.override.yml
 services:
@@ -8,10 +8,3 @@ services:
       VIRTUAL_PORT: "3000"
       LETSENCRYPT_HOST: relay.example.com
       LETSENCRYPT_EMAIL: admin@example.com
-    networks:
-      - default
-      - toktrackerapp_toktracker_net
-
-networks:
-  toktrackerapp_toktracker_net:
-    external: true

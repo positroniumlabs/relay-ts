@@ -55,7 +55,7 @@ Ein unoptimiertes Skia-Canvas-Rendering bei 1080p/720p mit 30/60 fps würde auf 
 - **Canvas-Engine (`src/core/overlays/starship-cockpit-engine.ts` oder Modus in `chat-engine.ts`):**
   - Modularer Renderer mit Layer-Caching (`canopyBuffer`, `telemetryLayer`, `commsLayer`).
   - Zuschaltbar über `settings.overlays.layout_mode: 'starship_cockpit'` oder als vorkonfigurierte Szene in `scenes.json`.
-  - Anpassbare Akzentfarben (z. B. Cyan `#00f0ff`, TokTracker-Neon `#00ff88`, Amber `#f59e0b`).
+  - Anpassbare Akzentfarben (z. B. Cyan `#00f0ff`, Neongrün `#00ff88`, Amber `#f59e0b`).
 - **Overlay-Studio & Presets (`OverlaysView.vue`):**
   - Schnellauswahl des "Starship Cockpit"-Presets.
   - Schalter für einzelne HUD-Module (z. B. "Comms Terminal links", "Telemetrie rechts", "Annunciator Matrix").

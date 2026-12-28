@@ -28,5 +28,5 @@ Ein Discovery-Modul integrieren, mit dem neue TikTok-Live-Streamer anhand von Su
 - [ ] Suchanfragen liefern strukturierte Ergebnisse mit Live-Status und Profil-Informationen.
 - [ ] Streamer können mit einem Klick zur permanenten Liste oder zur Regie-Queue hinzugefügt werden.
 - [ ] Rate-Limits und Offline-Zustände werden transparent dargestellt.
-- [ ] Barrierefreie UI im TokTracker-Design.
+- [ ] Barrierefreie UI im damaligen Dashboard-Design.
 - [ ] `npm run check` grün.

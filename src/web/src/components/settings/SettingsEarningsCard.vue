@@ -84,10 +84,10 @@ defineEmits<{
             spellcheck="false"
             placeholder="Leer = Quell-URL verwenden"
           />
-          <p class="field-hint">Orion verwendet die Quell-URL auch für Geschenke.</p>
+          <p class="field-hint">Orion liefert Geschenke per SSE. Bei leerem Feld gilt die Quell-URL.</p>
         </div>
         <div class="field">
-          <label for="earnings-gift-interval">Gift-Feed-Intervall (Sekunden)</label>
+          <label for="earnings-gift-interval">Abrufintervall für JSON-Geschenkfeeds (Sekunden)</label>
           <input
             id="earnings-gift-interval"
             v-model.number="earnings.gift_poll_interval"

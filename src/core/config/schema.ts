@@ -279,7 +279,8 @@ export const OverlayLayerSchema = z.object({
   wow_flip_x: z.boolean().default(false),
   wow_show_portrait: z.boolean().default(true),
   wow_show_extra: z.boolean().default(true),
-  match_source_mode: z.enum(['auto', 'toktracker', 'webcast']).default('auto'),
+  match_source_mode: z.preprocess((value) => value === 'toktracker' ? 'external' : value,
+    z.enum(['auto', 'external', 'webcast']).default('auto')),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });
@@ -578,7 +579,8 @@ export const StartupSettingsSchema = z.object({
 export const OnlineSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   // Orion first, with direct TikTok checks for unknown handles.
-  provider: z.enum(['toktracker', 'external', 'tiktok']).default('toktracker'),
+  provider: z.preprocess((value) => value === 'toktracker' ? 'orion' : value,
+    z.enum(['orion', 'external', 'tiktok']).default('orion')),
   // TikTok account for direct and fallback checks ('' = the active account).
 
   account_id: z.string().max(64).default(''),
@@ -1257,7 +1259,7 @@ export function buildAutoLiveSettingsPatch(
       switchedMonitorProvider: false,
     };
   }
-  const needsTokTrackerProvider =
+  const needsOrionProvider =
     current.online.provider === 'external' && !current.online.source_url.trim();
   const nextAutoStart =
     mode === 'assist'
@@ -1275,7 +1277,7 @@ export function buildAutoLiveSettingsPatch(
     online: {
       ...current.online,
       enabled: true,
-      provider: needsTokTrackerProvider ? 'toktracker' : current.online.provider,
+      provider: needsOrionProvider ? 'orion' : current.online.provider,
       preferred_auto_mode: mode,
       auto_switch_preferred: mode === 'semi' || mode === 'full',
     },
@@ -1287,7 +1289,7 @@ export function buildAutoLiveSettingsPatch(
       auto_create_broadcast:
         mode === 'assist' ? current.youtube.auto_create_broadcast : true,
     },
-    switchedMonitorProvider: needsTokTrackerProvider,
+    switchedMonitorProvider: needsOrionProvider,
   };
 }
 export type SecondarySinkSettings = z.infer<typeof SecondarySinkSettingsSchema>;

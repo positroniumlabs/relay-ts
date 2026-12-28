@@ -642,7 +642,7 @@ function onPackFile(event: Event): void {
             <label for="layer-match-source">Match-Datenquelle</label>
             <select id="layer-match-source" v-model="selectedLayer.match_source_mode">
               <option value="auto">Auto (Webcast bevorzugt)</option>
-              <option value="toktracker">Externe Battle-API (falls eingerichtet)</option>
+              <option value="external">Externe Einnahmenquelle</option>
               <option value="webcast">Nur TikTok Live-Room Webcast</option>
             </select>
           </div>

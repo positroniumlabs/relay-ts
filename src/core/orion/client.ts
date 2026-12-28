@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { normalizeHandle } from '../../utils/format.js';
 
 const DEFAULT_ORIGIN = 'https://orion.positronium.dev';
@@ -38,6 +39,7 @@ interface OrionSession {
 
 export interface OrionEvent {
   cursor: string;
+  type: string;
   message_id: string | null;
   occurred_at: string | null;
   received_at: string;
@@ -49,9 +51,11 @@ export interface OrionEvent {
   };
 }
 
+type ReceiveEvent = (event: OrionEvent, replay: boolean) => void;
+
 interface EventPage {
   items: OrionEvent[];
-  next_cursor: string;
+  next_cursor: string | null;
 }
 
 const streamerLists = new Map<string, { expires: number; pending: Promise<OrionStreamer[]> }>();
@@ -72,14 +76,14 @@ export class OrionClient {
     }
   }
 
-  private async get<T>(path: string, query: Record<string, string> = {}): Promise<T> {
+  private async get<T>(path: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
     if ((retryAt.get(this.origin) ?? 0) > Date.now()) throw new Error('Orion HTTP 429');
     const url = new URL(path, this.origin);
     url.search = new URLSearchParams(query).toString();
     const response = await fetch(url, {
       headers: { accept: 'application/json', authorization: `Bearer ${this.token}` },
       redirect: 'error',
-      signal: AbortSignal.timeout(8_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
     });
     if (response.status === 429) retryAt.set(this.origin, Date.now() + 60_000);
     if (!response.ok) throw new Error(`Orion HTTP ${response.status}`);
@@ -121,10 +125,75 @@ export class OrionClient {
     return sessions.find((session) => session.status === 'live');
   }
 
-  events(session: OrionSession, type: string, cursor?: string): Promise<EventPage> {
-    return this.get(`/v1/sessions/${encodeURIComponent(session.id)}/events`, {
-      type, limit: '100', order: cursor === undefined ? 'desc' : 'asc', cursor: cursor ?? '0',
-    });
+  subscribe(handle: string, type: 'chat' | 'gift', receive: ReceiveEvent): () => void {
+    const key = JSON.stringify([this.origin, this.token, normalizeHandle(handle)]);
+    let feed = eventFeeds.get(key);
+    if (!feed) {
+      feed = new OrionEventFeed(this, normalizeHandle(handle));
+      eventFeeds.set(key, feed);
+    }
+    const unsubscribe = feed.subscribe(type, receive);
+    return () => {
+      unsubscribe();
+      if (feed.empty && eventFeeds.get(key) === feed) eventFeeds.delete(key);
+    };
+  }
+
+  async recentEvents(session: OrionSession, signal: AbortSignal): Promise<OrionEvent[]> {
+    const page = await this.get<EventPage>(`/v1/sessions/${encodeURIComponent(session.id)}/events`, {
+      limit: '100', order: 'desc',
+    }, signal);
+    return page.items;
+  }
+
+  async streamEvents(session: OrionSession, cursor: string, signal: AbortSignal, receive: (event: OrionEvent) => void): Promise<boolean> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000).unref();
+    const url = new URL(`/v1/sessions/${encodeURIComponent(session.id)}/stream`, this.origin);
+    let idle: NodeJS.Timeout | undefined;
+    try {
+      const response = await fetch(url, {
+        headers: {
+          accept: 'text/event-stream',
+          authorization: `Bearer ${this.token}`,
+          'last-event-id': cursor,
+        },
+        redirect: 'error',
+        signal: AbortSignal.any([signal, controller.signal]),
+      });
+      clearTimeout(timeout);
+      if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        throw new Error(`Orion SSE HTTP ${response.status}`);
+      }
+      idle = setTimeout(() => controller.abort(), 40_000).unref();
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = '';
+      let name = '';
+      let data: string[] = [];
+      while (!signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) return false;
+        idle.refresh();
+        pending += value;
+        let newline: number;
+        while ((newline = pending.indexOf('\n')) >= 0) {
+          const line = pending.slice(0, newline).replace(/\r$/, '');
+          pending = pending.slice(newline + 1);
+          if (line.startsWith('event:')) name = line.slice(6).trim();
+          if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+          if (line !== '') continue;
+          if (name === 'close') return JSON.parse(data.join('\n')).reason === 'session_closed';
+          if (name === 'event' && data.length) receive(JSON.parse(data.join('\n')) as OrionEvent);
+          name = '';
+          data = [];
+        }
+      }
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(idle);
+      controller.abort();
+    }
   }
 
   async earnings(handle: string, period: string): Promise<unknown> {
@@ -195,7 +264,7 @@ export class OrionClient {
           totals.gifts += 1;
           totals.diamonds += event.data.deltaDiamonds ?? 0;
         }
-        if (page.items.length < 100 || page.next_cursor === cursor) break;
+        if (!page.next_cursor || page.items.length < 100 || page.next_cursor === cursor) break;
         cursor = page.next_cursor;
       }
     }
@@ -213,24 +282,82 @@ function periodStart(period: string): string | undefined {
   return days ? new Date(now.getTime() - days * 86_400_000).toISOString() : undefined;
 }
 
-export class OrionEventFeed {
-  private sessionId?: string;
-  private cursor?: string;
-  private session?: OrionSession;
-  private checkSessionAt = 0;
+const eventFeeds = new Map<string, OrionEventFeed>();
 
-  async poll(client: OrionClient, handle: string, type: string, replayLatest = false) {
-    if (Date.now() >= this.checkSessionAt) {
-      this.session = await client.activeSession(handle);
-      this.checkSessionAt = Date.now() + 10_000;
+class OrionEventFeed {
+  private readonly controller = new AbortController();
+  private readonly listeners = new Set<{ type: 'chat' | 'gift'; receive: ReceiveEvent }>();
+  private readonly chatHistory: OrionEvent[] = [];
+  private sessionId?: string;
+  private closedSessionId?: string;
+  private cursor = '0';
+
+  constructor(private readonly client: OrionClient, private readonly handle: string) {}
+
+  get empty(): boolean {
+    return this.listeners.size === 0;
+  }
+
+  subscribe(type: 'chat' | 'gift', receive: ReceiveEvent): () => void {
+    const start = this.empty;
+    const listener = { type, receive };
+    this.listeners.add(listener);
+    if (type === 'chat') for (const event of this.chatHistory) receive(event, true);
+    if (start) void this.run();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.empty) this.controller.abort();
+    };
+  }
+
+  private accept(event: OrionEvent, replay = false): void {
+    if (event.type === 'chat') {
+      this.chatHistory.push(event);
+      if (this.chatHistory.length > 100) this.chatHistory.shift();
     }
-    const session = this.session;
-    if (!session) return [];
-    const cursor = this.sessionId === session.id ? this.cursor : undefined;
-    const page = await client.events(session, type, cursor);
-    this.sessionId = session.id;
-    this.cursor = cursor === undefined ? page.items[0]?.cursor ?? '0' : page.next_cursor;
-    if (cursor === undefined) return replayLatest ? page.items.reverse() : [];
-    return page.items.filter((event) => !event.history);
+    if (event.type === 'gift' && (event.history || replay)) return;
+    for (const listener of this.listeners) {
+      if (listener.type === event.type) listener.receive(event, replay || event.history);
+    }
+  }
+
+  private async run(): Promise<void> {
+    const { signal } = this.controller;
+    let backoff = 5_000;
+    while (!signal.aborted) {
+      let delay = 15_000;
+      try {
+        const session = await this.client.activeSession(this.handle);
+        if (signal.aborted) return;
+        if (session && session.id !== this.closedSessionId) {
+          if (session.id !== this.sessionId) {
+            const recent = await this.client.recentEvents(session, signal);
+            if (signal.aborted) return;
+            this.sessionId = session.id;
+            this.cursor = recent[0]?.cursor ?? '0';
+            this.chatHistory.length = 0;
+            for (const event of recent.reverse()) {
+              if (event.type === 'chat') this.accept(event, true);
+            }
+          }
+          if (await this.client.streamEvents(session, this.cursor, signal, (event) => {
+            if (signal.aborted || BigInt(event.cursor) <= BigInt(this.cursor)) return;
+            this.cursor = event.cursor;
+            backoff = 5_000;
+            this.accept(event);
+          })) {
+            this.closedSessionId = session.id;
+            this.chatHistory.length = 0;
+          } else {
+            delay = backoff;
+            backoff = Math.min(60_000, backoff * 2);
+          }
+        }
+      } catch {
+        delay = backoff;
+        backoff = Math.min(60_000, backoff * 2);
+      }
+      await sleep(delay, undefined, { signal, ref: false }).catch(() => undefined);
+    }
   }
 }

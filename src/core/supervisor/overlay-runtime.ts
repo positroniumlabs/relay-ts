@@ -317,7 +317,7 @@ export class OverlayRuntime {
     return this.matchTracker.beginRequest();
   }
 
-  applyTokTrackerMatchPayload(
+  applyExternalMatchPayload(
     payload: unknown,
     streamer: StreamerConfig,
     token: MatchEpochToken,
@@ -708,7 +708,7 @@ export class OverlayRuntime {
   }
 
   /**
-   * Starts synchronized replay of an imported TokTracker chatlog alongside a
+   * Starts synchronized replay of an imported external chatlog alongside a
    * local video file. Replay messages update the overlay canvas without
    * polluting live ChatAnalytics or EarningsMonitor state.
    */

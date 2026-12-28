@@ -533,7 +533,7 @@ onMounted(load);
             @change="onChatlogFileSelected"
           />
           <div>
-            <strong>TokTracker Chatlog-Export (.json / .jsonl)</strong>
+            <strong>Chatlog-Export (.json / .jsonl)</strong>
             <p class="card-sub">
               Wird lokal unter <code>data/chatlogs/</code> gespeichert — keine Live-API-Last beim Abspielen.
             </p>
@@ -656,7 +656,7 @@ onMounted(load);
         </template>
 
         <div v-else class="empty">
-          <p>Diesem Video ist noch kein TokTracker-Chatlog zugeordnet.</p>
+          <p>Diesem Video ist noch kein Chatlog zugeordnet.</p>
         </div>
       </div>
     </ModalDialog>

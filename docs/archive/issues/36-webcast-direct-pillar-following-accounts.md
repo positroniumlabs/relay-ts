@@ -3,7 +3,7 @@
 Dieses Feature-Paket bündelt vier wesentliche Verbesserungen für Echtzeit-Daten, UI-Visualisierung und Account-Verwaltung in RELAY:
 
 1. **Echtzeit Live-Room WebSocket/Webcast für Chat & Einnahmen:**
-   - Statt Chat und Einnahmen (Coins/Diamonds/Gifts) ausschließlich über externe Polling-APIs (z. B. TokTracker/Chat-REST) abzufragen, sollen diese direkt über den TikTok Webcast-Echtzeitstream des aktiven Live-Rooms empfangen werden (`WebcastChatMessage`, `WebcastGiftMessage`, `RoomUserSeqMessage`).
+   - Statt Chat und Einnahmen (Coins/Diamonds/Gifts) ausschließlich über externe Polling-APIs (z. B. externer Chat-REST-Endpunkt) abzufragen, sollen diese direkt über den TikTok Webcast-Echtzeitstream des aktiven Live-Rooms empfangen werden (`WebcastChatMessage`, `WebcastGiftMessage`, `RoomUserSeqMessage`).
    - Geringere Latenz, keine externen API-Abhängigkeiten oder Rate-Limits für den aktiven Stream.
    - Nahtloser Fallback auf die bestehenden API-Quellen, wenn kein direkter Webcast aktiv ist.
 
@@ -29,7 +29,7 @@ Dieses Feature-Paket bündelt vier wesentliche Verbesserungen für Echtzeit-Date
 ### 1. Webcast-Echtzeit für Chat & Gifts / Einnahmen
 - Implementierung eines nativen TikTok-Webcast-Clients (Protobuf/WebSocket bzw. HTTP-Long-Polling auf `webcast.tiktok.com/webcast/im/fetch/`):
   - Dekodierung von `WebcastChatMessage` (Benutzername, Text, Badges) direkt in die Relay-Chat-Engine.
-  - Dekodierung von `WebcastGiftMessage` zur Live-Aktualisierung der Einnahmen/Coins ohne TokTracker-Verzögerung.
+  - Dekodierung von `WebcastGiftMessage` zur Live-Aktualisierung der Einnahmen/Coins ohne Polling-Verzögerung.
   - Automatisches Einhängen in den aktuellen Streamer bei Wechsel/Start.
 
 ### 2. Polish Säulenmonitor-Overlay

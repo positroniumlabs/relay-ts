@@ -6,7 +6,7 @@ Gleichzeitig hält RELAY bereits zahlreiche weitere Live-Daten in `StatusSnapsho
 
 ## Ist-Zustand vs. Lücken
 
-- **Renderer (`src/core/overlays/layer-renderer.ts`):** `resolveLayerTemplates()` hat Zugriff auf `streamer`, `title`, `viewers`, `earnings`, `earningsCard`, `queue`, `music`, `streamState`, `sessionStartedAtMs` und `nowMs`. Es fehlen Felder für Session-Uptime/Technik, Chat-Analytics, erweiterte TokTracker-/Session-Metriken, vollständige Regie-/Medien-Infos sowie letztes Gift.
+- **Renderer (`src/core/overlays/layer-renderer.ts`):** `resolveLayerTemplates()` hat Zugriff auf `streamer`, `title`, `viewers`, `earnings`, `earningsCard`, `queue`, `music`, `streamState`, `sessionStartedAtMs` und `nowMs`. Es fehlen Felder für Session-Uptime/Technik, Chat-Analytics, erweiterte Session-Metriken, vollständige Regie-/Medien-Infos sowie letztes Gift.
 - **Runtime-Bridge (`src/core/supervisor/overlay-runtime.ts` & `src/core/overlays/unified-overlay-engine.ts`):** `ChatAnalytics` (`analytics.snapshot()`), `QueueSnapshot`, `StatusSnapshot`-Metriken (FPS, Bitrate, Delay, Reconnects, Recording, Szene, Playlist) und das letzte eingegangene `GiftAlertEvent` werden noch nicht an `UnifiedOverlayEngine` / `LayerRenderContext` durchgereicht.
 - **Studio-UI (`src/web/src/components/studio/StudioLayersTab.vue`):** Flaches `VARIABLES`-Array ohne Kategorien, fehlende `goal_*`-Chips und nur statische Kurznamen ohne Beschreibung/Beispielwert.
 
@@ -23,7 +23,7 @@ Folgende neue Template-Variablen sollen sauber mit Studio-Beispielwerten (`ctx.s
   - `{{playlist_pos}}` – aktuelle Position in der Playlist (z. B. `2/8`)
   - `{{reconnects}}` – Anzahl Quell-Reconnects in dieser Session
   - `{{version}}` – RELAY-Version (z. B. `0.55.1`)
-- **Einnahmen, TokTracker-Session & Gift-Feed:**
+- **Einnahmen, externe Session & Gift-Feed:**
   - `{{followers}}` – aktuelle Follower-Zahl des Streamers (`earnings.followers`)
   - `{{peak_viewers}}` – Zuschauer-Peak der Session (`session.peak_viewers` / `diagnostics.peak_viewers`)
   - `{{session_coins}}` – Coins der laufenden TikTok-Session (`session.coins`) im Unterschied zu Perioden-`{{coins}}`

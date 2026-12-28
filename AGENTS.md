@@ -80,7 +80,7 @@ Wichtige Pfade:
   Studio-Preview, Overlay-Szenen (`data/scenes.json`)
 - `src/core/scheduler/` – Zeitplan-Scheduler (`data/schedules.json`)
 - `src/core/notifications/` – Alerting-Webhooks (`settings.webhooks`)
-- `src/core/earnings/` – TokTracker-kompatibler Einnahmen-Monitor
+- `src/core/earnings/` – Orion-Einnahmenmonitor mit Unterstützung für externe JSON-Quellen
 - `src/core/telegram/` – Login-Bot und Token-Store
 - `src/core/youtube/` – Google-OAuth, Token-Store und YouTube-API-Client
 - `src/api/` – Fastify-Routen, Auth, SSE
@@ -133,8 +133,8 @@ Wichtige Pfade:
   ihn über `autoSwitch.markEnded()` für 5 Minuten (bzw. bis zum Offline-Check),
   damit er nicht sofort wieder neu startet. Solange der Streamer weiter live
   ist, laufen normale Reconnects bis `pause.max_minutes`.
-- Online-Monitor (`settings.online.provider`): `external` pollt `source_url`
-  (z. B. TokTracker-Overview), `tiktok` prüft alle aktivierten Streamer direkt
+- Online-Monitor (`settings.online.provider`): `orion` nutzt Orion mit TikTok-Fallback,
+  `external` fragt die konfigurierte JSON-Quelle ab und `tiktok` prüft alle aktivierten Streamer direkt
   über `api-live/user/room` (Cookies aus `data/cookies.txt`, max. 2 parallel,
   8-s-Timeout, Prüfintervall ≥ 10 s). `settings.online.account_id` wählt das
   TikTok-Konto, dessen Session-Cookie für die Checks dient (leer = aktives
@@ -357,7 +357,7 @@ Defaults → streamers.yml (settings) → settings.yml → .env (nur fehlende Ke
 
 ## Einnahmen
 
-- Quelle ist TokTracker-kompatibles JSON (Übersicht, Detail oder Liste).
+- Quelle ist Orion oder externes JSON (Übersicht, Detail oder Liste). Chat und Geschenke teilen sich für Orion pro Key und aktivem Handle einen SSE-Stream.
 - Unterstützt Zeiträume `today`, `24h`, `7d`, `30d`, `all`.
 - Ansichten: `compact`, `standard`, `detailed`.
 - Verlauf liegt in `data/earnings-history.json` (nur Aggregate, 90 Tage,

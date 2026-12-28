@@ -338,7 +338,7 @@ it('announces 4-player matches, pins side numbers across score sorting, and sett
   expect(bot.store.getPoints('b')).toBe(70);
   expect(bot.store.getPoints('c')).toBe(100);
 
-  // TokTracker re-sorts opponents by live score descending: Dave now first, Carol last
+  // external re-sorts opponents by live score descending: Dave now first, Carol last
   bridge.match({
     ...fourPlayer,
     status: 'finished',

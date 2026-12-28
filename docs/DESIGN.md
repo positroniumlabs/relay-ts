@@ -595,7 +595,7 @@ Superlative, keine Emojis.
 Empfohlener Weg, ohne die bestehende Struktur zu sprengen:
 
 1. `src/web/src/style.css` bleibt Basis-Layout.
-2. `src/web/src/toktracker.css` wird schrittweise zum neuen Theme
+2. Das bisherige Theme wird schrittweise zum neuen Theme
    (Tokens + Komponenten), statt eine dritte Override-Schicht zu stapeln.
 3. Neue Assets: `src/web/public/fonts/space-grotesk-latin-var.woff2`
    (OFL, ca. 22 kB).
@@ -673,7 +673,7 @@ Empfohlener Weg, ohne die bestehende Struktur zu sprengen:
 
 ### 13.3 Mapping auf bestehende Tokens
 
-| Alt (TokTracker) | Neu |
+| Altes Theme | Neu |
 | --- | --- |
 | `--accent` Grün `#3FB950` | `--live` Lime `#DFFF4F` |
 | `--accent-text` | `--live` bzw. `--live-text` (Light) |

@@ -30,7 +30,7 @@ import {
 import {
   formatDecimalDe,
   formatNumberDe,
-  hasToktrackerData,
+  hasEarningsData,
   resolveGoalMetrics,
   resolveShutdownCountdownValues,
   stateLabel,
@@ -353,14 +353,14 @@ export function drawAutoLiveHud(
 }
 
 export function resolveEarningsHudData(layer: OverlayLayer, ctx: LayerRenderContext) {
-  const tokOk = hasToktrackerData(ctx);
+  const earningsAvailable = hasEarningsData(ctx);
   const useSample = Boolean(ctx.sample || ctx.forceVisibleInStudio);
-  const coins = tokOk
+  const coins = earningsAvailable
     ? (ctx.earningsCard?.coins ?? ctx.earnings?.coins ?? (useSample ? 42505 : null))
     : useSample
       ? 42505
       : null;
-  const net = tokOk
+  const net = earningsAvailable
     ? (ctx.earningsCard?.net ?? ctx.earnings?.net ?? (useSample ? 205.28 : null))
     : useSample
       ? 205.28

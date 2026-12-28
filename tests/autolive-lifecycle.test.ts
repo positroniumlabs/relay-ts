@@ -48,16 +48,16 @@ afterEach(() => {
 });
 
 describe('AutoLive overhaul lifecycle', () => {
-  it('buildAutoLiveSettingsPatch avoids partial state and switches empty external monitor to TokTracker with TikTok fallback', () => {
+  it('buildAutoLiveSettingsPatch avoids partial state and switches empty external monitor to external with TikTok fallback', () => {
     const base = structuredClone(DEFAULT_SETTINGS);
-    expect(base.online.provider).toBe('toktracker');
+    expect(base.online.provider).toBe('orion');
     base.online.provider = 'external';
     expect(base.online.source_url).toBe('');
 
     const onPatch = buildAutoLiveSettingsPatch(base, 'semi');
     expect(onPatch.switchedMonitorProvider).toBe(true);
     expect(onPatch.online.enabled).toBe(true);
-    expect(onPatch.online.provider).toBe('toktracker');
+    expect(onPatch.online.provider).toBe('orion');
     expect(onPatch.online.preferred_auto_mode).toBe('semi');
     expect(onPatch.youtube.auto_create_broadcast).toBe(true);
     expect(onPatch.youtube.auto_transition).toBe(true);

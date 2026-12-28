@@ -13,7 +13,7 @@ export interface ReplayChatEntry {
   created_at: string;
 }
 
-export interface ParsedTokTrackerChatlog {
+export interface ParsedChatlog {
   entries: ReplayChatEntry[];
   streamer_username: string | null;
   session_id: number | string | null;
@@ -24,8 +24,7 @@ export interface ParsedTokTrackerChatlog {
 
 /**
  * Parses timestamps consistently whether numeric (epoch s/ms), ISO with offset
- * (`Z` / `+01:00`), or naive ISO without timezone (`2026-12-12T19:47:59`, as
- * exported by TokTracker). Naive ISO strings are normalized as UTC so relative
+ * (`Z` / `+01:00`), or naive ISO without timezone (`2026-12-12T19:47:59`). Naive ISO strings are normalized as UTC so relative
  * offsets (`msg_ms - anchor_ms`) are immune to server timezone & DST shifts.
  */
 export function parseChatTimestampMs(value: unknown): number | null {
@@ -86,10 +85,10 @@ function unwrapInputItems(rawInput: unknown): unknown[] {
 }
 
 /**
- * Parses a TokTracker session chat export (or compatible chat JSON/NDJSON) into
+ * Parses a session chat export (JSON/NDJSON) into
  * compact, chronologically sorted replay entries anchored at `first_message_at`.
  */
-export function parseTokTrackerChatlog(rawInput: unknown): ParsedTokTrackerChatlog {
+export function parseChatlog(rawInput: unknown): ParsedChatlog {
   const items = unwrapInputItems(rawInput);
   if (items.length === 0) {
     throw new ValidationError('Chatlog enthält keine Einträge');

@@ -4,7 +4,7 @@
 
 Das Dashboard visuell und strukturell komplett neu gestalten: schneller
 bedienbar, konsistenter und mit dem Erlebnis einer nativen App (PWA) statt
-einer Admin-Website. Das bestehende TokTracker-Design (harte Kanten,
+einer Admin-Website. Das damalige Dashboard-Design (harte Kanten,
 1-px-Rahmen, flache Flächen) wird bewusst verlassen.
 
 ## Ausgangslage

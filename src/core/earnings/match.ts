@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { isOrionUrl, isRetiredTrackerUrl } from '../orion/client.js';
 import type { OverlayLayer } from '../config/schema.js';
 
-export const MatchSourceModeSchema = z.enum(['auto', 'toktracker', 'webcast']);
+export const MatchSourceModeSchema = z.enum(['auto', 'external', 'webcast']);
 export type MatchSourceMode = z.infer<typeof MatchSourceModeSchema>;
 
-export const MatchSourceSchema = z.enum(['toktracker', 'webcast']);
+export const MatchSourceSchema = z.enum(['external', 'webcast']);
 export type MatchSource = z.infer<typeof MatchSourceSchema>;
 
 export const MatchStatusSchema = z.enum(['idle', 'active', 'punish', 'finished']);
@@ -73,7 +73,7 @@ export function sampleMatchSnapshot(nowMs = Date.now()): MatchSnapshot {
   const endsAtMs = nowMs + 105_000;
   return {
     active: true,
-    source: 'toktracker',
+    source: 'external',
     streamer_id: 'sample',
     battle_id: 'sample-battle-1',
     status: 'active',
@@ -144,7 +144,7 @@ export function resolveMatchSourceMode(
     if (!best || layer.z_index >= best.z_index) best = layer;
   }
   const mode = best?.match_source_mode ?? 'auto';
-  if (mode === 'toktracker' && externalSource !== undefined &&
+  if (mode === 'external' && externalSource !== undefined &&
       (!externalSource.trim() || isOrionUrl(externalSource) || isRetiredTrackerUrl(externalSource))) {
     return 'webcast';
   }
@@ -362,11 +362,11 @@ function normalizeMode(raw: string | null, opponentCount: number): MatchMode {
 }
 
 /**
- * Extracts a normalized MatchSnapshot from a TokTracker Overview/Detail payload
+ * Extracts a normalized MatchSnapshot from an external overview/detail payload
  * without performing any extra HTTP request. Returns `null` if the payload does
  * not contain match/battle fields at all (so callers don't clobber live state).
  */
-export function parseTokTrackerMatch(
+export function parseExternalMatch(
   payload: unknown,
   opts: { streamerId: string; selfUsername?: string | null; nowMs?: number; activeBattleId?: string | null },
 ): MatchSnapshot | null {
@@ -501,7 +501,7 @@ export function parseTokTrackerMatch(
       if (!row || !battle) continue;
       const extracted = extractConsolidatedParticipants(battle, row);
       if (!extracted) continue;
-      return parseTokTrackerMatch(
+      return parseExternalMatch(
         {
           battle: {
             ...battle,
@@ -531,7 +531,7 @@ export function parseTokTrackerMatch(
       if (finishedRow) {
         const extracted = extractConsolidatedParticipants(finishedRow, finishedRow);
         if (extracted) {
-          return parseTokTrackerMatch(
+          return parseExternalMatch(
             {
               battle: {
                 ...finishedRow,
@@ -549,7 +549,7 @@ export function parseTokTrackerMatch(
       }
     }
 
-    return emptyMatchSnapshot(opts.streamerId, 'toktracker');
+    return emptyMatchSnapshot(opts.streamerId, 'external');
   }
 
   const liveObj = asRecord(root.live);
@@ -570,12 +570,12 @@ export function parseTokTrackerMatch(
   const found = candidates.find((c) => c !== undefined);
   if (found === undefined) return null;
   if (found === null) {
-    return emptyMatchSnapshot(opts.streamerId, 'toktracker');
+    return emptyMatchSnapshot(opts.streamerId, 'external');
   }
 
   const m = asRecord(found);
   if (!m) {
-    if (found === false) return emptyMatchSnapshot(opts.streamerId, 'toktracker');
+    if (found === false) return emptyMatchSnapshot(opts.streamerId, 'external');
     return null;
   }
 
@@ -665,7 +665,7 @@ export function parseTokTrackerMatch(
 
   return {
     active,
-    source: 'toktracker',
+    source: 'external',
     streamer_id: opts.streamerId,
     battle_id: battleId,
     status,
@@ -698,9 +698,9 @@ export interface MatchStateTrackerOptions {
 /**
  * Single Source of Truth for the active TikTok Match / PK Battle state.
  * Protects against race conditions via:
- * - Session epoch tokens (discards stale async TokTracker responses after streamer switch/stop)
+ * - Session epoch tokens (discards stale async external responses after streamer switch/stop)
  * - `(streamerId, battleId)` identity & `updated_at_ms` monotonicity guards
- * - Deterministic source priority (`auto` | `toktracker` | `webcast`) with stale grace window
+ * - Deterministic source priority (`auto` | `external` | `webcast`) with stale grace window
  */
 export class MatchStateTracker {
   private epoch = 0;
@@ -768,45 +768,45 @@ export class MatchStateTracker {
     }
 
     // 2. Source mode filtering
-    if (incoming.source === 'toktracker' && this.sourceMode === 'webcast') {
+    if (incoming.source === 'external' && this.sourceMode === 'webcast') {
       return false;
     }
-    if (incoming.source === 'webcast' && this.sourceMode === 'toktracker') {
+    if (incoming.source === 'webcast' && this.sourceMode === 'external') {
       return false;
     }
 
-    // 3. Auto priority: prefer fresh webcast over TokTracker within stale grace window,
-    //    unless TokTracker already has more participants or non-zero scores while Webcast is stuck at 0.
+    // 3. Auto priority: prefer fresh webcast over external data within stale grace window,
+    //    unless the external snapshot has more participants or non-zero scores while Webcast is stuck at 0.
     const currentScoreTotal =
       (this.current.self?.score ?? 0) +
       this.current.opponents.reduce((sum, opp) => sum + opp.score, 0);
     const incomingScoreTotal =
       (incoming.self?.score ?? 0) + incoming.opponents.reduce((sum, opp) => sum + opp.score, 0);
-    const tokTrackerCancelsCurrent =
-      incoming.source === 'toktracker' &&
+    const externalCancelsCurrent =
+      incoming.source === 'external' &&
       Boolean(incoming.cancelled) &&
       Boolean(incoming.battle_id) &&
       incoming.battle_id === this.current.battle_id;
-    const tokTrackerHasRicherState =
-      incoming.source === 'toktracker' &&
+    const externalHasRicherState =
+      incoming.source === 'external' &&
       incoming.active &&
       (incoming.opponents.length > this.current.opponents.length ||
         (currentScoreTotal === 0 && incomingScoreTotal > 0));
     if (
       this.sourceMode === 'auto' &&
-      incoming.source === 'toktracker' &&
+      incoming.source === 'external' &&
       this.current.source === 'webcast' &&
       this.current.active &&
-      !tokTrackerHasRicherState &&
-      !tokTrackerCancelsCurrent &&
+      !externalHasRicherState &&
+      !externalCancelsCurrent &&
       nowMs - this.lastWebcastMs < this.webcastStaleGraceMs
     ) {
       return false;
     }
 
-    // 3b. Expire stale TokTracker zombie battles (e.g. missed FINISH event > 6 min old)
+    // 3b. Expire stale external zombie battles (e.g. missed FINISH event > 6 min old)
     if (
-      incoming.source === 'toktracker' &&
+      incoming.source === 'external' &&
       incoming.active &&
       !incoming.ends_at &&
       !incoming.duration_seconds &&
@@ -826,7 +826,7 @@ export class MatchStateTracker {
           if (!sameBattle && !this.current.active) {
             return false;
           }
-          const expired = emptyMatchSnapshot(this.streamerId, 'toktracker');
+          const expired = emptyMatchSnapshot(this.streamerId, 'external');
           this.current = expired;
           this.lastScoreKey = '';
           this.lastScoreChangeMs = 0;
@@ -843,10 +843,10 @@ export class MatchStateTracker {
       incoming.battle_id &&
       this.current.battle_id === incoming.battle_id
     ) {
-      // Never let a 0-score or fewer-participant active Webcast heartbeat clobber a richer TokTracker snapshot
+      // Never let a 0-score or fewer-participant active Webcast heartbeat clobber a richer external snapshot
       if (
         incoming.source === 'webcast' &&
-        this.current.source === 'toktracker' &&
+        this.current.source === 'external' &&
         this.current.active &&
         incoming.status === 'active' &&
         ((incomingScoreTotal === 0 && currentScoreTotal > 0) ||

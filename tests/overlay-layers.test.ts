@@ -895,7 +895,7 @@ describe('MultiLayerRenderer & Studio Pro widgets', () => {
     expect(d2[(100 * 400 + 300) * 4 + 1]).toBeGreaterThan(200); // green at x=300
   });
 
-  it('shows dashes and disables earnings_available layers when TokTracker has no streamer data', () => {
+  it('shows dashes and disables earnings_available layers when external has no streamer data', () => {
     const coinLayer = OverlayLayerSchema.parse({
       id: 'coin-box',
       name: 'Coins',

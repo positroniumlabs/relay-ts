@@ -468,7 +468,7 @@ export async function createSupervisorSubsystems(
     beginMatchRequest: () =>
       overlayRuntimeRef?.beginMatchRequest() ?? { streamerId: null, epoch: 0 },
     onMatchPayload: (payload, streamer, token) => {
-      overlayRuntimeRef?.applyTokTrackerMatchPayload(payload, streamer, token);
+      overlayRuntimeRef?.applyExternalMatchPayload(payload, streamer, token);
     },
     onUpdate: (snapshot, overlayText) => {
       overlays.updateEarnings(overlayText);

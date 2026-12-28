@@ -12,7 +12,7 @@
 - **Fehlende / veraltete Feature-Dokumentation:**
   - **Ebenen Pro & Dynamische Overlay-Medien:** Multi-Layer-Engine (Text, Widgets, Goal-Bars, GIFs/Animationen, Template-Variablen, Live-Updates ohne Sink-Neustart).
   - **Automations-Builder:** Visueller Node-Workflow-Editor für Trigger/Aktionen.
-  - **TokTracker Gift Counter & Gift-Alerts** im Earnings-Monitor / Overlay.
+  - **Geschenkzähler & Gift-Alerts** im Earnings-Monitor / Overlay.
   - **Externer RTMP-Ingest** & **API-Key-Verwaltung (Scopes)** sowie **YouTube-OAuth / Live-Chat / Broadcast-Steuerung**.
   - **Dashboard & Monitor:** Dual PVW/PGM, Master-Banner (`ON AIR` / `HOLD` / `OFF AIR`), Programmvorschau (`PGM (YT)` vs. `Rohsignal`), Bottom-Dock-Transport & einklappbare Telemetrie-Module.
   - **REST-API-Übersicht & Konfiguration:** Neue Endpunkte (`/api/overlays/layers`, `/api/automations`, `/api/api-keys`, `/api/preview.ts?source=program`, `/api/preview/program.ts`, `/api/rtmp/*` etc.) sowie aktuelle `settings.yml`/`.env`-Optionen mit `docs/openapi.json` abgleichen.
@@ -28,7 +28,7 @@
      - Optional ergänzend `automations.png`, `discovery.png` oder `soundboard.png`.
    - Veraltete SVG-Mocks in `docs/screenshots/` aufräumen oder klar als Archiv markieren.
 2. **`README.md` aktualisieren:**
-   - Einleitungs- und Feature-Tabelle (inkl. OBS-Compositor, Ebenen Pro, Automations, Soundboard, TokTracker Gifts, Programmvorschau, RTMP-Ingest, API-Keys, Telegram, MCP).
+   - Einleitungs- und Feature-Tabelle (inkl. OBS-Compositor, Ebenen Pro, Automations, Soundboard, Geschenk-Events, Programmvorschau, RTMP-Ingest, API-Keys, Telegram, MCP).
    - Architektur-Diagramm an `CompositorEngine` + `MpegTsRelay` + `YouTubeSink` (`tee` Program-Tap) anpassen.
    - Konfigurations-, Dashboard-, Overlay-Studio- und REST-API-Abschnitte mit `src/core/config/schema.ts`, `AGENTS.md` und `docs/openapi.json` abgleichen.
    - Version-Badge und interne Ankerlinks prüfen.

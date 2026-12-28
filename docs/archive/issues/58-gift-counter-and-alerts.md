@@ -1,8 +1,8 @@
 ## Ziel
 
-Die bestehende TokTracker-Anbindung (`https://positronium.dev/track/api/public/overview`) liefert bereits neben den Streamer-Statistiken auch ein `recent_gifts`-Array mit den neuesten 50 Live-Geschenken inklusive `streamer_username` und Gift-Metadaten. Aktuell wertet `EarningsMonitor` (`src/core/earnings/monitor.ts`) jedoch nur `streamers[]` im langen Einnahmen-Intervall (`interval`, Standard 300 s) aus und ignoriert `recent_gifts` vollständig. Ziel ist ein schneller **Gift Counter** für Ebenen Pro / HUD sowie direkte **Gift-Alerts im Overlay** (und optional Soundboard/Automationen) – komplett über `UnifiedOverlayEngine` (`pipe:3`) ohne `YouTubeSink`-Neustart.
+Die bestehende externe Anbindung liefert bereits neben den Streamer-Statistiken auch ein `recent_gifts`-Array mit den neuesten 50 Live-Geschenken inklusive `streamer_username` und Gift-Metadaten. Aktuell wertet `EarningsMonitor` (`src/core/earnings/monitor.ts`) jedoch nur `streamers[]` im langen Einnahmen-Intervall (`interval`, Standard 300 s) aus und ignoriert `recent_gifts` vollständig. Ziel ist ein schneller **Gift Counter** für Ebenen Pro / HUD sowie direkte **Gift-Alerts im Overlay** (und optional Soundboard/Automationen) – komplett über `UnifiedOverlayEngine` (`pipe:3`) ohne `YouTubeSink`-Neustart.
 
-## Verifiziertes TokTracker-API-Schema (`GET /api/public/overview`)
+## Verifiziertes Schema der damaligen API (`GET /api/public/overview`)
 
 - **`streamers[]`** liefert pro Streamer (`username`, `display_name`):
   - `total_coins`, `gift_events_count`, `total_gifts_sent`, `unique_gifters`
@@ -15,7 +15,7 @@ Die bestehende TokTracker-Anbindung (`https://positronium.dev/track/api/public/o
 
 ## Umfang & Umsetzung
 
-### 1. Schneller TokTracker Gift-Feed-Poller & Streamer-Zuordnung (`src/core/earnings/`)
+### 1. Schneller Gift-Feed-Poller & Streamer-Zuordnung (`src/core/earnings/`)
 - **Separates Gift-Alert-Poll-Intervall (z. B. 3–5 s, konfigurierbar):**
   - Unabhängig vom langsamen Einnahmen-/Verlaufs-Intervall (`300 s`), solange ein Streamer aktiv live ist und Gift-Alerts oder ein aktiver Gift-Counter-Layer genutzt werden.
   - Nutzt standardmäßig `earnings.gift_source_url` oder fällt direkt auf `earnings.source_url` (`/api/public/overview`) plus bestehenden `earnings.api_key` (`x-api-key`) zurück.
@@ -36,7 +36,7 @@ Die bestehende TokTracker-Anbindung (`https://positronium.dev/track/api/public/o
 - **Overlay-Studio & Einstellungen:** Gift-Alert-Einstellungen im Studio (inkl. Beispiel-Gift in `studio-preview.ts`) sowie optionales Gift-Feed-Intervall / `gift_source_url` in den Einnahmen-Einstellungen.
 - **Test-Alert-Endpunkt & EventBus:**
   - `POST /api/overlays/gift-alert/test` (mit optionalem Payload `streamer`, `user`, `gift`, `count`, `coins`), um Styling, Animation, Soundboard-SFX und Queue direkt live zu testen.
-  - EventBus-/SSE-Event (`gift_alert`) sowie Trigger „TokTracker Gift erhalten“ im Automations-Builder (inkl. Streamer- & `min_coins`-Filter).
+  - EventBus-/SSE-Event (`gift_alert`) sowie Trigger „Geschenk erhalten“ im Automations-Builder (inkl. Streamer- & `min_coins`-Filter).
 
 ## Akzeptanzkriterien
 

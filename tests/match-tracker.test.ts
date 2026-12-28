@@ -7,7 +7,7 @@ import {
   isMatchOverlayEnabled,
   isMatchVisible,
   MatchStateTracker,
-  parseTokTrackerMatch,
+  parseExternalMatch,
   sampleMatchSnapshot,
 } from '../src/core/earnings/match.js';
 import { isLayerVisible, resolveLayerTemplates } from '../src/core/overlays/layer-templates.js';
@@ -48,10 +48,10 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(isMatchOverlayEnabled([tokenText])).toBe(true);
   });
 
-  it('parses TokTracker match payloads without extra requests', () => {
-    expect(parseTokTrackerMatch({ coins: 100 }, { streamerId: 's1' })).toBeNull();
+  it('parses external match payloads without extra requests', () => {
+    expect(parseExternalMatch({ coins: 100 }, { streamerId: 's1' })).toBeNull();
 
-    const parsed = parseTokTrackerMatch(
+    const parsed = parseExternalMatch(
       {
         match: {
           battle_id: 'b-42',
@@ -67,7 +67,7 @@ describe('TikTok Match / Battle overlay (#119)', () => {
 
     expect(parsed).not.toBeNull();
     expect(parsed?.active).toBe(true);
-    expect(parsed?.source).toBe('toktracker');
+    expect(parsed?.source).toBe('external');
     expect(parsed?.battle_id).toBe('b-42');
     expect(parsed?.self?.score).toBe(1500);
     expect(parsed?.challenger?.username).toBe('bob');
@@ -118,13 +118,13 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     tracker.reset('s1');
     const staleToken = tracker.beginRequest();
 
-    // Switch streamer before async TokTracker poll returns
+    // Switch streamer before async external poll returns
     tracker.reset('s2');
     const discarded = tracker.applyUpdate(
       {
         ...emptyMatchSnapshot('s2'),
         active: true,
-        source: 'toktracker',
+        source: 'external',
         battle_id: 'old-b',
         status: 'active',
         updated_at_ms: 1000,
@@ -135,7 +135,7 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(discarded).toBe(false);
     expect(tracker.getSnapshot().battle_id).toBeNull();
 
-    // Webcast takes priority over TokTracker in auto mode while fresh
+    // Webcast takes priority over external in auto mode while fresh
     const webcastSnap = {
       ...emptyMatchSnapshot('s2'),
       active: true,
@@ -150,10 +150,10 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     };
     expect(tracker.applyUpdate(webcastSnap, undefined, 10_000)).toBe(true);
 
-    // TokTracker update within 30 s grace is ignored
+    // external update within 30 s grace is ignored
     expect(
       tracker.applyUpdate(
-        { ...webcastSnap, source: 'toktracker', updated_at_ms: 15_000, self: { username: 'a', display_name: 'A', score: 900 } },
+        { ...webcastSnap, source: 'external', updated_at_ms: 15_000, self: { username: 'a', display_name: 'A', score: 900 } },
         undefined,
         15_000,
       ),
@@ -168,15 +168,15 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       ),
     ).toBe(false);
 
-    // After 30 s stale grace, TokTracker fallback succeeds
+    // After 30 s stale grace, external fallback succeeds
     expect(
       tracker.applyUpdate(
-        { ...webcastSnap, source: 'toktracker', updated_at_ms: 45_000, self: { username: 'a', display_name: 'A', score: 900 } },
+        { ...webcastSnap, source: 'external', updated_at_ms: 45_000, self: { username: 'a', display_name: 'A', score: 900 } },
         undefined,
         45_000,
       ),
     ).toBe(true);
-    expect(tracker.getSnapshot().source).toBe('toktracker');
+    expect(tracker.getSnapshot().source).toBe('external');
     expect(tracker.getSnapshot().self?.score).toBe(900);
   });
 
@@ -204,8 +204,8 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(rendered).toContain('01:45');
   });
 
-  it('parses 2v2 teams, FFA 4-way outcomes, and does not let empty TokTracker polls clobber fresh Webcast', () => {
-    const teamMatch = parseTokTrackerMatch(
+  it('parses 2v2 teams, FFA 4-way outcomes, and does not let empty external polls clobber fresh Webcast', () => {
+    const teamMatch = parseExternalMatch(
       {
         live_active_battles: [
           {
@@ -238,7 +238,7 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       challenger: { display_name: 'Opp C & Opp D', score: 250 },
     });
 
-    const ffaMatch = parseTokTrackerMatch(
+    const ffaMatch = parseExternalMatch(
       {
         live_active_battles: [
           {
@@ -276,11 +276,11 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       undefined,
       10_000,
     );
-    const emptyTok = parseTokTrackerMatch(
+    const emptyTok = parseExternalMatch(
       { live_active_battles: [] },
       { streamerId: 's1', selfUsername: 'p1', nowMs: 12_000 },
     )!;
-    expect(emptyTok.source).toBe('toktracker');
+    expect(emptyTok.source).toBe('external');
     expect(tracker.applyUpdate(emptyTok, undefined, 12_000)).toBe(false);
     expect(tracker.getSnapshot().active).toBe(true);
   });
@@ -366,14 +366,14 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     };
     expect(resolveMatchHudData(layer, { width: 1920, height: 1080, nowMs, match: stale11Min }).remainingText).toBe('–');
 
-    // MatchStateTracker ignores stale TokTracker zombie battles (> 6 min old on first sight)
+    // MatchStateTracker ignores stale external zombie battles (> 6 min old on first sight)
     const zombieTracker = new MatchStateTracker({ sourceMode: 'auto' });
     zombieTracker.reset('s1');
-    expect(zombieTracker.applyUpdate({ ...stale11Min, streamer_id: 's1', source: 'toktracker' }, undefined, nowMs)).toBe(false);
+    expect(zombieTracker.applyUpdate({ ...stale11Min, streamer_id: 's1', source: 'external' }, undefined, nowMs)).toBe(false);
     expect(zombieTracker.getSnapshot().active).toBe(false);
   });
 
-  it('lets TokTracker override 0-score or partial Webcast immediately and blocks 0-score Webcast regression', () => {
+  it('lets external override 0-score or partial Webcast immediately and blocks 0-score Webcast regression', () => {
     const tracker = new MatchStateTracker({
       sourceMode: 'auto',
       webcastStaleGraceMs: 30_000,
@@ -400,13 +400,13 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       ),
     ).toBe(true);
 
-    // 2.5 s later, TokTracker delivers all 4 participants and live scores -> must override immediately
+    // 2.5 s later, external delivers all 4 participants and live scores -> must override immediately
     expect(
       tracker.applyUpdate(
         {
-          ...emptyMatchSnapshot('s1', 'toktracker'),
+          ...emptyMatchSnapshot('s1', 'external'),
           active: true,
-          source: 'toktracker',
+          source: 'external',
           battle_id: 'b-4p',
           status: 'active',
           mode: 'team',
@@ -427,7 +427,7 @@ describe('TikTok Match / Battle overlay (#119)', () => {
     expect(tracker.getSnapshot().opponents).toHaveLength(3);
     expect(tracker.getSnapshot().self?.score).toBe(420);
 
-    // A 0-score Webcast heartbeat for the same battle must NOT clobber TokTracker back to 0
+    // A 0-score Webcast heartbeat for the same battle must NOT clobber external back to 0
     expect(
       tracker.applyUpdate(
         {
@@ -661,8 +661,8 @@ describe('TikTok Match / Battle overlay (#119)', () => {
       opponents: [{ username: 'carol', displayName: 'Carol & Dave', score: 1800 }],
     });
 
-    // HUD renders ABBRUCH badge on cancelled snapshots and TokTracker CANCELLED result parses cleanly
-    const cancelledSnap = parseTokTrackerMatch(
+    // HUD renders ABBRUCH badge on cancelled snapshots and external CANCELLED result parses cleanly
+    const cancelledSnap = parseExternalMatch(
       {
         battle: {
           battle_id: 'b-cancel',

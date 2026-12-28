@@ -8,7 +8,7 @@ import { buildServer } from '../src/api/server.js';
 import { AuthSessionStore } from '../src/api/session-store.js';
 import {
   parseChatTimestampMs,
-  parseTokTrackerChatlog,
+  parseChatlog,
 } from '../src/core/chat-replay/parser.js';
 import { ChatReplayService, upperBoundByTime } from '../src/core/chat-replay/replay-service.js';
 import { ChatReplayStore, computeBindingShiftMs } from '../src/core/chat-replay/store.js';
@@ -24,7 +24,7 @@ import { VERSION } from '../src/version.js';
 
 const logger = pino({ level: 'silent' });
 
-const TOKTRACKER_SAMPLE = [
+const CHATLOG_SAMPLE = [
   {
     id: 2852578,
     created_at: '2026-12-12T19:49:00',
@@ -53,12 +53,12 @@ const TOKTRACKER_SAMPLE = [
   },
 ];
 
-describe('TokTracker chatlog parser', () => {
+describe('external chatlog parser', () => {
   it('parses naive ISO timestamps deterministically as UTC and sorts/strips avatars', () => {
     const naiveMs = parseChatTimestampMs('2026-12-12T19:47:59');
     expect(naiveMs).toBe(Date.UTC(2026, 11, 12, 19, 47, 59));
 
-    const parsed = parseTokTrackerChatlog(TOKTRACKER_SAMPLE);
+    const parsed = parseChatlog(CHATLOG_SAMPLE);
     expect(parsed.streamer_username).toBe('oliverlueckertonline.de');
     expect(parsed.session_id).toBe(4218);
     expect(parsed.first_message_at).toBe('2026-12-12T19:47:59');
@@ -85,8 +85,8 @@ describe('TokTracker chatlog parser', () => {
   });
 
   it('rejects empty or invalid payloads cleanly', () => {
-    expect(() => parseTokTrackerChatlog([])).toThrow();
-    expect(() => parseTokTrackerChatlog({ foo: 'bar' })).toThrow();
+    expect(() => parseChatlog([])).toThrow();
+    expect(() => parseChatlog({ foo: 'bar' })).toThrow();
   });
 });
 
@@ -95,7 +95,7 @@ describe('ChatReplayStore & computeBindingShiftMs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-chatlog-store-'));
     try {
       const store = new ChatReplayStore(dir, logger);
-      const imported = store.importForMedia('vod-oli.mp4', TOKTRACKER_SAMPLE, {
+      const imported = store.importForMedia('vod-oli.mp4', CHATLOG_SAMPLE, {
         anchor_mode: 'custom',
         anchor_time: '2026-12-12T19:47:50',
         time_offset_seconds: 5,
@@ -132,8 +132,8 @@ describe('ChatReplayStore & computeBindingShiftMs', () => {
 
 describe('ChatReplayService', () => {
   it('syncs messages with video position, DelayBuffer delay, live offsets, and seeks', () => {
-    const parsed = parseTokTrackerChatlog([
-      ...TOKTRACKER_SAMPLE,
+    const parsed = parseChatlog([
+      ...CHATLOG_SAMPLE,
       {
         id: 2852600,
         created_at: '2026-12-12T19:49:10',
@@ -263,10 +263,10 @@ describe('Media Chatlog HTTP API', () => {
           Buffer.from('Content-Disposition: form-data; name="time_offset_seconds"\r\n\r\n4\r\n'),
           Buffer.from(`--${boundary}\r\n`),
           Buffer.from(
-            'Content-Disposition: form-data; name="file"; filename="toktracker_4218.json"\r\n',
+            'Content-Disposition: form-data; name="file"; filename="chat_4218.json"\r\n',
           ),
           Buffer.from('Content-Type: application/json\r\n\r\n'),
-          Buffer.from(JSON.stringify(TOKTRACKER_SAMPLE)),
+          Buffer.from(JSON.stringify(CHATLOG_SAMPLE)),
           Buffer.from(`\r\n--${boundary}--\r\n`),
         ]);
 

@@ -60,47 +60,6 @@ const TIKTOK_USER_AGENT =
 const TRUE_VALUES = new Set(['live', 'online', 'true', '1', 'yes', 'streaming']);
 const FALSE_VALUES = new Set(['offline', 'false', '0', 'no', 'ended']);
 
-export function isTokTrackerUrl(sourceUrl: string): boolean {
-  try {
-    const url = new URL(sourceUrl);
-    const path = url.pathname.replace(/\/+$/, '');
-    return (url.hostname === 'positronium.dev' && path === '/track/api/public/overview') ||
-      (url.hostname === 'track.positronium.dev' && path === '/api/public/overview');
-
-  } catch {
-    return false;
-  }
-}
-
-/**
- * TokTracker's public overview returns:
- * { streamers: [{ username, display_name, is_live, is_tracking_active, ... }] }
- * An explicitly inactive tracker cannot supply a current status.
- */
-export function parseTokTrackerStatuses(payload: unknown): Map<string, boolean> {
-  const result = new Map<string, boolean>();
-  if (!payload || typeof payload !== 'object') return result;
-  const record = payload as Record<string, unknown>;
-  const entries = Array.isArray(payload)
-    ? payload
-    : Array.isArray(record.streamers)
-      ? record.streamers
-      : [];
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
-    const item = entry as Record<string, unknown>;
-    if (parseLiveValue(item.is_tracking_active) === false) continue;
-    const handle =
-      item.username ?? item.unique_id ?? item.uniqueId ?? item.handle ?? item.tiktok;
-    if (typeof handle !== 'string') continue;
-    const live = parseLiveValue(item.is_live ?? item.isLive ?? item.live);
-    if (live === null) continue;
-    const normalized = normalizeHandle(handle);
-    if (normalized) result.set(normalized, live);
-  }
-  return result;
-}
-
 const METADATA_KEYS = new Set([
   'enabled',
   'ok',
@@ -135,7 +94,7 @@ const CONTAINER_KEYS = [
 ] as const;
 
 /**
- * Polls an external overview API (e.g. TokTracker) and maps handles to a
+ * Polls an external overview API and maps handles to a
  * live/offline boolean. The parser accepts common API shapes, so users are not
  * locked into a single provider.
  */
@@ -162,7 +121,7 @@ export class OnlineMonitor {
     const { enabled, provider, source_url } = this.options.settings.online;
     if (!enabled) return false;
     if (provider === 'tiktok') return Boolean(this.options.listStreamers);
-    return provider === 'toktracker' || Boolean(source_url.trim());
+    return provider === 'orion' || Boolean(source_url.trim());
   }
 
   start(): void {
@@ -198,7 +157,7 @@ export class OnlineMonitor {
       previous.online.source_url !== settings.online.source_url ||
       previous.online.api_key !== settings.online.api_key ||
       previous.online.interval !== settings.online.interval ||
-      ((settings.online.provider === 'toktracker' ||
+      ((settings.online.provider === 'orion' ||
         isOrionUrl(settings.online.source_url) || isRetiredTrackerUrl(settings.online.source_url)) &&
         (previous.earnings.source_url !== settings.earnings.source_url ||
           previous.earnings.api_key !== settings.earnings.api_key))
@@ -262,7 +221,7 @@ export class OnlineMonitor {
   private async runPoll(generation: number, force = false): Promise<void> {
     const throttled = !force && Boolean(this.options.shouldThrottle?.());
     const { online, earnings } = this.options.settings;
-    const useOrion = online.provider === 'toktracker' || isOrionUrl(online.source_url) ||
+    const useOrion = online.provider === 'orion' || isOrionUrl(online.source_url) ||
       isRetiredTrackerUrl(online.source_url);
     if (online.provider === 'tiktok' || useOrion) {
       if (throttled && !this.options.listStreamers?.().some(
@@ -655,6 +614,7 @@ export function parseOnlineStatuses(payload: unknown): Map<string, boolean> {
     record.live ?? record.is_live ?? record.isLive ?? record.online ?? record.status;
 
   const handleRecord = (record: Record<string, unknown>): void => {
+    if (parseLiveValue(record.is_tracking_active) === false) return;
     const liveValue = liveOf(record);
     const handleValue =
       record.tiktok ??

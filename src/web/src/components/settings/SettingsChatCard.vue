@@ -50,7 +50,7 @@ defineEmits<{
             placeholder="https://orion.positronium.dev/v1"
             spellcheck="false"
           />
-          <p class="field-hint">Gilt global für alle Streamer.</p>
+          <p class="field-hint">Gilt global für alle Streamer. Orion liefert Chat per SSE.</p>
         </div>
         <div class="field">
           <label for="chat-key">Chat-API-Key</label>

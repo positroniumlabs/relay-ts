@@ -19,7 +19,7 @@ In der System- und Diagnose-Übersicht (`DiagnosticsView.vue`) automatisch die S
     - *CPU-Last:* "CPU-Dauerlast über 85 %. Ggf. Preset von 'slow' auf 'veryfast' anpassen."
   - Bereitstellung über `GET /api/system/specs` bzw. Erweiterung von `GET /api/system/diagnostics`.
 - **Frontend (`src/web/src/views/DiagnosticsView.vue`):**
-  - Neue Karte "System-Hardware & Empfehlungen" im TokTracker-Stil mit Status-Badges (Optimal, Empfehlung, Warnung).
+  - Neue Karte "System-Hardware & Empfehlungen" im damaligen Dashboard-Stil mit Status-Badges (Optimal, Empfehlung, Warnung).
   - Direkte Absprung-Links zu den betroffenen Einstellungsbereichen (z. B. direkt zum Video-Encoder-Tab).
 
 ## Akzeptanzkriterien

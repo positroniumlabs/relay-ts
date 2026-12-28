@@ -7,7 +7,7 @@ import { NotFoundError, ValidationError } from '../../utils/errors.js';
 import { isSafeMediaFilename } from '../media/media-files.js';
 import {
   parseChatTimestampMs,
-  parseTokTrackerChatlog,
+  parseChatlog,
   type ReplayChatEntry,
 } from './parser.js';
 
@@ -68,7 +68,7 @@ export function computeBindingShiftMs(binding: MediaChatlogBinding): number {
 }
 
 /**
- * Persists imported TokTracker session chatlogs under `data/chatlogs/` and their
+ * Persists imported session chatlogs under `data/chatlogs/` and their
  * per-video linkage metadata in `data/media-chatlogs.json` (mode 0600).
  */
 export class ChatReplayStore {
@@ -201,7 +201,7 @@ export class ChatReplayStore {
     if (!isSafeMediaFilename(filename)) {
       throw new ValidationError('Ungültiger Media-Dateiname');
     }
-    const parsed = parseTokTrackerChatlog(rawPayload);
+    const parsed = parseChatlog(rawPayload);
 
     const anchorMode: ChatlogAnchorMode =
       options.anchor_mode === 'custom' ? 'custom' : 'first_message';
@@ -254,7 +254,7 @@ export class ChatReplayStore {
         streamer: binding.streamer_username,
         messages: binding.message_count,
       },
-      'TokTracker-Chatlog für Replay importiert',
+      'Chatlog für Replay importiert',
     );
     return {
       binding: { ...binding },

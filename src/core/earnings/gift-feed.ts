@@ -46,7 +46,7 @@ function pickNum(record: Record<string, unknown>, keys: string[]): number | null
 }
 
 /**
- * Extracts chronological TokTracker `recent_gifts` entries from `/api/public/overview`
+ * Extracts chronological `recent_gifts` entries from an external JSON feed
  * or dedicated gift feed responses.
  */
 export function extractRecentGifts(payload: unknown): GiftAlertEvent[] {
@@ -112,7 +112,7 @@ export function extractRecentGifts(payload: unknown): GiftAlertEvent[] {
 }
 
 /**
- * Stateful TokTracker gift stream tracker.
+ * Tracks new and updated gifts in a rolling feed.
  *
  * - Seeds a startup watermark on the first poll (and on streamer switch) so historical
  *   `recent_gifts` never replay as stale live alerts.

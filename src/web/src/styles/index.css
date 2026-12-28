@@ -1,7 +1,7 @@
 /* ------------------------------------------------------------------
    RELAY · Design system entry point
    Tokens → base → layout → components → effects.
-   Replaces the legacy style.css + toktracker.css layers.
+   Replaces the legacy stylesheets.
    ------------------------------------------------------------------ */
 
 @import './tokens.css';

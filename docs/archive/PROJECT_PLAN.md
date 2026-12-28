@@ -164,7 +164,7 @@ TikTok Live Stream
 ### 4. Overlay System
 **Zweck:** Overlays in den Stream einfügen
 
-- **`ChatOverlay`**: Chat-Nachrichten aus TokTracker API
+- **`ChatOverlay`**: Chat-Nachrichten aus der damaligen externen API
   - Delayed Messages (entspricht Delay Buffer)
   - Emoji-Unterstützung
   - Configurierbare Position und Stil

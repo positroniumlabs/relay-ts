@@ -151,7 +151,7 @@ export const mediaRoutes: RouteDoc[] = [
     method: 'post',
     path: '/api/media/:filename/chatlog/import',
     tag: 'media',
-    summary: 'TokTracker-Chatlog (JSON/NDJSON) für ein Video importieren',
+    summary: 'Chatlog (JSON/NDJSON) für ein Video importieren',
     body: {
       type: 'object',
       properties: {

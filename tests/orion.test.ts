@@ -1,46 +1,76 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { OrionClient, OrionEventFeed } from '../src/core/orion/client.js';
+import { OrionClient, type OrionEvent } from '../src/core/orion/client.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-it('uses string cursors and skips backfilled gifts when following an Orion session', async () => {
-  const requests: URL[] = [];
-  const cursor = '9007199254740993';
-  const nextCursor = '9007199254740995';
-  vi.stubGlobal('fetch', vi.fn(async (url: URL) => {
-    requests.push(url);
-    if (url.pathname === '/v1/streamers') {
-      return Response.json([{ id: 'alice', handle: 'alice', active: true, live_status: 'live' }]);
+it('shares a session stream and delivers chat history and fresh gifts only', async () => {
+  const highWatermark = '9007199254740993';
+  const chat: OrionEvent[] = [];
+  const gifts: OrionEvent[] = [];
+  let streamSignal: AbortSignal | undefined;
+  let disconnect: (() => void) | undefined;
+  const request = vi.fn(async (url: URL, init: RequestInit) => {
+    switch (url.pathname) {
+      case '/v1/streamers':
+        return Response.json([{ id: 'alice', handle: 'alice', active: true, live_status: 'live' }]);
+      case '/v1/sessions':
+        return Response.json([{ id: 'session-one', status: 'live' }]);
+      case '/v1/sessions/session-one/events':
+        return Response.json({ items: [
+          { cursor: highWatermark, type: 'gift' },
+          { cursor: '9007199254740992', type: 'chat', data: { comment: 'Hallo' } },
+        ] });
+      case '/v1/sessions/session-one/stream': {
+        streamSignal = init.signal ?? undefined;
+        const frame = (cursor: string, type: string, history = false) =>
+          `id: ${cursor}\r\nevent: event\r\ndata: ${JSON.stringify({ cursor, type, history, data: {} })}\r\n\r\n`;
+        const resumed = new Headers(init.headers).get('last-event-id') === '9007199254740996';
+        const body = resumed ? frame('9007199254740997', 'gift') : frame(highWatermark, 'gift') + frame('9007199254740994', 'gift', true) +
+          frame('9007199254740995', 'chat') + frame('9007199254740996', 'gift');
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(body.slice(0, 27)));
+            controller.enqueue(new TextEncoder().encode(body.slice(27)));
+            disconnect = () => controller.close();
+          },
+        }), { headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+      }
+      default:
+        throw new Error(`Unexpected request: ${url.pathname}`);
     }
-    if (url.pathname === '/v1/sessions') {
-      return Response.json([{ id: 'session-one', status: 'live' }]);
-    }
-    if (url.searchParams.get('order') === 'desc') {
-      return Response.json({ items: [{ cursor }], next_cursor: cursor });
-    }
-    return Response.json({
-      items: [
-        { cursor: '9007199254740994', history: true, data: { deltaDiamonds: 20 } },
-        { cursor: nextCursor, history: false, data: { deltaDiamonds: 2, deltaRepeatCount: 2 } },
-      ],
-      next_cursor: nextCursor,
+  });
+  vi.stubGlobal('fetch', request);
+  const stopChat = new OrionClient('https://events.example/v1', 'gift-key')
+    .subscribe('@Alice', 'chat', (event) => chat.push(event));
+  const stopGifts = new OrionClient('https://events.example/v1', 'gift-key')
+    .subscribe('alice', 'gift', (event) => gifts.push(event));
+  try {
+    await vi.waitFor(() => expect(gifts.map((event) => event.cursor)).toEqual(['9007199254740996']));
+    expect(chat.map((event) => event.cursor)).toEqual(['9007199254740992', '9007199254740995']);
+    expect(request.mock.calls.map(([url]) => url.pathname)).toEqual([
+      '/v1/streamers', '/v1/sessions', '/v1/sessions/session-one/events', '/v1/sessions/session-one/stream',
+    ]);
+    expect(request.mock.lastCall?.[1].headers).toMatchObject({
+      authorization: 'Bearer gift-key',
+      'last-event-id': highWatermark,
     });
-  }));
-
-  const client = new OrionClient('https://events.example/v1', 'gift-key');
-  const feed = new OrionEventFeed();
-  expect(await feed.poll(client, '@Alice', 'gift')).toEqual([]);
-  expect(await feed.poll(client, '@Alice', 'gift')).toEqual([
-    expect.objectContaining({ cursor: nextCursor, data: { deltaDiamonds: 2, deltaRepeatCount: 2 } }),
-  ]);
-  expect(requests.map((url) => url.pathname)).toEqual([
-    '/v1/streamers', '/v1/sessions', '/v1/sessions/session-one/events', '/v1/sessions/session-one/events',
-  ]);
-  expect(requests.at(-1)?.searchParams.get('cursor')).toBe(cursor);
-});
+    stopChat();
+    expect(streamSignal?.aborted).toBe(false);
+    disconnect?.();
+    await vi.waitFor(() => expect(gifts.map((event) => event.cursor))
+      .toEqual(['9007199254740996', '9007199254740997']), { timeout: 8000 });
+    expect(request.mock.lastCall?.[1].headers).toMatchObject({ 'last-event-id': '9007199254740996' });
+    expect(request.mock.calls.filter(([url]) => url.pathname.endsWith('/events'))).toHaveLength(1);
+  } finally {
+    stopChat();
+    stopGifts();
+    disconnect?.();
+  }
+  expect(streamSignal?.aborted).toBe(true);
+}, 10_000);
 
 it('keeps the shared Orion token on its configured origin', () => {
   vi.stubEnv('RELAY_ORION_URL', 'https://orion.example/v1');

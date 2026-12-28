@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
-import { OnlineMonitor, parseTokTrackerStatuses } from '../src/core/online/monitor.js';
+import { DEFAULT_SETTINGS, OnlineSettingsSchema, type Settings, type StreamerConfig } from '../src/core/config/schema.js';
+import { OnlineMonitor, parseOnlineStatuses } from '../src/core/online/monitor.js';
 import { fetchFollowingLiveRooms } from '../src/core/source/discovery/following-provider.js';
 import { TikTokRoomCache } from '../src/core/source/live-cache.js';
 
@@ -59,11 +59,13 @@ describe('OnlineMonitor', () => {
   it('migrates the retired URL to Orion and checks uncovered handles through TikTok', async () => {
     vi.stubEnv('RELAY_ORION_URL', 'https://orion.example/v1');
     vi.stubEnv('RELAY_ORION_TOKEN', 'orion-test-key');
-    const settings = settingsWith({
+    const online = OnlineSettingsSchema.parse({
       provider: 'toktracker',
       source_url: 'https://positronium.dev/track/api/public/overview',
       api_key: 'retired-key',
     });
+    expect(online.provider).toBe('orion');
+    const settings = settingsWith({ ...online, enabled: true });
     const orionUrl = 'https://orion.example/v1/streamers?offset=0';
     const fetchMock = vi.fn(async (url: string | URL) => {
       if (String(url) === orionUrl) {
@@ -114,7 +116,7 @@ describe('OnlineMonitor', () => {
     vi.stubGlobal('fetch', fetchMock);
     const monitor = new OnlineMonitor({
       settings: settingsWith({
-        provider: 'toktracker', source_url: 'https://orion.example/v1', api_key: 'outage-test',
+        provider: 'orion', source_url: 'https://orion.example/v1', api_key: 'outage-test',
       }),
       logger, onStatuses: vi.fn(), listStreamers: () => [streamer('alice')],
     });
@@ -194,7 +196,7 @@ describe('OnlineMonitor', () => {
   });
 
   it('still supports the external overview provider', () => {
-    const parsed = parseTokTrackerStatuses({
+    const parsed = parseOnlineStatuses({
       streamers: [
         { username: 'alice', is_live: true },
         { username: '@bob', is_live: false },

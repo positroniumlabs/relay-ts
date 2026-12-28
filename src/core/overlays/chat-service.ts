@@ -1,4 +1,4 @@
-import { isOrionUrl, isRetiredTrackerUrl, OrionClient, OrionEventFeed } from '../orion/client.js';
+import { isOrionUrl, isRetiredTrackerUrl, OrionClient } from '../orion/client.js';
 import type { Logger } from 'pino';
 import type { ChatOverlayConfig, Settings, StreamerConfig } from '../config/schema.js';
 import { normalizeHandle } from '../../utils/format.js';
@@ -77,7 +77,8 @@ export class ChatService {
     return this.currentViewers;
   }
 
-  private orionChat = new OrionEventFeed();
+  private stopOrionChat?: () => void;
+  private pollGeneration = 0;
 
   private get apiUrl(): string {
     return (this.config.api_url || this.options.settings.chat.api_url || '').trim();
@@ -96,10 +97,12 @@ export class ChatService {
     const wantsMatchWebcast =
       Boolean(this.options.onMatchEvent) &&
       (isMatchOverlayEnabled(layers) || (bot?.enabled && bot.restream.wette)) &&
-      matchMode !== 'toktracker';
+      matchMode !== 'external';
     if (!this.config.enabled && !hasProChat && !wantsMatchWebcast && !wantsViewers && !bot?.regie_chat?.tiktok) return;
 
-    this.orionChat = new OrionEventFeed();
+    this.stopOrionChat?.();
+    this.stopOrionChat = undefined;
+    this.pollGeneration += 1;
     this.stopped = false;
     this.pollInFlight = false;
     this.consecutivePollFailures = 0;
@@ -144,9 +147,23 @@ export class ChatService {
       );
       return;
     }
+    if (isOrionUrl(this.apiUrl) || isRetiredTrackerUrl(this.apiUrl)) {
+      try {
+        this.stopOrionChat = new OrionClient(this.apiUrl, this.apiKey)
+          .subscribe(this.options.streamer.tiktok, 'chat', (event, replay) => {
+            this.consumeMessages([{
+              ...event.data,
+              id: event.message_id ?? event.cursor,
+              created_at: event.occurred_at ?? event.received_at,
+            }], false, replay);
+          });
+      } catch (error) {
+        this.logError(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
     void this.poll();
-    const usingOrion = isOrionUrl(this.apiUrl) || isRetiredTrackerUrl(this.apiUrl);
-    const interval = Math.max(usingOrion ? 3 : 1, this.config.poll_interval);
+    const interval = Math.max(1, this.config.poll_interval);
     this.timer = setInterval(() => void this.poll(), interval * 1000);
     this.options.logger.info(
       { streamer: this.options.streamer.id, interval },
@@ -156,6 +173,9 @@ export class ChatService {
 
   stop(clear = true): void {
     this.stopped = true;
+    this.pollGeneration += 1;
+    this.stopOrionChat?.();
+    this.stopOrionChat = undefined;
     if (this.webcastClient) {
       this.webcastClient.stop();
       this.webcastClient = undefined;
@@ -253,7 +273,7 @@ export class ChatService {
     }
     try {
       const parsed = new URL(result);
-      // TokTracker-compatible chat APIs accept these pagination parameters.
+      // External chat APIs accept these pagination parameters.
       // DESC gives us the newest batch; it is reversed before storing so the
       // overlay shows messages in chronological order.
       if (!parsed.searchParams.has('limit')) parsed.searchParams.set('limit', '100');
@@ -271,70 +291,56 @@ export class ChatService {
     if (!url) return;
     this.pollInFlight = true;
     try {
-      const feed = this.orionChat;
-      const orion = isOrionUrl(this.apiUrl) || isRetiredTrackerUrl(this.apiUrl);
-      let payload: unknown;
-      if (orion) {
-        const events = await feed.poll(new OrionClient(this.apiUrl, this.apiKey), this.options.streamer.tiktok, 'chat', true);
-        payload = events.map((event) => ({
-          ...event.data,
-          id: event.message_id ?? event.cursor,
-          created_at: event.occurred_at ?? event.received_at,
-        }));
-      } else {
-        const headers: Record<string, string> = { accept: 'application/json' };
-        if (this.apiKey) {
-          headers['x-api-key'] = this.apiKey;
-          headers.authorization = `Bearer ${this.apiKey}`;
-        }
-        const response = await fetch(url, {
-          headers,
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!response.ok) {
-          this.recordPollFailure(`Chat-API antwortete mit HTTP ${response.status}`);
-          return;
-        }
-        payload = await response.json();
+      const generation = this.pollGeneration;
+      const headers: Record<string, string> = { accept: 'application/json' };
+      if (this.apiKey) {
+        headers['x-api-key'] = this.apiKey;
+        headers.authorization = `Bearer ${this.apiKey}`;
       }
-      if (this.stopped || feed !== this.orionChat) return;
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) {
+        this.recordPollFailure(`Chat-API antwortete mit HTTP ${response.status}`);
+        return;
+      }
+      const payload: unknown = await response.json();
+      if (this.stopped || generation !== this.pollGeneration) return;
       this.consecutivePollFailures = 0;
       this.nextPollAllowedAt = 0;
-      const parsed = extractMessages(payload);
-      let descending = false;
-      try {
-        descending = new URL(url).searchParams.get('order_dir')?.toUpperCase() === 'DESC';
-      } catch {
-        descending = false;
-      }
-      if (!orion && descending) parsed.reverse();
-      const activeHandle = normalizeHandle(this.options.streamer.tiktok);
-      let added = 0;
-      for (const item of parsed) {
-        if (!item.text) continue;
-        if (item.streamer && normalizeHandle(item.streamer) !== activeHandle) continue;
-        const id = item.id || `${item.user ?? ''}:${item.text}:${item.timestamp ?? ''}`;
-        const didAdd = this.addIncomingMessage({
-          id,
-          username: (item.user || 'Chat').slice(0, 40),
-          displayName: item.displayName?.slice(0, 60),
-          text: item.text.slice(0, 300),
-          badges: item.badges,
-          tier: item.tier,
-          receivedAt: new Date(),
-          timestamp:
-            item.timestamp !== undefined
-              ? new Date(item.timestamp < 1e12 ? item.timestamp * 1000 : item.timestamp)
-              : undefined,
-        }, false);
-        if (didAdd) added += 1;
-      }
-      if (added > 0) this.publish();
+      const descending = new URL(url).searchParams.get('order_dir')?.toUpperCase() === 'DESC';
+      this.consumeMessages(payload, descending);
     } catch (error) {
       this.recordPollFailure(error instanceof Error ? error.message : String(error));
     } finally {
       this.pollInFlight = false;
     }
+  }
+
+  private consumeMessages(payload: unknown, descending: boolean, replay = false): void {
+    const parsed = extractMessages(payload);
+    if (descending) parsed.reverse();
+    const activeHandle = normalizeHandle(this.options.streamer.tiktok);
+    let added = 0;
+    for (const item of parsed) {
+      if (!item.text) continue;
+      if (item.streamer && normalizeHandle(item.streamer) !== activeHandle) continue;
+      const id = item.id || `${item.user ?? ''}:${item.text}:${item.timestamp ?? ''}`;
+      const message: ChatMessage = {
+        id,
+        username: (item.user || 'Chat').slice(0, 40),
+        displayName: item.displayName?.slice(0, 60),
+        text: item.text.slice(0, 300),
+        badges: item.badges,
+        tier: item.tier,
+        receivedAt: new Date(),
+        timestamp:
+          item.timestamp !== undefined
+            ? new Date(item.timestamp < 1e12 ? item.timestamp * 1000 : item.timestamp)
+            : undefined,
+      };
+      if (replay) this.addHistory(message);
+      else if (this.addIncomingMessage(message, false)) added += 1;
+    }
+    if (added > 0) this.publish();
   }
 
   private recordPollFailure(message: string): void {

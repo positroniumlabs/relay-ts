@@ -320,7 +320,7 @@ export type ApiSchema_Settings = {
   };
   online?: {
     enabled?: boolean;
-    provider?: "toktracker" | "external" | "tiktok";
+    provider?: "orion" | "external" | "tiktok";
     account_id?: string;
     source_url?: string;
     api_key?: string;
@@ -743,7 +743,7 @@ export type ApiSchema_Settings = {
       wow_flip_x?: boolean;
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
-      match_source_mode?: "auto" | "toktracker" | "webcast";
+      match_source_mode?: "auto" | "external" | "webcast";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;
@@ -982,7 +982,7 @@ export type ApiSchema_SettingsUpdate = {
   };
   online?: {
     enabled?: boolean;
-    provider?: "toktracker" | "external" | "tiktok";
+    provider?: "orion" | "external" | "tiktok";
     account_id?: string;
     source_url?: string;
     api_key?: string;
@@ -1405,7 +1405,7 @@ export type ApiSchema_SettingsUpdate = {
       wow_flip_x?: boolean;
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
-      match_source_mode?: "auto" | "toktracker" | "webcast";
+      match_source_mode?: "auto" | "external" | "webcast";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;

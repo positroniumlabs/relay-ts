@@ -655,7 +655,7 @@ Supported overlay placeholders: `{period}`, `{net}`, `{gross}`, `{coins}`,
 
 Unter **Einstellungen → Online-Monitor → Quelle** wählst du **Orion mit TikTok-Fallback**. Orion liefert den Status freigegebener, aktiv überwachter Streamer. TikTok prüft die übrigen Kanäle. Wenn beide Abfragen scheitern, bleibt der letzte bekannte Status sichtbar.
 
-Für Orion braucht RELAY einen HTTPS-Endpunkt und einen Orion-Key mit `streamers:read`, `sessions:read` und `events:read` für die benötigten Streamer. Trage `https://orion.positronium.dev/v1` und den neuen Key in den jeweiligen Einstellungen ein oder hinterlege `RELAY_ORION_TOKEN` serverseitig. `RELAY_ORION_URL` kann die Standardadresse ersetzen. Bestehende URLs auf `track.positronium.dev` und `positronium.dev/track/` nutzen automatisch diese Standardadresse und den serverseitigen Orion-Key. Die Chat-API verwendet die gleiche Orion-URL und liest Chats aus der aktiven Session.
+Für Orion braucht RELAY einen HTTPS-Endpunkt und einen Orion-Key mit `streamers:read`, `sessions:read` und `events:read` für die benötigten Streamer. Trage `https://orion.positronium.dev/v1` und den neuen Key in den jeweiligen Einstellungen ein oder hinterlege `RELAY_ORION_TOKEN` serverseitig. `RELAY_ORION_URL` kann die Standardadresse ersetzen. Die Chat-API verwendet dieselbe Orion-URL. Chat und Geschenke teilen sich bei gleichem Orion-Key und TikTok-Handle einen SSE-Stream zur aktiven Session. Bei einem Verbindungsabbruch setzt RELAY am letzten empfangenen Ereignis fort. Die Einnahmen-Summen werden weiterhin über die Analytics-Endpunkte aktualisiert.
 
 **Matchanzeige und PK-Wetten** verwenden bei Orion den direkten TikTok-Webcast. Historische Chatdateien lassen sich weiterhin für Replays importieren.
 

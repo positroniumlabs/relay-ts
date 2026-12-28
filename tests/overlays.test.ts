@@ -8,9 +8,7 @@ import {
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
 import { extractMessages } from '../src/core/overlays/chat-service.js';
 import {
-  isTokTrackerUrl,
   parseOnlineStatuses,
-  parseTokTrackerStatuses,
 } from '../src/core/online/monitor.js';
 import { FfmpegProgress } from '../src/utils/ffmpeg-progress.js';
 
@@ -96,7 +94,7 @@ describe('chat parser', () => {
     expect(extractMessages({ messages: [{ username: 'x' }] })).toEqual([]);
   });
 
-  it('supports TokTracker-style field aliases', () => {
+  it('supports external chat field aliases', () => {
     const messages = extractMessages({
       data: [
         {
@@ -164,8 +162,8 @@ describe('online status parser', () => {
     expect(statuses.has('ok')).toBe(false);
   });
 
-  it('parses the TokTracker overview format explicitly', () => {
-    const statuses = parseTokTrackerStatuses({
+  it('parses an external overview', () => {
+    const statuses = parseOnlineStatuses({
       ok: true,
       streamer_count: 2,
       streamers: [
@@ -177,8 +175,6 @@ describe('online status parser', () => {
     expect(statuses.get('alpha')).toBe(true);
     expect(statuses.get('beta')).toBe(false);
     expect(statuses.has('gamma')).toBe(false);
-    expect(isTokTrackerUrl('https://positronium.dev/track/api/public/overview')).toBe(true);
-    expect(isTokTrackerUrl('https://example.com/overview')).toBe(false);
   });
 });
 
