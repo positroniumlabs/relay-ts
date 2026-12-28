@@ -66,6 +66,7 @@ import { createSupervisorSubsystems, type SupervisorWiringHost } from './supervi
 import { OverlayManager } from '../overlays/overlay-manager.js';
 import type { ChatMessage } from '../overlays/chat-service.js';
 import { ChatReplayController } from './chat-replay-controller.js';
+import type { OrionOnlineEvent } from '../orion/online-webhook.js';
 import { OnlineMonitor } from '../online/monitor.js';
 import type { TikTokAccountStore } from '../account/tiktok-account-store.js';
 import { EarningsMonitor } from '../earnings/monitor.js';
@@ -1486,6 +1487,10 @@ export class Supervisor {
   async refreshNow(): Promise<StatusSnapshot> {
     await this.refreshSource('manual');
     return this.buildStatus();
+  }
+
+  applyOrionOnlineEvent(event: OrionOnlineEvent): void {
+    if (!this.shuttingDown) this.online.applyOrionEvent(event);
   }
 
   async checkOnlineNow(): Promise<void> {

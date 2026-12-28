@@ -90,11 +90,11 @@ export class OrionClient {
     return (await response.json()) as T;
   }
 
-  streamers(): Promise<OrionStreamer[]> {
+  streamers(fresh = false): Promise<OrionStreamer[]> {
     const cacheKey = `${this.origin}/${this.token}`;
     const now = Date.now();
     const cached = streamerLists.get(cacheKey);
-    if (cached && cached.expires > now) return cached.pending;
+    if (!fresh && cached && cached.expires > now) return cached.pending;
     for (const [key, entry] of streamerLists) {
       if (entry.expires <= now) streamerLists.delete(key);
     }

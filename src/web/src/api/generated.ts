@@ -1635,6 +1635,7 @@ export type ApiPath =
   | "/api/multiview/swap"
   | "/api/online/check"
   | "/api/openapi.json"
+  | "/api/orion/webhook"
   | "/api/overlays"
   | "/api/overlays/alerts"
   | "/api/overlays/alerts/:id"

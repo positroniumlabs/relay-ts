@@ -99,6 +99,58 @@ describe('OnlineMonitor', () => {
     }
   });
 
+  it('applies Orion webhook updates ahead of in-flight reconciliation and reduces REST polling', async () => {
+    vi.useFakeTimers();
+    const settings = settingsWith({
+      provider: 'orion', source_url: 'https://push.example/v1', api_key: 'push-key',
+    });
+    const alice = streamer('alice');
+    const roomCache = new TikTokRoomCache();
+    const onStatuses = vi.fn();
+    const monitor = new OnlineMonitor({
+      settings, logger, onStatuses, roomCache, orionWebhooks: true, listStreamers: () => [alice],
+    });
+    const offlineSnapshot = () => Response.json([{ handle: 'alice', active: true, live_status: 'offline' }]);
+    let resolveSnapshot!: (response: Response) => void;
+    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => {
+      resolveSnapshot = resolve;
+    })).mockImplementation(async () => offlineSnapshot());
+    vi.stubGlobal('fetch', fetchMock);
+    const now = Date.now();
+    const online = {
+      event: 'streamer.live' as const,
+      occurred_at: new Date(now + 100).toISOString(),
+      data: { streamer_id: '98962372-a9cb-4e27-bab6-c664b6c09ec1', handle: 'alice', room_id: '123456789012' },
+    };
+    try {
+      monitor.start();
+      monitor.applyOrionEvent(online);
+      expect(monitor.isOnline(alice)).toBe(true);
+      expect(roomCache.getRoomId('alice')).toBe('123456789012');
+      monitor.applyOrionEvent(online);
+      expect(onStatuses).toHaveBeenCalledTimes(1);
+      resolveSnapshot(offlineSnapshot());
+      await monitor.whenIdle();
+      expect(monitor.isOnline(alice)).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      monitor.applyOrionEvent({ ...online, event: 'streamer.offline', occurred_at: new Date().toISOString() });
+      monitor.applyOrionEvent(online);
+      expect(monitor.isOnline(alice)).toBe(false);
+      expect(roomCache.getRoomId('alice')).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(240_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await monitor.checkNow();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      monitor.stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the previous status if Orion and the TikTok fallback both fail', async () => {
     vi.useFakeTimers();
     let unavailable = false;

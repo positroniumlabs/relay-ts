@@ -17,6 +17,7 @@ import type { ApiContext } from './context.js';
 import { AppError } from '../utils/errors.js';
 import { authenticateRequest, csrfRejected, forbidden, hasScope, isSameOrigin, unauthorized } from './auth.js';
 import { mapHttpAuditAction, resolveHttpActor } from './audit-middleware.js';
+import { ORION_ONLINE_WEBHOOK_PATH, registerOrionWebhook } from './routes/orion-webhook.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerStreamerRoutes } from './routes/streamers.js';
 import { registerSettingsRoutes } from './routes/settings.js';
@@ -116,6 +117,7 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
       path === '/api/auth/telegram/check' ||
       path === '/api/auth/telegram/webapp' ||
       path === '/api/telegram/webhook' ||
+      (request.method === 'POST' && path === ORION_ONLINE_WEBHOOK_PATH) ||
       path === '/api/youtube/oauth/callback' ||
       path === '/api/chatbot/nightbot/oauth/callback' ||
       (path.startsWith('/api/mcp') && !ctx.settingsService.get().mcp.require_auth)
@@ -278,6 +280,8 @@ export async function buildServer(ctx: ApiContext): Promise<FastifyInstance> {
     });
   });
 
+  await registerOrionWebhook(app, process.env.RELAY_ORION_WEBHOOK_SECRET?.trim() ?? '',
+    (event) => ctx.supervisor.applyOrionOnlineEvent(event));
   await registerAuthRoutes(app, ctx);
   await registerStreamerRoutes(app, ctx);
   await registerSettingsRoutes(app, ctx);

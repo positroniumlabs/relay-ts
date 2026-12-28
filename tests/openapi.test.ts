@@ -82,6 +82,7 @@ describe('OpenAPI specification', () => {
       'POST /api/auth/telegram/check',
       'POST /api/auth/telegram/webapp',
       'POST /api/telegram/webhook',
+      'POST /api/orion/webhook',
       'GET /api/auth/me',
       'GET /api/youtube/oauth/callback',
       'GET /api/chatbot/nightbot/oauth/callback',

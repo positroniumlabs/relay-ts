@@ -657,6 +657,10 @@ Unter **Einstellungen → Online-Monitor → Quelle** wählst du **Orion mit Tik
 
 Für Orion braucht RELAY einen HTTPS-Endpunkt und einen Orion-Key mit `streamers:read`, `sessions:read` und `events:read` für die benötigten Streamer. Trage `https://orion.positronium.dev/v1` und den neuen Key in den jeweiligen Einstellungen ein oder hinterlege `RELAY_ORION_TOKEN` serverseitig. `RELAY_ORION_URL` kann die Standardadresse ersetzen. Die Chat-API verwendet dieselbe Orion-URL. Chat und Geschenke teilen sich bei gleichem Orion-Key und TikTok-Handle einen SSE-Stream zur aktiven Session. Bei einem Verbindungsabbruch setzt RELAY am letzten empfangenen Ereignis fort. Die Einnahmen-Summen werden weiterhin über die Analytics-Endpunkte aktualisiert.
 
+Für Online-Status per Webhook trägst du in Orion unter **Webhooks** die öffentliche HTTPS-URL deiner RELAY-Instanz mit dem Pfad `/api/orion/webhook` ein und abonnierst `streamer.live` und `streamer.offline`. Hinterlege das Orion-Signatursecret als `RELAY_ORION_WEBHOOK_SECRET` auf dem RELAY-Server, starte RELAY neu und sende in Orion einen Test-Ping. Orion und RELAY müssen die gleichen TikTok-Handles überwachen.
+
+Mit eingerichtetem Secret übernimmt RELAY Statuswechsel direkt. Für Orion erfolgt der REST-Abgleich beim Start, beim manuellen Aktualisieren und bei üblichem Prüfintervall etwa alle fünf Minuten. Für Kanäle ohne gültigen Orion-Status bleibt der TikTok-Fallback im eingestellten Prüfintervall aktiv. Bei leerem Secret nutzt RELAY das konfigurierte REST-Prüfintervall auch für Orion.
+
 **Matchanzeige und PK-Wetten** verwenden bei Orion den direkten TikTok-Webcast. Historische Chatdateien lassen sich weiterhin für Replays importieren.
 
 Supports three preferred-streamer modes via

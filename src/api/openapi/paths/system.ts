@@ -1,4 +1,7 @@
-import { type RouteDoc, ref, queryParams, LogQuery, LogExportQuery, AuditQuery, DiagnosticsQuery } from '../helpers.js';
+import { type RouteDoc, ref, queryParams, LogQuery, LogExportQuery, AuditQuery, DiagnosticsQuery, schemaOf } from '../helpers.js';
+import { OrionOnlineEventSchema } from '../../../core/orion/online-webhook.js';
+import { ORION_ONLINE_WEBHOOK_PATH } from '../../routes/orion-webhook.js';
+
 
 
 export const systemRoutes: RouteDoc[] = [
@@ -10,6 +13,26 @@ export const systemRoutes: RouteDoc[] = [
     summary: 'Health-Check mit Stream-Status',
     public: true,
     response: ref('Health'),
+  },
+  {
+    method: 'post',
+    path: ORION_ONLINE_WEBHOOK_PATH,
+    tag: 'system',
+    summary: 'Signierte Orion Live- und Offline-Ereignisse empfangen',
+    public: true,
+    status: 204,
+    description: 'Erfordert RELAY_ORION_WEBHOOK_SECRET und eine gültige Orion-Signatur über den unveränderten JSON-Body.',
+    parameters: [{
+      name: 'X-Orion-Signature',
+      in: 'header',
+      required: true,
+      schema: { type: 'string' },
+    }],
+    body: { anyOf: [schemaOf(OrionOnlineEventSchema), {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { const: 'webhook.test' } },
+    }] },
   },
   { method: 'get', path: '/api/status', tag: 'system', summary: 'Vollständiger Stream-Status', response: 'Status' },
   {

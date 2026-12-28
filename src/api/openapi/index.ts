@@ -36,6 +36,7 @@ for (const route of routes) {
   const operation: Operation = {
     tags: [route.tag],
     summary: route.summary,
+    ...(route.description ? { description: route.description } : {}),
     ...(route.public ? { security: [] } : {}),
     parameters: [
       ...pathParameters(route.path).filter((parameter) => !manualNames.has(parameter.name)),

@@ -141,6 +141,10 @@ Wichtige Pfade:
   Konto/`data/cookies.txt`; unbekannte ID fällt auf die Cookie-Datei zurück).
   Fehlgeschlagene Checks behalten den letzten Status; unbekannte/umbenannte
   Handles gelten als „unbekannt“ (kein Offline).
+- Mit `RELAY_ORION_WEBHOOK_SECRET` akzeptiert `POST /api/orion/webhook` signierte
+  Orion-Statuswechsel für aktivierte Streamer. Der REST-Abgleich läuft beim
+  Start, auf manuelle Anfrage und im Hintergrund frühestens alle fünf Minuten.
+  Der TikTok-Fallback behält das konfigurierte Prüfintervall.
 - **TikTok-Session pro Streamer (#95):** `streamer.tiktok_account` verweist auf
   einen Eintrag aus `data/tiktok-accounts.json` (leer = aktives Konto). Pro
   Konto schreibt der Store lazy eine eigene Cookie-Datei unter

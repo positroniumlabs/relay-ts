@@ -220,6 +220,7 @@ export interface RouteDoc {
   path: string;
   tag: string;
   summary: string;
+  description?: string;
   public?: boolean;
   body?: Schema | string;
   bodyContentType?: string;

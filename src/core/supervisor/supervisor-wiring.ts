@@ -425,6 +425,7 @@ export async function createSupervisorSubsystems(
   });
 
   const online = new OnlineMonitor({
+    orionWebhooks: Boolean(process.env.RELAY_ORION_WEBHOOK_SECRET?.trim()),
     settings: host.settings,
     logger,
     onStatuses: () => {

@@ -1,3 +1,4 @@
+import type { OrionOnlineEvent } from '../orion/online-webhook.js';
 import { isOrionUrl, isRetiredTrackerUrl, OrionClient } from '../orion/client.js';
 import type { Logger } from 'pino';
 import type { Settings, StreamerConfig } from '../config/schema.js';
@@ -9,6 +10,7 @@ import { extractRoomIdAndLiveFromPayload, fetchTikTokRoomPayload, readCookieHead
 export interface OnlineMonitorOptions {
   settings: Settings;
   logger: Logger;
+  orionWebhooks?: boolean;
   onStatuses: (statuses: Map<string, boolean>) => void;
   /** Enabled streamers to check for direct TikTok checks or the Orion fallback. */
   listStreamers?: () => StreamerConfig[];
@@ -44,6 +46,14 @@ export interface OnlineMonitorOptions {
   shouldThrottle?: () => boolean;
   /** Returns cumulative live seconds in the last 7 days for prioritization. */
   getRuntimeSeconds?: (streamerId: string) => number;
+}
+
+const ORION_RECONCILE_MS = 5 * 60_000;
+
+interface OrionPresence {
+  at: number;
+  live: boolean;
+  roomId?: string | null;
 }
 
 const TIKTOK_POLL_CONCURRENCY = 2;
@@ -104,6 +114,8 @@ export class OnlineMonitor {
   private generation = 0;
   private inflightPoll: Promise<void> | null = null;
   private statuses = new Map<string, boolean>();
+  private orionPresence = new Map<string, OrionPresence>();
+  private nextOrionCheck = 0;
   private lastErrorLog = 0;
   private lastPollAt: Date | null = null;
   private wafCooldownUntil = 0;
@@ -143,6 +155,8 @@ export class OnlineMonitor {
     // A previous provider may still respond after a settings change or shutdown.
     this.generation += 1;
     this.inflightPoll = null;
+    this.orionPresence.clear();
+    this.nextOrionCheck = 0;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
   }
@@ -182,6 +196,9 @@ export class OnlineMonitor {
     const handle = normalizeHandle(streamer.tiktok);
     if (!handle) return;
     this.options.roomCache?.invalidateHandle(handle);
+    if (this.orionPresence.has(handle)) {
+      this.orionPresence.set(handle, { at: Date.now(), live: false });
+    }
     const idKey = streamer.id.toLowerCase();
     const changed =
       this.statuses.get(handle) !== false ||
@@ -191,6 +208,37 @@ export class OnlineMonitor {
     if (changed) {
       this.options.onStatuses(new Map(this.statuses));
     }
+  }
+
+  applyOrionEvent(event: OrionOnlineEvent): void {
+    if (!this.options.orionWebhooks || !this.timer || !this.usesOrion) return;
+    const handle = normalizeHandle(event.data.handle);
+    if (!this.options.listStreamers?.().some((streamer) =>
+      streamer.enabled && normalizeHandle(streamer.tiktok) === handle)) return;
+
+    const at = Date.parse(event.occurred_at);
+    const now = Date.now();
+    if (at < now - 3 * ORION_RECONCILE_MS || at > now + 60_000 ||
+        at <= (this.orionPresence.get(handle)?.at ?? 0)) return;
+
+    const live = event.event === 'streamer.live';
+    this.orionPresence.set(handle, { at, live, roomId: event.data.room_id });
+    this.updateOrionRoom(handle);
+    if (this.statuses.get(handle) === live) return;
+    this.setStatuses(new Map(this.statuses).set(handle, live));
+  }
+
+  private get usesOrion(): boolean {
+    const { provider, source_url } = this.options.settings.online;
+    return provider !== 'tiktok' &&
+      (provider === 'orion' || isOrionUrl(source_url) || isRetiredTrackerUrl(source_url));
+  }
+
+  private updateOrionRoom(handle: string): void {
+    const presence = this.orionPresence.get(handle);
+    if (!presence) return;
+    if (!presence.live) this.options.roomCache?.invalidateHandle(handle);
+    else if (presence.roomId) this.options.roomCache?.rememberRoomId(handle, presence.roomId);
   }
 
   get lastPoll(): Date | null {
@@ -221,35 +269,63 @@ export class OnlineMonitor {
   private async runPoll(generation: number, force = false): Promise<void> {
     const throttled = !force && Boolean(this.options.shouldThrottle?.());
     const { online, earnings } = this.options.settings;
-    const useOrion = online.provider === 'orion' || isOrionUrl(online.source_url) ||
-      isRetiredTrackerUrl(online.source_url);
+    const useOrion = this.usesOrion;
+    const push = useOrion && Boolean(this.options.orionWebhooks);
+    const reconcile = useOrion && (!push || force || Date.now() >= this.nextOrionCheck);
     if (online.provider === 'tiktok' || useOrion) {
-      if (throttled && !this.options.listStreamers?.().some(
+      if (!(push && reconcile) && throttled && !this.options.listStreamers?.().some(
         (streamer) => streamer.enabled && (streamer.monitored || streamer.preferred),
       )) return;
 
       let knownStatuses: Map<string, boolean> | undefined;
-      if (useOrion && online.provider !== 'tiktok') {
+      if (reconcile) {
         const useEarningsSource = !online.source_url.trim() && isOrionUrl(earnings.source_url);
         const source = useEarningsSource ? earnings.source_url : online.source_url;
         const key = online.api_key || (useEarningsSource ? earnings.api_key : '');
+        const startedAt = Date.now();
+        const previousPresence = push ? new Map(this.orionPresence) : undefined;
+        if (push) this.nextOrionCheck = startedAt + 60_000;
         try {
-          const streamers = await new OrionClient(source, key).streamers();
+          const streamers = await new OrionClient(source, key).streamers(push);
+          if (generation !== this.generation) return;
           knownStatuses = new Map(streamers.flatMap((item) =>
             item.active && item.live_status !== 'unknown'
               ? [[normalizeHandle(item.handle), item.live_status === 'live'] as const]
               : [],
           ));
+          if (previousPresence) {
+            const reconciled = new Map<string, OrionPresence>();
+            for (const [handle, live] of knownStatuses) {
+              const previous = previousPresence.get(handle);
+              reconciled.set(handle, {
+                at: startedAt,
+                live,
+                roomId: live && previous?.live ? previous.roomId : null,
+              });
+            }
+            // Deliveries arriving during the REST request take precedence over its snapshot.
+            for (const [handle, presence] of this.orionPresence) {
+              if (previousPresence.get(handle) !== presence || presence.at > startedAt) {
+                reconciled.set(handle, presence);
+                knownStatuses.set(handle, presence.live);
+              }
+            }
+            this.orionPresence = reconciled;
+            this.nextOrionCheck = startedAt + ORION_RECONCILE_MS;
+          }
         } catch (error) {
-          if (generation === this.generation) {
-            this.logError(error instanceof Error ? error.message : 'Orion-Anfrage fehlgeschlagen');
+          if (generation !== this.generation) return;
+          this.logError(error instanceof Error ? error.message : 'Orion-Anfrage fehlgeschlagen');
+          if (push) {
+            for (const [handle, presence] of this.orionPresence) {
+              if (presence.at <= startedAt - ORION_RECONCILE_MS) this.orionPresence.delete(handle);
+            }
           }
         }
-        if (generation !== this.generation) return;
       }
 
       if (this.options.listStreamers) {
-        await this.pollTikTok(generation, { monitoredOnly: throttled, knownStatuses });
+        await this.pollTikTok(generation, { monitoredOnly: throttled, knownStatuses, useWebhookPresence: push });
       } else if (knownStatuses) {
         this.setStatuses(knownStatuses);
       }
@@ -297,7 +373,7 @@ export class OnlineMonitor {
    */
   private async pollTikTok(
     generation: number,
-    options: { monitoredOnly?: boolean; knownStatuses?: Map<string, boolean> } = {},
+    options: { monitoredOnly?: boolean; knownStatuses?: Map<string, boolean>; useWebhookPresence?: boolean } = {},
   ): Promise<void> {
     const listStreamers = this.options.listStreamers;
     if (!listStreamers) return;
@@ -309,11 +385,13 @@ export class OnlineMonitor {
       return;
     }
 
+    const webhookStatus = (handle: string): boolean | undefined =>
+      options.useWebhookPresence ? this.orionPresence.get(handle)?.live : undefined;
     const checked = new Map<string, boolean>();
     const pending = streamers.filter((streamer) => {
       const handle = normalizeHandle(streamer.tiktok);
       if (!handle) return false;
-      const value = options.knownStatuses?.get(handle);
+      const value = webhookStatus(handle) ?? options.knownStatuses?.get(handle);
       if (value === undefined) return true;
       checked.set(handle, value);
       if (!value) this.options.roomCache?.invalidateHandle(handle);
@@ -324,7 +402,7 @@ export class OnlineMonitor {
       for (const streamer of streamers) {
         const handle = normalizeHandle(streamer.tiktok);
         if (!handle) continue;
-        const value = checked.get(handle) ?? this.statuses.get(handle) ??
+        const value = webhookStatus(handle) ?? checked.get(handle) ?? this.statuses.get(handle) ??
           this.statuses.get(streamer.id.toLowerCase());
         if (value !== undefined) next.set(handle, value);
       }
@@ -364,7 +442,7 @@ export class OnlineMonitor {
         if (following.ok && following.rooms.size > 0) {
           for (const streamer of pending) {
             const handle = normalizeHandle(streamer.tiktok);
-            if (!handle || !following.rooms.has(handle)) continue;
+            if (!handle || webhookStatus(handle) !== undefined || !following.rooms.has(handle)) continue;
             checked.set(handle, true);
             this.lastCheckedAt.set(handle, nowMs);
             const roomId = following.rooms.get(handle);
@@ -506,6 +584,7 @@ export class OnlineMonitor {
           await new Promise<void>((resolve) => setTimeout(resolve, requestDelayMs));
         }
         if (generation !== this.generation) return;
+        if (webhookStatus(handle) !== undefined) continue;
         requestCount += 1;
 
         // Per-streamer sessions win over the global online account (#95).
@@ -524,6 +603,10 @@ export class OnlineMonitor {
           cachedRoomId,
         });
         if (generation !== this.generation) return;
+        if (webhookStatus(handle) !== undefined) {
+          this.updateOrionRoom(handle);
+          continue;
+        }
         if (result.apiLiveEmpty) {
           consecutiveApiLiveEmpty += 1;
           apiLiveEmptyTotal += 1;
