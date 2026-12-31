@@ -94,6 +94,12 @@ export interface LayerMediaPlaybackInfo {
   remainingSeconds: number | null;
 }
 
+export interface LayerSilvesterBarometer {
+  count: number;
+  goal: number;
+  giftRushActive?: boolean;
+}
+
 export interface LayerStreamTelemetry {
   sceneName?: string | null;
   playlistName?: string | null;
@@ -164,6 +170,8 @@ export interface LayerRenderContext {
   activeGiftAlert?: ActiveGiftAlert | null;
   /** Active Silvester particle bursts for `silvester_effects` Pro layers. */
   silvesterBursts?: readonly SilvesterBurstEvent[];
+  /** Live Silvester rocket salvo barometer (`!rakete` progress towards Mega-Salve). */
+  silvesterBarometer?: LayerSilvesterBarometer | null;
   /** Icon resolver for active gift alert cards. */
   resolveGiftIcon?: (url: string) => Image | null;
   /** Remote image lookup (e.g. Blizzard character render/portrait PNGs). */
@@ -495,7 +503,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   percent: number;
   unavailable?: boolean;
 } {
-  const target = Math.max(1, layer.goal_target || 100);
+  let target = Math.max(1, layer.goal_target || 100);
   const earningsAvailable = hasEarningsData(ctx);
   let value = layer.goal_value || 0;
   let unavailable = false;
@@ -557,6 +565,16 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
     value = ctx.chat?.sessionMessages ?? (ctx.sample ? Math.round(target * 0.54) : 0);
   } else if (layer.goal_source === 'unique_chatters') {
     value = ctx.chat?.uniqueChatters ?? (ctx.sample ? Math.round(target * 0.38) : 0);
+  } else if (layer.goal_source === 'silvester_raketen') {
+    if (ctx.silvesterBarometer) {
+      target = Math.max(1, ctx.silvesterBarometer.goal);
+      value = Math.max(0, ctx.silvesterBarometer.count);
+    } else if (ctx.sample) {
+      target = Math.max(2, layer.goal_target || 10);
+      value = Math.round(target * 0.6);
+    } else {
+      value = 0;
+    }
   }
   const ratio = Math.max(0, Math.min(1, value / target));
   return unavailable
@@ -865,6 +883,13 @@ export function resolveLayerTemplates(
     countdown,
     new_year_countdown: newYearCountdown,
     new_year_year: String(newYearTarget.targetYear),
+    silvester_raketen: formatNumberDe(
+      ctx.silvesterBarometer?.count ?? (ctx.sample ? 6 : 0),
+    ),
+    silvester_raketen_goal: formatNumberDe(
+      ctx.silvesterBarometer?.goal ?? (ctx.sample ? 10 : Math.max(2, layer.goal_target || 10)),
+    ),
+    silvester_gift_rush: ctx.silvesterBarometer?.giftRushActive ? '⚡ GIFT-RAUSCH!' : '',
     shutdown_countdown: shutdownCd.remainingText,
     shutdown_target: shutdownCd.targetText,
     shutdown_label: shutdownCd.labelText,

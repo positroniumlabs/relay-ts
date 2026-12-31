@@ -702,6 +702,7 @@ async function main(): Promise<void> {
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
     emitSilvesterBurst: (burst) => supervisor.triggerSilvesterBurst(burst),
+    emitSilvesterBarometer: (barometer) => supervisor.setSilvesterBarometer(barometer),
     emitLongBets: (entries) => supervisor.setLongBets(entries),
     emitLeaderboard: (entries) => supervisor.setChatbotLeaderboard(entries),
     runCommunityReward: async (reward, signal) => {
@@ -724,6 +725,7 @@ async function main(): Promise<void> {
 
   chatbot.publishLongBets();
   chatbot.publishLeaderboard(true);
+  chatbot.silvester.publishBarometer();
   chatbotRef = chatbot;
 
   const app = await buildServer({

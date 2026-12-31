@@ -42,6 +42,7 @@ import {
   type LayerMediaPlaybackInfo,
   type LayerRenderContext,
   type LayerRenderStats,
+  type LayerSilvesterBarometer,
   type LayerStreamTelemetry,
   type VideoRect,
 } from './layer-renderer.js';
@@ -174,6 +175,7 @@ export class UnifiedOverlayEngine {
   private readonly giftIconInFlight = new Set<string>();
   private chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }> = [];
   private silvesterBursts: SilvesterBurstEvent[] = [];
+  private silvesterBarometer: LayerSilvesterBarometer | null = null;
   private longBets: LongBet[] = [];
   private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
 
@@ -494,6 +496,7 @@ export class UnifiedOverlayEngine {
       chatbotCurrencyName: this.settings.chatbot.currency_name,
       activeGiftAlert: this.giftAlerts.getActive(),
       silvesterBursts: this.silvesterBursts.filter((b) => nowMs - b.triggeredAtMs <= 12_000),
+      silvesterBarometer: this.silvesterBarometer,
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
       resolveRemoteImage: (url) => {
         if (!url) return null;
@@ -734,6 +737,12 @@ export class UnifiedOverlayEngine {
     this.silvesterBursts.push(normalized);
     this.dirty = true;
     this.postWorker({ type: 'triggerSilvesterBurst', burst: normalized });
+  }
+
+  setSilvesterBarometer(barometer: LayerSilvesterBarometer | null): void {
+    this.silvesterBarometer = barometer ? { ...barometer } : null;
+    this.dirty = true;
+    this.postWorker({ type: 'setSilvesterBarometer', barometer: this.silvesterBarometer });
   }
 
   private advanceChatbotToast(nowMs: number): void {
@@ -1136,6 +1145,7 @@ export class UnifiedOverlayEngine {
           shutdownCountdown: this.shutdownCountdown,
           match: this.match,
           multiview: this.multiview,
+          silvesterBarometer: this.silvesterBarometer,
           streamContext: {
             streamState: this.streamState,
             pauseSituation: this.pauseSituation,

@@ -20,6 +20,7 @@ import {
   type LayerEarningsMetrics,
   type LayerLastGiftInfo,
   type LayerMediaPlaybackInfo,
+  type LayerSilvesterBarometer,
   type LayerStreamTelemetry,
 } from './layer-renderer.js';
 import { computeVideoLayerRect } from './video-layer.js';
@@ -53,6 +54,7 @@ export interface StudioPreviewOptions {
   multiview?: MultiViewState | null;
   longBets?: readonly LongBet[];
   chatbotLeaderboard?: readonly ChatbotLeaderboardEntry[];
+  silvesterBarometer?: LayerSilvesterBarometer | null;
   streamer?: { name: string; tiktok: string; status: string } | null;
   title?: string;
   streamState?: StreamState;
@@ -213,6 +215,7 @@ export function renderStudioPreview(options: StudioPreviewOptions): Buffer {
         activeGiftAlert: sample ? createSampleGiftAlert({ streamer: options.streamer }) : null,
         longBets: options.longBets,
         chatbotLeaderboard: options.chatbotLeaderboard,
+        silvesterBarometer: options.silvesterBarometer,
         chatbotCurrencyName: settings.chatbot.currency_name,
         mediaImages: options.mediaImages,
         resolveRemoteImage: (url) => options.remoteImages?.get(url) ?? null,

@@ -169,6 +169,7 @@ export class SilvesterGames {
   private raketeCount = 0;
   private readonly raketeShooters = new Map<string, string>();
   private giftRushUntilMs = 0;
+  private giftRushTimer?: NodeJS.Timeout;
   private prostRound?: ProstRound;
   private tippRound?: TippRound;
   private midnightTimer?: NodeJS.Timeout;
@@ -232,6 +233,17 @@ export class SilvesterGames {
         color: opts?.color,
         count: opts?.count,
         triggeredAtMs: this.now(),
+      });
+    });
+  }
+
+  publishBarometer(): void {
+    this.safe(() => {
+      const now = this.now();
+      this.options.emitSilvesterBarometer?.({
+        count: this.raketeCount,
+        goal: Math.max(2, this.cfg.rakete_salvo_goal),
+        giftRushActive: now < this.giftRushUntilMs,
       });
     });
   }
@@ -328,8 +340,12 @@ export class SilvesterGames {
     if (stop) {
       this.cooldowns.clear();
       this.giftRushUntilMs = 0;
+      clearTimeout(this.giftRushTimer);
+      this.giftRushTimer = undefined;
+      this.publishBarometer();
       return;
     }
+    this.publishBarometer();
     if (connected && cfg.enabled && cfg.prost && cfg.prost_midnight_auto) {
       this.midnightTimer = setInterval(() => this.safe(() => this.checkMidnightProst()), 5_000).unref();
     }
@@ -366,6 +382,12 @@ export class SilvesterGames {
       const now = this.now();
       if (Number.isFinite(event.coins) && event.coins >= 10) {
         this.giftRushUntilMs = Math.max(this.giftRushUntilMs, now + GIFT_RUSH_DURATION_MS);
+        clearTimeout(this.giftRushTimer);
+        this.giftRushTimer = setTimeout(
+          () => this.publishBarometer(),
+          Math.max(50, this.giftRushUntilMs - now + 20),
+        ).unref();
+        this.publishBarometer();
       }
       if (this.tippRound && this.tippRound.metric === 'gifts' && now < this.tippRound.deadline) {
         const add = Number.isFinite(event.count) && event.count > 0 ? Math.round(event.count) : 1;
@@ -723,6 +745,7 @@ export class SilvesterGames {
         'heist_result',
       );
     }
+    this.publishBarometer();
   }
 
   private handleProst(msg: YouTubeInnerTubeMessage, now: number): void {

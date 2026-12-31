@@ -196,6 +196,7 @@ export const OverlayLayerGoalSourceSchema = z.enum([
   'peak_viewers',
   'chat_messages',
   'unique_chatters',
+  'silvester_raketen',
 ]);
 export const OverlayLayerCountdownModeSchema = z.enum(['duration', 'until', 'session_uptime']);
 

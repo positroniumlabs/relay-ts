@@ -14,6 +14,7 @@ import type {
   LayerEarningsMetrics,
   LayerLastGiftInfo,
   LayerMediaPlaybackInfo,
+  LayerSilvesterBarometer,
   LayerStreamTelemetry,
   VideoRect,
 } from './layer-renderer.js';
@@ -51,6 +52,7 @@ export interface OverlayWorkerStateSnapshot {
   chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }>;
   longBets?: LongBet[];
   chatbotLeaderboard?: ChatbotLeaderboardEntry[];
+  silvesterBarometer?: LayerSilvesterBarometer | null;
   earningsCard: ChatEarningsCard | null;
   earningsSnapshot: LayerEarningsMetrics | null;
   earningsText: string;
@@ -119,6 +121,7 @@ export type OverlayWorkerInboundMessage =
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
   | { type: 'triggerSilvesterBurst'; burst: SilvesterBurstEvent }
+  | { type: 'setSilvesterBarometer'; barometer: LayerSilvesterBarometer | null }
   | { type: 'setLongBets'; entries: LongBet[] }
   | { type: 'setChatbotLeaderboard'; entries: ChatbotLeaderboardEntry[] }
   | { type: 'stop' };
@@ -209,6 +212,9 @@ if (parentPort && workerData) {
     }
     if (st.chatbotLeaderboard?.length) {
       engine.setChatbotLeaderboard(st.chatbotLeaderboard);
+    }
+    if (st.silvesterBarometer) {
+      engine.setSilvesterBarometer(st.silvesterBarometer);
     }
     engine.setEarningsCard(st.earningsCard);
     engine.setEarningsSnapshot(st.earningsSnapshot);
@@ -395,6 +401,9 @@ if (parentPort && workerData) {
         break;
       case 'triggerSilvesterBurst':
         engine.triggerSilvesterBurst(msg.burst);
+        break;
+      case 'setSilvesterBarometer':
+        engine.setSilvesterBarometer(msg.barometer);
         break;
       case 'setLongBets':
         engine.setLongBets(msg.entries);

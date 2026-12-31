@@ -63,6 +63,7 @@ function createHarness(options?: {
 
   const replies: OutboundReply[] = [];
   const bursts: SilvesterBurstEvent[] = [];
+  const barometers: Array<{ count: number; goal: number; giftRushActive?: boolean }> = [];
   const toasts: ChatbotToastInput[] = [];
   let nowMs = Date.parse('2026-12-31T23:40:00.000Z');
   let viewers: number | null = options?.viewers ?? 250;
@@ -75,6 +76,7 @@ function createHarness(options?: {
       getSettings: () => settings,
       emitOverlayToast: (toast) => toasts.push(toast),
       emitSilvesterBurst: (burst) => bursts.push(burst),
+      emitSilvesterBarometer: (barometer) => barometers.push(barometer),
       relayStatus: () =>
         ({
           active_streamer_id: 's1',
@@ -94,6 +96,7 @@ function createHarness(options?: {
     settings,
     replies,
     bursts,
+    barometers,
     toasts,
     games,
     setNow: (ms: number) => {
@@ -136,6 +139,11 @@ describe('SilvesterGames', () => {
     expect(h.store.getPoints('UC_BOB')).toBe(170);
     expect(h.bursts.some((b) => b.kind === 'mega_salvo')).toBe(true);
     expect(h.games.status().rakete_count).toBe(0);
+    expect(h.barometers).toEqual([
+      { count: 1, goal: 2, giftRushActive: false },
+      { count: 1, goal: 2, giftRushActive: true },
+      { count: 0, goal: 2, giftRushActive: true },
+    ]);
   });
 
   it('runs a !prost round with live-room viewer bonus scaling', () => {

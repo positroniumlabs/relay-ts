@@ -1,7 +1,11 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { OverlayLayerSchema } from '../src/core/config/schema.js';
-import { MultiLayerRenderer, resolveLayerTemplates } from '../src/core/overlays/layer-renderer.js';
+import {
+  MultiLayerRenderer,
+  resolveGoalMetrics,
+  resolveLayerTemplates,
+} from '../src/core/overlays/layer-renderer.js';
 import {
   formatSilvesterClock,
   resolveSilvesterCountdownData,
@@ -131,5 +135,34 @@ describe('Silvester countdown and effects overlay', () => {
     const pixels = ctx.getImageData(0, 0, 640, 360).data;
     const nonZeroAlpha = pixels.some((val, idx) => idx % 4 === 3 && val > 0);
     expect(nonZeroAlpha).toBe(true);
+  });
+
+  it('resolves silvester_raketen barometer goal metrics and template tokens', () => {
+    const layer = OverlayLayerSchema.parse({
+      id: 'ny-barometer',
+      kind: 'progress_bar',
+      goal_source: 'silvester_raketen',
+      goal_target: 10,
+      goal_unit: 'Raketen',
+      text: 'Barometer {{silvester_raketen}}/{{silvester_raketen_goal}} {{silvester_gift_rush}}',
+    });
+
+    const liveCtx = {
+      width: 1280,
+      height: 720,
+      nowMs: Date.now(),
+      silvesterBarometer: { count: 7, goal: 12, giftRushActive: true },
+    };
+    expect(resolveGoalMetrics(layer, liveCtx)).toEqual({
+      value: 7,
+      target: 12,
+      ratio: 7 / 12,
+      percent: 58,
+    });
+    expect(resolveLayerTemplates(layer.text, layer, liveCtx)).toBe('Barometer 7/12 ⚡ GIFT-RAUSCH!');
+
+    const sampleGoal = resolveGoalMetrics(layer, { width: 1280, height: 720, nowMs: Date.now(), sample: true });
+    expect(sampleGoal.value).toBe(6);
+    expect(sampleGoal.target).toBe(10);
   });
 });

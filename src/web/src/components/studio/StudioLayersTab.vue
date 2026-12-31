@@ -593,13 +593,17 @@ function onPackFile(event: Event): void {
               <option value="followers">Follower-Stand</option>
               <option value="chat_messages">Chat-Nachrichten (Session)</option>
               <option value="unique_chatters">Aktive Chatter (30 Min)</option>
+              <option value="silvester_raketen">Silvester Raketen-Barometer (!rakete)</option>
               <option value="manual">Manueller Zähler</option>
             </select>
           </div>
-          <div class="field">
+          <div v-if="selectedLayer.goal_source !== 'silvester_raketen'" class="field">
             <label for="layer-goal-target">Zielwert</label>
             <input id="layer-goal-target" v-model.number="selectedLayer.goal_target" type="number" min="1" />
           </div>
+          <p v-else class="field-hint" style="grid-column: 1 / -1">
+            Zielwert und Fortschritt werden live aus dem Chatbot-Raketen-Barometer (<code>!rakete</code>) übernommen.
+          </p>
           <div v-if="selectedLayer.goal_source === 'manual'" class="field">
             <label for="layer-goal-val">Aktueller Stand</label>
             <input id="layer-goal-val" v-model.number="selectedLayer.goal_value" type="number" min="0" />

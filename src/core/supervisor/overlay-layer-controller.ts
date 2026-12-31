@@ -230,6 +230,13 @@ export class OverlayLayerController {
     runtime?.triggerSilvesterBurst(burst);
   }
 
+  setSilvesterBarometer(
+    barometer: import('../overlays/layer-templates.js').LayerSilvesterBarometer | null,
+  ): void {
+    const runtime = this.host.getOverlayRuntime();
+    runtime?.setSilvesterBarometer(barometer);
+  }
+
   setLongBets(entries: readonly LongBet[]): void {
     const runtime = this.host.getOverlayRuntime();
     runtime?.setLongBets(entries);

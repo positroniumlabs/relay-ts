@@ -154,8 +154,24 @@ async function stopTipp(resolve: boolean): Promise<void> {
             <input v-model.number="config.rakete_salvo_bonus" type="number" min="0" max="100000" class="hw-input" />
           </label>
         </div>
+        <div class="barometer-wrap" aria-label="Mega-Salven-Barometer">
+          <div class="barometer-head">
+            <span>Mega-Salven-Barometer</span>
+            <span class="mono">
+              {{ status?.rakete_count ?? 0 }} / {{ status?.rakete_goal ?? config.rakete_salvo_goal }}
+            </span>
+          </div>
+          <div class="barometer-track" :class="{ 'is-rush': status?.gift_rush_active }">
+            <div
+              class="barometer-fill"
+              :style="{
+                width: `${Math.min(100, Math.round(((status?.rakete_count ?? 0) / Math.max(1, status?.rakete_goal ?? config.rakete_salvo_goal)) * 100))}%`,
+              }"
+            />
+          </div>
+        </div>
         <p class="muted small">
-          Zündet eine Live-Rakete im Overlay ({{ status?.rakete_count ?? 0 }}/{{ config.rakete_salvo_goal }} bis Mega-Salve).
+          Als Stream-Balken verfügbar im Overlay-Studio unter <strong>Vorlagen → „Silvester Raketen-Barometer“</strong>.
           Nach TikTok-Gifts läuft 30 s lang der <strong>Gift-Rausch</strong> mit doppelter Sternschnuppen-Chance!
         </p>
       </div>
@@ -326,5 +342,37 @@ async function stopTipp(resolve: boolean): Promise<void> {
 .silvester-inline .hw-input {
   flex: 1;
   min-width: 0;
+}
+
+.barometer-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.barometer-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #fde68a;
+}
+
+.barometer-track {
+  height: 8px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  overflow: hidden;
+}
+
+.barometer-track.is-rush {
+  border-color: #fde047;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.45);
+}
+
+.barometer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  transition: width 0.25s ease;
 }
 </style>

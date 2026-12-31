@@ -4000,7 +4000,8 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters"
+                                "unique_chatters",
+                                "silvester_raketen"
                               ]
                             },
                             "goal_target": {
@@ -6571,7 +6572,8 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters"
+                                "unique_chatters",
+                                "silvester_raketen"
                               ]
                             },
                             "goal_target": {
@@ -7632,7 +7634,8 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters"
+                                "unique_chatters",
+                                "silvester_raketen"
                               ]
                             },
                             "goal_target": {
@@ -19185,7 +19188,8 @@
                         "session_coins",
                         "peak_viewers",
                         "chat_messages",
-                        "unique_chatters"
+                        "unique_chatters",
+                        "silvester_raketen"
                       ]
                     },
                     "goal_target": {
@@ -23549,7 +23553,8 @@
                         "session_coins",
                         "peak_viewers",
                         "chat_messages",
-                        "unique_chatters"
+                        "unique_chatters",
+                        "silvester_raketen"
                       ]
                     },
                     "goal_target": {

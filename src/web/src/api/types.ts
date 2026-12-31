@@ -205,7 +205,8 @@ export type OverlayLayerGoalSource =
   | 'session_coins'
   | 'peak_viewers'
   | 'chat_messages'
-  | 'unique_chatters';
+  | 'unique_chatters'
+  | 'silvester_raketen';
 export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
 
 export interface OverlayLayerStyle {

@@ -727,7 +727,7 @@ export type ApiSchema_Settings = {
       subtext?: string;
       speed?: number;
       separator?: string;
-      goal_source?: "manual" | "coins" | "net" | "viewers" | "gifts" | "followers" | "session_coins" | "peak_viewers" | "chat_messages" | "unique_chatters";
+      goal_source?: "manual" | "coins" | "net" | "viewers" | "gifts" | "followers" | "session_coins" | "peak_viewers" | "chat_messages" | "unique_chatters" | "silvester_raketen";
       goal_target?: number;
       goal_value?: number;
       goal_unit?: string;
@@ -1423,7 +1423,7 @@ export type ApiSchema_SettingsUpdate = {
       subtext?: string;
       speed?: number;
       separator?: string;
-      goal_source?: "manual" | "coins" | "net" | "viewers" | "gifts" | "followers" | "session_coins" | "peak_viewers" | "chat_messages" | "unique_chatters";
+      goal_source?: "manual" | "coins" | "net" | "viewers" | "gifts" | "followers" | "session_coins" | "peak_viewers" | "chat_messages" | "unique_chatters" | "silvester_raketen";
       goal_target?: number;
       goal_value?: number;
       goal_unit?: string;

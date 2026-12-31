@@ -9,6 +9,7 @@ import { ChatMinigames } from './minigames.js';
 import { RestreamBridge } from './restream.js';
 import { SilvesterGames, type SilvesterStatusSnapshot } from './silvester.js';
 import type { SilvesterBurstEvent } from '../overlays/silvester-renderer.js';
+import type { LayerSilvesterBarometer } from '../overlays/layer-templates.js';
 import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
 import type { MatchSnapshot } from '../earnings/match.js';
 import { dirname, join } from 'node:path';
@@ -88,6 +89,7 @@ export interface ChatBotServiceOptions {
   ) => Promise<{ accessToken: string; liveChatId: string } | null>;
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
   emitSilvesterBurst?: (burst: SilvesterBurstEvent) => void;
+  emitSilvesterBarometer?: (barometer: LayerSilvesterBarometer) => void;
   emitLongBets?: (entries: LongBet[]) => void;
   emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
   runCommunityReward?: (
