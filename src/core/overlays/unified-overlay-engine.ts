@@ -46,6 +46,7 @@ import {
   type VideoRect,
 } from './layer-renderer.js';
 import { GiftAlertQueue, resolveEffectiveGiftAlertConfig } from './gift-alert-renderer.js';
+import type { SilvesterBurstEvent } from './silvester-renderer.js';
 import { resolveMinVideoZIndex } from './video-layer.js';
 import type {
   OverlayWorkerInboundMessage,
@@ -172,6 +173,7 @@ export class UnifiedOverlayEngine {
   private readonly giftIconCache = new Map<string, Image | null>();
   private readonly giftIconInFlight = new Set<string>();
   private chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }> = [];
+  private silvesterBursts: SilvesterBurstEvent[] = [];
   private longBets: LongBet[] = [];
   private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
 
@@ -491,6 +493,7 @@ export class UnifiedOverlayEngine {
       chatbotLeaderboard: this.chatbotLeaderboard,
       chatbotCurrencyName: this.settings.chatbot.currency_name,
       activeGiftAlert: this.giftAlerts.getActive(),
+      silvesterBursts: this.silvesterBursts.filter((b) => nowMs - b.triggeredAtMs <= 12_000),
       resolveGiftIcon: (url) => this.giftIconCache.get(url) ?? null,
       resolveRemoteImage: (url) => {
         if (!url) return null;
@@ -720,6 +723,17 @@ export class UnifiedOverlayEngine {
     this.chatbotLeaderboard = entries.map((entry) => ({ ...entry }));
     this.dirty = true;
     this.postWorker({ type: 'setChatbotLeaderboard', entries: this.chatbotLeaderboard });
+  }
+
+  triggerSilvesterBurst(burst: SilvesterBurstEvent): void {
+    const now = burst.triggeredAtMs || Date.now();
+    const normalized: SilvesterBurstEvent = { ...burst, triggeredAtMs: now };
+    this.silvesterBursts = this.silvesterBursts
+      .filter((b) => now - b.triggeredAtMs <= 12_000)
+      .slice(-23);
+    this.silvesterBursts.push(normalized);
+    this.dirty = true;
+    this.postWorker({ type: 'triggerSilvesterBurst', burst: normalized });
   }
 
   private advanceChatbotToast(nowMs: number): void {

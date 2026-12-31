@@ -93,7 +93,7 @@ export class ChatService {
     const hasProChat = layers.some((layer) => layer.enabled && layer.kind === 'chat');
     const matchMode = resolveMatchSourceMode(layers, this.options.settings.earnings.source_url);
     const bot = this.options.settings.chatbot;
-    const wantsViewers = bot?.enabled && bot.restream.zuschauer;
+    const wantsViewers = Boolean(bot?.enabled && (bot.restream.zuschauer || bot.silvester?.enabled));
     const wantsMatchWebcast =
       Boolean(this.options.onMatchEvent) &&
       (isMatchOverlayEnabled(layers) || (bot?.enabled && bot.restream.wette)) &&

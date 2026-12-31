@@ -451,6 +451,10 @@ export class OverlayRuntime {
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
+  triggerSilvesterBurst(burst: import('../overlays/silvester-renderer.js').SilvesterBurstEvent): void {
+    this.chatEngine?.triggerSilvesterBurst(burst);
+  }
+
   setLongBets(entries: readonly LongBet[]): void {
     this.longBets = entries.map((entry) => ({ ...entry }));
     this.chatEngine?.setLongBets(this.longBets);

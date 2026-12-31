@@ -1868,6 +1868,10 @@ export class Supervisor {
     this.overlayLayers.triggerChatbotToast(toast);
   }
 
+  triggerSilvesterBurst(burst: import('../overlays/silvester-renderer.js').SilvesterBurstEvent): void {
+    this.overlayLayers.triggerSilvesterBurst(burst);
+  }
+
   setLongBets(entries: readonly LongBet[]): void {
     this.overlayLayers.setLongBets(entries);
   }

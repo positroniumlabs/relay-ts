@@ -30,6 +30,8 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   chatbot_longbets: 'Langzeitwetten',
   chatbot_leaderboard: 'Rangliste',
   gift_alerts: 'Gift-Alerts',
+  silvester_effects: 'Silvester-FX',
+  silvester_countdown: 'Silvester-Counter',
 };
 
 const VISIBILITY_BADGES: Record<OverlayLayerVisibility, string> = {
@@ -151,6 +153,12 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'gift_alerts'); $emit('selectSection', 'layers')">
           + Gift-Alerts
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'silvester_countdown'); $emit('selectSection', 'layers')">
+          + Silvester-Counter
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'silvester_effects'); $emit('selectSection', 'layers')">
+          + Silvester-Effekte
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addQuickPreset', 'clock'); $emit('selectSection', 'layers')">
           + Uhr

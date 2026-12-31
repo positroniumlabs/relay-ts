@@ -13,6 +13,15 @@ const ImportLayersBody = z.object({
   layers: z.array(z.unknown()).max(40),
 });
 
+const SilvesterBurstBody = z
+  .object({
+    kind: z.enum(['firework', 'mega_salvo', 'champagne', 'confetti']).default('firework'),
+    label: z.string().trim().max(48).optional(),
+    color: z.string().trim().max(32).optional(),
+    count: z.number().int().min(1).max(10).optional(),
+  })
+  .optional();
+
 export async function registerOverlayLayerRoutes(
   app: FastifyInstance,
   ctx: ApiContext,
@@ -73,5 +82,25 @@ export async function registerOverlayLayerRoutes(
       parsed.data.mode,
     );
     return { layers };
+  });
+
+  app.post('/api/overlays/silvester/burst', writeLimit, async (request) => {
+    const parsed = SilvesterBurstBody.safeParse(request.body);
+    if (!parsed.success) {
+      throw new ValidationError(
+        `Ungültige Silvester-Effekt-Parameter: ${formatZodError(parsed.error)}`,
+        parsed.error.issues,
+      );
+    }
+    const burst = {
+      id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind: parsed.data?.kind ?? 'firework',
+      label: parsed.data?.label,
+      color: parsed.data?.color,
+      count: parsed.data?.count,
+      triggeredAtMs: Date.now(),
+    } as const;
+    ctx.supervisor.triggerSilvesterBurst(burst);
+    return { ok: true, burst };
   });
 }

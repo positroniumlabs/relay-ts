@@ -416,6 +416,22 @@ export type ApiSchema_Settings = {
       claim_seconds?: number;
       claim_points?: number;
     };
+    silvester?: {
+      enabled?: boolean;
+      rakete?: boolean;
+      rakete_cost?: number;
+      rakete_salvo_goal?: number;
+      rakete_salvo_bonus?: number;
+      prost?: boolean;
+      prost_bonus?: number;
+      prost_window_seconds?: number;
+      prost_midnight_auto?: boolean;
+      orakel?: boolean;
+      orakel_cooldown_minutes?: number;
+      orakel_max_bonus?: number;
+      silvestertipp?: boolean;
+      tipp_prize?: number;
+    };
     command_aliases?: {
       points?: string;
       top?: string;
@@ -460,6 +476,10 @@ export type ApiSchema_Settings = {
       langwetten?: string;
       meinewetten?: string;
       wettadmin?: string;
+      rakete?: string;
+      prost?: string;
+      orakel?: string;
+      silvestertipp?: string;
     };
     command_templates?: {
       points?: string;
@@ -533,6 +553,14 @@ export type ApiSchema_Settings = {
       wettadmin_locked?: string;
       wettadmin_resolved?: string;
       wettadmin_refunded?: string;
+      silvester_rakete?: string;
+      silvester_salvo?: string;
+      silvester_prost_open?: string;
+      silvester_prost_end?: string;
+      silvester_orakel?: string;
+      silvester_tipp_open?: string;
+      silvester_tipp_win?: string;
+      silvester_tipp_empty?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -685,7 +713,7 @@ export type ApiSchema_Settings = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts" | "silvester_effects" | "silvester_countdown";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -744,6 +772,12 @@ export type ApiSchema_Settings = {
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
       match_source_mode?: "auto" | "external" | "webcast";
+      silvester_effect?: "fireworks" | "confetti" | "sparkles" | "mixed";
+      silvester_intensity?: "low" | "medium" | "high";
+      silvester_target?: string;
+      silvester_celebration_seconds?: number;
+      silvester_gift_fireworks?: boolean;
+      silvester_gift_min_coins?: number;
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;
@@ -1078,6 +1112,22 @@ export type ApiSchema_SettingsUpdate = {
       claim_seconds?: number;
       claim_points?: number;
     };
+    silvester?: {
+      enabled?: boolean;
+      rakete?: boolean;
+      rakete_cost?: number;
+      rakete_salvo_goal?: number;
+      rakete_salvo_bonus?: number;
+      prost?: boolean;
+      prost_bonus?: number;
+      prost_window_seconds?: number;
+      prost_midnight_auto?: boolean;
+      orakel?: boolean;
+      orakel_cooldown_minutes?: number;
+      orakel_max_bonus?: number;
+      silvestertipp?: boolean;
+      tipp_prize?: number;
+    };
     command_aliases?: {
       points?: string;
       top?: string;
@@ -1122,6 +1172,10 @@ export type ApiSchema_SettingsUpdate = {
       langwetten?: string;
       meinewetten?: string;
       wettadmin?: string;
+      rakete?: string;
+      prost?: string;
+      orakel?: string;
+      silvestertipp?: string;
     };
     command_templates?: {
       points?: string;
@@ -1195,6 +1249,14 @@ export type ApiSchema_SettingsUpdate = {
       wettadmin_locked?: string;
       wettadmin_resolved?: string;
       wettadmin_refunded?: string;
+      silvester_rakete?: string;
+      silvester_salvo?: string;
+      silvester_prost_open?: string;
+      silvester_prost_end?: string;
+      silvester_orakel?: string;
+      silvester_tipp_open?: string;
+      silvester_tipp_win?: string;
+      silvester_tipp_empty?: string;
     };
     daily_quota_budget?: number;
     points_per_interval?: number;
@@ -1347,7 +1409,7 @@ export type ApiSchema_SettingsUpdate = {
     layers?: Array<{
       id: string;
       name?: string;
-      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts";
+      kind?: "video" | "card" | "text" | "ticker" | "progress_bar" | "countdown" | "video_frame" | "media" | "status_hud" | "autolive_hud" | "shutdown_countdown" | "earnings_hud" | "music_hud" | "queue_hud" | "match_hud" | "chat" | "chatbot" | "chatbot_longbets" | "chatbot_leaderboard" | "gift_alerts" | "silvester_effects" | "silvester_countdown";
       enabled?: boolean;
       locked?: boolean;
       visible_when?: "always" | "live" | "paused" | "disconnect" | "offline" | "manual_pause" | "media_playing" | "music_playing" | "music_paused" | "soundboard_active" | "queue_active" | "chat_active" | "recording" | "gift_received" | "earnings_available" | "streamer_selected" | "auto_live_enabled" | "shutdown_countdown_active" | "in_match";
@@ -1406,6 +1468,12 @@ export type ApiSchema_SettingsUpdate = {
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
       match_source_mode?: "auto" | "external" | "webcast";
+      silvester_effect?: "fireworks" | "confetti" | "sparkles" | "mixed";
+      silvester_intensity?: "low" | "medium" | "high";
+      silvester_target?: string;
+      silvester_celebration_seconds?: number;
+      silvester_gift_fireworks?: boolean;
+      silvester_gift_min_coins?: number;
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;
@@ -1582,6 +1650,9 @@ export type ApiPath =
   | "/api/chatbot/poll"
   | "/api/chatbot/quiz"
   | "/api/chatbot/settings"
+  | "/api/chatbot/silvester/prost"
+  | "/api/chatbot/silvester/tipp/start"
+  | "/api/chatbot/silvester/tipp/stop"
   | "/api/chatbot/start"
   | "/api/chatbot/status"
   | "/api/chatbot/stop"
@@ -1650,6 +1721,7 @@ export type ApiPath =
   | "/api/overlays/media/:id"
   | "/api/overlays/media/:id/file"
   | "/api/overlays/preview.png"
+  | "/api/overlays/silvester/burst"
   | "/api/overlays/studio.png"
   | "/api/pause/assets"
   | "/api/pause/assets/:filename"

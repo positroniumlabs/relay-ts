@@ -84,7 +84,7 @@ export function diffSettings(previous: Settings, next: Settings): SettingsDiff {
       (previous.soundboard.ducking !== next.soundboard.ducking ||
         previous.soundboard.duck_db !== next.soundboard.duck_db));
   const botChatNeeds = (s: Settings) => s.chatbot?.enabled
-    ? [s.chatbot.restream.zuschauer, s.chatbot.restream.wette] : [false, false];
+    ? [s.chatbot.restream.zuschauer || s.chatbot.silvester?.enabled, s.chatbot.restream.wette] : [false, false];
   const chatChanged = previous.chatbot?.regie_chat?.tiktok !== next.chatbot?.regie_chat?.tiktok ||
     JSON.stringify(previous.chat) !== JSON.stringify(next.chat) ||
     JSON.stringify(botChatNeeds(previous)) !== JSON.stringify(botChatNeeds(next));

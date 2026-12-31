@@ -41,6 +41,16 @@ export const overlays = {
       method: 'POST',
       body: body ?? {},
     }),
+  triggerSilvesterBurst: (body?: {
+    kind?: 'firework' | 'mega_salvo' | 'champagne' | 'confetti';
+    label?: string;
+    color?: string;
+    count?: number;
+  }) =>
+    request<{ ok: boolean; burst: Record<string, unknown> }>('/api/overlays/silvester/burst', {
+      method: 'POST',
+      body: body ?? {},
+    }),
   layers: {
     list: () =>
       request<{ layers: OverlayLayer[]; stats: OverlayLayerStats | null }>('/api/overlays/layers'),

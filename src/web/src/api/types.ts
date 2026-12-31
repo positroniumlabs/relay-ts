@@ -150,7 +150,11 @@ export type OverlayLayerKind =
   | 'chatbot'
   | 'chatbot_longbets'
   | 'chatbot_leaderboard'
-  | 'gift_alerts';
+  | 'gift_alerts'
+  | 'silvester_effects'
+  | 'silvester_countdown';
+export type OverlayLayerSilvesterEffect = 'fireworks' | 'confetti' | 'sparkles' | 'mixed';
+export type OverlayLayerSilvesterIntensity = 'low' | 'medium' | 'high';
 export type OverlayLayerVideoSource = 'primary' | 'pip';
 export interface OverlayLayerVideoCrop {
   top: number;
@@ -291,6 +295,12 @@ export interface OverlayLayer {
   wow_show_portrait?: boolean;
   wow_show_extra?: boolean;
   match_source_mode?: 'auto' | 'external' | 'webcast';
+  silvester_effect?: OverlayLayerSilvesterEffect;
+  silvester_intensity?: OverlayLayerSilvesterIntensity;
+  silvester_target?: string;
+  silvester_celebration_seconds?: number;
+  silvester_gift_fireworks?: boolean;
+  silvester_gift_min_coins?: number;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

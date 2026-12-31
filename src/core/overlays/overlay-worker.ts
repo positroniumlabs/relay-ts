@@ -27,6 +27,7 @@ import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MultiViewState } from '../multiview/schema.js';
 import type { MatchSnapshot } from '../earnings/match.js';
+import type { SilvesterBurstEvent } from './silvester-renderer.js';
 import { UnifiedOverlayEngine } from './unified-overlay-engine.js';
 
 export interface OverlayWorkerInitData {
@@ -117,6 +118,7 @@ export type OverlayWorkerInboundMessage =
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
+  | { type: 'triggerSilvesterBurst'; burst: SilvesterBurstEvent }
   | { type: 'setLongBets'; entries: LongBet[] }
   | { type: 'setChatbotLeaderboard'; entries: ChatbotLeaderboardEntry[] }
   | { type: 'stop' };
@@ -390,6 +392,9 @@ if (parentPort && workerData) {
       }
       case 'triggerChatbotToast':
         engine.triggerChatbotToast(msg.toast, msg.nowMs);
+        break;
+      case 'triggerSilvesterBurst':
+        engine.triggerSilvesterBurst(msg.burst);
         break;
       case 'setLongBets':
         engine.setLongBets(msg.entries);

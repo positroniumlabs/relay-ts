@@ -122,7 +122,17 @@ export const OverlayLayerKindSchema = z.enum([
   'chatbot_longbets',
   'chatbot_leaderboard',
   'gift_alerts',
+  'silvester_effects',
+  'silvester_countdown',
 ]);
+
+export const OverlayLayerSilvesterEffectSchema = z.enum([
+  'fireworks',
+  'confetti',
+  'sparkles',
+  'mixed',
+]);
+export const OverlayLayerSilvesterIntensitySchema = z.enum(['low', 'medium', 'high']);
 
 export const OverlayLayerMediaFitSchema = z.enum(['contain', 'cover', 'fill']);
 export const OverlayLayerWowMediaVariantSchema = z.enum(['render', 'bust', 'avatar']);
@@ -281,6 +291,12 @@ export const OverlayLayerSchema = z.object({
   wow_show_extra: z.boolean().default(true),
   match_source_mode: z.preprocess((value) => value === 'toktracker' ? 'external' : value,
     z.enum(['auto', 'external', 'webcast']).default('auto')),
+  silvester_effect: OverlayLayerSilvesterEffectSchema.default('fireworks'),
+  silvester_intensity: OverlayLayerSilvesterIntensitySchema.default('medium'),
+  silvester_target: z.string().max(64).default(''),
+  silvester_celebration_seconds: z.number().int().min(10).max(600).default(120),
+  silvester_gift_fireworks: z.boolean().default(true),
+  silvester_gift_min_coins: z.number().int().min(1).max(1_000_000).default(50),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });
@@ -1040,6 +1056,23 @@ const RestreamSchema = z.object({
   claim_points: z.number().int().min(1).max(100000).default(25),
 });
 
+const SilvesterGamesSchema = z.object({
+  enabled: z.boolean().default(false),
+  rakete: z.boolean().default(true),
+  rakete_cost: z.number().int().min(0).max(100000).default(25),
+  rakete_salvo_goal: z.number().int().min(2).max(100).default(10),
+  rakete_salvo_bonus: z.number().int().min(0).max(100000).default(50),
+  prost: z.boolean().default(true),
+  prost_bonus: z.number().int().min(1).max(100000).default(50),
+  prost_window_seconds: z.number().int().min(15).max(300).default(60),
+  prost_midnight_auto: z.boolean().default(true),
+  orakel: z.boolean().default(true),
+  orakel_cooldown_minutes: z.number().int().min(1).max(180).default(10),
+  orakel_max_bonus: z.number().int().min(0).max(10000).default(75),
+  silvestertipp: z.boolean().default(true),
+  tipp_prize: z.number().int().min(1).max(1000000).default(250),
+});
+
 export const ChatbotSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   output_mode: z.enum(['overlay', 'chat', 'both']).default('overlay'),
@@ -1064,6 +1097,7 @@ export const ChatbotSettingsSchema = z.object({
   minigames: MinigamesSchema.default(MinigamesSchema.parse({})),
   longbets: longBetSettings.default(longBetSettings.parse({})),
   restream: RestreamSchema.default(RestreamSchema.parse({})),
+  silvester: SilvesterGamesSchema.default(SilvesterGamesSchema.parse({})),
   command_aliases: ChatbotCommandAliasesSchema,
   command_templates: ChatbotCommandTemplatesSchema,
   daily_quota_budget: z.number().int().min(0).max(100_000).default(6_000),
@@ -1085,6 +1119,7 @@ export const ChatbotSettingsSchema = z.object({
     // Existing aliases precede the optional defaults added in later releases.
     if (!data.command_aliases[def.id] && activeBuiltIns.has(def.defaultName) &&
         ((def.group === 'longbets' && !data.longbets.enabled) ||
+         (def.group === 'silvester' && (!data.silvester.enabled || !data.silvester[def.id])) ||
          (def.group === 'viewer' && !data.viewer[def.id]) ||
          (def.group === 'minigames' && !data.minigames[def.id]))) continue;
     for (const trigger of getBuiltInCommandTriggers(def.id, data.command_aliases)) {
@@ -1103,6 +1138,7 @@ export const ChatbotSettingsSchema = z.object({
     const inactiveDefault = !Object.values(data.command_aliases).includes(custom.name) &&
       CHATBOT_BUILT_IN_COMMANDS.some((def) =>
         ((def.group === 'longbets' && !data.longbets.enabled) ||
+         (def.group === 'silvester' && (!data.silvester.enabled || !data.silvester[def.id])) ||
          (def.group === 'restream' && !data.restream[def.id]) ||
          (def.group === 'minigames' && !data.minigames[def.id]) ||
          (def.group === 'viewer' && !data.viewer[def.id])) &&

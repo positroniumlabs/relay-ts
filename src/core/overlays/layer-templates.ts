@@ -19,6 +19,11 @@ import {
 } from '../earnings/match.js';
 import type { VideoRect } from './layer-bounds.js';
 import { formatUptime } from './canvas-utils.js';
+import {
+  formatSilvesterClock,
+  resolveSilvesterTargetMs,
+  type SilvesterBurstEvent,
+} from './silvester-renderer.js';
 
 export const BUILTIN_LOGO_MEDIA_ID = 'logo.png';
 
@@ -157,6 +162,8 @@ export interface LayerRenderContext {
   chatbotCurrencyName?: string;
   /** Currently active gift alert for `gift_alerts` Pro layers. */
   activeGiftAlert?: ActiveGiftAlert | null;
+  /** Active Silvester particle bursts for `silvester_effects` Pro layers. */
+  silvesterBursts?: readonly SilvesterBurstEvent[];
   /** Icon resolver for active gift alert cards. */
   resolveGiftIcon?: (url: string) => Image | null;
   /** Remote image lookup (e.g. Blizzard character render/portrait PNGs). */
@@ -688,6 +695,14 @@ export function resolveLayerTemplates(
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
   const shutdownCd = resolveShutdownCountdownValues(ctx);
+  const newYearTarget = resolveSilvesterTargetMs(
+    ctx.nowMs,
+    layer.silvester_target ?? '',
+    layer.silvester_celebration_seconds ?? 120,
+  );
+  const newYearRemainingSec = Math.max(0, (newYearTarget.targetMs - ctx.nowMs) / 1000);
+  const newYearCountdown =
+    newYearRemainingSec <= 0 ? '00:00:00' : formatSilvesterClock(newYearRemainingSec);
 
   const matchSnap = ctx.match ?? (ctx.sample ? sampleMatchSnapshot(ctx.nowMs) : null);
   const matchRemainingSec = computeMatchRemainingSeconds(matchSnap, ctx.nowMs);
@@ -848,6 +863,8 @@ export function resolveLayerTemplates(
           ? '00:15'
           : '–',
     countdown,
+    new_year_countdown: newYearCountdown,
+    new_year_year: String(newYearTarget.targetYear),
     shutdown_countdown: shutdownCd.remainingText,
     shutdown_target: shutdownCd.targetText,
     shutdown_label: shutdownCd.labelText,

@@ -43,6 +43,27 @@ const TestToastBodySchema = z
   })
   .optional();
 
+const SilvesterProstBodySchema = z
+  .object({
+    title: z.string().trim().min(1).max(60).optional(),
+    seconds: z.number().int().min(15).max(300).optional(),
+    bonus: z.number().int().min(1).max(100_000).optional(),
+  })
+  .optional();
+
+const SilvesterTippStartBodySchema = z.object({
+  metric: z.enum(['viewers', 'gifts']).default('viewers'),
+  mode: z.enum(['duration', 'midnight']).default('duration'),
+  seconds: z.number().int().min(30).max(3600).optional(),
+  prize: z.number().int().min(1).max(1_000_000).optional(),
+});
+
+const SilvesterTippStopBodySchema = z
+  .object({
+    resolve: z.boolean().default(true),
+  })
+  .optional();
+
 const LeaderboardQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   q: z.string().max(100).default(''),
@@ -196,6 +217,52 @@ export async function registerChatbotRoutes(app: FastifyInstance, ctx: ApiContex
       throw new AppError('poll_unavailable', 'Abstimmungen sind deaktiviert oder es läuft bereits eine Abstimmung.', 409);
     }
     return { started: true };
+  });
+
+  app.post('/api/chatbot/silvester/prost', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = SilvesterProstBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new ValidationError('Ungültige Parameter für die Prost-Runde.');
+    }
+    const { enabled, reader_state } = chatbot.status();
+    if (!enabled || reader_state !== 'connected') {
+      throw new AppError('chatbot_not_connected', 'Der Chatbot ist noch nicht mit dem Livechat verbunden.', 409);
+    }
+    if (!chatbot.silvester.startProst(parsed.data)) {
+      throw new AppError('silvester_prost_unavailable', 'Silvester-Prost ist deaktiviert oder es läuft bereits eine Runde.', 409);
+    }
+    return { started: true, silvester: chatbot.silvester.status() };
+  });
+
+  app.post('/api/chatbot/silvester/tipp/start', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = SilvesterTippStartBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Ungültige Parameter für das Silvester-Tippspiel.');
+    }
+    const { enabled, reader_state } = chatbot.status();
+    if (!enabled || reader_state !== 'connected') {
+      throw new AppError('chatbot_not_connected', 'Der Chatbot ist noch nicht mit dem Livechat verbunden.', 409);
+    }
+    if (!chatbot.silvester.startTipp(parsed.data)) {
+      throw new AppError(
+        'silvester_tipp_unavailable',
+        'Live-Raum-Tipp ist deaktiviert, es läuft bereits eine Runde oder Mitternacht liegt außerhalb des 24h-Fensters.',
+        409,
+      );
+    }
+    return { started: true, silvester: chatbot.silvester.status() };
+  });
+
+  app.post('/api/chatbot/silvester/tipp/stop', async (request) => {
+    const chatbot = requireChatbot(ctx);
+    const parsed = SilvesterTippStopBodySchema.safeParse(request.body);
+    const resolve = parsed.success ? (parsed.data?.resolve ?? true) : true;
+    if (!chatbot.silvester.stopTipp(resolve)) {
+      throw new AppError('silvester_tipp_not_active', 'Aktuell läuft kein Silvester-Live-Raum-Tipp.', 409);
+    }
+    return { stopped: true, silvester: chatbot.silvester.status() };
   });
 
   app.post('/api/chatbot/quiz', async (request) => {

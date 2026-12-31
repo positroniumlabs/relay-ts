@@ -7,6 +7,8 @@ import { ViewerCommands } from './viewer-commands.js';
 import type { SoundboardState } from '../soundboard/types.js';
 import { ChatMinigames } from './minigames.js';
 import { RestreamBridge } from './restream.js';
+import { SilvesterGames, type SilvesterStatusSnapshot } from './silvester.js';
+import type { SilvesterBurstEvent } from '../overlays/silvester-renderer.js';
 import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js';
 import type { MatchSnapshot } from '../earnings/match.js';
 import { dirname, join } from 'node:path';
@@ -60,6 +62,7 @@ export interface ChatBotServiceStatus {
   wishes: ReturnType<ChatbotPointsStore['pendingWishes']>;
   heist: HeistSnapshot;
   community: ReturnType<ChatbotCommunity['status']>;
+  silvester: SilvesterStatusSnapshot;
   sender: ChatBotSenderStats;
   youtube_quota: YouTubeQuotaStatus;
   nightbot: NightbotStatus;
@@ -84,6 +87,7 @@ export interface ChatBotServiceOptions {
     videoId: string,
   ) => Promise<{ accessToken: string; liveChatId: string } | null>;
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
+  emitSilvesterBurst?: (burst: SilvesterBurstEvent) => void;
   emitLongBets?: (entries: LongBet[]) => void;
   emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
   runCommunityReward?: (
@@ -168,6 +172,7 @@ export class ChatBotService {
   private readonly viewer: ViewerCommands;
   readonly minigames: ChatMinigames;
   readonly restream: RestreamBridge;
+  readonly silvester: SilvesterGames;
   readonly store: ChatbotPointsStore;
   readonly games: ChatBotGameEngine;
   readonly community: ChatbotCommunity;
@@ -203,6 +208,13 @@ export class ChatBotService {
     this.restream = new RestreamBridge(options, this.store,
       () => Boolean(this.activeVideoId && this.readerState !== 'ended' && options.getSettings().enabled),
       (reply) => this.handleReply(reply), this.now);
+    this.silvester = new SilvesterGames(
+      options,
+      this.store,
+      () => Boolean(this.activeVideoId && this.readerState !== 'ended' && options.getSettings().enabled),
+      (reply) => this.handleReply(reply),
+      this.now,
+    );
     const nightbotAuthPath =
       options.nightbotAuthPath ?? join(dirname(options.pointsPath), 'nightbot-auth.json');
     this.nightbot = new NightbotClient({
@@ -277,6 +289,7 @@ export class ChatBotService {
       wishes: this.store.pendingWishes(),
       heist: this.games.getHeistSnapshot(),
       community: this.community.status(),
+      silvester: this.silvester.status(),
       sender: this.sender.getStats(),
       youtube_quota: this.options.quotaTracker.status(),
       nightbot: this.nightbot.status(),
@@ -375,6 +388,7 @@ export class ChatBotService {
     if (this.readerState === 'connected') {
       this.minigames.reconcile(true);
       this.restream.reconcile();
+      this.silvester.reconcile(true);
       this.community.updateTimers(cfg.enabled);
     }
     this.options.logger.info(
@@ -434,6 +448,7 @@ export class ChatBotService {
         if (!this.activeVideoId) return;
         if (changed) this.minigames.reconcile(state === 'connected', state === 'ended');
         if (state === 'connected' || state === 'ended') this.restream.reconcile(state === 'ended');
+        if (changed) this.silvester.reconcile(state === 'connected', state === 'ended');
         this.community.updateTimers(this.config().enabled && state === 'connected');
       },
     });
@@ -454,6 +469,7 @@ export class ChatBotService {
     this.viewer.reset();
     this.minigames.reconcile(false, true);
     this.restream.reconcile(true);
+    this.silvester.reconcile(false, true);
     this.games.shutdown();
     const communityStopped = this.community.stop();
     this.sender.stop();
@@ -481,6 +497,7 @@ export class ChatBotService {
         this.options.regieChat?.configure(this.options.getSettings().regie_chat, this.readerState);
         this.minigames.reconcile(this.readerState === 'connected');
         this.restream.reconcile();
+        this.silvester.reconcile(this.readerState === 'connected');
         this.community.updateTimers(this.readerState === 'connected', true);
         this.community.updateOverlay();
       }
@@ -523,6 +540,7 @@ export class ChatBotService {
       this.viewer.handleMessage(message) ||
       this.minigames.handleMessage(message) ||
       this.restream.handleMessage(message) ||
+      this.silvester.handleMessage(message) ||
       this.games.handleMessage(message) ||
       this.community.handleMessage(message)
     ) {

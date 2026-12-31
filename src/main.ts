@@ -174,7 +174,10 @@ async function main(): Promise<void> {
   const supervisor = new Supervisor({
     regieChat,
     onBotMatch: (snapshot) => chatbotRef?.restream.match(snapshot),
-    onBotGift: (gift) => chatbotRef?.restream.gift(gift),
+    onBotGift: (gift) => {
+      chatbotRef?.restream.gift(gift);
+      chatbotRef?.silvester.onGift(gift);
+    },
     config,
     settingsService,
     store,
@@ -698,6 +701,7 @@ async function main(): Promise<void> {
     resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(supervisor.activeYouTubeSyncContext().streamKey),
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
+    emitSilvesterBurst: (burst) => supervisor.triggerSilvesterBurst(burst),
     emitLongBets: (entries) => supervisor.setLongBets(entries),
     emitLeaderboard: (entries) => supervisor.setChatbotLeaderboard(entries),
     runCommunityReward: async (reward, signal) => {
