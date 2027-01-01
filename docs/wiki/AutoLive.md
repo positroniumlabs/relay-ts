@@ -2,6 +2,11 @@
 
 **AUTOLIVE** steuert in RELAY die vollautomatische Überwachung bevorzugter TikTok-Streamer, deren Start/Übernahme im Relay sowie den vollständigen Lebenszyklus der zugehörigen YouTube-Broadcasts – inklusive sauberem automatischem Beenden bei Stream-Ende, Verbindungsabbruch oder Zeitfenster-Schluss.
 
+Das **AUTOLIVE-Thumbnail** zeigt das RELAY-Zeichen, den Streamernamen und
+bei abweichendem Namen den TikTok-Handle. Die rechten Ecken und der untere
+Rand bleiben für YouTube frei. Titel und Beschreibung lassen sich im
+Baukasten unabhängig vom Vorschaubild bearbeiten.
+
 ---
 
 ## Überblick

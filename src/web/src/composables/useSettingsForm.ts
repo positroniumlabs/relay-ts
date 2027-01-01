@@ -61,21 +61,21 @@ export function normalizeSettingsDefaults(settings: Settings): Settings {
   settings.pause.situations ??= {
     disconnect: {
       text: 'Verbindung unterbrochen',
-      subtext: 'Stream wird gleich fortgesetzt…',
+      subtext: '',
       background: settings.pause.disconnect_asset || '',
       text_color: '',
       color: '',
     },
     offline: {
       text: 'Streamer ist offline',
-      subtext: 'Gleich geht es weiter.',
+      subtext: '',
       background: '',
       text_color: '',
       color: '',
     },
     manual: {
       text: settings.pause.text || 'Stream pausiert',
-      subtext: settings.pause.subtext || 'Wir sind gleich zurück.',
+      subtext: settings.pause.subtext ?? '',
       background: settings.pause.background || '',
       text_color: '',
       color: '',

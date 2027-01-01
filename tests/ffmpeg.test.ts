@@ -457,6 +457,22 @@ describe('ffmpeg command builders', () => {
     expect(args.at(-1)).toBe('/tmp/preview.png');
   });
 
+  it('only skips drawtext for the pre-titled RELAY templates', () => {
+    const filters = (background: string) => buildSlateFilters({
+      settings: DEFAULT_SETTINGS,
+      background,
+      text: 'Kurze Pause',
+      subtext: 'Bis gleich',
+      fontFile: '/font.ttf',
+    }).join(',');
+    const dir = '/srv/relay/current/web/dist/slates';
+    expect(filters(`${dir}/relay-startup-horizontal-1280x720.png`)).not.toContain('drawtext=');
+    expect(filters(`${dir}/relay-pause-vertical-720x1280.mp4`)).not.toContain('drawtext=');
+    expect(filters(`${dir}/relay-pause-studio-1280x720.png`)).toContain('scale=');
+    expect(filters(`${dir}/relay-slate-horizontal-1280x720.png`)).toContain('drawtext=');
+    expect(filters('/data/pause/relay-pause-horizontal-1280x720.png')).toContain('drawtext=');
+  });
+
   it('applies fit and text color to preview filters', () => {
     const filters = buildSlateFilters({
       settings: DEFAULT_SETTINGS,

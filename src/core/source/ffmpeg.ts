@@ -712,6 +712,11 @@ export function buildSlateFilters(options: SlateFilterOptions): string[] {
     filters.push('setsar=1', `fps=${fps}`);
   }
 
+  // These bundled templates already carry their own title. Neutral slates and
+  // user-supplied assets keep the configured text layers in preview and playout.
+  const preset = /\/web\/dist\/slates\/relay-(?:pause|startup)-[a-z]+-\d+x\d+\.(?:png|mp4)$/;
+  if (preset.test(background)) return filters;
+
   if (options.fontFile && options.text.trim()) {
     filters.push(
       `drawtext=fontfile='${options.fontFile}':text='${escapeDrawtext(options.text)}':` +

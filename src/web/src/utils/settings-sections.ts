@@ -114,11 +114,10 @@ function toNumber(value: unknown, fallback: number): number {
 function serializePauseSituation(
   sit: PauseSituationConfig | undefined,
   fallbackText: string,
-  fallbackSubtext: string,
 ): PauseSituationConfig {
   return {
     text: sit?.text ?? fallbackText,
-    subtext: sit?.subtext ?? fallbackSubtext,
+    subtext: sit?.subtext ?? '',
     background: (sit?.background ?? '').trim(),
     text_color: (sit?.text_color ?? '').trim(),
     color: (sit?.color ?? '').trim(),
@@ -131,21 +130,9 @@ function serializePauseSituations(
 ): Record<PauseSituationKey, PauseSituationConfig> | undefined {
   if (!situations) return undefined;
   return {
-    disconnect: serializePauseSituation(
-      situations.disconnect,
-      'Verbindung unterbrochen',
-      'Stream wird gleich fortgesetzt…',
-    ),
-    offline: serializePauseSituation(
-      situations.offline,
-      'Streamer ist offline',
-      'Gleich geht es weiter.',
-    ),
-    manual: serializePauseSituation(
-      situations.manual,
-      'Stream pausiert',
-      'Wir sind gleich zurück.',
-    ),
+    disconnect: serializePauseSituation(situations.disconnect, 'Verbindung unterbrochen'),
+    offline: serializePauseSituation(situations.offline, 'Streamer ist offline'),
+    manual: serializePauseSituation(situations.manual, 'Stream pausiert'),
   };
 }
 

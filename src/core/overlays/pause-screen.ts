@@ -11,6 +11,7 @@ import {
 } from '../source/ffmpeg.js';
 import { ensureDir } from '../../utils/fs.js';
 import { resolveFont } from './drawtext.js';
+import { COBALT } from './slate-art.js';
 import { renderSlatePng } from './slate-renderer.js';
 import { ManagedProcess } from '../../utils/process.js';
 
@@ -31,7 +32,7 @@ export interface ResolvedSlateConfig {
 const SITUATION_META: Record<PauseSituationKey, { badge: string; accentColor: string }> = {
   disconnect: { badge: 'VERBINDUNG UNTERBROCHEN', accentColor: '#ef4444' },
   offline: { badge: 'STREAMER OFFLINE', accentColor: '#38bdf8' },
-  manual: { badge: 'PAUSE', accentColor: '#fbbf24' },
+  manual: { badge: 'PAUSE', accentColor: COBALT },
 };
 
 export function resolveSlateConfig(
@@ -51,7 +52,7 @@ export function resolveSlateConfig(
       text_color: (draft.text_color ?? base.text_color).trim() || 'white',
       fit: draft.fit ?? base.fit,
       badge: 'STREAM STARTET',
-      accentColor: '#22d3ee',
+      accentColor: COBALT,
     };
   }
 
@@ -79,7 +80,7 @@ export function resolveSlateConfig(
     text_color: (draft.text_color?.trim() || sit?.text_color?.trim() || pause.text_color) || 'white',
     fit: draft.fit ?? sit?.fit ?? pause.fit,
     badge: meta?.badge ?? 'PAUSE',
-    accentColor: meta?.accentColor ?? '#fbbf24',
+    accentColor: meta?.accentColor ?? COBALT,
   };
 }
 

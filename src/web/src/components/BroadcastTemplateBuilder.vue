@@ -49,7 +49,7 @@ const KIND_LABELS: Record<DescriptionModuleConfig['kind'], string> = {
   custom: 'Eigener Block',
 };
 
-const previewStreamerId = ref('');
+const previewStreamerId = ref(props.streamers.find((s) => s.enabled)?.id ?? '');
 const previewTiktokTitle = ref('Abend-Stream mit der Community');
 const preview = ref<BroadcastMetadataPreview | null>(null);
 const previewError = ref('');
@@ -192,34 +192,17 @@ function resetDefaults(): void {
 
 async function refreshPreview(): Promise<void> {
   previewLoading.value = true;
-  slatePreviewLoading.value = true;
   previewError.value = '';
   try {
-    const [meta, slateBlob] = await Promise.all([
-      api.youtube.previewMetadata({
-        streamer_id: previewStreamerId.value || undefined,
-        tiktok_title: previewTiktokTitle.value,
-        template: props.modelValue,
-      }),
-      api.youtube
-        .previewThumbnailSlate({
-          streamer_id: previewStreamerId.value || undefined,
-          tiktok_title: previewTiktokTitle.value,
-          badge: 'AUTOLIVE',
-          template: props.modelValue,
-        })
-        .catch(() => null),
-    ]);
-    preview.value = meta;
-    if (slateBlob) {
-      if (slatePreviewUrl.value) URL.revokeObjectURL(slatePreviewUrl.value);
-      slatePreviewUrl.value = URL.createObjectURL(slateBlob);
-    }
+    preview.value = await api.youtube.previewMetadata({
+      streamer_id: previewStreamerId.value || undefined,
+      tiktok_title: previewTiktokTitle.value,
+      template: props.modelValue,
+    });
   } catch (err) {
     previewError.value = errorMessage(err);
   } finally {
     previewLoading.value = false;
-    slatePreviewLoading.value = false;
   }
 }
 
@@ -241,14 +224,30 @@ watch(
 );
 
 onMounted(() => {
-  if (!previewStreamerId.value && activeStreamerChoices.value[0]) {
-    previewStreamerId.value = activeStreamerChoices.value[0].id;
-  }
   void refreshPreview();
 });
 
+// Only a streamer change requires a new thumbnail.
+watch(previewStreamerId, async (id, _, onCleanup) => {
+  let active = true;
+  onCleanup(() => {
+    active = false;
+    if (slatePreviewUrl.value) URL.revokeObjectURL(slatePreviewUrl.value);
+    slatePreviewUrl.value = '';
+  });
+  slatePreviewLoading.value = true;
+  try {
+    const blob = await api.youtube.previewThumbnailSlate({ streamer_id: id || undefined });
+    if (active) slatePreviewUrl.value = URL.createObjectURL(blob);
+  } catch {
+    // Metadata can still be previewed independently.
+  } finally {
+    if (active) slatePreviewLoading.value = false;
+  }
+}, { immediate: true });
+
 onUnmounted(() => {
-  if (slatePreviewUrl.value) URL.revokeObjectURL(slatePreviewUrl.value);
+  if (previewTimer) clearTimeout(previewTimer);
 });
 
 function setTitleModuleField(
@@ -513,7 +512,7 @@ function setDescModuleField(
         <div class="preview-item">
           <div class="preview-meta">
             <span>AUTOLIVE Thumbnail-Slate (1280 × 720)</span>
-            <span class="mono">{{ slatePreviewLoading ? 'Rendert…' : 'PNG' }}</span>
+            <span class="mono">{{ slatePreviewLoading ? 'Rendert…' : slatePreviewUrl ? 'PNG' : 'Nicht verfügbar' }}</span>
           </div>
           <img
             v-if="slatePreviewUrl"

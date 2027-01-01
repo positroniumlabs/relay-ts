@@ -68,6 +68,7 @@ defineEmits<{
         <div class="field">
           <label for="startup-text">Haupttext</label>
           <input id="startup-text" v-model="startup.text" type="text" maxlength="200" />
+          <p class="field-hint">Für eigene Texte eine neutrale RELAY-Vorlage oder einen eigenen Hintergrund wählen.</p>
         </div>
         <div class="field">
           <label for="startup-subtext">Untertext</label>

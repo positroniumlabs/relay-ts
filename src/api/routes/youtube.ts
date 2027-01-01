@@ -303,7 +303,6 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
 
   app.post('/api/youtube/thumbnail/slate/preview', async (request, reply) => {
     const body = ThumbnailSlateBody.parse(request.body ?? {});
-    const template = body.template ?? ctx.settingsService.get().youtube.broadcast_template;
     const streamer =
       (body.streamer_id ? ctx.store.get(body.streamer_id) : undefined) ??
       ctx.store.list().find((s) => s.enabled && s.preferred) ??
@@ -312,14 +311,9 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         name: 'Demo-Streamer',
         tiktok: 'demo_live',
       };
-    const rendered = buildBroadcastMetadata(template, {
-      streamer,
-      tiktokTitle: body.tiktok_title ?? 'Abend-Stream mit der Community',
-    });
     const png = renderYouTubeThumbnailSlatePng({
       streamerName: streamer.name,
       handle: streamer.tiktok,
-      title: body.title?.trim() || rendered.title,
       badge: body.badge?.trim() || 'AUTOLIVE',
       accentColor: body.accent_color,
     });
@@ -454,17 +448,9 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
         name: 'RELAY Live',
         tiktok: '',
       };
-    const list = await service.broadcasts().catch(() => null);
-    const currentBroadcast = list?.items.find((b) => b.id === id);
-    const template = body.template ?? ctx.settingsService.get().youtube.broadcast_template;
-    const fallbackTitle = buildBroadcastMetadata(template, {
-      streamer,
-      tiktokTitle: body.tiktok_title ?? undefined,
-    }).title;
     const png = renderYouTubeThumbnailSlatePng({
       streamerName: streamer.name,
       handle: streamer.tiktok,
-      title: body.title?.trim() || currentBroadcast?.title || fallbackTitle,
       badge: body.badge?.trim() || 'AUTOLIVE',
       accentColor: body.accent_color,
     });

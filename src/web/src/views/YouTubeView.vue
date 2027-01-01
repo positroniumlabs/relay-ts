@@ -260,10 +260,7 @@ async function applyAutoSlateThumbnail(broadcast: YouTubeBroadcast): Promise<voi
   if (actingId.value !== null || uploadingThumbnailId.value !== null) return;
   uploadingThumbnailId.value = broadcast.id;
   try {
-    const res = await api.youtube.uploadSlateThumbnail(broadcast.id, {
-      badge: 'AUTOLIVE',
-      template: broadcastTemplate.value,
-    });
+    const res = await api.youtube.uploadSlateThumbnail(broadcast.id);
     if (res.ok && res.thumbnail_url) {
       broadcast.thumbnail_url = res.thumbnail_url;
     }

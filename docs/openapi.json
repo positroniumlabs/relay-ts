@@ -16349,7 +16349,7 @@
             "default": {
               "enabled": true,
               "text": "Stream pausiert",
-              "subtext": "Gleich geht es weiter",
+              "subtext": "",
               "color": "0x101820",
               "max_minutes": 15,
               "grace_seconds": 2,
@@ -16362,21 +16362,21 @@
               "situations": {
                 "disconnect": {
                   "text": "Verbindung unterbrochen",
-                  "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
                 },
                 "offline": {
                   "text": "Streamer ist offline",
-                  "subtext": "Wir warten, bis der Stream wieder startet.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
                 },
                 "manual": {
                   "text": "Stream pausiert",
-                  "subtext": "Gleich geht es weiter.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
@@ -16395,7 +16395,7 @@
                 "maxLength": 200
               },
               "subtext": {
-                "default": "Gleich geht es weiter",
+                "default": "",
                 "type": "string",
                 "maxLength": 200
               },
@@ -16455,21 +16455,21 @@
                 "default": {
                   "disconnect": {
                     "text": "Verbindung unterbrochen",
-                    "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
                   },
                   "offline": {
                     "text": "Streamer ist offline",
-                    "subtext": "Wir warten, bis der Stream wieder startet.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
                   },
                   "manual": {
                     "text": "Stream pausiert",
-                    "subtext": "Gleich geht es weiter.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
@@ -16480,7 +16480,7 @@
                   "disconnect": {
                     "default": {
                       "text": "Verbindung unterbrochen",
-                      "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -16533,7 +16533,7 @@
                   "offline": {
                     "default": {
                       "text": "Streamer ist offline",
-                      "subtext": "Wir warten, bis der Stream wieder startet.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -16586,7 +16586,7 @@
                   "manual": {
                     "default": {
                       "text": "Stream pausiert",
-                      "subtext": "Gleich geht es weiter.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -16645,7 +16645,7 @@
               "enabled": false,
               "duration_seconds": 10,
               "text": "Gleich geht’s los.",
-              "subtext": "Der Stream startet in wenigen Minuten.",
+              "subtext": "",
               "color": "0x101820",
               "background": "",
               "font": "",
@@ -16670,7 +16670,7 @@
                 "maxLength": 200
               },
               "subtext": {
-                "default": "Der Stream startet in wenigen Minuten.",
+                "default": "",
                 "type": "string",
                 "maxLength": 200
               },
@@ -20592,7 +20592,7 @@
             "default": {
               "enabled": true,
               "text": "Stream pausiert",
-              "subtext": "Gleich geht es weiter",
+              "subtext": "",
               "color": "0x101820",
               "max_minutes": 15,
               "grace_seconds": 2,
@@ -20605,21 +20605,21 @@
               "situations": {
                 "disconnect": {
                   "text": "Verbindung unterbrochen",
-                  "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
                 },
                 "offline": {
                   "text": "Streamer ist offline",
-                  "subtext": "Wir warten, bis der Stream wieder startet.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
                 },
                 "manual": {
                   "text": "Stream pausiert",
-                  "subtext": "Gleich geht es weiter.",
+                  "subtext": "",
                   "background": "",
                   "text_color": "",
                   "color": ""
@@ -20638,7 +20638,7 @@
                 "maxLength": 200
               },
               "subtext": {
-                "default": "Gleich geht es weiter",
+                "default": "",
                 "type": "string",
                 "maxLength": 200
               },
@@ -20698,21 +20698,21 @@
                 "default": {
                   "disconnect": {
                     "text": "Verbindung unterbrochen",
-                    "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
                   },
                   "offline": {
                     "text": "Streamer ist offline",
-                    "subtext": "Wir warten, bis der Stream wieder startet.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
                   },
                   "manual": {
                     "text": "Stream pausiert",
-                    "subtext": "Gleich geht es weiter.",
+                    "subtext": "",
                     "background": "",
                     "text_color": "",
                     "color": ""
@@ -20723,7 +20723,7 @@
                   "disconnect": {
                     "default": {
                       "text": "Verbindung unterbrochen",
-                      "subtext": "Neuverbindung läuft – gleich geht es weiter.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -20776,7 +20776,7 @@
                   "offline": {
                     "default": {
                       "text": "Streamer ist offline",
-                      "subtext": "Wir warten, bis der Stream wieder startet.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -20829,7 +20829,7 @@
                   "manual": {
                     "default": {
                       "text": "Stream pausiert",
-                      "subtext": "Gleich geht es weiter.",
+                      "subtext": "",
                       "background": "",
                       "text_color": "",
                       "color": ""
@@ -20888,7 +20888,7 @@
               "enabled": false,
               "duration_seconds": 10,
               "text": "Gleich geht’s los.",
-              "subtext": "Der Stream startet in wenigen Minuten.",
+              "subtext": "",
               "color": "0x101820",
               "background": "",
               "font": "",
@@ -20913,7 +20913,7 @@
                 "maxLength": 200
               },
               "subtext": {
-                "default": "Der Stream startet in wenigen Minuten.",
+                "default": "",
                 "type": "string",
                 "maxLength": 200
               },

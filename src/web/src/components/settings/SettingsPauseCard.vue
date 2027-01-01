@@ -182,7 +182,7 @@ const activeSituation = computed<PauseSituationConfig>(() => {
               :placeholder="activeTabMeta.textPlaceholder"
               maxlength="200"
             />
-            <p class="field-hint">Leer lassen, wenn das Bild bereits Text enthält.</p>
+            <p class="field-hint">Für eigene Texte eine neutrale RELAY-Vorlage oder einen eigenen Hintergrund wählen.</p>
           </div>
           <div class="field">
             <label :for="`pause-${situation}-subtext`">Untertext</label>
@@ -236,6 +236,7 @@ const activeSituation = computed<PauseSituationConfig>(() => {
                 <optgroup label="Querformat (16:9 / 1280x720)">
                   <option value="/srv/relay/current/web/dist/slates/relay-pause-horizontal-1280x720.mp4">Standard Pause (MP4 Loop)</option>
                   <option value="/srv/relay/current/web/dist/slates/relay-pause-horizontal-1280x720.png">Standard Pause (PNG)</option>
+                  <option value="/srv/relay/current/web/dist/slates/relay-pause-minimal-1280x720.png">Minimal Pause (PNG)</option>
                   <option value="/srv/relay/current/web/dist/slates/relay-pause-studio-1280x720.mp4">Studio Pause (MP4 Loop)</option>
                   <option value="/srv/relay/current/web/dist/slates/relay-pause-studio-1280x720.png">Studio Pause (PNG)</option>
                   <option value="/srv/relay/current/web/dist/slates/relay-pause-cyber-1280x720.mp4">Cyber / Neon Pause (MP4 Loop)</option>

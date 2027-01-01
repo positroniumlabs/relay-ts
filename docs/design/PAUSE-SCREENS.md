@@ -10,9 +10,8 @@ wenn keine TikTok-Quelle anliegt.
 
 ## Kurzfassung
 
-Ein Slate ist **kein Poster und keine Landingpage**. Er erklärt in drei Sekunden,
-warum gerade kein Bild läuft, und hält den Kanal ruhig. Deshalb: ein Statement,
-ein Untertatz, ein Signal. Alles andere ist Hintergrund.
+Das freistehende RELAY-Zeichen und eine kurze Statuszeile bilden die
+Standardansicht. Ein eigener Untertext ist optional.
 
 Drei Regeln:
 
@@ -54,8 +53,8 @@ Wichtig für die Gestaltung:
 | Video | H.264, `yuv420p`, Bitrate aus den Einstellungen, GOP ≈ 2 s |
 | Audio | stiller AAC-Stereo, 48 kHz (der Sink braucht einen Audiostream) |
 | Textfelder | `pause.text` / `pause.subtext`, je max. 200 Zeichen |
-| Standardtexte | „Stream pausiert" / „Gleich geht es weiter" |
-| Starttext | „Gleich geht's los." / „Der Stream startet in wenigen Minuten." |
+| Standardtext | „Stream pausiert“, Untertext optional |
+| Starttext | „Gleich geht’s los.“, Untertext optional |
 | Assets | Bilder, GIF/WebP, MP4/WebM/MOV/MKV, statisches SVG, TTF/OTF |
 | Upload-Limit | 50 MB pro Datei |
 | Vorschau | `POST /api/pause/preview.png`, ein PNG-Frame |
@@ -68,66 +67,27 @@ Referenzgröße. Alle Maße in diesem Guide sind deshalb Prozent der Breite
 
 ## 3 Komposition
 
-### 3.1 Raster
+### 3.1 Ohne eigenes Hintergrundbild
 
-```
-┌──────────────────────────────────────────────┐
-│ 5 % Rand                                     │
-│   ┌──────────────────────────────────────┐   │
-│   │ Logo-Zone        Status-Chip         │   │
-│   │                                      │   │
-│   │            EYEBROW                   │   │
-│   │         HAUPTTEXT (7,1 %)            │   │
-│   │            ───────                   │   │
-│   │        Untertext (3,3 %)             │   │
-│   │                                      │   │
-│   │ Meta                        Meta     │   │
-│   └──────────────────────────────────────┘   │
-│                                              │
-└──────────────────────────────────────────────┘
-```
+Vorschau und Live-Ausgabe verwenden `renderSlatePng`. Das RELAY-Zeichen steht
+mittig über dem Haupttext. Ist das Textfeld leer, erscheint der zur Situation
+passende Status. Haupttext und optionaler Untertext können jeweils bis zu drei
+Zeilen belegen. Die Schriftgröße passt sich an die verfügbare Breite an.
+Die Ecken bleiben frei von Text.
 
-| Zone | Regel |
-| --- | --- |
-| Schutzraum | 5 % an allen Seiten (Overscan) |
-| Textblock | max. 70 % der Breite, zentriert |
-| Logo | oben links, 4–5 % der Breite, 5 % Rand |
-| Status-Chip | oben rechts, gleiche Höhe wie Logo |
-| Meta-Zeile | unten, 4,5 % Rand, max. 1,15 % Schrift |
-| Verlauf | 2 px Oberkante oder kurze Linie unter dem Titel |
+### 3.2 Mitgelieferte Vorlagen
 
-Alles, was Information trägt, liegt **innerhalb** der 5-%-Linie. Der äußere
-Rand darf Wasserzeichen, Bloom oder Bewegtbild tragen, aber nichts Wichtiges.
+`bash scripts/generate-slates.sh` erzeugt die PNGs und stummen MP4-Loops in
+`src/web/public/slates/` sowie das [transparente Zeichen](../../src/web/public/relay-logo-transparent.png).
+Die fertigen Start- und Pausenvorlagen enthalten ihren Status bereits.
+Für eigene Texte eignet sich die neutrale Vorlage mit freier Bildmitte.
 
-### 3.2 Zentrierter Stack
+### 3.3 Eigene Hintergründe und neutrale Vorlagen
 
-Der Stack ist zentriert. Die folgenden Werte sind Zielwerte; die aktuelle
-Implementierung steht in 3.3:
-
-1. Eyebrow (Mono, Großbuchstaben, `.28em`; heute Teil des Assets)
-2. Haupttext (Display, 700, 7,1 % der Breite)
-3. Verlaufslinie (8 % Breite, 2 px)
-4. Untertext (UI, 400, 3,3 % der Breite)
-
-Der Abstand zwischen Haupt- und Untertext beträgt **2,2 % der Breite**
-(≈ 42 px bei 1920, 24 px bei 1080, 16 px bei 720).
-
-### 3.3 Was der Renderer heute macht
-
-Damit Design und Technik nicht auseinanderlaufen:
-
-- Haupttext: `fontsize = round(width / 14)` → 7,14 % der Breite.
-- Untertext: `fontsize = round(width / 30)` → 3,33 % der Breite, Deckkraft 70 %.
-- Position: `y = (h - th) / 2 - 40` bzw. `+ 60` – **feste Pixel**, nicht
-  proportional. Bei 720 × 1280 sitzt der Block dadurch relativ tiefer als bei
-  1920 × 1080.
-- Kein Zeilenumbruch, keine Breitenbegrenzung, kein Scrim, kein Logo-Layer.
-- Nur zwei Textlayer. Eyebrow, Logo und Meta sind heute Teil des
-  Hintergrund-Assets.
-
-Der Generator-Guide beschreibt, wie diese Werte proportional werden. Bis
-dahin gilt: **Assets so bauen, dass sie mit den festen Offsets funktionieren**,
-und die Vorschau bei der tatsächlichen Zielauflösung prüfen.
+FFmpeg zeichnet den Haupttext mit `round(width / 14)` und den Untertext
+mit `round(width / 30)` bei 70 % Deckkraft. Die beiden Zeilen stehen
+40 Pixel oberhalb bzw. 60 Pixel unterhalb der Bildmitte. Diese Texte brechen
+nicht automatisch um. Die Vorschau in der Zielauflösung zeigt, ob sie passen.
 
 ### 3.4 Overlays und Slates
 
@@ -141,7 +101,7 @@ Daraus folgen zwei Modi:
 | Modus | Regel | Status |
 | --- | --- | --- |
 | **Clean** (empfohlen) | Chat und Einnahmen während Pause/Start ausblenden; Uhr/Text nur außerhalb des Textblocks | Ziel, noch nicht automatisch |
-| **Overlay-sicher** | Ecken zu 25 % freihalten, Brand mittig unter den Stack, kein Status-Chip | Fallback für heute |
+| **Overlay-sicher** | Ecken zu 25 % freihalten, Logo mittig über dem Text, kein Status-Chip | Fallback für heute |
 
 Die Mocks zeigen den **Clean-Mode**. Solange Overlays aktiv bleiben:
 
@@ -357,17 +317,10 @@ und entschuldigt sich nicht in Schleifen.
 
 ## 9 Markenelemente
 
-- **Logo:** heute nicht vom Generator gezeichnet. Entweder fest ins
-  Hintergrund-Asset integrieren oder als eigenen Layer ergänzen (Roadmap).
-  Position: oben links, 5 % Rand, Höhe 4–5 % der Breite.
-- **Wortmarke:** RELAY in Space Grotesk, Laufweite `.22em`, „restreamer" in
-  Mono darunter.
-- **Verlauf:** 2 px Oberkante oder kurze Linie, nie als Vollfläche.
-- **Meta-Zeile:** unten links/rechts in Mono 1,15 %, ohne Buttons und ohne
-  Bedienleiste. Sie trägt die Marke, nicht die Konfiguration.
-- **Status-Chip:** „PAUSE" in Lime, „START" in Violett, mit LED-Punkt.
-- **Keine Konfiguration auf dem Screen:** keine Maximaldauer, keine Bitrate,
-  keine IDs. Der Slate ist für Zuschauer, nicht für Admins.
+Das Zeichen verwendet die beiden Pfade aus [logo.svg](../../src/web/public/logo.svg)
+in `#f1f5f9` und `#3b82f6`. Die diagonalen Kanten im Hintergrund nehmen den
+45°-Winkel des Zeichens auf. Im Modus `ultra_clean` bleibt die Fläche einfarbig.
+Technische Daten und Zeitangaben entfallen.
 
 ---
 

@@ -1,5 +1,8 @@
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import pino from 'pino';
+import { renderYouTubeThumbnailSlatePng } from '../src/core/youtube/thumbnail-slate.js';
+import { drawSlateBackground, fitHeading } from '../src/core/overlays/slate-art.js';
 import { SettingsSchema } from '../src/core/config/schema.js';
 import { renderSlatePng } from '../src/core/overlays/slate-renderer.js';
 import { resolveSlateConfig } from '../src/core/overlays/pause-screen.js';
@@ -122,5 +125,53 @@ describe('SlateRenderer (modern pause & startup screens)', () => {
       situation: 'manual',
     });
     expect(manualPng.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  });
+});
+
+describe('RELAY artwork', () => {
+  it('keeps titles, timestamps and duplicate handles out of the thumbnail', () => {
+    const plain = renderYouTubeThumbnailSlatePng({ streamerName: 'Lina', width: 640, height: 360 });
+    const withMetadata = renderYouTubeThumbnailSlatePng({
+      streamerName: 'Lina',
+      handle: '@lina',
+      title: 'Heute live',
+      now: new Date(0),
+      width: 640,
+      height: 360,
+    });
+    expect(plain.equals(withMetadata)).toBe(true);
+  });
+
+  it('leaves YouTube controls clear even with long labels and names', async () => {
+    const png = renderYouTubeThumbnailSlatePng({
+      streamerName: 'Luna Berlin',
+      handle: '@' + 'w'.repeat(100),
+      badge: 'W'.repeat(32),
+    });
+    const ctx = createCanvas(1280, 720).getContext('2d');
+    ctx.drawImage(await loadImage(png), 0, 0);
+    const bg = createCanvas(1280, 720).getContext('2d');
+    drawSlateBackground(bg, 1280, 720);
+    for (const [x, y, w, h] of [
+      [1024, 0, 256, 232],
+      [960, 520, 320, 200],
+      [0, 640, 1280, 80],
+      [708, 0, 40, 720],
+    ]) {
+      const area = Buffer.from(ctx.getImageData(x, y, w, h).data);
+      expect(area.equals(Buffer.from(bg.getImageData(x, y, w, h).data))).toBe(true);
+    }
+    expect([...ctx.getImageData(820, 280, 1, 1).data]).toEqual([241, 245, 249, 255]);
+    expect([...ctx.getImageData(1040, 440, 1, 1).data]).toEqual([59, 130, 246, 255]);
+  });
+
+  it('bounds unbroken text and wraps without truncating short words', () => {
+    const ctx = createCanvas(640, 360).getContext('2d');
+    const long = fitHeading(ctx, 'W'.repeat(120), 320, 90, 32, 2);
+    expect(long.lines).toHaveLength(2);
+    expect(long.lines.at(-1)).toMatch(/…$/);
+    expect(long.lines.every((line) => ctx.measureText(line).width <= 320)).toBe(true);
+    const name = fitHeading(ctx, 'Luna Berlin', 320, 90, 32, 2);
+    expect(name.lines.join(' ')).toBe('Luna Berlin');
   });
 });

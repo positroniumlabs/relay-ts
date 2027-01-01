@@ -540,7 +540,7 @@ export type PauseSituationKey = 'disconnect' | 'offline' | 'manual';
 export const PauseSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   text: z.string().max(200).default('Stream pausiert'),
-  subtext: z.string().max(200).default('Gleich geht es weiter'),
+  subtext: z.string().max(200).default(''),
   color: z
     .string()
     .regex(/^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$/, 'Farbe muss 0xRRGGBB oder #RRGGBB sein')
@@ -557,21 +557,21 @@ export const PauseSettingsSchema = z.object({
     .object({
       disconnect: PauseSituationSchema.default({
         text: 'Verbindung unterbrochen',
-        subtext: 'Neuverbindung läuft – gleich geht es weiter.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
       }),
       offline: PauseSituationSchema.default({
         text: 'Streamer ist offline',
-        subtext: 'Wir warten, bis der Stream wieder startet.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
       }),
       manual: PauseSituationSchema.default({
         text: 'Stream pausiert',
-        subtext: 'Gleich geht es weiter.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
@@ -580,21 +580,21 @@ export const PauseSettingsSchema = z.object({
     .default({
       disconnect: {
         text: 'Verbindung unterbrochen',
-        subtext: 'Neuverbindung läuft – gleich geht es weiter.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
       },
       offline: {
         text: 'Streamer ist offline',
-        subtext: 'Wir warten, bis der Stream wieder startet.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
       },
       manual: {
         text: 'Stream pausiert',
-        subtext: 'Gleich geht es weiter.',
+        subtext: '',
         background: '',
         text_color: '',
         color: '',
@@ -606,7 +606,7 @@ export const StartupSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   duration_seconds: z.number().int().min(0).max(300).default(10),
   text: z.string().max(200).default('Gleich geht’s los.'),
-  subtext: z.string().max(200).default('Der Stream startet in wenigen Minuten.'),
+  subtext: z.string().max(200).default(''),
   color: z
     .string()
     .regex(/^(0x[0-9a-fA-F]{6}|#[0-9a-fA-F]{6})$/, 'Farbe muss 0xRRGGBB oder #RRGGBB sein')

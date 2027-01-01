@@ -30,6 +30,8 @@ Vier Regeln:
 
 | Baustein | Datei | Aufgabe |
 | --- | --- | --- |
+| RELAY-Vorlagen | `src/core/overlays/slate-renderer.ts` | Canvas für Vorschau, Live-Ausgabe und mitgelieferte Vorlagen |
+| Logo und Hintergrund | `src/core/overlays/slate-art.ts` | Gemeinsame Gestaltung für Start, Pause und AUTOLIVE |
 | Filtergraph | `src/core/source/ffmpeg.ts` (`buildSlateFilters`) | Skalierung, Fit, Textlayer |
 | Live-Renderer | `src/core/source/ffmpeg.ts` (`buildPauseCommand`) | MPEG-TS-Slate in den Relay |
 | Vorschau-Renderer | `src/core/source/ffmpeg.ts` (`buildPausePreviewArgs`) | ein PNG-Frame |
@@ -47,11 +49,20 @@ und UI gemeinsam nutzen.
 
 ---
 
+## YouTube-Kanalbanner
+
+`npx tsx scripts/generate-youtube-banner.ts` erzeugt das
+[Kanalbanner](../../assets/relay-youtube-banner.png) mit 2560 × 1440 Pixeln.
+Zeichen und Schriftzug liegen gemeinsam in der Bildmitte. Die äußeren
+Flächen dürfen je nach Gerät beschnitten werden. Die Maße orientieren sich
+an den [YouTube-Vorgaben für Kanalbanner](https://support.google.com/youtube/answer/10456525?hl=de).
+
 ## 2 Prinzipien
 
 1. **Eine Quelle der Wahrheit.** Presets, Layout-Tokens und Validierung liegen
    serverseitig. Die UI liest sie, sie dupliziert sie nicht.
-2. **Vorschau = Live.** Beide rufen `buildSlateFilters` auf. Abweichungen sind
+2. **Vorschau = Live.** Beide verwenden ohne Hintergrund `renderSlatePng`,
+   bei eigenen Assets `buildSlateFilters`. Abweichungen sind
    nur erlaubt, wo sie dokumentiert sind (z. B. Loop vs. Einzelframe).
 3. **Deterministisch.** Gleiche Einstellungen und gleiches Asset ergeben
    dieselben Maße und dieselbe Schrift. Kein Zufall, keine Zeitabhängigkeit im
@@ -190,6 +201,11 @@ maxChars = floor(textWidth / (0.52 * fontSize))
 ## 5 Rendering
 
 ### 5.1 Filterkette
+
+Ohne Hintergrund rendert Canvas das komplette Bild einschließlich Text.
+Auch die mitgelieferten, fertig beschrifteten Start- und Pausenbilder
+brauchen keine weiteren Textlayer. Für neutrale Vorlagen und eigene
+Hintergründe gilt die folgende Filterkette.
 
 ```text
 [background]

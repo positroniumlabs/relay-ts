@@ -699,7 +699,6 @@ export class YouTubeAuthService {
         windowMs: policy.startWindowMs,
       });
       let autoCreated = false;
-      let createdMeta: { title: string; description: string } | null = null;
       let createdStreamer: Pick<
         StreamerConfig,
         'id' | 'name' | 'tiktok' | 'youtube_title_template' | 'youtube_description_note'
@@ -732,7 +731,6 @@ export class YouTubeAuthService {
           streamKey,
         );
         autoCreated = true;
-        createdMeta = meta;
         createdStreamer = streamer;
         candidate = {
           id: created.id,
@@ -784,16 +782,13 @@ export class YouTubeAuthService {
         });
       }
 
-      if (autoCreated && createdMeta && createdStreamer && (settings?.auto_thumbnail ?? true)) {
+      if (autoCreated && createdStreamer && (settings?.auto_thumbnail ?? true)) {
         const creditLimit = settings?.metadata_daily_credit_limit ?? 2000;
         if (this.canSpendAutoCredits(50, creditLimit)) {
           try {
             const png = renderYouTubeThumbnailSlatePng({
               streamerName: createdStreamer.name,
               handle: createdStreamer.tiktok,
-              title: createdMeta.title,
-              badge: 'AUTOLIVE',
-              now: new Date(this.now()),
             });
             await setBroadcastThumbnail(token, candidate.id, png, 'image/png');
             this.recordQuota(50, 50);
@@ -1149,9 +1144,6 @@ export class YouTubeAuthService {
         const png = renderYouTubeThumbnailSlatePng({
           streamerName: context.streamer.name,
           handle: context.streamer.tiktok,
-          title: meta.title,
-          badge: 'AUTOLIVE',
-          now: metaDate,
         });
         await setBroadcastThumbnail(token, session.broadcastId, png, 'image/png').catch((error) => {
           this.markQuotaIfExhausted(error);
