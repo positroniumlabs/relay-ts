@@ -1105,6 +1105,19 @@ export class MultiLayerRenderer {
             layer.leaderboard_max_entries,
             hudKey,
             orionStats,
+            layer.kind === 'orion_stats'
+              ? [
+                  layer.orion_layout,
+                  layer.orion_columns,
+                  layer.orion_metrics,
+                  layer.orion_show_header,
+                  layer.orion_show_handle,
+                  layer.orion_show_live_badge,
+                  layer.orion_show_dividers,
+                  layer.orion_compact_numbers,
+                  layer.orion_highlight_metric,
+                ]
+              : null,
             layer.style,
             isGlowAnimated ? 0 : glowBucket,
           ]);
@@ -1178,7 +1191,7 @@ export class MultiLayerRenderer {
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
           } else if (orionStats) {
-            drawOrionStats(lctx, w, h, layer, orionStats);
+            drawOrionStats(lctx, w, h, layer, orionStats, mainText);
           } else if (layer.kind === 'match_hud' && matchHudData) {
             drawMatchHud(lctx, w, h, layer, matchHudData);
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {

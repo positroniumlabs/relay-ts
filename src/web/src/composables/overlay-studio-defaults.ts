@@ -48,6 +48,22 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
       height: 20,
       text: '',
       subtext: '',
+      orion_layout: 'grid',
+      orion_columns: 0,
+      orion_metrics: [
+        'latest_viewers',
+        'peak_viewers',
+        'like_delta',
+        'chats',
+        'gifts',
+        'gift_diamond_delta',
+      ],
+      orion_show_header: true,
+      orion_show_handle: true,
+      orion_show_live_badge: true,
+      orion_show_dividers: true,
+      orion_compact_numbers: false,
+      orion_highlight_metric: 'first',
       style: {
         ...base.style,
         bg_color: '#0c111b@0.94',
@@ -57,6 +73,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
         subtext_color: '#c4d1e4',
         font_size: 30,
         subtext_size: 16,
+        align: 'center',
         padding: 16,
       },
     };
@@ -244,6 +261,22 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     video_crop: { top: 0, right: 0, bottom: 0, left: 0 },
     video_aspect_lock: true,
     avoid_video: false,
+    orion_layout: 'grid',
+    orion_columns: 0,
+    orion_metrics: [
+      'latest_viewers',
+      'peak_viewers',
+      'like_delta',
+      'chats',
+      'gifts',
+      'gift_diamond_delta',
+    ],
+    orion_show_header: true,
+    orion_show_handle: true,
+    orion_show_live_badge: true,
+    orion_show_dividers: true,
+    orion_compact_numbers: false,
+    orion_highlight_metric: 'first',
     style: {
       bg_color:
         isVideo || isVideoFrame || isMedia

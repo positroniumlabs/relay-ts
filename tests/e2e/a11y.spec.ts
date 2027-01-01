@@ -89,18 +89,35 @@ test.describe('accessibility smoke checks', () => {
     await expect(page.getByLabel('Vorschau-Seitenverhältnis')).toBeVisible();
   });
 
-  test('Orion statistics can be added and rendered with sample data', async ({ page }) => {
+  test('Orion statistics can be added, customized and rendered with sample data', async ({
+    page,
+  }) => {
     await page.goto('/#/overlays');
-    const preview = page.waitForResponse((response) =>
-      response.url().endsWith('/api/overlays/studio.png') &&
-      response.request().postData()?.includes('orion_stats') === true,
+    const preview = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/overlays/studio.png') &&
+        response.request().postData()?.includes('orion_stats') === true,
     );
     await page.getByRole('button', { name: '+ Orion-Statistik', exact: true }).click();
     await expect(page.locator('#layer-kind')).toHaveValue('orion_stats');
     await expect(page.locator('#layer-visible-when')).toHaveValue('live');
+    const layoutSelect = page.locator('#layer-orion-layout');
+    if (!(await layoutSelect.isVisible())) {
+      await page.getByText('Widget-Einstellungen', { exact: true }).click();
+    }
+    await expect(layoutSelect).toBeVisible();
+    await expect(layoutSelect).toHaveValue('grid');
     const response = await preview;
     expect(response.ok()).toBe(true);
     expect(response.headers()['content-type']).toContain('image/png');
+
+    const rowPreview = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/overlays/studio.png') &&
+        res.request().postData()?.includes('"orion_layout":"row"') === true,
+    );
+    await layoutSelect.selectOption('row');
+    expect((await rowPreview).ok()).toBe(true);
     await expectNoOverflow(page);
   });
 

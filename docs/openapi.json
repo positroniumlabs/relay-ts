@@ -4260,6 +4260,79 @@
                                 "webcast"
                               ]
                             },
+                            "orion_layout": {
+                              "default": "grid",
+                              "type": "string",
+                              "enum": [
+                                "grid",
+                                "row",
+                                "list"
+                              ]
+                            },
+                            "orion_columns": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 6
+                            },
+                            "orion_metrics": {
+                              "default": [
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
+                              ],
+                              "minItems": 1,
+                              "maxItems": 6,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "latest_viewers",
+                                  "peak_viewers",
+                                  "like_delta",
+                                  "chats",
+                                  "gifts",
+                                  "gift_diamond_delta"
+                                ]
+                              }
+                            },
+                            "orion_show_header": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_handle": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_live_badge": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_dividers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_compact_numbers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "orion_highlight_metric": {
+                              "default": "first",
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "none",
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
+                              ]
+                            },
                             "style": {
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
@@ -6715,6 +6788,79 @@
                                 "webcast"
                               ]
                             },
+                            "orion_layout": {
+                              "default": "grid",
+                              "type": "string",
+                              "enum": [
+                                "grid",
+                                "row",
+                                "list"
+                              ]
+                            },
+                            "orion_columns": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 6
+                            },
+                            "orion_metrics": {
+                              "default": [
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
+                              ],
+                              "minItems": 1,
+                              "maxItems": 6,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "latest_viewers",
+                                  "peak_viewers",
+                                  "like_delta",
+                                  "chats",
+                                  "gifts",
+                                  "gift_diamond_delta"
+                                ]
+                              }
+                            },
+                            "orion_show_header": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_handle": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_live_badge": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_dividers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_compact_numbers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "orion_highlight_metric": {
+                              "default": "first",
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "none",
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
+                              ]
+                            },
                             "style": {
                               "default": {
                                 "bg_color": "rgba(15,23,42,0.82)",
@@ -7733,6 +7879,79 @@
                                 "auto",
                                 "external",
                                 "webcast"
+                              ]
+                            },
+                            "orion_layout": {
+                              "default": "grid",
+                              "type": "string",
+                              "enum": [
+                                "grid",
+                                "row",
+                                "list"
+                              ]
+                            },
+                            "orion_columns": {
+                              "default": 0,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 6
+                            },
+                            "orion_metrics": {
+                              "default": [
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
+                              ],
+                              "minItems": 1,
+                              "maxItems": 6,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "latest_viewers",
+                                  "peak_viewers",
+                                  "like_delta",
+                                  "chats",
+                                  "gifts",
+                                  "gift_diamond_delta"
+                                ]
+                              }
+                            },
+                            "orion_show_header": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_handle": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_live_badge": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_show_dividers": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "orion_compact_numbers": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "orion_highlight_metric": {
+                              "default": "first",
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "none",
+                                "latest_viewers",
+                                "peak_viewers",
+                                "like_delta",
+                                "chats",
+                                "gifts",
+                                "gift_diamond_delta"
                               ]
                             },
                             "style": {
@@ -18915,6 +19134,79 @@
                         "webcast"
                       ]
                     },
+                    "orion_layout": {
+                      "default": "grid",
+                      "type": "string",
+                      "enum": [
+                        "grid",
+                        "row",
+                        "list"
+                      ]
+                    },
+                    "orion_columns": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "orion_metrics": {
+                      "default": [
+                        "latest_viewers",
+                        "peak_viewers",
+                        "like_delta",
+                        "chats",
+                        "gifts",
+                        "gift_diamond_delta"
+                      ],
+                      "minItems": 1,
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "latest_viewers",
+                          "peak_viewers",
+                          "like_delta",
+                          "chats",
+                          "gifts",
+                          "gift_diamond_delta"
+                        ]
+                      }
+                    },
+                    "orion_show_header": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_handle": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_live_badge": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_dividers": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_compact_numbers": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "orion_highlight_metric": {
+                      "default": "first",
+                      "type": "string",
+                      "enum": [
+                        "first",
+                        "none",
+                        "latest_viewers",
+                        "peak_viewers",
+                        "like_delta",
+                        "chats",
+                        "gifts",
+                        "gift_diamond_delta"
+                      ]
+                    },
                     "style": {
                       "default": {
                         "bg_color": "rgba(15,23,42,0.82)",
@@ -23083,6 +23375,79 @@
                         "auto",
                         "external",
                         "webcast"
+                      ]
+                    },
+                    "orion_layout": {
+                      "default": "grid",
+                      "type": "string",
+                      "enum": [
+                        "grid",
+                        "row",
+                        "list"
+                      ]
+                    },
+                    "orion_columns": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "orion_metrics": {
+                      "default": [
+                        "latest_viewers",
+                        "peak_viewers",
+                        "like_delta",
+                        "chats",
+                        "gifts",
+                        "gift_diamond_delta"
+                      ],
+                      "minItems": 1,
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "latest_viewers",
+                          "peak_viewers",
+                          "like_delta",
+                          "chats",
+                          "gifts",
+                          "gift_diamond_delta"
+                        ]
+                      }
+                    },
+                    "orion_show_header": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_handle": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_live_badge": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_show_dividers": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "orion_compact_numbers": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "orion_highlight_metric": {
+                      "default": "first",
+                      "type": "string",
+                      "enum": [
+                        "first",
+                        "none",
+                        "latest_viewers",
+                        "peak_viewers",
+                        "like_delta",
+                        "chats",
+                        "gifts",
+                        "gift_diamond_delta"
                       ]
                     },
                     "style": {

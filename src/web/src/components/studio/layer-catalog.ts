@@ -1206,6 +1206,55 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
     build: () => makeLayerDefaults('orion_stats'),
   },
   {
+    id: 'orion-stats-bar',
+    label: 'Orion-Kompaktleiste',
+    description: 'Schmale horizontale Statistik-Leiste ohne Kopfzeile mit kompakten Zahlen',
+    build: () => {
+      const base = makeLayerDefaults('orion_stats');
+      return {
+        ...base,
+        name: 'Orion-Leiste',
+        x: 22,
+        y: 2,
+        width: 56,
+        height: 8,
+        orion_layout: 'row',
+        orion_show_header: false,
+        orion_compact_numbers: true,
+        style: {
+          ...base.style,
+          font_size: 24,
+          subtext_size: 13,
+          padding: 10,
+        },
+      };
+    },
+  },
+  {
+    id: 'orion-stats-sidebar',
+    label: 'Orion-Seitenleiste',
+    description: 'Schlanke vertikale Kennzahlen-Liste, ideal neben Hochformat-Streams',
+    build: () => {
+      const base = makeLayerDefaults('orion_stats');
+      return {
+        ...base,
+        name: 'Orion-Liste',
+        x: 76,
+        y: 12,
+        width: 22,
+        height: 38,
+        orion_layout: 'list',
+        orion_show_handle: false,
+        style: {
+          ...base.style,
+          font_size: 22,
+          subtext_size: 14,
+          padding: 12,
+        },
+      };
+    },
+  },
+  {
     id: 'earnings-hud',
     label: 'Einnahmen-HUD',
     description: 'Kompakte Einnahmen-Pill mit Coins, Betrag und optionalem Zielbalken',
@@ -1657,6 +1706,12 @@ export const VARIABLES: LayerVariableItem[] = [
   { token: '{{match_diff}}', label: 'Match-Differenz', category: 'stream', sample: '+2.630', hint: 'Punktevorsprung oder -rückstand' },
   { token: '{{match_remaining}}', label: 'Match-Restzeit', category: 'stream', sample: '01:45', hint: 'Verbleibende Matchzeit (falls bekannt)' },
   { token: '{{match_bet_cutoff}}', label: 'PK-Wett-Cutoff', category: 'stream', sample: 'Wette 00:45', hint: 'Restzeit bis zur PK-Wettannahme-Sperre' },
+  { token: '{{orion_viewers}}', label: 'Orion Zuschauer', category: 'stream', sample: '1.284', hint: 'Aktuelle Zuschauer laut Orion-Session' },
+  { token: '{{orion_peak}}', label: 'Orion Spitze', category: 'stream', sample: '1.750', hint: 'Zuschauer-Spitze der Orion-Session' },
+  { token: '{{orion_likes}}', label: 'Orion Likes', category: 'stream', sample: '46.320', hint: 'Likes in der laufenden Orion-Session' },
+  { token: '{{orion_chats}}', label: 'Orion Nachrichten', category: 'chat', sample: '2.108', hint: 'Chat-Nachrichten in der Orion-Session' },
+  { token: '{{orion_gifts}}', label: 'Orion Gift-Events', category: 'earnings', sample: '96', hint: 'Geschenk-Events in der Orion-Session' },
+  { token: '{{orion_diamonds}}', label: 'Orion Diamanten', category: 'earnings', sample: '8.540', hint: 'Diamanten in der laufenden Orion-Session' },
 
   // Chat
   { token: '{{chat_messages}}', label: 'Chat-Nachrichten', category: 'chat', sample: '1.284', hint: 'Empfangene Chat-Nachrichten der Session' },

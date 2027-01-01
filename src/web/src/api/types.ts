@@ -204,6 +204,15 @@ export type OverlayLayerGoalSource =
   | 'chat_messages'
   | 'unique_chatters';
 export type OverlayLayerCountdownMode = 'duration' | 'until' | 'session_uptime';
+export type OrionStatsMetricKey =
+  | 'latest_viewers'
+  | 'peak_viewers'
+  | 'like_delta'
+  | 'chats'
+  | 'gifts'
+  | 'gift_diamond_delta';
+export type OrionStatsLayout = 'grid' | 'row' | 'list';
+export type OrionStatsHighlight = 'first' | 'none' | OrionStatsMetricKey;
 
 export interface OverlayLayerStyle {
   bg_color: string;
@@ -292,6 +301,15 @@ export interface OverlayLayer {
   wow_show_portrait?: boolean;
   wow_show_extra?: boolean;
   match_source_mode?: 'auto' | 'external' | 'webcast';
+  orion_layout?: OrionStatsLayout;
+  orion_columns?: number;
+  orion_metrics?: OrionStatsMetricKey[];
+  orion_show_header?: boolean;
+  orion_show_handle?: boolean;
+  orion_show_live_badge?: boolean;
+  orion_show_dividers?: boolean;
+  orion_compact_numbers?: boolean;
+  orion_highlight_metric?: OrionStatsHighlight;
   style: OverlayLayerStyle;
   animation: OverlayLayerAnimation;
 }

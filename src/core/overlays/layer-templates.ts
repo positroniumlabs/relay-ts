@@ -713,6 +713,17 @@ export function resolveLayerTemplates(
   const matchOppScore = matchSnap?.challenger?.score ?? null;
   const matchDiff =
     matchSelfScore !== null && matchOppScore !== null ? matchSelfScore - matchOppScore : null;
+  const liveOrion =
+    ctx.telemetry?.orion &&
+    (!ctx.streamer || ctx.telemetry.orion.handle === normalizeHandle(ctx.streamer.tiktok))
+      ? ctx.telemetry.orion
+      : null;
+  const orionViewers = liveOrion ? liveOrion.latest_viewers : ctx.sample ? 1284 : null;
+  const orionPeak = liveOrion ? liveOrion.peak_viewers : ctx.sample ? 1750 : null;
+  const orionLikes = liveOrion ? liveOrion.like_delta : ctx.sample ? 46320 : null;
+  const orionChats = liveOrion ? liveOrion.chats : ctx.sample ? 2108 : null;
+  const orionGifts = liveOrion ? liveOrion.gifts : ctx.sample ? 96 : null;
+  const orionDiamonds = liveOrion ? liveOrion.gift_diamond_delta : ctx.sample ? 8540 : null;
   const matchStatusLabel =
     !matchSnap || matchSnap.status === 'idle'
       ? 'Kein Match'
@@ -872,6 +883,12 @@ export function resolveLayerTemplates(
       matchDiff !== null
         ? `${matchDiff > 0 ? '+' : ''}${formatNumberDe(matchDiff)}`
         : '–',
+    orion_viewers: orionViewers !== null ? formatNumberDe(orionViewers) : '–',
+    orion_peak: orionPeak !== null ? formatNumberDe(orionPeak) : '–',
+    orion_likes: orionLikes !== null ? formatNumberDe(orionLikes) : '–',
+    orion_chats: orionChats !== null ? formatNumberDe(orionChats) : '–',
+    orion_gifts: orionGifts !== null ? formatNumberDe(orionGifts) : '–',
+    orion_diamonds: orionDiamonds !== null ? formatNumberDe(orionDiamonds) : '–',
   };
 
   return template.replace(TOKEN_RE, (_full, key: string) => values[key.toLowerCase()] ?? '');

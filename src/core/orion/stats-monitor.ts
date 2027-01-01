@@ -20,6 +20,14 @@ function connection({ earnings, online, overlays, chat }: Settings) {
   return sources[0] ?? { url: '', key: '' };
 }
 
+const ORION_TOKEN_RE = /\{\{\s*orion_(?:viewers|peak|likes|chats|gifts|diamonds)\s*\}\}/i;
+
+function layerUsesOrionStats(layer: Settings['overlays']['layers'][number]): boolean {
+  if (!layer.enabled) return false;
+  if (layer.kind === 'orion_stats') return true;
+  return ORION_TOKEN_RE.test(layer.text) || ORION_TOKEN_RE.test(layer.subtext);
+}
+
 /** One cancellable stream of snapshots per live source, shared by all Orion layers. */
 export class OrionStatsMonitor {
   private request?: AbortController;
@@ -38,10 +46,7 @@ export class OrionStatsMonitor {
 
   update(settings: Settings, tiktok?: string): void {
     const handle = tiktok && normalizeHandle(tiktok);
-    if (
-      !handle ||
-      !settings.overlays.layers.some((layer) => layer.enabled && layer.kind === 'orion_stats')
-    ) {
+    if (!handle || !settings.overlays.layers.some(layerUsesOrionStats)) {
       this.stop();
       return;
     }

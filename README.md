@@ -581,10 +581,15 @@ handles, snap guides, undo/redo, JSON preset import/export, **Overlay Scenes**
 scaling/cropping (9:16 / 16:9 / 1:1).
 
 **Orion-Live-Statistik** lässt sich im Overlay-Studio über **+ Orion-Statistik**
-hinzufügen. Mit **Beispieldaten** kannst du die Karte vor dem Speichern
-positionieren. Im Stream erscheint sie nur, wenn Orion den aktuellen TikTok-Kanal
-live erfasst. Sie zeigt die aktuelle Zuschauerzahl, den Spitzenwert, Likes,
-Nachrichten, Geschenk-Events und Diamanten seit Beginn der Orion-Session.
+oder als Vorlage (**Orion-Kompaktleiste**, **Orion-Seitenleiste**) hinzufügen.
+Mit **Beispieldaten** kannst du die Karte vor dem Speichern positionieren und
+konfigurieren: Layout (**Kachel-Raster**, **Kompakt-Leiste**, **Vertikale Liste**),
+Spaltenzahl, Auswahl & Reihenfolge der Kennzahlen, hervorgehobener Wert,
+kompakte Zahlen (`46,3k`), eigener Kopfzeilen-Titel sowie Schalter für Kopfzeile,
+Kanal-Handle, LIVE-Indikator und Trennlinien. Im Stream erscheint sie nur, wenn
+Orion den aktuellen TikTok-Kanal live erfasst. Zusätzlich stehen die Werte über
+`{{orion_viewers}}`, `{{orion_peak}}`, `{{orion_likes}}`, `{{orion_chats}}`,
+`{{orion_gifts}}` und `{{orion_diamonds}}` in allen Text- und Karten-Ebenen bereit.
 Eine Geschenkserie kann mehrere Events auslösen.
 
 RELAY fragt dafür alle 15 Sekunden `GET /v1/live/snapshot` ab. Der Orion-Key

@@ -744,6 +744,15 @@ export type ApiSchema_Settings = {
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
       match_source_mode?: "auto" | "external" | "webcast";
+      orion_layout?: "grid" | "row" | "list";
+      orion_columns?: number;
+      orion_metrics?: Array<"latest_viewers" | "peak_viewers" | "like_delta" | "chats" | "gifts" | "gift_diamond_delta">;
+      orion_show_header?: boolean;
+      orion_show_handle?: boolean;
+      orion_show_live_badge?: boolean;
+      orion_show_dividers?: boolean;
+      orion_compact_numbers?: boolean;
+      orion_highlight_metric?: "first" | "none" | "latest_viewers" | "peak_viewers" | "like_delta" | "chats" | "gifts" | "gift_diamond_delta";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;
@@ -1406,6 +1415,15 @@ export type ApiSchema_SettingsUpdate = {
       wow_show_portrait?: boolean;
       wow_show_extra?: boolean;
       match_source_mode?: "auto" | "external" | "webcast";
+      orion_layout?: "grid" | "row" | "list";
+      orion_columns?: number;
+      orion_metrics?: Array<"latest_viewers" | "peak_viewers" | "like_delta" | "chats" | "gifts" | "gift_diamond_delta">;
+      orion_show_header?: boolean;
+      orion_show_handle?: boolean;
+      orion_show_live_badge?: boolean;
+      orion_show_dividers?: boolean;
+      orion_compact_numbers?: boolean;
+      orion_highlight_metric?: "first" | "none" | "latest_viewers" | "peak_viewers" | "like_delta" | "chats" | "gifts" | "gift_diamond_delta";
       style?: {
         bg_color?: string;
         bg_gradient_end?: string;

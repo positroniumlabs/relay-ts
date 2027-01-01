@@ -189,6 +189,33 @@ export const OverlayLayerGoalSourceSchema = z.enum([
   'unique_chatters',
 ]);
 export const OverlayLayerCountdownModeSchema = z.enum(['duration', 'until', 'session_uptime']);
+export const OrionStatsMetricKeySchema = z.enum([
+  'latest_viewers',
+  'peak_viewers',
+  'like_delta',
+  'chats',
+  'gifts',
+  'gift_diamond_delta',
+]);
+export const DEFAULT_ORION_STATS_METRICS = [
+  'latest_viewers',
+  'peak_viewers',
+  'like_delta',
+  'chats',
+  'gifts',
+  'gift_diamond_delta',
+] as const;
+export const OrionStatsLayoutSchema = z.enum(['grid', 'row', 'list']);
+export const OrionStatsHighlightSchema = z.enum([
+  'first',
+  'none',
+  'latest_viewers',
+  'peak_viewers',
+  'like_delta',
+  'chats',
+  'gifts',
+  'gift_diamond_delta',
+]);
 
 export const OverlayLayerStyleSchema = z.object({
   bg_color: z.string().max(64).default('rgba(15,23,42,0.82)'),
@@ -282,6 +309,19 @@ export const OverlayLayerSchema = z.object({
   wow_show_extra: z.boolean().default(true),
   match_source_mode: z.preprocess((value) => value === 'toktracker' ? 'external' : value,
     z.enum(['auto', 'external', 'webcast']).default('auto')),
+  orion_layout: OrionStatsLayoutSchema.default('grid'),
+  orion_columns: z.number().int().min(0).max(6).default(0),
+  orion_metrics: z
+    .array(OrionStatsMetricKeySchema)
+    .min(1)
+    .max(6)
+    .default(() => [...DEFAULT_ORION_STATS_METRICS]),
+  orion_show_header: z.boolean().default(true),
+  orion_show_handle: z.boolean().default(true),
+  orion_show_live_badge: z.boolean().default(true),
+  orion_show_dividers: z.boolean().default(true),
+  orion_compact_numbers: z.boolean().default(false),
+  orion_highlight_metric: OrionStatsHighlightSchema.default('first'),
   style: OverlayLayerStyleSchema.default(OverlayLayerStyleSchema.parse({})),
   animation: OverlayLayerAnimationSchema.default(OverlayLayerAnimationSchema.parse({})),
 });

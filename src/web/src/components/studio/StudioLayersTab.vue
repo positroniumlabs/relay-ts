@@ -5,6 +5,7 @@ import StudioGroup from '@/src/components/StudioGroup.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
 import { useToast } from '@/src/composables/useToast';
 import type {
+  OrionStatsMetricKey,
   OverlayLayer,
   OverlayLayerKind,
   OverlayLayerStats,
@@ -186,6 +187,94 @@ function onPackFile(event: Event): void {
   input.value = '';
   if (file) emit('importPack', file);
 }
+
+const ORION_METRIC_OPTIONS: { key: OrionStatsMetricKey; label: string }[] = [
+  { key: 'latest_viewers', label: 'Zuschauer' },
+  { key: 'peak_viewers', label: 'Spitze' },
+  { key: 'like_delta', label: 'Likes' },
+  { key: 'chats', label: 'Nachrichten' },
+  { key: 'gifts', label: 'Gift-Events' },
+  { key: 'gift_diamond_delta', label: 'Diamanten' },
+];
+
+const DEFAULT_ORION_METRICS: OrionStatsMetricKey[] = ORION_METRIC_OPTIONS.map((m) => m.key);
+
+const activeOrionMetrics = computed<OrionStatsMetricKey[]>(() => {
+  const raw = selectedLayer.value?.orion_metrics;
+  if (!raw || raw.length === 0) return [...DEFAULT_ORION_METRICS];
+  const seen = new Set<OrionStatsMetricKey>();
+  const out: OrionStatsMetricKey[] = [];
+  for (const key of raw) {
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  return out.length > 0 ? out : [...DEFAULT_ORION_METRICS];
+});
+
+const orderedOrionMetricRows = computed(() => {
+  const active = activeOrionMetrics.value;
+  const inactive = DEFAULT_ORION_METRICS.filter((key) => !active.includes(key));
+  return [...active, ...inactive].map((key) => ({
+    key,
+    label: ORION_METRIC_OPTIONS.find((item) => item.key === key)?.label ?? key,
+    active: active.includes(key),
+    activeIndex: active.indexOf(key),
+  }));
+});
+
+function setOrionMetrics(next: OrionStatsMetricKey[]): void {
+  if (!selectedLayer.value || next.length === 0) return;
+  selectedLayer.value.orion_metrics = [...next];
+}
+
+function toggleOrionMetric(key: OrionStatsMetricKey): void {
+  const current = activeOrionMetrics.value;
+  if (current.includes(key)) {
+    if (current.length <= 1) return;
+    setOrionMetrics(current.filter((item) => item !== key));
+  } else {
+    setOrionMetrics([...current, key]);
+  }
+}
+
+function moveOrionMetric(key: OrionStatsMetricKey, delta: -1 | 1): void {
+  const current = [...activeOrionMetrics.value];
+  const idx = current.indexOf(key);
+  const nextIdx = idx + delta;
+  if (idx < 0 || nextIdx < 0 || nextIdx >= current.length) return;
+  const [item] = current.splice(idx, 1);
+  if (!item) return;
+  current.splice(nextIdx, 0, item);
+  setOrionMetrics(current);
+}
+
+function applyOrionPreset(preset: 'all' | 'compact' | 'gifts' | 'bar' | 'sidebar'): void {
+  const layer = selectedLayer.value;
+  if (!layer) return;
+  if (preset === 'all') {
+    layer.orion_metrics = [...DEFAULT_ORION_METRICS];
+  } else if (preset === 'compact') {
+    layer.orion_metrics = ['latest_viewers', 'like_delta', 'gift_diamond_delta'];
+  } else if (preset === 'gifts') {
+    layer.orion_metrics = ['gift_diamond_delta', 'gifts', 'latest_viewers', 'peak_viewers'];
+  } else if (preset === 'bar') {
+    layer.orion_layout = 'row';
+    layer.orion_show_header = false;
+    layer.orion_compact_numbers = true;
+    layer.orion_show_dividers = true;
+    layer.width = 56;
+    layer.height = 8;
+  } else if (preset === 'sidebar') {
+    layer.orion_layout = 'list';
+    layer.orion_show_header = true;
+    layer.orion_show_handle = false;
+    layer.orion_show_dividers = true;
+    layer.width = 22;
+    layer.height = 38;
+  }
+}
 </script>
 
 <template>
@@ -310,7 +399,6 @@ function onPackFile(event: Event): void {
           v-if="
             selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'earnings_hud' &&
-            selectedLayer.kind !== 'orion_stats' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat'
@@ -331,7 +419,9 @@ function onPackFile(event: Event): void {
                         ? 'Eigenes Label (optional, leer = AUTOLIVE · Modus)'
                         : selectedLayer.kind === 'shutdown_countdown'
                           ? 'Eigenes Label (optional, leer = Countdown-Label)'
-                          : selectedLayer.kind === 'gift_alerts'
+                          : selectedLayer.kind === 'orion_stats'
+                            ? 'Kopfzeilen-Titel (optional, leer = ORION)'
+                            : selectedLayer.kind === 'gift_alerts'
                         ? 'Nachrichten-Vorlage (leer = Standard)'
                         : selectedLayer.kind === 'chatbot'
                           ? 'Kopfzeile des Chatbot-Fensters (leer = CHATBOT · LIVE)'
@@ -451,6 +541,7 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'countdown' ||
           selectedLayer.kind === 'video_frame' ||
           selectedLayer.kind === 'earnings_hud' ||
+          selectedLayer.kind === 'orion_stats' ||
           selectedLayer.kind === 'match_hud' ||
           selectedLayer.kind === 'queue_hud' ||
           selectedLayer.kind === 'chatbot_leaderboard' ||
@@ -658,6 +749,131 @@ function onPackFile(event: Event): void {
             <p class="field-hint">
               Zeigt aktives PK-Battle mit Punktestand, Split-Balken und Restzeit. Bei deaktivierter Ebene entstehen 0 % Overhead.
             </p>
+          </div>
+        </div>
+
+        <div v-else-if="selectedLayer.kind === 'orion_stats'" class="studio-grid">
+          <div class="field">
+            <label for="layer-orion-layout">Layout</label>
+            <select
+              id="layer-orion-layout"
+              :value="selectedLayer.orion_layout ?? 'grid'"
+              @change="selectedLayer.orion_layout = ($event.target as HTMLSelectElement).value as OverlayLayer['orion_layout']"
+            >
+              <option value="grid">Kachel-Raster</option>
+              <option value="row">Kompakt-Leiste (horizontal)</option>
+              <option value="list">Vertikale Liste</option>
+            </select>
+          </div>
+          <div v-if="(selectedLayer.orion_layout ?? 'grid') === 'grid'" class="field">
+            <label for="layer-orion-columns">Spalten</label>
+            <select
+              id="layer-orion-columns"
+              :value="selectedLayer.orion_columns ?? 0"
+              @change="selectedLayer.orion_columns = Number(($event.target as HTMLSelectElement).value)"
+            >
+              <option :value="0">Automatisch</option>
+              <option :value="1">1 Spalte</option>
+              <option :value="2">2 Spalten</option>
+              <option :value="3">3 Spalten</option>
+              <option :value="6">6 Spalten</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="layer-orion-highlight">Hervorgehobene Kennzahl</label>
+            <select
+              id="layer-orion-highlight"
+              :value="selectedLayer.orion_highlight_metric ?? 'first'"
+              @change="selectedLayer.orion_highlight_metric = ($event.target as HTMLSelectElement).value as OverlayLayer['orion_highlight_metric']"
+            >
+              <option value="first">Erste aktive Kennzahl</option>
+              <option value="none">Keine Hervorhebung</option>
+              <option v-for="m in ORION_METRIC_OPTIONS" :key="m.key" :value="m.key">
+                {{ m.label }}
+              </option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <span class="small muted" style="display: block; margin-bottom: 6px">Schnell-Presets:</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <button type="button" class="chip" @click="applyOrionPreset('all')">Alle 6 Werte</button>
+              <button type="button" class="chip" @click="applyOrionPreset('compact')">Kompakt (3)</button>
+              <button type="button" class="chip" @click="applyOrionPreset('gifts')">Gifts &amp; Fokus</button>
+              <button type="button" class="chip" @click="applyOrionPreset('bar')">Leiste (oben/unten)</button>
+              <button type="button" class="chip" @click="applyOrionPreset('sidebar')">Seitenleiste</button>
+            </div>
+          </div>
+          <div class="field" style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px">
+            <ToggleField
+              :model-value="selectedLayer.orion_show_header !== false"
+              label="Kopfzeile anzeigen"
+              @update:model-value="selectedLayer.orion_show_header = $event"
+            />
+            <ToggleField
+              v-if="selectedLayer.orion_show_header !== false"
+              :model-value="selectedLayer.orion_show_handle !== false"
+              label="Kanal-Handle (@…)"
+              @update:model-value="selectedLayer.orion_show_handle = $event"
+            />
+            <ToggleField
+              v-if="selectedLayer.orion_show_header !== false"
+              :model-value="selectedLayer.orion_show_live_badge !== false"
+              label="LIVE-Indikator"
+              @update:model-value="selectedLayer.orion_show_live_badge = $event"
+            />
+            <ToggleField
+              :model-value="selectedLayer.orion_show_dividers !== false"
+              label="Trennlinien"
+              @update:model-value="selectedLayer.orion_show_dividers = $event"
+            />
+            <ToggleField
+              :model-value="Boolean(selectedLayer.orion_compact_numbers)"
+              label="Kompakte Zahlen (z. B. 46,3k)"
+              @update:model-value="selectedLayer.orion_compact_numbers = $event"
+            />
+          </div>
+          <div class="field" style="grid-column: 1 / -1">
+            <span class="small muted" style="display: block; margin-bottom: 6px">
+              Kennzahlen &amp; Reihenfolge (mind. 1 aktiv):
+            </span>
+            <div class="orion-metrics-list">
+              <div
+                v-for="row in orderedOrionMetricRows"
+                :key="row.key"
+                class="orion-metric-row"
+                :class="{ 'is-inactive': !row.active }"
+              >
+                <label class="orion-metric-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="row.active"
+                    :disabled="row.active && activeOrionMetrics.length <= 1"
+                    @change="toggleOrionMetric(row.key)"
+                  />
+                  <span>{{ row.label }}</span>
+                </label>
+                <div v-if="row.active" class="orion-metric-order">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    :disabled="row.activeIndex === 0"
+                    :aria-label="`${row.label} nach oben`"
+                    @click="moveOrionMetric(row.key, -1)"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    :disabled="row.activeIndex === activeOrionMetrics.length - 1"
+                    :aria-label="`${row.label} nach unten`"
+                    @click="moveOrionMetric(row.key, 1)"
+                  >
+                    ↓
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1036,6 +1252,10 @@ function onPackFile(event: Event): void {
             <label for="layer-border-color">Rahmenfarbe</label>
             <ColorInput id="layer-border-color" v-model="selectedLayer.style.border_color" alpha />
           </div>
+          <div v-if="selectedLayer.kind === 'orion_stats'" class="field">
+            <label for="layer-track-color">Trennlinienfarbe</label>
+            <ColorInput id="layer-track-color" v-model="selectedLayer.style.track_color" alpha />
+          </div>
           <div class="field">
             <label for="layer-glow-color">Glow-Farbe</label>
             <ColorInput id="layer-glow-color" v-model="selectedLayer.style.glow_color" alpha />
@@ -1216,5 +1436,41 @@ function onPackFile(event: Event): void {
   max-width: 170px;
   font-size: 0.78rem;
   padding: 4px 8px;
+}
+
+.orion-metrics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.orion-metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control, 3px);
+  background: var(--surface-2, var(--bg));
+}
+
+.orion-metric-row.is-inactive {
+  opacity: 0.58;
+}
+
+.orion-metric-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.orion-metric-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 </style>

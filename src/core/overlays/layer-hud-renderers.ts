@@ -70,8 +70,93 @@ const sampleOrionStats: OrionLiveStats = {
   gift_diamond_delta: 8540,
 };
 
+type OrionMetricKey = OverlayLayer['orion_metrics'][number];
+
+const ALL_ORION_METRIC_KEYS: readonly OrionMetricKey[] = [
+  'latest_viewers',
+  'peak_viewers',
+  'like_delta',
+  'chats',
+  'gifts',
+  'gift_diamond_delta',
+];
+
+const ORION_METRIC_LABELS: Record<OrionMetricKey, string> = {
+  latest_viewers: 'Zuschauer',
+  peak_viewers: 'Spitze',
+  like_delta: 'Likes',
+  chats: 'Nachrichten',
+  gifts: 'Gift-Events',
+  gift_diamond_delta: 'Diamanten',
+};
+
+export function formatCompactNumberDe(value: number): string {
+  const abs = Math.abs(value);
+  if (abs < 1000) return formatNumberDe(value);
+  if (abs < 1_000_000) {
+    const scaled = value / 1000;
+    const formatted = Math.abs(scaled) >= 100
+      ? String(Math.round(scaled))
+      : scaled.toFixed(1).replace('.', ',').replace(/,0$/, '');
+    return `${formatted}k`;
+  }
+  const scaled = value / 1_000_000;
+  const formatted = Math.abs(scaled) >= 100
+    ? String(Math.round(scaled))
+    : scaled.toFixed(1).replace('.', ',').replace(/,0$/, '');
+  return `${formatted}M`;
+}
+
+function formatOrionMetricValue(count: number | null, compact: boolean): string {
+  if (count === null) return '–';
+  return compact ? formatCompactNumberDe(count) : formatNumberDe(count);
+}
+
+export function resolveOrionMetrics(layer: OverlayLayer): OrionMetricKey[] {
+  const seen = new Set<OrionMetricKey>();
+  const out: OrionMetricKey[] = [];
+  for (const key of layer.orion_metrics ?? ALL_ORION_METRIC_KEYS) {
+    if (key in ORION_METRIC_LABELS && !seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  return out.length > 0 ? out : [...ALL_ORION_METRIC_KEYS];
+}
+
+export function resolveOrionColumns(
+  layer: OverlayLayer,
+  count: number,
+  w: number,
+  h: number,
+): number {
+  const explicit = layer.orion_columns ?? 0;
+  if (explicit > 0) return Math.max(1, Math.min(count, explicit));
+  if (count <= 1) return 1;
+  if (count === 2) return w < h * 0.9 ? 1 : 2;
+  if (count === 3) return w < h * 1.1 ? 1 : 3;
+  if (count === 4) return w < h * 1.9 ? 2 : 4;
+  return w < h * 1.5 ? 2 : 3;
+}
+
 export function resolveOrionStats(ctx: LayerRenderContext) {
   return ctx.forceVisibleInStudio && ctx.sample ? sampleOrionStats : ctx.telemetry?.orion;
+}
+
+function applyOrionShadow(ctx: SKRSContext2D, layer: OverlayLayer): void {
+  if (layer.style.text_shadow) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
+    return;
+  }
+  applyHudTextShadow(ctx, layer);
+}
+
+function clearCanvasShadow(ctx: SKRSContext2D): void {
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
 }
 
 export function drawOrionStats(
@@ -80,6 +165,7 @@ export function drawOrionStats(
   h: number,
   layer: OverlayLayer,
   stats: OrionLiveStats,
+  titleOverride?: string,
 ): void {
   const { style } = layer;
   const accent = rgba(parseColor(style.accent_color));
@@ -87,63 +173,194 @@ export function drawOrionStats(
   const muted = rgba(parseColor(style.subtext_color));
   const rule = rgba(parseColor(style.track_color));
   const pad = Math.min(style.padding, w * 0.045, h * 0.08);
-  const columns = w < h * 1.5 ? 2 : 3;
-  const rows = 6 / columns;
-  const header = Math.min(h * 0.23, w * 0.18);
-  const row = (h - header - pad * 0.5) / rows;
-  const col = (w - pad * 2) / columns;
-  const labelSize = Math.min(style.subtext_size, row * 0.22, col * 0.133);
-  const valueSize = Math.min(style.font_size, row * 0.4, col * 0.245);
+  const layout = layer.orion_layout ?? 'grid';
+  const showHeader = layer.orion_show_header !== false;
+  const showHandle = layer.orion_show_handle !== false;
+  const showLiveBadge = layer.orion_show_live_badge !== false;
+  const showDividers = layer.orion_show_dividers !== false;
+  const compactNumbers = Boolean(layer.orion_compact_numbers);
+  const highlight = layer.orion_highlight_metric ?? 'first';
+  const metricKeys = resolveOrionMetrics(layer);
   const font = overlayFontFamily();
+  const valueWeight = style.font_weight === 'bold' ? 700 : 500;
+
+  const isHighlighted = (key: OrionMetricKey, idx: number): boolean => {
+    if (highlight === 'none') return false;
+    if (highlight === 'first') return idx === 0;
+    return key === highlight;
+  };
+
   ctx.save();
   ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  const titleSize = Math.min(labelSize, w / 22);
-  ctx.font = `700 ${titleSize}px ${font}`;
-  ctx.fillStyle = accent;
-  const mid = header / 2;
-  // Three ascending bars identify the statistics card even at preview size.
-  for (let i = 0; i < 3; i++) {
-    const barHeight = titleSize * (0.45 + i * 0.28);
-    ctx.fillRect(pad + i * titleSize * 0.36, mid + titleSize / 2 - barHeight, titleSize * 0.22, barHeight);
-  }
-  ctx.fillStyle = text;
-  ctx.fillText('ORION', pad + titleSize * 1.5, mid);
-  const handleX = pad + titleSize * 6.3;
-  ctx.fillStyle = muted;
-  ctx.fillText(truncateHudText(ctx, '@' + stats.handle, w - handleX - pad - titleSize * 5), handleX, mid);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = text;
-  ctx.fillText('LIVE', w - pad, mid);
-  ctx.fillStyle = '#ff5269';
-  ctx.beginPath();
-  ctx.arc(w - pad - titleSize * 3.4, mid, titleSize * 0.28, 0, Math.PI * 2);
-  ctx.fill();
 
-  ctx.fillStyle = rule;
-  ctx.fillRect(pad, Math.round(header), w - 2 * pad, 1);
-  for (let i = 1; i < rows; i++) {
-    ctx.fillRect(pad, Math.round(header + i * row), w - 2 * pad, 1);
+  let contentTop = pad * 0.45;
+  if (showHeader) {
+    const header =
+      layout === 'row'
+        ? Math.min(h * 0.34, Math.max(20, style.subtext_size * 1.85), w * 0.14)
+        : layout === 'list'
+          ? Math.min(h * 0.16, Math.max(22, style.subtext_size * 2), w * 0.22)
+          : Math.min(h * 0.23, w * 0.18);
+    const titleSize = Math.max(9, Math.min(style.subtext_size, header * 0.48, w / 22));
+    const mid = header / 2;
+
+    clearCanvasShadow(ctx);
+    ctx.fillStyle = accent;
+    // Three ascending bars identify the statistics card even at preview size.
+    for (let i = 0; i < 3; i++) {
+      const barHeight = titleSize * (0.45 + i * 0.28);
+      ctx.fillRect(
+        pad + i * titleSize * 0.36,
+        mid + titleSize / 2 - barHeight,
+        titleSize * 0.22,
+        barHeight,
+      );
+    }
+
+    applyOrionShadow(ctx, layer);
+    ctx.font = `700 ${titleSize}px ${font}`;
+    let rightLimit = w - pad;
+    if (showLiveBadge) {
+      const liveW = ctx.measureText('LIVE').width;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = text;
+      ctx.fillText('LIVE', w - pad, mid);
+      clearCanvasShadow(ctx);
+      ctx.fillStyle = '#ff5269';
+      ctx.beginPath();
+      ctx.arc(w - pad - liveW - titleSize * 0.65, mid, titleSize * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      rightLimit = w - pad - liveW - titleSize * 1.4;
+      applyOrionShadow(ctx, layer);
+    }
+
+    const titleX = pad + titleSize * 1.5;
+    const titleText = titleOverride?.trim() || 'ORION';
+    const maxTitleW = Math.max(titleSize * 2, rightLimit - titleX);
+    const renderedTitle = truncateHudText(ctx, titleText, maxTitleW);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = text;
+    ctx.fillText(renderedTitle, titleX, mid);
+
+    if (showHandle) {
+      const handleX = titleX + ctx.measureText(renderedTitle).width + titleSize * 0.7;
+      const availHandleW = rightLimit - handleX;
+      if (availHandleW > titleSize * 2) {
+        ctx.fillStyle = muted;
+        ctx.fillText(truncateHudText(ctx, `@${stats.handle}`, availHandleW), handleX, mid);
+      }
+    }
+
+    if (showDividers) {
+      clearCanvasShadow(ctx);
+      ctx.fillStyle = rule;
+      ctx.fillRect(pad, Math.round(header), w - 2 * pad, 1);
+    }
+    contentTop = header;
   }
-  const metrics = [
-    ['Zuschauer', stats.latest_viewers],
-    ['Spitze', stats.peak_viewers],
-    ['Likes', stats.like_delta],
-    ['Nachrichten', stats.chats],
-    ['Gift-Events', stats.gifts],
-    ['Diamanten', stats.gift_diamond_delta],
-  ] as const;
-  ctx.textAlign = 'center';
-  metrics.forEach(([label, count], i) => {
-    const x = pad + (i % columns + 0.5) * col;
-    const y = header + Math.floor(i / columns) * row;
-    const available = col * 0.92;
+
+  const contentH = Math.max(12, h - contentTop - pad * 0.45);
+  const gapShift = Math.min(0.08, ((style.line_gap ?? 4) - 4) * 0.004);
+
+  if (layout === 'list') {
+    const rows = metricKeys.length;
+    const rowH = contentH / rows;
+    const labelSize = Math.max(9, Math.min(style.subtext_size, rowH * 0.44, w * 0.11));
+    const valueSize = Math.max(10, Math.min(style.font_size, rowH * 0.56, w * 0.16));
+    const innerW = Math.max(20, w - pad * 2);
+
+    metricKeys.forEach((key, i) => {
+      const y = contentTop + i * rowH;
+      if (showDividers && i > 0) {
+        clearCanvasShadow(ctx);
+        ctx.fillStyle = rule;
+        ctx.fillRect(pad, Math.round(y), innerW, 1);
+      }
+      applyOrionShadow(ctx, layer);
+      const midY = y + rowH * 0.5;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = muted;
+      ctx.font = `500 ${labelSize}px ${font}`;
+      ctx.fillText(ORION_METRIC_LABELS[key], pad, midY, innerW * 0.54);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isHighlighted(key, i) ? accent : text;
+      ctx.font = `${valueWeight} ${valueSize}px ${font}`;
+      ctx.fillText(
+        formatOrionMetricValue(stats[key], compactNumbers),
+        w - pad,
+        midY,
+        innerW * 0.44,
+      );
+    });
+    ctx.restore();
+    return;
+  }
+
+  const columns =
+    layout === 'row' ? metricKeys.length : resolveOrionColumns(layer, metricKeys.length, w, contentH);
+  const rows = Math.ceil(metricKeys.length / columns);
+  const colW = (w - pad * 2) / columns;
+  const rowH = contentH / rows;
+  const labelSize = Math.max(
+    9,
+    Math.min(
+      style.subtext_size,
+      rowH * (layout === 'row' ? 0.28 : 0.23),
+      colW * (layout === 'row' ? 0.18 : 0.14),
+    ),
+  );
+  const valueSize = Math.max(
+    10,
+    Math.min(
+      style.font_size,
+      rowH * (layout === 'row' ? 0.48 : 0.41),
+      colW * (layout === 'row' ? 0.3 : 0.25),
+    ),
+  );
+
+  if (showDividers) {
+    clearCanvasShadow(ctx);
+    ctx.fillStyle = rule;
+    if (layout === 'row') {
+      const divY = Math.round(contentTop + rowH * 0.16);
+      const divH = Math.max(4, Math.round(rowH * 0.68));
+      for (let i = 1; i < columns; i++) {
+        ctx.fillRect(Math.round(pad + i * colW), divY, 1, divH);
+      }
+    } else {
+      for (let i = 1; i < rows; i++) {
+        ctx.fillRect(pad, Math.round(contentTop + i * rowH), w - 2 * pad, 1);
+      }
+    }
+  }
+
+  const cellAlign = style.align ?? 'center';
+  ctx.textAlign = cellAlign;
+  applyOrionShadow(ctx, layer);
+  metricKeys.forEach((key, i) => {
+    const colIdx = i % columns;
+    const rowIdx = Math.floor(i / columns);
+    const cellLeft = pad + colIdx * colW;
+    const x =
+      cellAlign === 'left'
+        ? cellLeft + colW * 0.06
+        : cellAlign === 'right'
+          ? cellLeft + colW * 0.94
+          : cellLeft + colW * 0.5;
+    const y = contentTop + rowIdx * rowH;
+    const available = colW * 0.9;
     ctx.fillStyle = muted;
     ctx.font = `500 ${labelSize}px ${font}`;
-    ctx.fillText(label, x, y + row * 0.29, available);
-    ctx.fillStyle = i === 0 ? accent : text;
-    ctx.font = `${style.font_weight === 'bold' ? 700 : 500} ${valueSize}px ${font}`;
-    ctx.fillText(count === null ? '–' : formatNumberDe(count), x, y + row * 0.66, available);
+    ctx.fillText(ORION_METRIC_LABELS[key], x, y + rowH * (0.29 - gapShift), available);
+    ctx.fillStyle = isHighlighted(key, i) ? accent : text;
+    ctx.font = `${valueWeight} ${valueSize}px ${font}`;
+    ctx.fillText(
+      formatOrionMetricValue(stats[key], compactNumbers),
+      x,
+      y + rowH * (0.66 + gapShift),
+      available,
+    );
   });
   ctx.restore();
 }
