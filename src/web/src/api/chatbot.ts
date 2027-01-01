@@ -87,7 +87,6 @@ export interface ChatbotSettings {
   restream: Record<'streamer' | 'uptime' | 'zuschauer' | 'queue' | 'next' | 'wette' | 'claim' | 'announce', boolean> & {
     max_bet: number; bet_cutoff_minutes: number; gift_coins: number; claim_seconds: number; claim_points: number;
   };
-  silvester: PersistedChatbotSettings['silvester'];
   command_aliases: ChatbotCommandAliases;
   command_templates: ChatbotMessageTemplates;
   daily_quota_budget: number;
@@ -135,30 +134,6 @@ export interface ChatbotStatusResponse {
   community: {
     round: { kind: string; ends_at_ms: number; participants: number } | null;
     goal: { pledged: number; target: number } | null;
-  };
-  silvester?: {
-    enabled: boolean;
-    rakete_count: number;
-    rakete_goal: number;
-    gift_rush_active: boolean;
-    gift_rush_until_ms: number | null;
-    prost: {
-      active: boolean;
-      title: string;
-      participants: number;
-      bonus: number;
-      ends_at_ms: number;
-    } | null;
-    tipp: {
-      active: boolean;
-      metric: 'viewers' | 'gifts';
-      mode: 'duration' | 'midnight';
-      prompt: string;
-      prize: number;
-      entries: number;
-      current_value: number;
-      ends_at_ms: number;
-    } | null;
   };
   sender: {
     sent_today: number;
@@ -241,26 +216,6 @@ export const chatbot = {
       method: 'POST', body: { decision },
     }),
   startPoll: () => request<{ started: boolean }>('/api/chatbot/poll', { method: 'POST' }),
-  startSilvesterProst: (body?: { title?: string; seconds?: number; bonus?: number }) =>
-    request<{ started: boolean; silvester: ChatbotStatusResponse['silvester'] }>(
-      '/api/chatbot/silvester/prost',
-      { method: 'POST', body: body ?? {} },
-    ),
-  startSilvesterTipp: (body: {
-    metric: 'viewers' | 'gifts';
-    mode: 'duration' | 'midnight';
-    seconds?: number;
-    prize?: number;
-  }) =>
-    request<{ started: boolean; silvester: ChatbotStatusResponse['silvester'] }>(
-      '/api/chatbot/silvester/tipp/start',
-      { method: 'POST', body },
-    ),
-  stopSilvesterTipp: (resolve = true) =>
-    request<{ stopped: boolean; silvester: ChatbotStatusResponse['silvester'] }>(
-      '/api/chatbot/silvester/tipp/stop',
-      { method: 'POST', body: { resolve } },
-    ),
   startQuiz: (body: { seconds: number; prize: number; fastest_bonus: number; answer: 'A' | 'B' | 'C'; question: string; choices: string[] }) =>
     request<ChatbotStatusResponse['community']>('/api/chatbot/quiz', { method: 'POST', body }),
   logs: (limit = 50) =>

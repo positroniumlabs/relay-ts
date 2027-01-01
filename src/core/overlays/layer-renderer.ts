@@ -157,12 +157,6 @@ import {
   resolveShutdownCountdownHudData,
   resolveStatusHudData,
 } from './layer-hud-renderers.js';
-import {
-  drawSilvesterCountdownHud,
-  resolveSilvesterCountdownData,
-  SilvesterEffectEngine,
-  type SilvesterBurstEvent,
-} from './silvester-renderer.js';
 
 export * from './layer-templates.js';
 
@@ -857,9 +851,6 @@ export class MultiLayerRenderer {
   private readonly glowCache = new Map<string, { baseKey: string; buckets: Map<number, Canvas> }>();
   private readonly enterStartedAt = new Map<string, number>();
   private readonly prevVisible = new Set<string>();
-  private readonly silvesterEngines = new Map<string, SilvesterEffectEngine>();
-  private readonly midnightBurstsFired = new Set<string>();
-  private readonly autoMidnightBursts: SilvesterBurstEvent[] = [];
 
   constructor() {
     registerFonts();
@@ -879,7 +870,6 @@ export class MultiLayerRenderer {
       if (!isLayerVisible(layer, ctx)) continue;
       if (
         layer.kind === 'countdown' ||
-        layer.kind === 'silvester_countdown' ||
         layer.kind === 'chatbot_longbets' ||
         layer.kind === 'shutdown_countdown' ||
         layer.kind === 'status_hud' ||
@@ -889,7 +879,7 @@ export class MultiLayerRenderer {
         return true;
       }
       if (
-        /\{\{\s*(time|time_short|date|countdown|new_year_countdown|new_year_year|shutdown_countdown|shutdown_target|shutdown_label|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|auto_live_timer|scene|playlist|playlist_pos|reconnects|multiview_layout|slot_[1-4]_(?:name|status)|match_(?:status|self_score|opponent|opponent_score|remaining|bet_cutoff|diff))\s*\}\}/i.test(
+        /\{\{\s*(time|time_short|date|countdown|shutdown_countdown|shutdown_target|shutdown_label|uptime|media_remaining|fps|bitrate|source_bitrate|delay_seconds|chat_rate|recording_status|auto_live|auto_live_mode|assist_active|auto_live_timer|scene|playlist|playlist_pos|reconnects|multiview_layout|slot_[1-4]_(?:name|status)|match_(?:status|self_score|opponent|opponent_score|remaining|bet_cutoff|diff))\s*\}\}/i.test(
           `${layer.text} ${layer.subtext}`,
         )
       ) {
@@ -902,11 +892,7 @@ export class MultiLayerRenderer {
   hasContinuousLayer(layers: OverlayLayer[], ctx: LayerRenderContext): boolean {
     for (const layer of layers) {
       if (!isLayerVisible(layer, ctx)) continue;
-      if (layer.kind === 'ticker' || layer.kind === 'silvester_effects') return true;
-      if (layer.kind === 'silvester_countdown') {
-        const cd = resolveSilvesterCountdownData(layer, ctx, '', '');
-        if (cd.phase === 'final_ten' || cd.phase === 'celebration') return true;
-      }
+      if (layer.kind === 'ticker') return true;
       if (layer.kind === 'gift_alerts' && ctx.activeGiftAlert) return true;
       if (layer.animation.loop !== 'none') return true;
       const enterStart = this.enterStartedAt.get(layer.id);
@@ -926,10 +912,6 @@ export class MultiLayerRenderer {
     this.glowCache.clear();
     this.enterStartedAt.clear();
     this.prevVisible.clear();
-    for (const engine of this.silvesterEngines.values()) engine.clear();
-    this.silvesterEngines.clear();
-    this.midnightBurstsFired.clear();
-    this.autoMidnightBursts.length = 0;
   }
 
   render(
@@ -993,28 +975,6 @@ export class MultiLayerRenderer {
         layer.kind === 'shutdown_countdown'
           ? resolveShutdownCountdownHudData(layer, ctx, mainText, subText)
           : null;
-      const silvesterCountdownData =
-        layer.kind === 'silvester_countdown'
-          ? resolveSilvesterCountdownData(layer, ctx, mainText, subText)
-          : null;
-      if (
-        silvesterCountdownData &&
-        silvesterCountdownData.phase === 'celebration' &&
-        !ctx.forceVisibleInStudio
-      ) {
-        const burstKey = `${layer.id}:${silvesterCountdownData.targetMs}`;
-        if (!this.midnightBurstsFired.has(burstKey)) {
-          this.midnightBurstsFired.add(burstKey);
-          this.autoMidnightBursts.push({
-            id: `midnight-${burstKey}`,
-            kind: 'mega_salvo',
-            label: `🎆 FROHES NEUES JAHR ${silvesterCountdownData.targetYear}! 🥂`,
-            count: 8,
-            triggeredAtMs: ctx.nowMs,
-          });
-          if (this.autoMidnightBursts.length > 8) this.autoMidnightBursts.shift();
-        }
-      }
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
       const matchHudData =
@@ -1065,7 +1025,6 @@ export class MultiLayerRenderer {
         statusData?.key ??
         autoLiveHudData?.key ??
         shutdownCountdownData?.key ??
-        silvesterCountdownData?.key ??
         matchHudData?.key ??
         earningsHudData?.key ??
         musicHudLabel ??
@@ -1106,7 +1065,6 @@ export class MultiLayerRenderer {
 
       const isDynamicLayer =
         layer.kind === 'ticker' ||
-        layer.kind === 'silvester_effects' ||
         (layer.kind === 'gift_alerts' && Boolean(ctx.activeGiftAlert));
       const glowBucket = Math.round(glowBoost * 12);
       const isGlowAnimated = !isDynamicLayer && !ctx.forceVisibleInStudio && layer.animation.loop === 'glow';
@@ -1181,21 +1139,6 @@ export class MultiLayerRenderer {
           drawChatbotLayer(lctx, w, h, layer, chatbotMessages, mainText);
         } else if (layer.kind === 'gift_alerts' && activeGiftForLayer) {
           drawGiftAlertLayer(lctx, w, h, layer, ctx, activeGiftForLayer);
-        } else if (layer.kind === 'silvester_effects') {
-          let fxEngine = this.silvesterEngines.get(layer.id);
-          if (!fxEngine) {
-            fxEngine = new SilvesterEffectEngine();
-            this.silvesterEngines.set(layer.id, fxEngine);
-          }
-          if (ctx.forceVisibleInStudio) {
-            fxEngine.drawStudioPreview(lctx, w, h, layer.silvester_effect ?? 'fireworks');
-          } else {
-            const combinedBursts =
-              this.autoMidnightBursts.length > 0
-                ? [...(ctx.silvesterBursts ?? []), ...this.autoMidnightBursts]
-                : ctx.silvesterBursts;
-            fxEngine.render(lctx, w, h, layer, ctx.nowMs, combinedBursts);
-          }
         } else {
           const bgLayer =
             autoLiveHudData && autoLiveHudData.outerBorderColor !== layer.style.border_color
@@ -1208,16 +1151,7 @@ export class MultiLayerRenderer {
                     ...layer,
                     style: { ...layer.style, border_color: 'rgba(239, 68, 68, 0.72)' },
                   }
-                : silvesterCountdownData?.phase === 'celebration' || silvesterCountdownData?.phase === 'final_ten'
-                  ? {
-                      ...layer,
-                      style: {
-                        ...layer.style,
-                        border_color: 'rgba(250, 204, 21, 0.85)',
-                        glow_color: layer.style.glow_color || '#f59e0b@0.45',
-                      },
-                    }
-                  : layer;
+                : layer;
           drawLayerBackground(lctx, w, h, bgLayer, glowBoost);
           if (layer.kind === 'media') {
             drawMediaLayer(
@@ -1237,8 +1171,6 @@ export class MultiLayerRenderer {
             drawAutoLiveHud(lctx, w, h, layer, autoLiveHudData);
           } else if (layer.kind === 'shutdown_countdown' && shutdownCountdownData) {
             drawShutdownCountdownHud(lctx, w, h, layer, shutdownCountdownData);
-          } else if (layer.kind === 'silvester_countdown' && silvesterCountdownData) {
-            drawSilvesterCountdownHud(lctx, w, h, layer, silvesterCountdownData, ctx.nowMs);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
           } else if (layer.kind === 'match_hud' && matchHudData) {
@@ -1326,12 +1258,6 @@ export class MultiLayerRenderer {
     }
     for (const key of this.glowCache.keys()) {
       if (!activeIds.has(key)) this.glowCache.delete(key);
-    }
-    for (const key of this.silvesterEngines.keys()) {
-      if (!activeIds.has(key)) {
-        this.silvesterEngines.get(key)?.clear();
-        this.silvesterEngines.delete(key);
-      }
     }
 
     return { activeLayers, renderedLayers, cachedLayers };

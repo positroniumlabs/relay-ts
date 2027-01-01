@@ -19,11 +19,6 @@ import {
 } from '../earnings/match.js';
 import type { VideoRect } from './layer-bounds.js';
 import { formatUptime } from './canvas-utils.js';
-import {
-  formatSilvesterClock,
-  resolveSilvesterTargetMs,
-  type SilvesterBurstEvent,
-} from './silvester-renderer.js';
 
 export const BUILTIN_LOGO_MEDIA_ID = 'logo.png';
 
@@ -94,12 +89,6 @@ export interface LayerMediaPlaybackInfo {
   remainingSeconds: number | null;
 }
 
-export interface LayerSilvesterBarometer {
-  count: number;
-  goal: number;
-  giftRushActive?: boolean;
-}
-
 export interface LayerStreamTelemetry {
   sceneName?: string | null;
   playlistName?: string | null;
@@ -168,10 +157,6 @@ export interface LayerRenderContext {
   chatbotCurrencyName?: string;
   /** Currently active gift alert for `gift_alerts` Pro layers. */
   activeGiftAlert?: ActiveGiftAlert | null;
-  /** Active Silvester particle bursts for `silvester_effects` Pro layers. */
-  silvesterBursts?: readonly SilvesterBurstEvent[];
-  /** Live Silvester rocket salvo barometer (`!rakete` progress towards Mega-Salve). */
-  silvesterBarometer?: LayerSilvesterBarometer | null;
   /** Icon resolver for active gift alert cards. */
   resolveGiftIcon?: (url: string) => Image | null;
   /** Remote image lookup (e.g. Blizzard character render/portrait PNGs). */
@@ -503,7 +488,7 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
   percent: number;
   unavailable?: boolean;
 } {
-  let target = Math.max(1, layer.goal_target || 100);
+  const target = Math.max(1, layer.goal_target || 100);
   const earningsAvailable = hasEarningsData(ctx);
   let value = layer.goal_value || 0;
   let unavailable = false;
@@ -565,16 +550,6 @@ export function resolveGoalMetrics(layer: OverlayLayer, ctx: LayerRenderContext)
     value = ctx.chat?.sessionMessages ?? (ctx.sample ? Math.round(target * 0.54) : 0);
   } else if (layer.goal_source === 'unique_chatters') {
     value = ctx.chat?.uniqueChatters ?? (ctx.sample ? Math.round(target * 0.38) : 0);
-  } else if (layer.goal_source === 'silvester_raketen') {
-    if (ctx.silvesterBarometer) {
-      target = Math.max(1, ctx.silvesterBarometer.goal);
-      value = Math.max(0, ctx.silvesterBarometer.count);
-    } else if (ctx.sample) {
-      target = Math.max(2, layer.goal_target || 10);
-      value = Math.round(target * 0.6);
-    } else {
-      value = 0;
-    }
   }
   const ratio = Math.max(0, Math.min(1, value / target));
   return unavailable
@@ -713,14 +688,6 @@ export function resolveLayerTemplates(
   const goal = resolveGoalMetrics(layer, ctx);
   const countdown = resolveCountdownText(layer, ctx);
   const shutdownCd = resolveShutdownCountdownValues(ctx);
-  const newYearTarget = resolveSilvesterTargetMs(
-    ctx.nowMs,
-    layer.silvester_target ?? '',
-    layer.silvester_celebration_seconds ?? 120,
-  );
-  const newYearRemainingSec = Math.max(0, (newYearTarget.targetMs - ctx.nowMs) / 1000);
-  const newYearCountdown =
-    newYearRemainingSec <= 0 ? '00:00:00' : formatSilvesterClock(newYearRemainingSec);
 
   const matchSnap = ctx.match ?? (ctx.sample ? sampleMatchSnapshot(ctx.nowMs) : null);
   const matchRemainingSec = computeMatchRemainingSeconds(matchSnap, ctx.nowMs);
@@ -881,15 +848,6 @@ export function resolveLayerTemplates(
           ? '00:15'
           : '–',
     countdown,
-    new_year_countdown: newYearCountdown,
-    new_year_year: String(newYearTarget.targetYear),
-    silvester_raketen: formatNumberDe(
-      ctx.silvesterBarometer?.count ?? (ctx.sample ? 6 : 0),
-    ),
-    silvester_raketen_goal: formatNumberDe(
-      ctx.silvesterBarometer?.goal ?? (ctx.sample ? 10 : Math.max(2, layer.goal_target || 10)),
-    ),
-    silvester_gift_rush: ctx.silvesterBarometer?.giftRushActive ? '⚡ GIFT-RAUSCH!' : '',
     shutdown_countdown: shutdownCd.remainingText,
     shutdown_target: shutdownCd.targetText,
     shutdown_label: shutdownCd.labelText,

@@ -1,15 +1,38 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, readStreamersFile, applyEnvSettings } from '../src/core/config/loader.js';
 import { DEFAULT_SETTINGS } from '../src/core/config/schema.js';
+import { readYamlFile, writeYamlFile } from '../src/utils/fs.js';
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'relay-config-'));
 }
 
 describe('config loader', () => {
+  it('migrates special settings without persisting environment values or resetting user data', () => {
+    const cwd = tempDir();
+    const file = join(cwd, 'config/settings.yml');
+    const video = { id: 'main', kind: 'video', width: 75 };
+    writeYamlFile(file, {
+      chat: { api_key: 'stored-key' },
+      chatbot: { silvester: { enabled: true }, command_aliases: { points: 'stand', prost: 'cheers' } },
+      overlays: { version: 2, layers: [video, { id: 'fx', kind: 'silvester_effects' }] },
+    });
+    const env = { SETTINGS_ENV_OVERRIDES: 'true', CHAT_API_KEY: 'runtime-key', OUTPUT_FPS: '30' };
+    const first = loadConfig({ cwd, env });
+    expect(first.settings.chat.api_key).toBe('runtime-key');
+    expect(first.settings.overlays.layers).toMatchObject([video]);
+    expect(readYamlFile(file)).toEqual({
+      chat: { api_key: 'stored-key' },
+      chatbot: { command_aliases: { points: 'stand' } },
+      overlays: { version: 2, layers: [video] },
+    });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(loadConfig({ cwd, env: {} }).settings.chat.api_key).toBe('stored-key');
+  });
+
   it('creates a default configuration and applies defaults', () => {
     const dir = tempDir();
     const config = loadConfig({

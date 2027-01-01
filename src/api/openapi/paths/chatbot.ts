@@ -104,47 +104,6 @@ export const chatbotRoutes: RouteDoc[] = [
   },
   {
     method: 'post',
-    path: '/api/chatbot/silvester/prost',
-    tag: 'chatbot',
-    summary: 'Silvester-Prost-Runde mit Live-Raum-Zuschauerbonus starten',
-    body: {
-      type: 'object',
-      properties: {
-        title: { type: 'string', maxLength: 60 },
-        seconds: { type: 'integer', minimum: 15, maximum: 300 },
-        bonus: { type: 'integer', minimum: 1, maximum: 100_000 },
-      },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/chatbot/silvester/tipp/start',
-    tag: 'chatbot',
-    summary: 'Silvester-Live-Raum-Tippspiel (TikTok-Zuschauer oder Gifts) starten',
-    body: {
-      type: 'object',
-      properties: {
-        metric: { type: 'string', enum: ['viewers', 'gifts'] },
-        mode: { type: 'string', enum: ['duration', 'midnight'] },
-        seconds: { type: 'integer', minimum: 30, maximum: 3600 },
-        prize: { type: 'integer', minimum: 1, maximum: 1_000_000 },
-      },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/chatbot/silvester/tipp/stop',
-    tag: 'chatbot',
-    summary: 'Laufendes Silvester-Live-Raum-Tippspiel auswerten oder abbrechen',
-    body: {
-      type: 'object',
-      properties: {
-        resolve: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    method: 'post',
     path: '/api/chatbot/quiz',
     tag: 'chatbot',
     summary: 'Quiz mit privater Vorgabe der richtigen Antwort starten',

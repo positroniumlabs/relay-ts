@@ -33,14 +33,10 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     chatbot_longbets: 'Langzeitwetten',
     chatbot_leaderboard: 'Punkte-Rangliste',
     gift_alerts: 'Gift-Alerts',
-    silvester_effects: 'Silvester-Effekte',
-    silvester_countdown: 'Silvester-Countdown',
   };
   const isVideo = kind === 'video';
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';
-  const isSilvesterFx = kind === 'silvester_effects';
-  const isSilvesterCd = kind === 'silvester_countdown';
   const isChat = kind === 'chat';
   const isChatbot = kind === 'chatbot';
   const isLongBets = kind === 'chatbot_longbets';
@@ -73,13 +69,11 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                   ? 'in_match'
                   : 'always',
     x:
-      isVideo || isMedia || isSilvesterFx || kind === 'ticker'
+      isVideo || isMedia || kind === 'ticker'
         ? 0
         : isVideoFrame
           ? 10
-          : isSilvesterCd
-            ? 34
-            : isChat
+          : isChat
             ? 3
             : isChatbot
               ? 62
@@ -95,11 +89,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                     ? 72
                     : 6,
     y:
-      isVideo || isMedia || isSilvesterFx
+      isVideo || isMedia
         ? 0
-        : isSilvesterCd
-          ? 3
-          : kind === 'ticker'
+        : kind === 'ticker'
           ? 93
           : isVideoFrame
             ? 5
@@ -123,13 +115,11 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                           ? 88
                           : 10,
     width:
-      isVideo || isMedia || isSilvesterFx || kind === 'ticker'
+      isVideo || isMedia || kind === 'ticker'
         ? 100
         : isVideoFrame
           ? 80
-          : isSilvesterCd
-            ? 32
-            : kind === 'progress_bar'
+          : kind === 'progress_bar'
             ? 42
             : isChat || isGiftAlert
               ? 34
@@ -147,11 +137,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                       ? 24
                       : 34,
     height:
-      isVideo || isMedia || isSilvesterFx
+      isVideo || isMedia
         ? 100
-        : isSilvesterCd
-          ? 12
-          : kind === 'ticker'
+        : kind === 'ticker'
           ? 7
           : isVideoFrame
             ? 90
@@ -186,9 +174,9 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
           ? '{{user}} · {{count}}× {{gift}} (+{{coins}} Coins)'
           : kind === 'ticker'
             ? 'Willkommen im Stream · {{streamer}} · Live: {{viewers}} Zuschauer'
-            : kind === 'countdown' || isVideo || isVideoFrame || isMedia || isSilvesterFx || isSilvesterCd || isHud || isChat
-            ? ''
-            : kind === 'card'
+            : kind === 'countdown' || isVideo || isVideoFrame || isMedia || isHud || isChat
+              ? ''
+              : kind === 'card'
                 ? '{{streamer}}'
                 : 'Live: {{viewers}} Zuschauer',
     subtext: kind === 'card' ? '{{title}}' : '',
@@ -219,12 +207,6 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     countdown_seconds: 300,
     countdown_started_at: '',
     countdown_until: '',
-    silvester_effect: 'fireworks',
-    silvester_intensity: 'medium',
-    silvester_target: '',
-    silvester_celebration_seconds: 120,
-    silvester_gift_fireworks: true,
-    silvester_gift_min_coins: 50,
     frame_style: isVideoFrame ? 'neon_pulse' : 'solid',
     frame_follow_video: true,
     frame_padding: 0,
@@ -237,26 +219,22 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     avoid_video: false,
     style: {
       bg_color:
-        isVideo || isVideoFrame || isMedia || isSilvesterFx
+        isVideo || isVideoFrame || isMedia
           ? 'rgba(0,0,0,0)'
-          : isSilvesterCd
-            ? '#090d1a@0.9'
-            : isChat
+          : isChat
             ? 'black@0.45'
             : isGiftAlert
               ? 'rgba(15,23,42,0.92)'
               : isHud
                 ? 'rgba(12,15,22,0.64)'
                 : isChatbot || isLeaderboard ? '#0d1119@0.92' : '#0f172a@0.82',
-      bg_gradient_end: isSilvesterCd ? '#1e1b4b@0.88' : '',
+      bg_gradient_end: '',
       bg_gradient_direction: 'diagonal',
       border_color: isVideoFrame || isVideo
         ? '#3b82f6'
-        : isMedia || isChat || isSilvesterFx
+        : isMedia || isChat
           ? 'rgba(0,0,0,0)'
-          : isSilvesterCd
-            ? '#f59e0b@0.78'
-            : isGiftAlert
+          : isGiftAlert
             ? 'rgba(59,130,246,0.7)'
             : kind === 'autolive_hud'
               ? 'rgba(34,197,94,0.5)'
@@ -265,13 +243,11 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 : isHud
                   ? 'rgba(255,255,255,0.12)'
                   : '#3b82f6@0.45',
-      border_width: isVideoFrame ? 5 : isVideo || isMedia || isChat || isSilvesterFx ? 0 : isGiftAlert || isSilvesterCd ? 1.5 : 1,
+      border_width: isVideoFrame ? 5 : isVideo || isMedia || isChat ? 0 : isGiftAlert ? 1.5 : 1,
       border_radius:
-        isVideo || isSilvesterFx || kind === 'ticker'
+        isVideo || kind === 'ticker'
           ? 0
-          : isSilvesterCd
-            ? 8
-            : isChatbot || isLeaderboard
+          : isChatbot || isLeaderboard
             ? 3
             : isVideoFrame ||
               kind === 'earnings_hud' ||
@@ -285,14 +261,14 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                 : isMedia || isChat
                   ? 10
                   : 8,
-      glow_color: isVideoFrame ? '#3b82f6@0.75' : isGiftAlert ? '#3b82f6@0.55' : isSilvesterCd ? '#f59e0b@0.32' : '',
+      glow_color: isVideoFrame ? '#3b82f6@0.75' : isGiftAlert ? '#3b82f6@0.55' : '',
       accent_bar: 'none',
       accent_bar_width: 5,
-      text_color: isSilvesterCd ? '#fffbeb' : '#ffffff',
-      subtext_color: isSilvesterCd ? '#fde68a@0.9' : '#e2e8f0@0.8',
+      text_color: '#ffffff',
+      subtext_color: '#e2e8f0@0.8',
       accent_color: isVideoFrame
         ? '#38bdf8'
-        : isGiftAlert || isSilvesterCd || kind === 'shutdown_countdown'
+        : isGiftAlert || kind === 'shutdown_countdown'
           ? '#f59e0b'
           : kind === 'autolive_hud'
             ? '#22c55e'
@@ -301,10 +277,8 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
               : '#3b82f6',
       track_color: '#ffffff@0.14',
       font_size:
-        isSilvesterCd
-          ? 34
-          : kind === 'shutdown_countdown'
-            ? 24
+        kind === 'shutdown_countdown'
+          ? 24
           : isLeaderboard
             ? 14
             : isVideoFrame || isMedia || isHud || isChatbot
@@ -316,15 +290,15 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
                   : 24,
       subtext_size: isLeaderboard ? 11 : isChatbot ? 12 : 16,
       font_weight: 'bold',
-      align: isSilvesterCd ? 'center' : 'left',
+      align: 'left',
       vertical_align: 'middle',
       line_gap: 4,
       text_shadow: false,
-      padding: isVideo || isMedia || isSilvesterFx ? 0 : isLeaderboard ? 8 : isChat || isChatbot ? 12 : 14,
+      padding: isVideo || isMedia ? 0 : isLeaderboard ? 8 : isChat || isChatbot ? 12 : 14,
     },
     animation: {
-      enter: isVideo || isSilvesterFx || isChat || isChatbot || isLeaderboard || isGiftAlert ? 'none' : 'fade',
-      enter_ms: isVideo || isSilvesterFx || isChat || isChatbot || isLeaderboard || isGiftAlert ? 0 : 250,
+      enter: isVideo || isChat || isChatbot || isLeaderboard || isGiftAlert ? 'none' : 'fade',
+      enter_ms: isVideo || isChat || isChatbot || isLeaderboard || isGiftAlert ? 0 : 250,
       loop: 'none',
     },
   };

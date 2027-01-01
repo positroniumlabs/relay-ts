@@ -13,6 +13,7 @@ import type { Supervisor } from '../src/core/supervisor/supervisor.js';
 import { buildServer } from '../src/api/server.js';
 import { AuthSessionStore } from '../src/api/session-store.js';
 import { LogRing } from '../src/utils/logger.js';
+import { writeJsonFile } from '../src/utils/fs.js';
 import { VERSION } from '../src/version.js';
 
 const logger = pino({ level: 'silent' });
@@ -25,6 +26,31 @@ afterEach(() => {
 });
 
 describe('SceneStore', () => {
+  it('keeps the active scene and its video when retiring both New Year specials', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-scenes-upgrade-'));
+    tempDirs.push(dir);
+    const file = join(dir, 'scenes.json');
+    const video = { id: 'main', kind: 'video', width: 80, x: 10 };
+    const layers = [
+      { ...video, silvester_intensity: 'medium' },
+      { id: 'countdown', kind: 'silvester_countdown' },
+      { id: 'bar', kind: 'progress_bar', goal_source: 'silvester_raketen' },
+    ];
+    const scene = { id: 'live', name: 'Live', updated_at: '2026-12-31', overlays: { version: 2, layers } };
+    writeJsonFile(file, { active_scene_id: 'live', scenes: [scene] });
+    const store = new SceneStore(file);
+    expect(store.activeId()).toBe('live');
+    expect(store.require('live').overlays.layers).toMatchObject([video]);
+    expect(readFileSync(file, 'utf8')).not.toContain('silvester');
+    expect(new SceneStore(file).list()).toEqual(store.list());
+
+    // An invalid sibling must not be erased by a migration of the valid scene.
+    writeJsonFile(file, { active_scene_id: 'live', scenes: [scene, { id: 'unreadable' }] });
+    const before = readFileSync(file, 'utf8');
+    expect(new SceneStore(file).activeId()).toBe('live');
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
   it('creates, updates, persists with 0600 permissions, and strips chat.api_key', () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-scenes-'));
     tempDirs.push(dir);

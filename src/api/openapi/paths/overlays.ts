@@ -186,22 +186,6 @@ export const overlayRoutes: RouteDoc[] = [
   },
   {
     method: 'post',
-    path: '/api/overlays/silvester/burst',
-    tag: 'overlays',
-    summary: 'Feuerwerk-, Mega-Salven-, Sekt- oder Konfetti-Effekt im Silvester-Overlay auslösen',
-    body: {
-      type: 'object',
-      properties: {
-        kind: { type: 'string', enum: ['firework', 'mega_salvo', 'champagne', 'confetti'] },
-        label: { type: 'string', maxLength: 48 },
-        color: { type: 'string', maxLength: 32 },
-        count: { type: 'integer', minimum: 1, maximum: 10 },
-      },
-    },
-    response: { type: 'object' },
-  },
-  {
-    method: 'post',
     path: '/api/pause/preview.png',
     tag: 'overlays',
     summary: 'Pause-/Startbildschirm-Vorschau',

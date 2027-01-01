@@ -104,7 +104,8 @@ export class SceneStore {
         ? raw.active_scene_id
         : null;
     const loaded: SceneStoreFile = { active_scene_id: active, scenes };
-    if (migrated) {
+    // Never discard an unrelated, unreadable scene during an automatic upgrade.
+    if (migrated && scenes.length === raw.scenes?.length) {
       writeJsonFile(this.path, loaded);
     }
     return loaded;

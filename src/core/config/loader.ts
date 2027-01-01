@@ -281,7 +281,8 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
   if (settingsFileRaw !== undefined && typeof settingsFileRaw !== 'object') {
     throw new ConfigError(`${paths.settingsFile} muss ein YAML-Objekt enthalten`);
   }
-  if (settingsFileRaw) Object.assign(settingsRaw, settingsFileRaw as Record<string, unknown>);
+  // Keep the file separate from in-place environment overrides during migration.
+  if (settingsFileRaw) Object.assign(settingsRaw, structuredClone(settingsFileRaw));
   let migratedOverlays = false;
   if (!Object.hasOwn(settingsRaw, 'overlays') && file.legacyOverlays.length > 0) {
     const source =
@@ -307,9 +308,11 @@ export function loadConfig(options: LoadOptions = {}): LoadedConfig {
   if (!settingsResult.success) {
     throw new ConfigError(`Ungültige Einstellungen: ${formatZodError(settingsResult.error)}`);
   }
-  const settingsFileExisted = existsSync(paths.settingsFile);
-  if (migratedOverlays || (upgraded.changed && settingsFileExisted)) {
-    writeYamlFile(paths.settingsFile, settingsResult.data);
+  if (migratedOverlays || (upgraded.changed && settingsFileRaw)) {
+    // Only migrate persisted values. Never pin environment secrets or defaults in YAML.
+    const persisted = upgradeRawSettingsToV2(settingsFileRaw);
+    if (migratedOverlays) persisted.settings.overlays = settingsResult.data.overlays;
+    if (migratedOverlays || persisted.changed) writeYamlFile(paths.settingsFile, persisted.settings);
   }
 
   const password = (env.DASHBOARD_PASSWORD ?? '').trim();

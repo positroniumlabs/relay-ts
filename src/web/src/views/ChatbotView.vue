@@ -12,7 +12,6 @@ import ChatbotCommandTemplates from '@/src/components/chatbot/ChatbotCommandTemp
 import ChatbotLongBets from '@/src/components/chatbot/ChatbotLongBets.vue';
 import ChatbotShop from '@/src/components/chatbot/ChatbotShop.vue';
 import ChatbotCommunityCard from '@/src/components/chatbot/ChatbotCommunityCard.vue';
-import ChatbotSilvesterCard from '@/src/components/chatbot/ChatbotSilvesterCard.vue';
 import type { ChatbotPointEntry } from '../../../core/chatbot/points-store.js';
 import { pushToast } from '@/src/composables/useToast';
 import {
@@ -58,9 +57,6 @@ const pointReasons: Record<string, string> = {
   give_out: 'Abgegeben (!give)', give_in: 'Erhalten (!give)',
   wunsch: 'Streamer-Wunsch',
   raid: 'Raid-Einsatz', raid_win: 'Raid-Gewinn', daily: 'Tagesbonus', wort: 'Wort-Rätsel',
-  silvester_rakete: 'Silvester-Rakete', silvester_salvo: 'Silvester Mega-Salve',
-  silvester_prost: 'Silvester-Prost', silvester_orakel: 'Silvester-Orakel',
-  silvester_tipp: 'Silvester Live-Raum-Tipp',
   game: 'Spiel', heist: 'Heist', gamble: 'Gamble', slots: 'Slots',
   schätzen: 'Schätzrunde', quiz: 'Quiz', quiz_bonus: 'Quiz-Bonus', verlosung: 'Verlosung',
   duell: 'Duell', ziel: 'Gemeinschaftsziel', shop: 'Shop', refund: 'Erstattung',
@@ -972,18 +968,6 @@ onBeforeUnmount(() => {
           <p class="muted small">{{ cmdLabel('wette') }} 1 50 setzt 50 Punkte auf den Streamer, 2–4 auf einen Gegner. Ein Tipp pro Match mit Match-ID (1:1, 2:2, 3er oder 4er) im TikTok-Webcast; mit Annahmeschwelle nur bis zur eingestellten Match-Minute. Gewinner erhalten den doppelten Einsatz. Bei Abbruch, Gleichstand oder unklarem Ergebnis wird der Einsatz erstattet.</p>
           <p class="muted small">Große Geschenke im Orion-Geschenkfeed öffnen den Coin-Regen. Mit {{ cmdLabel('claim') }} einmal pro Person teilnehmen.</p>
         </details>
-
-        <ChatbotSilvesterCard
-          v-if="form.silvester"
-          v-model="form.silvester"
-          :prefix="form.command_prefix"
-          :aliases="form.command_aliases"
-          :currency="form.currency_name"
-          :connected="status.enabled && status.reader_state === 'connected'"
-          :dirty="dirty"
-          :status="status.silvester"
-          @changed="refreshAll()"
-        />
       </article>
 
       <article v-show="section === 'commands'" class="card">

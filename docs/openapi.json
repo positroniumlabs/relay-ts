@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RELAY Restreamer API",
-    "version": "0.81.0",
+    "version": "0.81.1",
     "description": "HTTP-API des RELAY-Restreamers. Authentifizierung per Session-Cookie, Bearer-API-Token oder Basic Auth. Secrets werden in Antworten durch *_set-Flags ersetzt."
   },
   "servers": [
@@ -3892,9 +3892,7 @@
                                 "chatbot",
                                 "chatbot_longbets",
                                 "chatbot_leaderboard",
-                                "gift_alerts",
-                                "silvester_effects",
-                                "silvester_countdown"
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -4000,8 +3998,7 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters",
-                                "silvester_raketen"
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -4261,46 +4258,6 @@
                                 "external",
                                 "webcast"
                               ]
-                            },
-                            "silvester_effect": {
-                              "default": "fireworks",
-                              "type": "string",
-                              "enum": [
-                                "fireworks",
-                                "confetti",
-                                "sparkles",
-                                "mixed"
-                              ]
-                            },
-                            "silvester_intensity": {
-                              "default": "medium",
-                              "type": "string",
-                              "enum": [
-                                "low",
-                                "medium",
-                                "high"
-                              ]
-                            },
-                            "silvester_target": {
-                              "default": "",
-                              "type": "string",
-                              "maxLength": 64
-                            },
-                            "silvester_celebration_seconds": {
-                              "default": 120,
-                              "type": "integer",
-                              "minimum": 10,
-                              "maximum": 600
-                            },
-                            "silvester_gift_fireworks": {
-                              "default": true,
-                              "type": "boolean"
-                            },
-                            "silvester_gift_min_coins": {
-                              "default": 50,
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 1000000
                             },
                             "style": {
                               "default": {
@@ -5315,81 +5272,6 @@
               "application/json": {
                 "schema": {
                   "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/overlays/silvester/burst": {
-      "post": {
-        "tags": [
-          "overlays"
-        ],
-        "summary": "Feuerwerk-, Mega-Salven-, Sekt- oder Konfetti-Effekt im Silvester-Overlay auslösen",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "firework",
-                      "mega_salvo",
-                      "champagne",
-                      "confetti"
-                    ]
-                  },
-                  "label": {
-                    "type": "string",
-                    "maxLength": 48
-                  },
-                  "color": {
-                    "type": "string",
-                    "maxLength": 32
-                  },
-                  "count": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6464,9 +6346,7 @@
                                 "chatbot",
                                 "chatbot_longbets",
                                 "chatbot_leaderboard",
-                                "gift_alerts",
-                                "silvester_effects",
-                                "silvester_countdown"
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -6572,8 +6452,7 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters",
-                                "silvester_raketen"
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -6833,46 +6712,6 @@
                                 "external",
                                 "webcast"
                               ]
-                            },
-                            "silvester_effect": {
-                              "default": "fireworks",
-                              "type": "string",
-                              "enum": [
-                                "fireworks",
-                                "confetti",
-                                "sparkles",
-                                "mixed"
-                              ]
-                            },
-                            "silvester_intensity": {
-                              "default": "medium",
-                              "type": "string",
-                              "enum": [
-                                "low",
-                                "medium",
-                                "high"
-                              ]
-                            },
-                            "silvester_target": {
-                              "default": "",
-                              "type": "string",
-                              "maxLength": 64
-                            },
-                            "silvester_celebration_seconds": {
-                              "default": 120,
-                              "type": "integer",
-                              "minimum": 10,
-                              "maximum": 600
-                            },
-                            "silvester_gift_fireworks": {
-                              "default": true,
-                              "type": "boolean"
-                            },
-                            "silvester_gift_min_coins": {
-                              "default": 50,
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 1000000
                             },
                             "style": {
                               "default": {
@@ -7526,9 +7365,7 @@
                                 "chatbot",
                                 "chatbot_longbets",
                                 "chatbot_leaderboard",
-                                "gift_alerts",
-                                "silvester_effects",
-                                "silvester_countdown"
+                                "gift_alerts"
                               ]
                             },
                             "enabled": {
@@ -7634,8 +7471,7 @@
                                 "session_coins",
                                 "peak_viewers",
                                 "chat_messages",
-                                "unique_chatters",
-                                "silvester_raketen"
+                                "unique_chatters"
                               ]
                             },
                             "goal_target": {
@@ -7895,46 +7731,6 @@
                                 "external",
                                 "webcast"
                               ]
-                            },
-                            "silvester_effect": {
-                              "default": "fireworks",
-                              "type": "string",
-                              "enum": [
-                                "fireworks",
-                                "confetti",
-                                "sparkles",
-                                "mixed"
-                              ]
-                            },
-                            "silvester_intensity": {
-                              "default": "medium",
-                              "type": "string",
-                              "enum": [
-                                "low",
-                                "medium",
-                                "high"
-                              ]
-                            },
-                            "silvester_target": {
-                              "default": "",
-                              "type": "string",
-                              "maxLength": 64
-                            },
-                            "silvester_celebration_seconds": {
-                              "default": 120,
-                              "type": "integer",
-                              "minimum": 10,
-                              "maximum": 600
-                            },
-                            "silvester_gift_fireworks": {
-                              "default": true,
-                              "type": "boolean"
-                            },
-                            "silvester_gift_min_coins": {
-                              "default": 50,
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 1000000
                             },
                             "style": {
                               "default": {
@@ -12458,185 +12254,6 @@
         }
       }
     },
-    "/api/chatbot/silvester/prost": {
-      "post": {
-        "tags": [
-          "chatbot"
-        ],
-        "summary": "Silvester-Prost-Runde mit Live-Raum-Zuschauerbonus starten",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "maxLength": 60
-                  },
-                  "seconds": {
-                    "type": "integer",
-                    "minimum": 15,
-                    "maximum": 300
-                  },
-                  "bonus": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chatbot/silvester/tipp/start": {
-      "post": {
-        "tags": [
-          "chatbot"
-        ],
-        "summary": "Silvester-Live-Raum-Tippspiel (TikTok-Zuschauer oder Gifts) starten",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "metric": {
-                    "type": "string",
-                    "enum": [
-                      "viewers",
-                      "gifts"
-                    ]
-                  },
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "duration",
-                      "midnight"
-                    ]
-                  },
-                  "seconds": {
-                    "type": "integer",
-                    "minimum": 30,
-                    "maximum": 3600
-                  },
-                  "prize": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000000
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chatbot/silvester/tipp/stop": {
-      "post": {
-        "tags": [
-          "chatbot"
-        ],
-        "summary": "Laufendes Silvester-Live-Raum-Tippspiel auswerten oder abbrechen",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "resolve": {
-                    "type": "boolean"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "Ungültige Anfrage",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Nicht authentifiziert",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/chatbot/quiz": {
       "post": {
         "tags": [
@@ -15439,7 +15056,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.81.0"
+            "example": "0.81.1"
           }
         }
       },
@@ -15551,7 +15168,7 @@
           },
           "version": {
             "type": "string",
-            "example": "0.81.0"
+            "example": "0.81.1"
           },
           "uptime_seconds": {
             "type": "number"
@@ -17062,22 +16679,6 @@
                 "claim_seconds": 30,
                 "claim_points": 25
               },
-              "silvester": {
-                "enabled": false,
-                "rakete": true,
-                "rakete_cost": 25,
-                "rakete_salvo_goal": 10,
-                "rakete_salvo_bonus": 50,
-                "prost": true,
-                "prost_bonus": 50,
-                "prost_window_seconds": 60,
-                "prost_midnight_auto": true,
-                "orakel": true,
-                "orakel_cooldown_minutes": 10,
-                "orakel_max_bonus": 75,
-                "silvestertipp": true,
-                "tipp_prize": 250
-              },
               "command_aliases": {},
               "command_templates": {},
               "daily_quota_budget": 6000,
@@ -17579,99 +17180,6 @@
                   }
                 }
               },
-              "silvester": {
-                "default": {
-                  "enabled": false,
-                  "rakete": true,
-                  "rakete_cost": 25,
-                  "rakete_salvo_goal": 10,
-                  "rakete_salvo_bonus": 50,
-                  "prost": true,
-                  "prost_bonus": 50,
-                  "prost_window_seconds": 60,
-                  "prost_midnight_auto": true,
-                  "orakel": true,
-                  "orakel_cooldown_minutes": 10,
-                  "orakel_max_bonus": 75,
-                  "silvestertipp": true,
-                  "tipp_prize": 250
-                },
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "rakete": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "rakete_cost": {
-                    "default": 25,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100000
-                  },
-                  "rakete_salvo_goal": {
-                    "default": 10,
-                    "type": "integer",
-                    "minimum": 2,
-                    "maximum": 100
-                  },
-                  "rakete_salvo_bonus": {
-                    "default": 50,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100000
-                  },
-                  "prost": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "prost_bonus": {
-                    "default": 50,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  },
-                  "prost_window_seconds": {
-                    "default": 60,
-                    "type": "integer",
-                    "minimum": 15,
-                    "maximum": 300
-                  },
-                  "prost_midnight_auto": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "orakel": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "orakel_cooldown_minutes": {
-                    "default": 10,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 180
-                  },
-                  "orakel_max_bonus": {
-                    "default": 75,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 10000
-                  },
-                  "silvestertipp": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "tipp_prize": {
-                    "default": 250,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000000
-                  }
-                }
-              },
               "command_aliases": {
                 "default": {},
                 "type": "object",
@@ -17803,18 +17311,6 @@
                     "type": "string"
                   },
                   "wettadmin": {
-                    "type": "string"
-                  },
-                  "rakete": {
-                    "type": "string"
-                  },
-                  "prost": {
-                    "type": "string"
-                  },
-                  "orakel": {
-                    "type": "string"
-                  },
-                  "silvestertipp": {
                     "type": "string"
                   }
                 }
@@ -18104,38 +17600,6 @@
                     "maxLength": 240
                   },
                   "wettadmin_refunded": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_rakete": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_salvo": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_prost_open": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_prost_end": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_orakel": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_open": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_win": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_empty": {
                     "type": "string",
                     "maxLength": 240
                   }
@@ -19080,9 +18544,7 @@
                         "chatbot",
                         "chatbot_longbets",
                         "chatbot_leaderboard",
-                        "gift_alerts",
-                        "silvester_effects",
-                        "silvester_countdown"
+                        "gift_alerts"
                       ]
                     },
                     "enabled": {
@@ -19188,8 +18650,7 @@
                         "session_coins",
                         "peak_viewers",
                         "chat_messages",
-                        "unique_chatters",
-                        "silvester_raketen"
+                        "unique_chatters"
                       ]
                     },
                     "goal_target": {
@@ -19449,46 +18910,6 @@
                         "external",
                         "webcast"
                       ]
-                    },
-                    "silvester_effect": {
-                      "default": "fireworks",
-                      "type": "string",
-                      "enum": [
-                        "fireworks",
-                        "confetti",
-                        "sparkles",
-                        "mixed"
-                      ]
-                    },
-                    "silvester_intensity": {
-                      "default": "medium",
-                      "type": "string",
-                      "enum": [
-                        "low",
-                        "medium",
-                        "high"
-                      ]
-                    },
-                    "silvester_target": {
-                      "default": "",
-                      "type": "string",
-                      "maxLength": 64
-                    },
-                    "silvester_celebration_seconds": {
-                      "default": 120,
-                      "type": "integer",
-                      "minimum": 10,
-                      "maximum": 600
-                    },
-                    "silvester_gift_fireworks": {
-                      "default": true,
-                      "type": "boolean"
-                    },
-                    "silvester_gift_min_coins": {
-                      "default": 50,
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 1000000
                     },
                     "style": {
                       "default": {
@@ -21427,22 +20848,6 @@
                 "claim_seconds": 30,
                 "claim_points": 25
               },
-              "silvester": {
-                "enabled": false,
-                "rakete": true,
-                "rakete_cost": 25,
-                "rakete_salvo_goal": 10,
-                "rakete_salvo_bonus": 50,
-                "prost": true,
-                "prost_bonus": 50,
-                "prost_window_seconds": 60,
-                "prost_midnight_auto": true,
-                "orakel": true,
-                "orakel_cooldown_minutes": 10,
-                "orakel_max_bonus": 75,
-                "silvestertipp": true,
-                "tipp_prize": 250
-              },
               "command_aliases": {},
               "command_templates": {},
               "daily_quota_budget": 6000,
@@ -21944,99 +21349,6 @@
                   }
                 }
               },
-              "silvester": {
-                "default": {
-                  "enabled": false,
-                  "rakete": true,
-                  "rakete_cost": 25,
-                  "rakete_salvo_goal": 10,
-                  "rakete_salvo_bonus": 50,
-                  "prost": true,
-                  "prost_bonus": 50,
-                  "prost_window_seconds": 60,
-                  "prost_midnight_auto": true,
-                  "orakel": true,
-                  "orakel_cooldown_minutes": 10,
-                  "orakel_max_bonus": 75,
-                  "silvestertipp": true,
-                  "tipp_prize": 250
-                },
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "rakete": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "rakete_cost": {
-                    "default": 25,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100000
-                  },
-                  "rakete_salvo_goal": {
-                    "default": 10,
-                    "type": "integer",
-                    "minimum": 2,
-                    "maximum": 100
-                  },
-                  "rakete_salvo_bonus": {
-                    "default": 50,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100000
-                  },
-                  "prost": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "prost_bonus": {
-                    "default": 50,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100000
-                  },
-                  "prost_window_seconds": {
-                    "default": 60,
-                    "type": "integer",
-                    "minimum": 15,
-                    "maximum": 300
-                  },
-                  "prost_midnight_auto": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "orakel": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "orakel_cooldown_minutes": {
-                    "default": 10,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 180
-                  },
-                  "orakel_max_bonus": {
-                    "default": 75,
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 10000
-                  },
-                  "silvestertipp": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "tipp_prize": {
-                    "default": 250,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000000
-                  }
-                }
-              },
               "command_aliases": {
                 "default": {},
                 "type": "object",
@@ -22168,18 +21480,6 @@
                     "type": "string"
                   },
                   "wettadmin": {
-                    "type": "string"
-                  },
-                  "rakete": {
-                    "type": "string"
-                  },
-                  "prost": {
-                    "type": "string"
-                  },
-                  "orakel": {
-                    "type": "string"
-                  },
-                  "silvestertipp": {
                     "type": "string"
                   }
                 }
@@ -22469,38 +21769,6 @@
                     "maxLength": 240
                   },
                   "wettadmin_refunded": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_rakete": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_salvo": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_prost_open": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_prost_end": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_orakel": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_open": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_win": {
-                    "type": "string",
-                    "maxLength": 240
-                  },
-                  "silvester_tipp_empty": {
                     "type": "string",
                     "maxLength": 240
                   }
@@ -23445,9 +22713,7 @@
                         "chatbot",
                         "chatbot_longbets",
                         "chatbot_leaderboard",
-                        "gift_alerts",
-                        "silvester_effects",
-                        "silvester_countdown"
+                        "gift_alerts"
                       ]
                     },
                     "enabled": {
@@ -23553,8 +22819,7 @@
                         "session_coins",
                         "peak_viewers",
                         "chat_messages",
-                        "unique_chatters",
-                        "silvester_raketen"
+                        "unique_chatters"
                       ]
                     },
                     "goal_target": {
@@ -23814,46 +23079,6 @@
                         "external",
                         "webcast"
                       ]
-                    },
-                    "silvester_effect": {
-                      "default": "fireworks",
-                      "type": "string",
-                      "enum": [
-                        "fireworks",
-                        "confetti",
-                        "sparkles",
-                        "mixed"
-                      ]
-                    },
-                    "silvester_intensity": {
-                      "default": "medium",
-                      "type": "string",
-                      "enum": [
-                        "low",
-                        "medium",
-                        "high"
-                      ]
-                    },
-                    "silvester_target": {
-                      "default": "",
-                      "type": "string",
-                      "maxLength": 64
-                    },
-                    "silvester_celebration_seconds": {
-                      "default": 120,
-                      "type": "integer",
-                      "minimum": 10,
-                      "maximum": 600
-                    },
-                    "silvester_gift_fireworks": {
-                      "default": true,
-                      "type": "boolean"
-                    },
-                    "silvester_gift_min_coins": {
-                      "default": 50,
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 1000000
                     },
                     "style": {
                       "default": {

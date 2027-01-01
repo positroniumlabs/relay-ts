@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { api, errorMessage } from '@/src/api/client';
 import ColorInput from '@/src/components/ColorInput.vue';
 import StudioGroup from '@/src/components/StudioGroup.vue';
 import ToggleField from '@/src/components/ToggleField.vue';
@@ -50,30 +49,6 @@ const emit = defineEmits<{
 }>();
 
 const { pushToast } = useToast();
-const firingBurst = ref(false);
-
-async function triggerTestBurst(kind: 'firework' | 'mega_salvo' | 'champagne' | 'confetti'): Promise<void> {
-  if (firingBurst.value) return;
-  firingBurst.value = true;
-  try {
-    await api.overlays.triggerSilvesterBurst({
-      kind,
-      label: kind === 'mega_salvo' ? '🎆 FROHES NEUES! 🥂' : kind === 'champagne' ? '🥂 PROST!' : '🎆 TEST-RAKETE',
-      count: kind === 'mega_salvo' ? 6 : kind === 'firework' ? 2 : undefined,
-    });
-    pushToast('Effekt im Live-Overlay ausgelöst.', 'success');
-  } catch (err) {
-    pushToast(errorMessage(err), 'error');
-  } finally {
-    firingBurst.value = false;
-  }
-}
-
-function setSilvesterTestTarget(): void {
-  const layer = selectedLayer.value;
-  if (!layer) return;
-  layer.silvester_target = new Date(Date.now() + 15_000).toISOString();
-}
 
 const packInput = ref<HTMLInputElement | null>(null);
 
@@ -331,8 +306,7 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'earnings_hud' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
-            selectedLayer.kind !== 'chat' &&
-            selectedLayer.kind !== 'silvester_effects'
+            selectedLayer.kind !== 'chat'
           "
           class="field"
         >
@@ -350,9 +324,7 @@ function onPackFile(event: Event): void {
                         ? 'Eigenes Label (optional, leer = AUTOLIVE · Modus)'
                         : selectedLayer.kind === 'shutdown_countdown'
                           ? 'Eigenes Label (optional, leer = Countdown-Label)'
-                          : selectedLayer.kind === 'silvester_countdown'
-                            ? 'Überschrift (leer = SILVESTER 2026 → 2027)'
-                            : selectedLayer.kind === 'gift_alerts'
+                          : selectedLayer.kind === 'gift_alerts'
                         ? 'Nachrichten-Vorlage (leer = Standard)'
                         : selectedLayer.kind === 'chatbot'
                           ? 'Kopfzeile des Chatbot-Fensters (leer = CHATBOT · LIVE)'
@@ -438,17 +410,13 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat' &&
-            selectedLayer.kind !== 'gift_alerts' &&
-            selectedLayer.kind !== 'silvester_effects'
+            selectedLayer.kind !== 'gift_alerts'
           "
           class="field"
         >
           <label for="layer-subtext">
             <template v-if="selectedLayer.kind === 'autolive_hud'">
               Untertext / Zusatzinfo (z. B. <code>&#123;&#123;streamer&#125;&#125;</code>)
-            </template>
-            <template v-else-if="selectedLayer.kind === 'silvester_countdown'">
-              Neujahrs-Feiertext (leer = FROHES NEUES JAHR 2027!)
             </template>
             <template v-else-if="selectedLayer.kind === 'chatbot_leaderboard' || selectedLayer.kind === 'chatbot_longbets'">
               Währungs-Label (optional, leer = Chatbot-Währung)
@@ -472,8 +440,6 @@ function onPackFile(event: Event): void {
           selectedLayer.kind === 'media' ||
           selectedLayer.kind === 'progress_bar' ||
           selectedLayer.kind === 'ticker' ||
-          selectedLayer.kind === 'silvester_effects' ||
-          selectedLayer.kind === 'silvester_countdown' ||
           selectedLayer.kind === 'countdown' ||
           selectedLayer.kind === 'video_frame' ||
           selectedLayer.kind === 'earnings_hud' ||
@@ -593,17 +559,13 @@ function onPackFile(event: Event): void {
               <option value="followers">Follower-Stand</option>
               <option value="chat_messages">Chat-Nachrichten (Session)</option>
               <option value="unique_chatters">Aktive Chatter (30 Min)</option>
-              <option value="silvester_raketen">Silvester Raketen-Barometer (!rakete)</option>
               <option value="manual">Manueller Zähler</option>
             </select>
           </div>
-          <div v-if="selectedLayer.goal_source !== 'silvester_raketen'" class="field">
+          <div class="field">
             <label for="layer-goal-target">Zielwert</label>
             <input id="layer-goal-target" v-model.number="selectedLayer.goal_target" type="number" min="1" />
           </div>
-          <p v-else class="field-hint" style="grid-column: 1 / -1">
-            Zielwert und Fortschritt werden live aus dem Chatbot-Raketen-Barometer (<code>!rakete</code>) übernommen.
-          </p>
           <div v-if="selectedLayer.goal_source === 'manual'" class="field">
             <label for="layer-goal-val">Aktueller Stand</label>
             <input id="layer-goal-val" v-model.number="selectedLayer.goal_value" type="number" min="0" />
@@ -642,109 +604,6 @@ function onPackFile(event: Event): void {
           <div v-if="selectedLayer.countdown_mode === 'until'" class="field">
             <label for="layer-cd-until">Zielzeit (HH:MM oder ISO)</label>
             <input id="layer-cd-until" v-model="selectedLayer.countdown_until" type="text" placeholder="22:00" />
-          </div>
-        </div>
-
-        <div v-else-if="selectedLayer.kind === 'silvester_effects'" class="studio-grid">
-          <div class="field">
-            <label for="layer-silvester-effect">Effekt-Stil</label>
-            <select id="layer-silvester-effect" v-model="selectedLayer.silvester_effect">
-              <option value="fireworks">Feuerwerk (Raketen &amp; Funken)</option>
-              <option value="confetti">Metallic-Konfetti</option>
-              <option value="sparkles">Gold-Funken &amp; Sektperlen</option>
-              <option value="mixed">Silvester-Mix (Feuerwerk + Konfetti + Funken)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="layer-silvester-intensity">Intensität</label>
-            <select id="layer-silvester-intensity" v-model="selectedLayer.silvester_intensity">
-              <option value="low">Dezent</option>
-              <option value="medium">Mittel</option>
-              <option value="high">Party / Hoch</option>
-            </select>
-          </div>
-          <div class="field" style="grid-column: 1 / -1">
-            <ToggleField
-              :model-value="selectedLayer.silvester_gift_fireworks !== false"
-              label="TikTok-Gifts lösen automatisch Feuerwerk aus"
-              @update:model-value="selectedLayer.silvester_gift_fireworks = $event"
-            />
-          </div>
-          <div v-if="selectedLayer.silvester_gift_fireworks !== false" class="field">
-            <label for="layer-silvester-gift-min">Ab Gift-Wert (Coins)</label>
-            <input
-              id="layer-silvester-gift-min"
-              v-model.number="selectedLayer.silvester_gift_min_coins"
-              type="number"
-              min="1"
-              max="1000000"
-            />
-          </div>
-          <div class="field" style="grid-column: 1 / -1">
-            <div style="display: flex; flex-wrap: wrap; gap: 8px">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                :disabled="firingBurst"
-                @click="triggerTestBurst('firework')"
-              >
-                🎆 Rakete testen
-              </button>
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                :disabled="firingBurst"
-                @click="triggerTestBurst('mega_salvo')"
-              >
-                🎇 Mega-Salve testen
-              </button>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                :disabled="firingBurst"
-                @click="triggerTestBurst('champagne')"
-              >
-                🥂 Sekt-Funken
-              </button>
-            </div>
-            <p class="field-hint">
-              Reagiert live auf Mitternacht (00:00), Chatbot-Spiele (<code>!rakete</code>, <code>!prost</code>, Tippspiel-Siege) und TikTok-Gifts.
-            </p>
-          </div>
-        </div>
-
-        <div v-else-if="selectedLayer.kind === 'silvester_countdown'" class="studio-grid">
-          <div class="field">
-            <label for="layer-silvester-target">Zielzeit (leer = automatisch 01.01. 00:00)</label>
-            <input
-              id="layer-silvester-target"
-              v-model="selectedLayer.silvester_target"
-              type="text"
-              placeholder="Automatisch 00:00:00 (oder HH:MM / ISO)"
-            />
-          </div>
-          <div class="field">
-            <label for="layer-silvester-celeb">Mitternachts-Feierdauer (Sekunden)</label>
-            <input
-              id="layer-silvester-celeb"
-              v-model.number="selectedLayer.silvester_celebration_seconds"
-              type="number"
-              min="10"
-              max="600"
-            />
-          </div>
-          <div class="field" style="grid-column: 1 / -1">
-            <div style="display: flex; flex-wrap: wrap; gap: 8px">
-              <button type="button" class="btn btn-secondary btn-sm" @click="setSilvesterTestTarget">
-                ⏱️ 15s-Test-Countdown setzen
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm" @click="selectedLayer.silvester_target = ''">
-                Auf Mitternacht zurücksetzen
-              </button>
-            </div>
-            <p class="field-hint">
-              Schaltet in den letzten 10 Sekunden auf großen Finale-Countdown und löst um 00:00 automatisch „Frohes Neues Jahr!“ sowie eine Mega-Salve in aktiven Silvester-Effekt-Ebenen aus. Über den Untertext lässt sich der Neujahrs-Text anpassen.
-            </p>
           </div>
         </div>
 

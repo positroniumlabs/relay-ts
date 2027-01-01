@@ -12,8 +12,7 @@ export type ChatbotTemplateGroupId =
   | 'restream'
   | 'viewer'
   | 'community'
-  | 'longbets'
-  | 'silvester';
+  | 'longbets';
 
 export interface ChatbotTemplateGroup {
   id: ChatbotTemplateGroupId;
@@ -29,7 +28,6 @@ export const CHATBOT_TEMPLATE_GROUPS: readonly ChatbotTemplateGroup[] = [
   { id: 'viewer', label: 'Zuschauer-Befehle', description: 'Musik, Soundboard-Liste, Wünsche und Hilfe' },
   { id: 'community', label: 'Community & Shop', description: 'Schätzrunde, Verlosung, Quiz, Duell, Gemeinschaftsziel und Shop' },
   { id: 'longbets', label: 'Langzeitwetten', description: 'Einsätze, Status und Auflösung von Langzeitwetten' },
-  { id: 'silvester', label: 'Silvester-Special', description: 'Raketen-Salven, Mitternachts-Prost, Orakel und Live-Raum-Tippspiel' },
 ] as const;
 
 export interface ChatbotTemplatePlaceholder {
@@ -864,118 +862,6 @@ export const CHATBOT_MESSAGE_TEMPLATES = [
       ph('count', 'Anzahl Erstattungen', '2'),
       ph('currency', 'Währungsname', 'Coins'),
       ph('currency_label', 'Standardlabel „Punkte“', 'Punkte'),
-    ],
-  },
-
-  // Silvester-Special
-  {
-    id: 'silvester_rakete',
-    commandId: 'rakete',
-    group: 'silvester',
-    label: 'Silvester: Rakete gezündet',
-    defaultText: '🎆 {{user}} zündet eine Rakete{{note}}! ({{count}}/{{goal}} bis Mega-Salve){{bonus}}',
-    placeholders: [
-      ph('user', 'Erwähnung des Zuschauers', '@MaxLive'),
-      ph('note', 'Optionaler Gruß mit Trennzeichen', ' · Frohes Neues!'),
-      ph('count', 'Aktueller Barometer-Stand', '4'),
-      ph('goal', 'Ziel bis Mega-Salve', '10'),
-      ph('bonus', 'Optionaler Glücksbonus-Hinweis', ' ✨ Sternschnuppe +50 Coins!'),
-      ph('cost', 'Kosten der Rakete', '25'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_salvo',
-    commandId: 'rakete',
-    group: 'silvester',
-    label: 'Silvester: Mega-Salve ausgelöst',
-    defaultText: '🎇 MEGA-SALVE! {{participants}} Schützen knacken das Feuerwerk-Ziel · je +{{bonus}} {{currency}}!',
-    placeholders: [
-      ph('participants', 'Anzahl beteiligter Schützen', '6'),
-      ph('bonus', 'Bonus pro Schütze', '50'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_prost_open',
-    commandId: 'prost',
-    group: 'silvester',
-    label: 'Silvester: Prost-Runde gestartet',
-    defaultText: '🥂 {{title}} Jetzt {{command}} schreiben ({{seconds}} s) · {{points}} {{currency}}{{room_note}}!',
-    placeholders: [
-      ph('title', 'Anlass der Runde', 'Anstoßen zum Jahreswechsel!'),
-      ph('command', 'Prost-Befehl', '!prost'),
-      ph('seconds', 'Dauer in Sekunden', '60'),
-      ph('points', 'Basis-Bonus', '50'),
-      ph('currency', 'Währungsname', 'Coins'),
-      ph('room_note', 'Optionaler Live-Raum-Multiplikator', ' + Live-Raum-Bonus'),
-    ],
-  },
-  {
-    id: 'silvester_prost_end',
-    commandId: 'prost',
-    group: 'silvester',
-    label: 'Silvester: Prost-Runde beendet',
-    defaultText: '🥂 Prost beendet! {{participants}} haben angestoßen · je +{{points}} {{currency}}!',
-    placeholders: [
-      ph('participants', 'Anzahl Teilnehmer', '14'),
-      ph('points', 'Ausgezahlter Bonus pro Person', '75'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_orakel',
-    commandId: 'orakel',
-    group: 'silvester',
-    label: 'Silvester: Bleigießen / Orakel',
-    defaultText: '🔮 {{user}} gießt {{symbol}} {{figure}}: {{prophecy}}{{bonus}}',
-    placeholders: [
-      ph('user', 'Erwähnung des Zuschauers', '@Anna'),
-      ph('symbol', 'Symbol der Figur', '🍀'),
-      ph('figure', 'Name der Figur', 'Kleeblatt'),
-      ph('prophecy', 'Orakel-Spruch mit Live-Raum-Bezug', 'Glück im neuen Jahr – der Live-Raum bringt dir Glück!'),
-      ph('bonus', 'Optionaler Glücks-Bonus', ' (+45 Coins)'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_tipp_open',
-    commandId: 'silvestertipp',
-    group: 'silvester',
-    label: 'Silvester: Live-Raum-Tipp gestartet',
-    defaultText: '🎯 Live-Raum-Tipp: {{prompt}} Tipp mit {{command}} <Zahl> ({{duration}}) · Preis: {{prize}} {{currency}}!',
-    placeholders: [
-      ph('prompt', 'Wettfrage zum TikTok-Live-Raum', 'Wie viele TikTok-Zuschauer um 00:00?'),
-      ph('command', 'Tipp-Befehl', '!silvestertipp'),
-      ph('duration', 'Restzeit / Ziel', 'bis 00:00'),
-      ph('prize', 'Gewinn', '250'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_tipp_win',
-    commandId: 'silvestertipp',
-    group: 'silvester',
-    label: 'Silvester: Live-Raum-Tipp aufgelöst',
-    defaultText: '🎆 Live-Raum-Ergebnis: {{actual}} {{metric}}! Am nächsten: {{winners}} (Tipp {{guess}}) · +{{prize}} {{currency}}!',
-    placeholders: [
-      ph('actual', 'Tatsächlicher Live-Raum-Wert', '412'),
-      ph('metric', 'Metrik-Bezeichnung', 'Zuschauer'),
-      ph('winners', 'Gewinner-Liste', '@MaxLive'),
-      ph('guess', 'Gewinn-Tipp', '410'),
-      ph('prize', 'Ausgezahlter Gewinn', '250'),
-      ph('currency', 'Währungsname', 'Coins'),
-    ],
-  },
-  {
-    id: 'silvester_tipp_empty',
-    commandId: 'silvestertipp',
-    group: 'silvester',
-    label: 'Silvester: Live-Raum-Tipp ohne Tipps',
-    defaultText: '🎯 Live-Raum-Tipp beendet ({{actual}} {{metric}}) – leider keine Tipps eingegangen.',
-    placeholders: [
-      ph('actual', 'Tatsächlicher Live-Raum-Wert', '412'),
-      ph('metric', 'Metrik-Bezeichnung', 'Zuschauer'),
     ],
   },
 ] as const;

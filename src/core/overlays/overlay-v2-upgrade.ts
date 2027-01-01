@@ -4,6 +4,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+// Both 0.81.0 specials wrote their defaults even to ordinary video and text layers.
+function removeSpecialFields(record: Record<string, unknown>): boolean {
+  let changed = false;
+  for (const key of Object.keys(record)) {
+    if (key.startsWith('silvester_')) {
+      delete record[key];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /**
  * Strips v1 overlay/video fields and upgrades raw overlays + legacy `video.layout`
  * into Overlay v2 (`kind: 'video'` inside `layers`, no `video.layout` / `clock` / `text` / `logo` / `gift_alerts`).
@@ -29,6 +41,17 @@ export function upgradeRawOverlaysToV2(
   const cleanLayers: Record<string, unknown>[] = [];
   for (const entry of rawLayers) {
     if (!isRecord(entry)) continue;
+    if (entry.kind === 'silvester_effects' || entry.kind === 'silvester_countdown' ||
+        (entry.kind === 'progress_bar' && entry.goal_source === 'silvester_raketen')) {
+      changed = true;
+      continue;
+    }
+    // A changed layer kind can retain the old goal source. Keep its content and layout.
+    if (entry.goal_source === 'silvester_raketen') {
+      entry.goal_source = 'manual';
+      changed = true;
+    }
+    if (removeSpecialFields(entry)) changed = true;
     // Drop old unisolated unified media shell containers (kind: 'media' with empty media_id).
     if (entry.kind === 'media' && !String(entry.media_id ?? '').trim()) {
       changed = true;
@@ -67,6 +90,22 @@ export function upgradeRawSettingsToV2(rawSettings: unknown): {
   }
   const copy = structuredClone(rawSettings);
   let changed = false;
+  if (isRecord(copy.chatbot)) {
+    const bot = copy.chatbot;
+    if ('silvester' in bot) {
+      delete bot.silvester;
+      changed = true;
+    }
+    if (isRecord(bot.command_aliases)) {
+      for (const id of ['rakete', 'prost', 'orakel', 'silvestertipp']) {
+        if (id in bot.command_aliases) {
+          delete bot.command_aliases[id];
+          changed = true;
+        }
+      }
+    }
+    if (isRecord(bot.command_templates) && removeSpecialFields(bot.command_templates)) changed = true;
+  }
   if ('blizzard' in copy) {
     delete copy.blizzard;
     changed = true;

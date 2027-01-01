@@ -14,7 +14,6 @@ import type {
   LayerEarningsMetrics,
   LayerLastGiftInfo,
   LayerMediaPlaybackInfo,
-  LayerSilvesterBarometer,
   LayerStreamTelemetry,
   VideoRect,
 } from './layer-renderer.js';
@@ -28,7 +27,6 @@ import type { PauseSituation } from './pause-screen.js';
 import type { ShutdownCountdownSnapshot } from '../supervisor/shutdown-countdown.js';
 import type { MultiViewState } from '../multiview/schema.js';
 import type { MatchSnapshot } from '../earnings/match.js';
-import type { SilvesterBurstEvent } from './silvester-renderer.js';
 import { UnifiedOverlayEngine } from './unified-overlay-engine.js';
 
 export interface OverlayWorkerInitData {
@@ -52,7 +50,6 @@ export interface OverlayWorkerStateSnapshot {
   chatbotMessages: Array<{ toast: ChatbotToastInput; receivedAtMs: number }>;
   longBets?: LongBet[];
   chatbotLeaderboard?: ChatbotLeaderboardEntry[];
-  silvesterBarometer?: LayerSilvesterBarometer | null;
   earningsCard: ChatEarningsCard | null;
   earningsSnapshot: LayerEarningsMetrics | null;
   earningsText: string;
@@ -120,8 +117,6 @@ export type OverlayWorkerInboundMessage =
   | { type: 'stopTriggers' }
   | { type: 'triggerGiftAlert'; requestId: number; event: GiftAlertEvent; nowMs: number }
   | { type: 'triggerChatbotToast'; toast: ChatbotToastInput; nowMs: number }
-  | { type: 'triggerSilvesterBurst'; burst: SilvesterBurstEvent }
-  | { type: 'setSilvesterBarometer'; barometer: LayerSilvesterBarometer | null }
   | { type: 'setLongBets'; entries: LongBet[] }
   | { type: 'setChatbotLeaderboard'; entries: ChatbotLeaderboardEntry[] }
   | { type: 'stop' };
@@ -212,9 +207,6 @@ if (parentPort && workerData) {
     }
     if (st.chatbotLeaderboard?.length) {
       engine.setChatbotLeaderboard(st.chatbotLeaderboard);
-    }
-    if (st.silvesterBarometer) {
-      engine.setSilvesterBarometer(st.silvesterBarometer);
     }
     engine.setEarningsCard(st.earningsCard);
     engine.setEarningsSnapshot(st.earningsSnapshot);
@@ -398,12 +390,6 @@ if (parentPort && workerData) {
       }
       case 'triggerChatbotToast':
         engine.triggerChatbotToast(msg.toast, msg.nowMs);
-        break;
-      case 'triggerSilvesterBurst':
-        engine.triggerSilvesterBurst(msg.burst);
-        break;
-      case 'setSilvesterBarometer':
-        engine.setSilvesterBarometer(msg.barometer);
         break;
       case 'setLongBets':
         engine.setLongBets(msg.entries);

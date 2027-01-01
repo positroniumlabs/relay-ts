@@ -9,7 +9,7 @@
 Node.js/TypeScript · Vue 3 · Canvas Overlays · Docker
 
 [![Node](https://img.shields.io/badge/Node-22.24%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Version](https://img.shields.io/badge/version-0.81.0-3fb950)](./package.json)
+[![Version](https://img.shields.io/badge/version-0.81.1-3fb950)](./package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)](https://vuejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
@@ -778,6 +778,17 @@ Details: [`docs/OPENAPI.md`](docs/OPENAPI.md).
 ---
 
 ## Deployment
+
+### Wechsel vom Silvester-Special auf v0.81.1
+
+Beide Special-Versionen können direkt auf `v0.81.1` wechseln. Sichere vor dem
+Update `config/` und `data/`, wenn du die Silvester-Konfiguration behalten
+möchtest. Beim ersten Start entfernt RELAY die Silvester-Effekte, den
+Jahreswechsel-Countdown und die Raketen-Balken aus den Einstellungen und
+gespeicherten Szenen. Die zugehörigen Chatbot-Einstellungen entfallen.
+Die aktive Szene, übrige Ebenen und bereits gebuchte Punkte bleiben erhalten.
+Ein späterer Wechsel zurück zum Special stellt entfernte Ebenen nur mit
+der Sicherung wieder her.
 
 ### nginx-proxy & Let's Encrypt
 

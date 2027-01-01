@@ -186,23 +186,6 @@ export class OverlayLayerController {
     this.host.bus.emit({ type: 'gift_alert', data: event });
 
     const settings = this.host.getSettings();
-    const silvesterFxLayers = (settings.overlays.layers ?? []).filter(
-      (layer) => layer.enabled && layer.kind === 'silvester_effects' && layer.silvester_gift_fireworks !== false,
-    );
-    if (silvesterFxLayers.length > 0) {
-      const minCoins = Math.min(...silvesterFxLayers.map((l) => l.silvester_gift_min_coins ?? 50));
-      if (event.is_test || event.coins >= minCoins) {
-        const who = event.display_name || event.user;
-        const countStr = Math.max(1, event.combo_count || event.count || 1);
-        runtime?.triggerSilvesterBurst({
-          id: `gift-fx-${event.id || Date.now()}`,
-          kind: event.coins >= 500 ? 'mega_salvo' : 'firework',
-          label: `🎆 ${who}: ${countStr}× ${event.gift}`,
-          count: event.coins >= 500 ? 6 : event.coins >= 200 ? 3 : 1,
-          triggeredAtMs: Date.now(),
-        });
-      }
-    }
     const cfg = resolveEffectiveGiftAlertConfig(settings.overlays);
     const soundId = cfg?.soundboard_sound_id?.trim();
     if (
@@ -223,18 +206,6 @@ export class OverlayLayerController {
   triggerChatbotToast(toast: ChatbotToastInput): void {
     const runtime = this.host.getOverlayRuntime();
     runtime?.triggerChatbotToast(toast);
-  }
-
-  triggerSilvesterBurst(burst: import('../overlays/silvester-renderer.js').SilvesterBurstEvent): void {
-    const runtime = this.host.getOverlayRuntime();
-    runtime?.triggerSilvesterBurst(burst);
-  }
-
-  setSilvesterBarometer(
-    barometer: import('../overlays/layer-templates.js').LayerSilvesterBarometer | null,
-  ): void {
-    const runtime = this.host.getOverlayRuntime();
-    runtime?.setSilvesterBarometer(barometer);
   }
 
   setLongBets(entries: readonly LongBet[]): void {

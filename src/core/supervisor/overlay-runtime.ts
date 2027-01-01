@@ -126,7 +126,6 @@ export class OverlayRuntime {
   private readonly chatbotLive = new Map<string, ChatbotToastInput>();
   private longBets: LongBet[] = [];
   private chatbotLeaderboard: ChatbotLeaderboardEntry[] = [];
-  private silvesterBarometer: import('../overlays/layer-templates.js').LayerSilvesterBarometer | null = null;
   private logoImage?: Image;
   private previewEngine?: ChatOverlayEngine;
   private previewEngineDirty = true;
@@ -452,17 +451,6 @@ export class OverlayRuntime {
     this.chatEngine?.triggerChatbotToast(toast);
   }
 
-  triggerSilvesterBurst(burst: import('../overlays/silvester-renderer.js').SilvesterBurstEvent): void {
-    this.chatEngine?.triggerSilvesterBurst(burst);
-  }
-
-  setSilvesterBarometer(
-    barometer: import('../overlays/layer-templates.js').LayerSilvesterBarometer | null,
-  ): void {
-    this.silvesterBarometer = barometer ? { ...barometer } : null;
-    this.chatEngine?.setSilvesterBarometer(this.silvesterBarometer);
-  }
-
   setLongBets(entries: readonly LongBet[]): void {
     this.longBets = entries.map((entry) => ({ ...entry }));
     this.chatEngine?.setLongBets(this.longBets);
@@ -539,9 +527,6 @@ export class OverlayRuntime {
     }
     if (this.chatbotLeaderboard.length > 0) {
       engine.setChatbotLeaderboard(this.chatbotLeaderboard);
-    }
-    if (this.silvesterBarometer) {
-      engine.setSilvesterBarometer(this.silvesterBarometer);
     }
     return engine;
   }
@@ -917,7 +902,6 @@ export class OverlayRuntime {
       match: sample ? null : this.match,
       longBets: sample ? undefined : this.longBets,
       chatbotLeaderboard: sample ? undefined : this.chatbotLeaderboard,
-      silvesterBarometer: sample ? null : this.silvesterBarometer,
       telemetry: sample
         ? {
             autoLiveEnabled: isAutoLiveEnabled(settings),
