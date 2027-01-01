@@ -16,6 +16,7 @@ export default tseslint.config(
       'config/**',
       'restreamer/**',
       'playwright-report/**',
+      '.playwright/**',
       'test-results/**',
     ],
   },
