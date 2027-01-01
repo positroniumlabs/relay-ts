@@ -39,7 +39,7 @@ import { SinkWatchdogCoordinator } from './sink-watchdog-coordinator.js';
 import { RtmpIngestServer } from '../ingest/rtmp-server.js';
 import type { SupervisorDeps } from './supervisor.js';
 import type { AsyncLock } from '../../utils/process.js';
-import type { PlaylistController } from './playlist-controller.js';
+import type { PlaylistController, PlaylistStartOptions } from './playlist-controller.js';
 import type { AutoLiveEngine } from '../autolive/engine.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { QueueController } from './queue-controller.js';
@@ -104,6 +104,7 @@ export interface SupervisorWiringHost {
   emitAll(): void;
   attachSoundboard?(stream: NodeJS.WritableStream | null): void;
   detachSoundboard?(): void;
+  startFileLocked?(file: string, options: PlaylistStartOptions): Promise<unknown>;
 }
 
 export interface SupervisorSubsystems {
@@ -646,6 +647,13 @@ export async function createSupervisorSubsystems(
     setForceReencodeNext: (val) => {
       host.forceReencodeNext = val;
     },
+    resumeMediaFile: host.startFileLocked
+      ? async (file, options) => {
+          await host.lock.run(async () => {
+            await host.startFileLocked!(file, options);
+          });
+        }
+      : undefined,
   });
 
   const streamerLauncher = new StreamerLauncher({

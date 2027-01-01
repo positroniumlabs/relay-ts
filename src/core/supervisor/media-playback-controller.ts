@@ -12,6 +12,7 @@ export class MediaPlaybackController {
   private activeMediaOffset = 0;
   private activeMediaStartedAt: number | null = null;
   private activeMediaDuration: number | null = null;
+  private recoveryAttemptsValue = 0;
   private pausedMedia: {
     file: string;
     positionSeconds: number;
@@ -35,12 +36,22 @@ export class MediaPlaybackController {
     return this.activeMediaFile !== null;
   }
 
-  start(file: string, offset: number, duration: number | null): void {
+  get recoveryAttempts(): number {
+    return this.recoveryAttemptsValue;
+  }
+
+  get playedSeconds(): number {
+    if (this.activeMediaStartedAt === null) return 0;
+    return Math.max(0, (Date.now() - this.activeMediaStartedAt) / 1000);
+  }
+
+  start(file: string, offset: number, duration: number | null, recoveryAttempt = 0): void {
     this.pausedMedia = null;
     this.activeMediaFile = file;
     this.activeMediaOffset = offset;
     this.activeMediaDuration = duration;
     this.activeMediaStartedAt = Date.now();
+    this.recoveryAttemptsValue = Math.max(0, Math.trunc(recoveryAttempt));
   }
 
   stop(): void {
@@ -48,6 +59,7 @@ export class MediaPlaybackController {
     this.activeMediaOffset = 0;
     this.activeMediaStartedAt = null;
     this.activeMediaDuration = null;
+    this.recoveryAttemptsValue = 0;
   }
 
   pauseForScreen(): void {

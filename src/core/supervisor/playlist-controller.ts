@@ -23,6 +23,8 @@ export interface PlaylistStartOptions {
   playlist: PlaylistRunState;
   /** Start offset for local videos (seconds). */
   seekSeconds?: number;
+  /** Number of crash-recovery restarts already performed for this local video. */
+  recoveryAttempt?: number;
 }
 
 export interface PlaylistControllerDeps {

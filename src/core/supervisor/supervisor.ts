@@ -501,6 +501,7 @@ export class Supervisor {
       emitAll: host.emitAll.bind(host),
       attachSoundboard: host.attachSoundboard.bind(host),
       detachSoundboard: host.detachSoundboard.bind(host),
+      startFileLocked: (file, options) => host.startFileLocked(file, options),
       stopInternalLocked: async () => { await host.stopInternalLocked(); },
     };
   }
@@ -863,7 +864,7 @@ export class Supervisor {
     const previousKey = this.sinkController.key;
     const candidateEngine = this.overlayRuntime.createEngine();
     const filters: string[] = [];
-    this.media.start(file, seekSeconds, probe.duration);
+    this.media.start(file, seekSeconds, probe.duration, options.recoveryAttempt ?? 0);
     this.overlayRuntime.setMediaCountdown(probe.duration ?? null, seekSeconds);
     const overlayInput = candidateEngine?.panel;
     const signature = this.overlayRuntime.signature(filters, candidateEngine);
@@ -874,7 +875,7 @@ export class Supervisor {
 
     await this.stopSourceAndChatLocked();
     const offset = reusable ? this.sourceSession.nextOffset() : 0;
-    this.media.start(file, seekSeconds, probe.duration);
+    this.media.start(file, seekSeconds, probe.duration, options.recoveryAttempt ?? 0);
 
     if (!reusable) {
       this.buffer.reset();

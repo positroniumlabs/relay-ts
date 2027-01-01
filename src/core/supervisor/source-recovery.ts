@@ -11,7 +11,7 @@ import type { PauseSituation } from '../overlays/pause-screen.js';
 import type { SinkController } from './sink-controller.js';
 import type { OverlayRuntime } from './overlay-runtime.js';
 import type { AutoRefresh } from './auto-refresh.js';
-import type { PlaylistController } from './playlist-controller.js';
+import type { PlaylistController, PlaylistStartOptions } from './playlist-controller.js';
 import type { AutoLiveEngine } from '../autolive/engine.js';
 import type { MediaPlaybackController } from './media-playback-controller.js';
 import type { Watchdog } from './watchdog.js';
@@ -52,9 +52,16 @@ export interface SourceRecoveryDeps {
   setActiveTitle: (title: string) => void;
   isForceReencodeNext: () => boolean;
   setForceReencodeNext: (val: boolean) => void;
+  resumeMediaFile?: (file: string, options: PlaylistStartOptions) => Promise<void>;
 }
 
+const MAX_MEDIA_RECOVERY_ATTEMPTS = 2;
+const MIN_MEDIA_PLAYED_FOR_RECOVERY_SECONDS = 3;
+const MIN_MEDIA_REMAINING_FOR_RECOVERY_SECONDS = 5;
+
 export class SourceRecoveryController {
+  private mediaRecoveryInFlight = false;
+
   constructor(private readonly deps: SourceRecoveryDeps) {}
 
   reencodeSource(reconnect: boolean): boolean {
@@ -226,9 +233,111 @@ export class SourceRecoveryController {
   handleSourceExit(code: number | null = null, signal: NodeJS.Signals | null = null): void {
     if (this.deps.isShuttingDown() || this.deps.sourceSession.stopping > 0) return;
     if (this.deps.media.isPlaying) {
+      if (this.mediaRecoveryInFlight) return;
       const file = this.deps.media.file;
+      const position = this.deps.media.currentPosition();
+      const duration = this.deps.media.duration;
+      const playedSeconds = this.deps.media.playedSeconds;
+      const attempts = this.deps.media.recoveryAttempts;
+      const unexpectedExit = (code !== null && code !== 0) || signal !== null;
+      const remainingSeconds = duration !== null ? Math.max(0, duration - position) : null;
+      const playlist = this.deps.playlistController.current;
+      const key = this.deps.sinkController.key;
+      const exitDetail = `Code ${code ?? '–'}${signal ? `, Signal ${signal}` : ''}`;
+
+      const canRecover =
+        unexpectedExit &&
+        Boolean(file) &&
+        Boolean(this.deps.resumeMediaFile) &&
+        Boolean(playlist) &&
+        Boolean(key) &&
+        attempts < MAX_MEDIA_RECOVERY_ATTEMPTS &&
+        playedSeconds >= MIN_MEDIA_PLAYED_FOR_RECOVERY_SECONDS &&
+        (remainingSeconds === null || remainingSeconds > MIN_MEDIA_REMAINING_FOR_RECOVERY_SECONDS);
+
+      if (canRecover && file && playlist && key && this.deps.resumeMediaFile) {
+        const nextAttempt = attempts + 1;
+        // Skip 1s (3s on second retry) past the failure point so a single corrupt
+        // packet/GOP in a long HEVC/AV1 file does not immediately crash again.
+        const skipSeconds = nextAttempt === 1 ? 1 : 3;
+        const resumeSeconds =
+          duration !== null
+            ? this.deps.media.computeSeekTarget(position + skipSeconds)
+            : Math.max(0, position + skipSeconds);
+        incMetric('source_exits_total');
+        incMetric('source_reconnects_total');
+        this.deps.setLastError(
+          `Lokales Video unerwartet beendet (${exitDetail}) – Fortsetzung bei ${Math.round(resumeSeconds)}s`,
+        );
+        this.deps.logger.warn(
+          {
+            file,
+            code,
+            signal,
+            positionSeconds: Math.round(position * 10) / 10,
+            resumeSeconds: Math.round(resumeSeconds * 10) / 10,
+            durationSeconds: duration,
+            attempt: nextAttempt,
+            maxAttempts: MAX_MEDIA_RECOVERY_ATTEMPTS,
+          },
+          'Lokales Playlist-Video unerwartet beendet – versuche Fortsetzung',
+        );
+        this.deps.emitStatus();
+        this.mediaRecoveryInFlight = true;
+        void this.deps
+          .resumeMediaFile(file, {
+            key,
+            playlist,
+            seekSeconds: resumeSeconds,
+            recoveryAttempt: nextAttempt,
+          })
+          .then(() => {
+            this.deps.setLastError(null);
+            incMetric('reconnect_success_total');
+            this.deps.emitStatus();
+          })
+          .catch((error) => {
+            incMetric('reconnect_failures_total');
+            const message = toErrorMessage(error);
+            this.deps.media.stop();
+            this.deps.setLastError(`Lokales Video konnte nicht fortgesetzt werden: ${message}`);
+            this.deps.logger.warn(
+              { file, err: message, resumeSeconds: Math.round(resumeSeconds * 10) / 10 },
+              'Fortsetzung des lokalen Playlist-Videos fehlgeschlagen',
+            );
+            void this.deps.playlistController.advanceAfterFile().catch((advanceError) => {
+              this.deps.setLastError(toErrorMessage(advanceError));
+              this.deps.logger.warn(
+                { err: toErrorMessage(advanceError) },
+                'Playlist konnte nach Video nicht fortsetzen',
+              );
+              this.deps.emitAll();
+            });
+          })
+          .finally(() => {
+            this.mediaRecoveryInFlight = false;
+          });
+        return;
+      }
+
       this.deps.media.stop();
-      this.deps.logger.info({ file, code, signal }, 'Lokales Playlist-Video beendet');
+      if (unexpectedExit) {
+        incMetric('source_exits_total');
+        this.deps.setLastError(`Lokales Video unerwartet beendet (${exitDetail})`);
+        this.deps.logger.warn(
+          {
+            file,
+            code,
+            signal,
+            positionSeconds: Math.round(position * 10) / 10,
+            durationSeconds: duration,
+            attempts,
+          },
+          'Lokales Playlist-Video unerwartet beendet',
+        );
+      } else {
+        this.deps.logger.info({ file, code, signal }, 'Lokales Playlist-Video beendet');
+      }
       void this.deps.playlistController.advanceAfterFile().catch((error) => {
         this.deps.setLastError(toErrorMessage(error));
         this.deps.logger.warn(

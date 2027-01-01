@@ -107,8 +107,11 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
   ];
   if (localFile) {
     // Local playlist videos must be read at real time with slight catchup headroom
-    // so heavy software decoders (e.g. AV1/VP9) can recover after brief CPU spikes
+    // so heavy software decoders (e.g. AV1/HEVC/VP9) can recover after brief CPU spikes
     // instead of starving CompositorEngine behind fixed -re pacing.
+    // Ignore isolated corrupt packets (common in long HEVC recordings/downloads)
+    // instead of letting the decoder abort mid-playback.
+    args.push('-err_detect', 'ignore_err');
     if (options.seekSeconds && options.seekSeconds > 0) {
       args.push('-ss', options.seekSeconds.toFixed(3));
     }
@@ -162,7 +165,13 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       options.streamer.video_mode === 'reencode';
     if (reencode) {
       const bitrate = settings.video.video_bitrate;
+      const [maxW, maxH] = settings.video.resolution.split('x').map(Number) as [number, number];
       args.push(
+        // Downscale oversized non-H.264 sources (e.g. 4K HEVC/AV1) to the target
+        // canvas ceiling on the MPEG-TS branch so preview/recording re-encoding
+        // does not burn full-4K libx264 CPU alongside the compositor and sink.
+        '-vf',
+        `scale=w='min(iw,${maxW})':h='min(ih,${maxH})':force_original_aspect_ratio=decrease:force_divisible_by=2`,
         '-r',
         String(settings.video.fps),
         ...buildVideoEncoderArgs(options.encoder ?? currentVideoEncoder(), {
@@ -170,7 +179,7 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
           fps: settings.video.fps,
           // In compositor mode the 19350 MPEG-TS branch is only a preview/recording
           // tap (YouTubeSink encodes from CompositorEngine), so use ultrafast to
-          // avoid burning extra CPU alongside software decoders like AV1.
+          // avoid burning extra CPU alongside software decoders like AV1/HEVC.
           preset: options.compositor ? 'ultrafast' : 'veryfast',
           tune: 'zerolatency',
           keyframeLimits: true,
@@ -191,6 +200,8 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
     }
 
     args.push(
+      '-max_muxing_queue_size',
+      '1024',
       '-f',
       'mpegts',
       '-mpegts_flags',
@@ -221,6 +232,8 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       '0:v:0?',
       '-vf',
       rawFilters.join(','),
+      '-max_muxing_queue_size',
+      '1024',
       '-f',
       'rawvideo',
       '-pix_fmt',
@@ -232,6 +245,8 @@ export function buildSourceCommand(options: SourceCommandOptions): string[] {
       '0:a:0?',
       '-af',
       'aresample=async=1000:min_comp=0.01:min_hard_comp=0.2:first_pts=0:osr=48000:osf=s16:ochl=stereo',
+      '-max_muxing_queue_size',
+      '1024',
       '-f',
       's16le',
       '-ar',

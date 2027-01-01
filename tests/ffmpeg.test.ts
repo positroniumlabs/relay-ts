@@ -86,9 +86,11 @@ describe('ffmpeg command builders', () => {
       relay,
     });
     const line = args.join(' ');
+    expect(line).toContain('-err_detect ignore_err');
     expect(line).toContain('-readrate 1.0 -readrate_catchup 1.04 -i /app/data/media/intro.mp4');
     expect(line).not.toContain('-reconnect');
     expect(line).not.toContain('Referer:');
+    expect(line).toContain('-max_muxing_queue_size 1024');
     expect(line).toContain('tcp://127.0.0.1:12345?tcp_nodelay=1');
   });
 
@@ -105,19 +107,23 @@ describe('ffmpeg command builders', () => {
     expect(line).toContain('-ss 61.500 -readrate 1.0 -readrate_catchup 1.04 -i /app/data/media/intro.mp4');
   });
 
-  it('re-encodes non-H.264 sources', () => {
+  it('re-encodes non-H.264 sources with downscaling to target resolution', () => {
     const args = buildSourceCommand({
       media,
       settings: DEFAULT_SETTINGS,
       streamer,
-      stream: { ...stream, vcodec: 'vp9', isH264: false },
+      stream: { ...stream, vcodec: 'hevc', isH264: false },
       relay,
     });
     const line = args.join(' ');
+    expect(line).toContain(
+      "-vf scale=w='min(iw,720)':h='min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    );
     expect(line).toContain('libx264');
     expect(line).toContain('-b:v 4000k');
     expect(line).toContain('-r 25');
     expect(line).toContain('-g 50');
+    expect(line).toContain('-max_muxing_queue_size 1024');
   });
 
   it('re-encodes on forceReencode with the configured fps', () => {
