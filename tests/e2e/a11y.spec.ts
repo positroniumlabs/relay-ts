@@ -89,6 +89,21 @@ test.describe('accessibility smoke checks', () => {
     await expect(page.getByLabel('Vorschau-Seitenverhältnis')).toBeVisible();
   });
 
+  test('Orion statistics can be added and rendered with sample data', async ({ page }) => {
+    await page.goto('/#/overlays');
+    const preview = page.waitForResponse((response) =>
+      response.url().endsWith('/api/overlays/studio.png') &&
+      response.request().postData()?.includes('orion_stats') === true,
+    );
+    await page.getByRole('button', { name: '+ Orion-Statistik', exact: true }).click();
+    await expect(page.locator('#layer-kind')).toHaveValue('orion_stats');
+    await expect(page.locator('#layer-visible-when')).toHaveValue('live');
+    const response = await preview;
+    expect(response.ok()).toBe(true);
+    expect(response.headers()['content-type']).toContain('image/png');
+    await expectNoOverflow(page);
+  });
+
   test('unsaved changes guard prompts only when dirty on route leave and modal close', async ({
     page,
   }) => {

@@ -1,7 +1,21 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
 import { normalizeHandle } from '../../utils/format.js';
 
 const DEFAULT_ORIGIN = 'https://orion.positronium.dev';
+
+// Only these counters may cross into the overlay worker, never the full account snapshot.
+const count = z.number().int().nonnegative();
+const liveStats = z.object({
+  handle: z.string().transform(normalizeHandle),
+  latest_viewers: count.nullable(),
+  peak_viewers: count.nullable(),
+  like_delta: count,
+  chats: count,
+  gifts: count,
+  gift_diamond_delta: count,
+});
+export type OrionLiveStats = z.infer<typeof liveStats>;
 
 export function isRetiredTrackerUrl(raw: string): boolean {
   try {
@@ -123,6 +137,22 @@ export class OrionClient {
       streamerId: streamer.id, limit: '1',
     });
     return sessions.find((session) => session.status === 'live');
+  }
+
+  async liveStats(handle: string, signal: AbortSignal): Promise<OrionLiveStats | null> {
+    const target = normalizeHandle(handle);
+    if (!target) return null;
+    const snapshot = await this.get<{
+      generated_at: string;
+      items: { handle: string; status: string; event_status: string }[];
+    }>('/v1/live/snapshot', {}, signal);
+    const generated = Date.parse(snapshot.generated_at);
+    if (!Number.isFinite(generated) || Date.now() - generated > 45_000) return null;
+    const room = snapshot.items.find((item) =>
+      item.status === 'live' && item.event_status === 'connected' &&
+      typeof item.handle === 'string' && normalizeHandle(item.handle) === target,
+    );
+    return room ? liveStats.parse(room) : null;
   }
 
   subscribe(handle: string, type: 'chat' | 'gift', receive: ReceiveEvent): () => void {

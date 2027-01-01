@@ -294,6 +294,12 @@ function onPackFile(event: Event): void {
           </div>
         </div>
 
+        <p v-if="selectedLayer.kind === 'orion_stats'" class="field-hint">
+          Nur sichtbar, wenn Orion den laufenden Stream erfasst. Die Werte der aktuellen
+          Session werden alle 15 Sekunden abgerufen. Geschenk-Events zählen Meldungen,
+          auch wenn eine Meldung mehrere Geschenke enthält. Für die Vorschau ohne
+          Live-Daten kannst du Beispieldaten einschalten.
+        </p>
         <ToggleField v-model="selectedLayer.enabled" label="Ebene aktiviert" />
         <ToggleField
           v-model="selectedLayer.locked"
@@ -304,6 +310,7 @@ function onPackFile(event: Event): void {
           v-if="
             selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'orion_stats' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat'
@@ -407,6 +414,7 @@ function onPackFile(event: Event): void {
             selectedLayer.kind !== 'video' &&
             selectedLayer.kind !== 'status_hud' &&
             selectedLayer.kind !== 'earnings_hud' &&
+            selectedLayer.kind !== 'orion_stats' &&
             selectedLayer.kind !== 'music_hud' &&
             selectedLayer.kind !== 'queue_hud' &&
             selectedLayer.kind !== 'chat' &&

@@ -25,6 +25,7 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     autolive_hud: 'AutoLive-Indikator',
     shutdown_countdown: 'Stream-Ende Countdown',
     earnings_hud: 'Einnahmen-HUD',
+    orion_stats: 'Orion-Live-Statistik',
     music_hud: 'Musik-HUD',
     queue_hud: 'Regie-Queue',
     match_hud: 'Match-HUD',
@@ -34,6 +35,32 @@ export function makeLayerDefaults(kind: OverlayLayerKind): Omit<OverlayLayer, 'i
     chatbot_leaderboard: 'Punkte-Rangliste',
     gift_alerts: 'Gift-Alerts',
   };
+  if (kind === 'orion_stats') {
+    const base = makeLayerDefaults('card');
+    return {
+      ...base,
+      name: names[kind],
+      kind,
+      visible_when: 'live',
+      x: 70,
+      y: 2,
+      width: 28,
+      height: 20,
+      text: '',
+      subtext: '',
+      style: {
+        ...base.style,
+        bg_color: '#0c111b@0.94',
+        border_color: '#a8bed9@0.32',
+        border_radius: 3,
+        accent_color: '#69abff',
+        subtext_color: '#c4d1e4',
+        font_size: 30,
+        subtext_size: 16,
+        padding: 16,
+      },
+    };
+  }
   const isVideo = kind === 'video';
   const isVideoFrame = kind === 'video_frame';
   const isMedia = kind === 'media';

@@ -21,6 +21,7 @@ import {
   type MatchSnapshot,
 } from '../earnings/match.js';
 import { parseStreamerMatch } from '../earnings/monitor.js';
+import { OrionStatsMonitor } from '../orion/stats-monitor.js';
 import type { WebcastMatchEvent } from '../source/webcast/live-room-client.js';
 import { isoOrNull } from '../../utils/format.js';
 import { ChatService, type ChatMessage } from '../overlays/chat-service.js';
@@ -147,6 +148,7 @@ export class OverlayRuntime {
   private match: MatchSnapshot | null = null;
   private multiview: MultiViewState | null = null;
   private readonly matchTracker: MatchStateTracker;
+  private readonly orionStats: OrionStatsMonitor;
   private readonly analytics = new ChatAnalytics();
   private readonly studioMediaCache = new Map<string, { filename: string; image: Image }>();
   private readonly studioRemoteCache = new Map<string, Image>();
@@ -179,6 +181,7 @@ export class OverlayRuntime {
     this.onMediaStateChange = deps.onMediaStateChange;
     this.onUnderlayFrame = deps.onUnderlayFrame;
     this.getVideoRect = deps.getVideoRect;
+    this.orionStats = new OrionStatsMonitor(deps.logger, () => this.chatEngine?.markDirty());
     this.getTelemetry = deps.getTelemetry;
     this.getMediaInfo = deps.getMediaInfo;
   }
@@ -198,6 +201,7 @@ export class OverlayRuntime {
       this.settings.overlays.chat !== settings.overlays.chat ||
       this.settings.video.resolution !== settings.video.resolution;
     this.settings = settings;
+    this.syncOrionStats();
     if (chatChanged) {
       this.previewEngineDirty = true;
     }
@@ -231,6 +235,7 @@ export class OverlayRuntime {
 
   setStreamer(streamer: StreamerConfig | null): void {
     this.currentStreamer = streamer;
+    this.syncOrionStats();
     const nextId = streamer?.id ?? null;
     if (this.matchTracker.getSnapshot().streamer_id !== nextId) {
       this.matchTracker.reset(nextId);
@@ -240,6 +245,20 @@ export class OverlayRuntime {
     this.previewEngine?.setStreamer(info);
   }
 
+  private layerTelemetry(): LayerStreamTelemetry {
+    const telemetry = this.getTelemetry?.() ?? {
+      autoLiveEnabled: isAutoLiveEnabled(this.settings),
+      autoLiveMode: resolveAutoLiveMode(this.settings),
+      assistActive: resolveAutoLiveMode(this.settings) === 'assist',
+    };
+    return this.orionStats.current ? { ...telemetry, orion: this.orionStats.current } : telemetry;
+  }
+
+  private syncOrionStats(): void {
+    const live = this.streamState === 'live' && !this.mediaPlaying && this.currentStreamer?.id !== 'media-file';
+    this.orionStats.update(this.settings, live ? this.currentStreamer?.tiktok : undefined);
+  }
+
   setStreamContext(next: {
     streamState?: StreamState;
     pauseSituation?: PauseSituation | null;
@@ -247,11 +266,13 @@ export class OverlayRuntime {
     sessionStartedAtMs?: number | null;
     title?: string;
   }): void {
+    const wasLive = this.streamState === 'live' && !this.mediaPlaying;
     if (next.streamState !== undefined) this.streamState = next.streamState;
     if (next.pauseSituation !== undefined) this.pauseSituation = next.pauseSituation;
     if (next.mediaPlaying !== undefined) this.mediaPlaying = next.mediaPlaying;
     if (next.sessionStartedAtMs !== undefined) this.sessionStartedAtMs = next.sessionStartedAtMs;
     if (next.title !== undefined) this.activeTitle = next.title;
+    if (wasLive !== (this.streamState === 'live' && !this.mediaPlaying)) this.syncOrionStats();
     this.chatEngine?.setStreamContext(next);
     this.chatEngine?.setMediaPlaybackInfo(this.getMediaInfo?.() ?? null);
   }
@@ -492,7 +513,7 @@ export class OverlayRuntime {
       onMediaStateChange: this.onMediaStateChange,
       onUnderlayFrame: this.onUnderlayFrame,
       getVideoRect: this.getVideoRect,
-      getTelemetry: this.getTelemetry,
+      getTelemetry: () => this.layerTelemetry(),
     });
     engine.setEarningsCard(this.currentEarningsCard());
     engine.setEarningsSnapshot(this.earnings.get());
@@ -659,6 +680,7 @@ export class OverlayRuntime {
     this.chatReplay = undefined;
     this.chatReplayMeta = null;
     this.currentStreamer = streamer;
+    this.syncOrionStats();
     this.chatEngine?.setStreamer({
       name: streamer.name,
       tiktok: streamer.tiktok,
@@ -771,6 +793,7 @@ export class OverlayRuntime {
     if (clear) {
       this.chatReplayMeta = null;
       this.currentStreamer = null;
+      this.orionStats.stop();
       this.chatEngine?.setStreamer(null);
       this.chatEngine?.setViewers(null);
       this.matchTracker.reset(null);
@@ -908,11 +931,7 @@ export class OverlayRuntime {
             autoLiveMode: resolveAutoLiveMode(settings),
             assistActive: resolveAutoLiveMode(settings) === 'assist',
           }
-        : (this.getTelemetry?.() ?? {
-            autoLiveEnabled: isAutoLiveEnabled(settings),
-            autoLiveMode: resolveAutoLiveMode(settings),
-            assistActive: resolveAutoLiveMode(settings) === 'assist',
-          }),
+        : this.layerTelemetry(),
       maxDimension,
       videoAspect,
       mediaImages: this.resolveStudioMediaImages(overlays),

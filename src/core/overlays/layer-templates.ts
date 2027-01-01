@@ -1,6 +1,8 @@
 import type { LongBet } from '../../shared/longbets.js';
 import type { Canvas, Image } from '@napi-rs/canvas';
 import { VERSION } from '../../version.js';
+import { normalizeHandle } from '../../utils/format.js';
+import type { OrionLiveStats } from '../orion/client.js';
 import type { OverlayLayer } from '../config/schema.js';
 import type { StreamState } from '../events.js';
 import type { ChatEarningsCard, ChatQueueInput } from './chat-engine.js';
@@ -90,6 +92,7 @@ export interface LayerMediaPlaybackInfo {
 }
 
 export interface LayerStreamTelemetry {
+  orion?: OrionLiveStats | null;
   sceneName?: string | null;
   playlistName?: string | null;
   playlistIndex?: number | null;
@@ -320,6 +323,10 @@ export function stateLabel(ctx: LayerRenderContext): string {
 
 export function isLayerVisible(layer: OverlayLayer, ctx: LayerRenderContext): boolean {
   if (!layer.enabled) return false;
+  if (layer.kind === 'orion_stats' && !(ctx.forceVisibleInStudio && ctx.sample)) {
+    if (ctx.streamState !== 'live' || ctx.mediaPlaying || !ctx.streamer ||
+        ctx.telemetry?.orion?.handle !== normalizeHandle(ctx.streamer.tiktok)) return false;
+  }
   if (layer.kind === 'chatbot_longbets' && !ctx.sample && !ctx.longBets?.length) return false;
   if (layer.kind === 'gift_alerts' && !ctx.forceVisibleInStudio) {
     const active = ctx.activeGiftAlert;

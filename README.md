@@ -580,6 +580,21 @@ handles, snap guides, undo/redo, JSON preset import/export, **Overlay Scenes**
 (`data/scenes.json`), **Logo Overlay** (`pipe:4`), and global **Video Layout**
 scaling/cropping (9:16 / 16:9 / 1:1).
 
+**Orion-Live-Statistik** lässt sich im Overlay-Studio über **+ Orion-Statistik**
+hinzufügen. Mit **Beispieldaten** kannst du die Karte vor dem Speichern
+positionieren. Im Stream erscheint sie nur, wenn Orion den aktuellen TikTok-Kanal
+live erfasst. Sie zeigt die aktuelle Zuschauerzahl, den Spitzenwert, Likes,
+Nachrichten, Geschenk-Events und Diamanten seit Beginn der Orion-Session.
+Eine Geschenkserie kann mehrere Events auslösen.
+
+RELAY fragt dafür alle 15 Sekunden `GET /v1/live/snapshot` ab. Der Orion-Key
+braucht `sessions:read` und Zugriff auf den Kanal. RELAY verwendet die erste
+Orion-URL mit eigenem Key aus Einnahmen, Online-Monitor oder Chat. Alternativ
+kannst du `RELAY_ORION_TOKEN` für die serverseitige Orion-Adresse setzen.
+Der Einnahmen-Monitor darf ausgeschaltet bleiben. Ohne aktive Statistik-Ebene
+entfallen die Abfragen. Bei Pausen, Kanalwechseln oder Abruffehlern blendet
+RELAY die Karte aus.
+
 **Queue in Chat Overlay:** Displays `Streamer 1 → Streamer 2 → active → Streamer 3 …`
 in the panel or status bar and updates live without restarting the sink.
 

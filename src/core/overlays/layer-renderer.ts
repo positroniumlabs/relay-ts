@@ -144,6 +144,7 @@ import {
   drawGiftAlertLayer,
   drawMatchHud,
   drawMusicHud,
+  drawOrionStats,
   drawQueueHud,
   drawShutdownCountdownHud,
   drawStatusHud,
@@ -153,6 +154,7 @@ import {
   resolveEarningsHudData,
   resolveMatchHudData,
   resolveMusicHudData,
+  resolveOrionStats,
   resolveQueueHudData,
   resolveShutdownCountdownHudData,
   resolveStatusHudData,
@@ -977,6 +979,7 @@ export class MultiLayerRenderer {
           : null;
       const earningsHudData =
         layer.kind === 'earnings_hud' ? resolveEarningsHudData(layer, ctx) : null;
+      const orionStats = layer.kind === 'orion_stats' ? resolveOrionStats(ctx) : null;
       const matchHudData =
         layer.kind === 'match_hud' ? resolveMatchHudData(layer, ctx) : null;
       const musicHudLabel = layer.kind === 'music_hud' ? resolveMusicHudData(ctx) : null;
@@ -1101,6 +1104,7 @@ export class MultiLayerRenderer {
             layer.queue_max_entries,
             layer.leaderboard_max_entries,
             hudKey,
+            orionStats,
             layer.style,
             isGlowAnimated ? 0 : glowBucket,
           ]);
@@ -1173,6 +1177,8 @@ export class MultiLayerRenderer {
             drawShutdownCountdownHud(lctx, w, h, layer, shutdownCountdownData);
           } else if (layer.kind === 'earnings_hud' && earningsHudData) {
             drawEarningsHud(lctx, w, h, layer, earningsHudData);
+          } else if (orionStats) {
+            drawOrionStats(lctx, w, h, layer, orionStats);
           } else if (layer.kind === 'match_hud' && matchHudData) {
             drawMatchHud(lctx, w, h, layer, matchHudData);
           } else if (layer.kind === 'music_hud' && musicHudLabel !== null) {

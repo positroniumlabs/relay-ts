@@ -1200,6 +1200,12 @@ export const LAYER_TEMPLATES: LayerTemplateItem[] = [
     }),
   },
   {
+    id: 'orion-stats',
+    label: 'Orion-Live-Statistik',
+    description: 'Zuschauer, Spitze, Likes, Nachrichten, Geschenk-Events und Diamanten der laufenden Orion-Session',
+    build: () => makeLayerDefaults('orion_stats'),
+  },
+  {
     id: 'earnings-hud',
     label: 'Einnahmen-HUD',
     description: 'Kompakte Einnahmen-Pill mit Coins, Betrag und optionalem Zielbalken',
@@ -1759,6 +1765,7 @@ export const KIND_LABELS: Record<OverlayLayerKind, string> = {
   status_hud: 'Status-HUD (Live · Streamer · Uptime)',
   autolive_hud: 'AutoLive-Indikator (LED & Modus)',
   shutdown_countdown: 'Stream-Ende Countdown (Abschalt-HUD)',
+  orion_stats: 'Orion-Live-Statistik',
   earnings_hud: 'Einnahmen-HUD (Coins · Umsatz · Ziel)',
   music_hud: 'Musik-HUD (Now Playing)',
   queue_hud: 'Queue-HUD (Regie-Leiste)',

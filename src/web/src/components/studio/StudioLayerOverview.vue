@@ -22,6 +22,7 @@ const KIND_BADGES: Record<OverlayLayerKind, string> = {
   autolive_hud: 'AutoLive',
   shutdown_countdown: 'Abschalt-Timer',
   earnings_hud: 'Einnahmen',
+  orion_stats: 'Orion',
   music_hud: 'Musik',
   queue_hud: 'Queue',
   match_hud: 'Match',
@@ -127,6 +128,9 @@ function onClickProLayer(layer: OverlayLayer, event: MouseEvent): void {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'earnings_hud'); $emit('selectSection', 'layers')">
           + Einnahmen-HUD
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'orion_stats'); $emit('selectSection', 'layers')">
+          + Orion-Statistik
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('addKind', 'music_hud'); $emit('selectSection', 'layers')">
           + Musik

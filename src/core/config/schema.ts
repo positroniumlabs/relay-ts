@@ -114,6 +114,7 @@ export const OverlayLayerKindSchema = z.enum([
   'autolive_hud',
   'shutdown_countdown',
   'earnings_hud',
+  'orion_stats',
   'music_hud',
   'queue_hud',
   'match_hud',

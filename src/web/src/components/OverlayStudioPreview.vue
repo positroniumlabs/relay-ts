@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
               type="checkbox"
               @change="emit('update:sample', ($event.target as HTMLInputElement).checked)"
             />
-            Beispielnachrichten
+            Beispieldaten
           </label>
         </div>
 
@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
                 type="checkbox"
                 @change="emit('update:sample', ($event.target as HTMLInputElement).checked)"
               />
-              Beispielnachrichten
+              Beispieldaten
             </label>
           </div>
         </details>

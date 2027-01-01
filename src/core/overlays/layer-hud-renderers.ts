@@ -1,3 +1,4 @@
+import type { OrionLiveStats } from '../orion/client.js';
 import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { OverlayLayer } from '../config/schema.js';
@@ -57,6 +58,94 @@ function truncateHudText(ctx: SKRSContext2D, text: string, maxWidth: number): st
     out = out.slice(0, -1);
   }
   return `${out}…`;
+}
+
+const sampleOrionStats: OrionLiveStats = {
+  handle: 'beispiel_live',
+  latest_viewers: 1284,
+  peak_viewers: 1750,
+  like_delta: 46320,
+  chats: 2108,
+  gifts: 96,
+  gift_diamond_delta: 8540,
+};
+
+export function resolveOrionStats(ctx: LayerRenderContext) {
+  return ctx.forceVisibleInStudio && ctx.sample ? sampleOrionStats : ctx.telemetry?.orion;
+}
+
+export function drawOrionStats(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  layer: OverlayLayer,
+  stats: OrionLiveStats,
+): void {
+  const { style } = layer;
+  const accent = rgba(parseColor(style.accent_color));
+  const text = rgba(parseColor(style.text_color));
+  const muted = rgba(parseColor(style.subtext_color));
+  const rule = rgba(parseColor(style.track_color));
+  const pad = Math.min(style.padding, w * 0.045, h * 0.08);
+  const columns = w < h * 1.5 ? 2 : 3;
+  const rows = 6 / columns;
+  const header = Math.min(h * 0.23, w * 0.18);
+  const row = (h - header - pad * 0.5) / rows;
+  const col = (w - pad * 2) / columns;
+  const labelSize = Math.min(style.subtext_size, row * 0.22, col * 0.133);
+  const valueSize = Math.min(style.font_size, row * 0.4, col * 0.245);
+  const font = overlayFontFamily();
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const titleSize = Math.min(labelSize, w / 22);
+  ctx.font = `700 ${titleSize}px ${font}`;
+  ctx.fillStyle = accent;
+  const mid = header / 2;
+  // Three ascending bars identify the statistics card even at preview size.
+  for (let i = 0; i < 3; i++) {
+    const barHeight = titleSize * (0.45 + i * 0.28);
+    ctx.fillRect(pad + i * titleSize * 0.36, mid + titleSize / 2 - barHeight, titleSize * 0.22, barHeight);
+  }
+  ctx.fillStyle = text;
+  ctx.fillText('ORION', pad + titleSize * 1.5, mid);
+  const handleX = pad + titleSize * 6.3;
+  ctx.fillStyle = muted;
+  ctx.fillText(truncateHudText(ctx, '@' + stats.handle, w - handleX - pad - titleSize * 5), handleX, mid);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = text;
+  ctx.fillText('LIVE', w - pad, mid);
+  ctx.fillStyle = '#ff5269';
+  ctx.beginPath();
+  ctx.arc(w - pad - titleSize * 3.4, mid, titleSize * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = rule;
+  ctx.fillRect(pad, Math.round(header), w - 2 * pad, 1);
+  for (let i = 1; i < rows; i++) {
+    ctx.fillRect(pad, Math.round(header + i * row), w - 2 * pad, 1);
+  }
+  const metrics = [
+    ['Zuschauer', stats.latest_viewers],
+    ['Spitze', stats.peak_viewers],
+    ['Likes', stats.like_delta],
+    ['Nachrichten', stats.chats],
+    ['Gift-Events', stats.gifts],
+    ['Diamanten', stats.gift_diamond_delta],
+  ] as const;
+  ctx.textAlign = 'center';
+  metrics.forEach(([label, count], i) => {
+    const x = pad + (i % columns + 0.5) * col;
+    const y = header + Math.floor(i / columns) * row;
+    const available = col * 0.92;
+    ctx.fillStyle = muted;
+    ctx.font = `500 ${labelSize}px ${font}`;
+    ctx.fillText(label, x, y + row * 0.29, available);
+    ctx.fillStyle = i === 0 ? accent : text;
+    ctx.font = `${style.font_weight === 'bold' ? 700 : 500} ${valueSize}px ${font}`;
+    ctx.fillText(count === null ? '–' : formatNumberDe(count), x, y + row * 0.66, available);
+  });
+  ctx.restore();
 }
 
 export function resolveStatusHudData(layer: OverlayLayer, ctx: LayerRenderContext, mainText: string) {
