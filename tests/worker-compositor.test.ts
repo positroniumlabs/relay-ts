@@ -68,6 +68,40 @@ describe('worker compositor', () => {
     }
   });
 
+  it('reports the source that actually passed the delayed video pipe, ignoring failed starts', async () => {
+    const seen: Array<[string | null, number | undefined]> = [];
+    const frames: number[] = [];
+    const compositor = new WorkerCompositor({
+      ...options,
+      delaySeconds: 0.4,
+      onSourceOutput: (id) => seen.push([id, frames.at(-1)]),
+    });
+    await compositor.start();
+    const sockets: ReturnType<typeof createConnection>[] = [];
+    try {
+      compositor.attachSink(capture(frames), capture([]));
+      compositor.setNextSource('failed');
+      const failed = createConnection(compositor.videoPort, options.host);
+      await once(failed, 'connect');
+      failed.destroy();
+      for (const mark of [77, 99]) {
+        compositor.setNextSource(String(mark));
+        const video = createConnection(compositor.videoPort, options.host);
+        const audio = createConnection(compositor.audioPort, options.host);
+        sockets.push(video, audio);
+        await Promise.all([once(video, 'connect'), once(audio, 'connect')]);
+        video.write(Buffer.alloc(64 * 64 * 1.5 * 3, mark));
+        audio.write(Buffer.alloc(3840 * 6, mark));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(seen).toEqual([]);
+      }
+      await vi.waitFor(() => expect(seen).toEqual([['77', 77], ['99', 99]]), { timeout: 3000 });
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await compositor.stop();
+    }
+  });
+
   it('restarts on the original ports and resumes the attached sink after a worker exit', async () => {
     const compositor = new WorkerCompositor(options);
     await compositor.start();

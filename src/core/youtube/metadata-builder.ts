@@ -10,6 +10,7 @@ export interface BroadcastMetadataInput {
   >;
   tiktokTitle?: string;
   now?: Date;
+  timestampLines?: readonly string[];
 }
 
 export interface RenderedBroadcastMetadata {
@@ -120,13 +121,50 @@ export function buildBroadcastMetadata(
     titleRaw = parts.join(sep);
   }
 
-  const descriptionParts = template.description_modules
-    .filter((mod) => mod.enabled)
-    .map((mod) => renderDescriptionBlock(mod.content, vars))
-    .filter(Boolean);
+  const descriptionParts: string[] = [];
+  let timestampIndex = -1;
+  for (const mod of template.description_modules) {
+    if (!mod.enabled) continue;
+    if (mod.kind === 'timestamps') {
+      if (timestampIndex < 0) timestampIndex = descriptionParts.length;
+      continue;
+    }
+    const block = renderDescriptionBlock(mod.content, vars);
+    if (block) descriptionParts.push(block);
+  }
+  if (timestampIndex >= 0 && input.timestampLines?.length) {
+    insertTimestamps(descriptionParts, timestampIndex, input.timestampLines);
+  }
 
   return {
     title: clampTitle(titleRaw, fallbackTitle),
     description: clampDescription(descriptionParts.join('\n\n')),
   };
+}
+
+function insertTimestamps(parts: string[], index: number, lines: readonly string[]): void {
+  let block = 'Zeitstempel';
+  const space = YOUTUBE_DESCRIPTION_MAX - parts.join('\n\n').length - (parts.length ? 2 : 0);
+  for (const line of lines) {
+    if (block.length + 1 + line.length > space) break;
+    block += '\n' + line;
+  }
+  if (block.includes('\n')) parts.splice(index, 0, block);
+}
+
+/** Preserve the current Studio text when publishing only the generated block. */
+export function patchTimestamps(
+  description: string,
+  template: BroadcastTemplateSettings,
+  lines: readonly string[],
+): string {
+  const enabled = template.description_modules.filter((mod) => mod.enabled);
+  const position = enabled.findIndex((mod) => mod.kind === 'timestamps');
+  if (position < 0 || !lines.length) return description;
+  const parts = description ? description.split('\n\n') : [];
+  const previous = parts.findIndex((part) => /^Zeitstempel(?:\n(?:\d+:)?\d\d:\d\d [^\n]+)+$/u.test(part));
+  if (previous >= 0) parts.splice(previous, 1);
+  const index = previous >= 0 ? previous : position === enabled.length - 1 ? parts.length : position;
+  insertTimestamps(parts, index, lines);
+  return parts.join('\n\n');
 }

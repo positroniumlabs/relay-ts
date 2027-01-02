@@ -412,11 +412,26 @@ describe('YouTube auto_create_broadcast & metadata preview route', () => {
           mode: 'relay_only',
           auto_create_broadcast: true,
           default_privacy: 'public',
+          broadcast_template: {
+            description_modules: [
+              { id: 'times', kind: 'timestamps', label: 'Zeitstempel', enabled: true, content: '' },
+            ],
+          },
         },
       });
       expect(autoPut.statusCode).toBe(200);
       expect(autoPut.json().auto_create_broadcast).toBe(true);
       expect(autoPut.json().default_privacy).toBe('public');
+      const saved = settingsService.reload().youtube.broadcast_template;
+      expect(saved.description_modules[0]?.kind).toBe('timestamps');
+      const timelinePreview = await app.inject({
+        method: 'POST',
+        url: '/api/youtube/metadata/preview',
+        headers: auth,
+        payload: {},
+      });
+      expect(timelinePreview.json().description).toMatch(/^Zeitstempel\n00:00 Streamstart/);
+      expect(buildBroadcastMetadata(saved, { streamer: store.require('alice') }).description).toBe('');
 
       const slateRes = await app.inject({
         method: 'POST',

@@ -1,3 +1,4 @@
+import { AsyncLock } from '../../utils/process.js';
 import { randomUUID } from 'node:crypto';
 import { AppError, ValidationError, toErrorMessage } from '../../utils/errors.js';
 import {
@@ -10,7 +11,8 @@ import {
   type StreamerConfig,
 } from '../config/schema.js';
 import type { YouTubeStreamStartContext } from '../supervisor/sink-controller.js';
-import { buildBroadcastMetadata } from './metadata-builder.js';
+import { timestampEntry, timestampLines, type TimestampEntry } from './timestamps.js';
+import { buildBroadcastMetadata, patchTimestamps } from './metadata-builder.js';
 import { renderYouTubeThumbnailSlatePng } from './thumbnail-slate.js';
 import {
   automationPolicy,
@@ -22,6 +24,7 @@ import {
 } from './automation.js';
 import { YouTubeBroadcastManager } from './broadcast-manager.js';
 import {
+  getBroadcast,
   listBroadcasts,
   setBroadcastThumbnail,
   updateBroadcast,
@@ -101,8 +104,14 @@ export class YouTubeAuthService {
       lastStreamerId: string | null;
       lastMetadataUpdateAt: number;
       lastThumbnailUpdateAt: number;
+      timeline: TimestampEntry[];
+      outputStopped: boolean;
     }
   >();
+  private readonly metadataLock = new AsyncLock();
+  private readonly beforeAttach = new Map<string, TimestampEntry[]>();
+  private readonly onAir = new Map<string, TimestampEntry>();
+  private readonly timestampTimers = new Map<string, NodeJS.Timeout>();
   private readonly pendingStopTimers = new Map<
     string,
     {
@@ -135,6 +144,7 @@ export class YouTubeAuthService {
       onReconnectRequired: options.onReconnectRequired,
       onDisconnect: () => {
         this.broadcastMgr.clear();
+        this.clearTimestamps();
         this.activeBroadcastByKey.clear();
         for (const pending of this.pendingStopTimers.values()) clearTimeout(pending.timer);
         this.pendingStopTimers.clear();
@@ -239,7 +249,7 @@ export class YouTubeAuthService {
   }
 
   updateBroadcastById(id: string, patch: UpdateBroadcastInput): Promise<BroadcastSummary> {
-    return this.broadcastMgr.updateBroadcastById(id, patch);
+    return this.metadataLock.run(() => this.broadcastMgr.updateBroadcastById(id, patch));
   }
 
   publishBroadcast(id: string): Promise<BroadcastSummary> {
@@ -254,11 +264,24 @@ export class YouTubeAuthService {
     return this.broadcastMgr.setBroadcastThumbnail(id, imageBuffer, mimeType);
   }
 
-  transitionBroadcastById(
+  async transitionBroadcastById(
     id: string,
     status: BroadcastTransition,
   ): Promise<{ ok: true; status: BroadcastTransition }> {
-    return this.broadcastMgr.transitionBroadcastById(id, status);
+    if (status === 'complete') {
+      for (const [key, session] of this.activeBroadcastByKey) {
+        if (session.broadcastId === id) await this.flushTimestamps(key, true);
+      }
+    }
+    const result = await this.broadcastMgr.transitionBroadcastById(id, status);
+    if (status === 'complete') {
+      for (const [key, session] of this.activeBroadcastByKey) {
+        if (session.broadcastId !== id) continue;
+        this.cancelTimestampTimer(key);
+        this.activeBroadcastByKey.delete(key);
+      }
+    }
+    return result;
   }
 
   deleteBroadcastById(id: string): Promise<void> {
@@ -278,7 +301,7 @@ export class YouTubeAuthService {
     broadcastId: string,
     status: BroadcastTransition,
     initialStatus?: string,
-  ): Promise<{ attempts: number }> {
+  ): Promise<{ attempts: number; actualStart?: string }> {
     return this.broadcastMgr.transitionWithRetry(token, broadcastId, status, initialStatus);
   }
 
@@ -311,9 +334,148 @@ export class YouTubeAuthService {
   }
 
   dispose(): void {
+    this.clearTimestamps();
+    this.activeBroadcastByKey.clear();
     this.oauth.dispose();
     for (const pending of this.pendingStopTimers.values()) clearTimeout(pending.timer);
     this.pendingStopTimers.clear();
+  }
+
+  /** The compositor has received an acknowledgement from the video pipe. */
+  onSourceOutput(key: string, streamer: Pick<StreamerConfig, 'id' | 'name' | 'tiktok'> | null): void {
+    if (!this.configured || !streamer || !key) {
+      this.onAir.delete(key);
+      return;
+    }
+    const entry = timestampEntry(streamer, this.now());
+    this.onAir.set(key, entry);
+    if (!this.timestampTemplate(key)) return;
+    const session = this.activeBroadcastByKey.get(key);
+    if (session && !session.outputStopped) {
+      this.appendTimestamp(key, entry);
+    } else {
+      // The sink starts producing frames before the YouTube startup hook runs.
+      const waiting = this.beforeAttach.get(key) ?? [];
+      if (waiting.at(-1)?.id !== entry.id) waiting.push(entry);
+      this.beforeAttach.set(key, waiting);
+    }
+  }
+
+  private timestampTemplate(key: string) {
+    const settings = this.options.automation?.();
+    const template = settings?.broadcast_template;
+    if (!template?.description_modules.some((mod) => mod.enabled && mod.kind === 'timestamps') ||
+        this.effectiveMetadataMode(settings) === 'off') return;
+    const policy = this.policy();
+    if (!policy.autoTransition) return;
+    const session = this.activeBroadcastByKey.get(key);
+    if (session && policy.mode === 'relay_only' && !this.options.isAssistMode?.() &&
+        !this.options.broadcasts?.get(session.broadcastId)) return;
+    return template;
+  }
+
+  refreshTimestampSettings(): void {
+    for (const [key, session] of this.activeBroadcastByKey) {
+      this.cancelTimestampTimer(key);
+      if (session.outputStopped || !this.timestampTemplate(key)) continue;
+      const current = this.onAir.get(key);
+      if (current) this.appendTimestamp(key, current);
+      if (session.timeline.length) this.scheduleTimestamps(key);
+    }
+  }
+
+  private appendTimestamp(key: string, entry: TimestampEntry): void {
+    const session = this.activeBroadcastByKey.get(key);
+    if (!session || session.timeline.at(-1)?.id === entry.id) return;
+    session.timeline.push(entry);
+    this.options.broadcasts?.saveTimeline(session.broadcastId, session.timeline);
+    this.scheduleTimestamps(key);
+  }
+
+  private clearTimestamps(): void {
+    for (const timer of this.timestampTimers.values()) clearTimeout(timer);
+    this.timestampTimers.clear();
+    this.beforeAttach.clear();
+    this.onAir.clear();
+  }
+
+  private cancelTimestampTimer(key: string): void {
+    clearTimeout(this.timestampTimers.get(key));
+    this.timestampTimers.delete(key);
+  }
+
+  private scheduleTimestamps(key: string, delayMs?: number): void {
+    if (this.timestampTimers.has(key)) return;
+    const session = this.activeBroadcastByKey.get(key);
+    if (!session) return;
+    const interval = (this.options.automation?.()?.metadata_update_cooldown_seconds ?? 120) * 1000;
+    const remaining = session.lastMetadataUpdateAt + interval - this.now();
+    const timer = setTimeout(() => {
+      void this.flushTimestamps(key, false, timer);
+    }, delayMs ?? (remaining > 0 ? remaining : interval));
+    timer.unref();
+    this.timestampTimers.set(key, timer);
+  }
+
+  private async flushTimestamps(key: string, final: boolean, timer?: NodeJS.Timeout): Promise<void> {
+    const session = this.activeBroadcastByKey.get(key);
+    if (!session?.timeline.length) return;
+    const retry = (ms?: number) => {
+      if (!final && session === this.activeBroadcastByKey.get(key) && this.timestampTemplate(key)) {
+        this.scheduleTimestamps(key, ms);
+      }
+    };
+    await this.metadataLock.run(async () => {
+      // Consume the pending timer under the same lock as template writes and final sync.
+      const pending = this.timestampTimers.get(key);
+      if (!pending || (timer && pending !== timer) || session !== this.activeBroadcastByKey.get(key)) return;
+      this.cancelTimestampTimer(key);
+      if (!this.timestampTemplate(key)) return;
+      const settings = this.options.automation?.();
+      const remaining = session.lastMetadataUpdateAt +
+        (settings?.metadata_update_cooldown_seconds ?? 120) * 1000 - this.now();
+      if (!final && remaining > 0) return retry(remaining);
+      if (!this.canSpendAutoCredits(50, settings?.metadata_daily_credit_limit ?? 2000)) return retry();
+
+      try {
+        const token = await this.accessToken();
+        // Re-read Studio edits and the authoritative start time before patching only the list.
+        const live = await getBroadcast(token, session.broadcastId);
+        this.recordQuota(1);
+        const template = this.timestampTemplate(key);
+        if (!template || session !== this.activeBroadcastByKey.get(key)) return;
+        if (!live || live.id !== session.broadcastId || live.status?.lifeCycleStatus === 'complete' ||
+            live.contentDetails?.boundStreamId !== session.streamId) return;
+        if (live.status?.lifeCycleStatus !== 'live' || !live.snippet?.actualStartTime) return retry();
+        session.actualStart = live.snippet.actualStartTime;
+        const description = live.snippet.description ?? '';
+        const lines = timestampLines(session.timeline, Date.parse(session.actualStart));
+        const updated = patchTimestamps(description, template, lines);
+        session.description = description;
+        if (description === updated) return;
+        await updateBroadcast(token, session.broadcastId, {
+          snippet: {
+            scheduledStartTime: live.snippet.scheduledStartTime ?? session.scheduledStart,
+            description: updated,
+          },
+        });
+        this.recordQuota(50, 50);
+        session.description = updated;
+        session.lastMetadataUpdateAt = this.now();
+        this.options.broadcasts?.updateMetadataTracking(session.broadcastId, {
+          last_metadata_update_at: session.lastMetadataUpdateAt,
+          actual_start: session.actualStart,
+        });
+        this.broadcastsCache = null;
+      } catch (error) {
+        this.markQuotaIfExhausted(error);
+        this.options.logger.warn(
+          { err: toErrorMessage(error), broadcast: session.broadcastId },
+          'YouTube-Zeitstempel konnten nicht aktualisiert werden',
+        );
+        retry();
+      }
+    });
   }
 
   private effectiveMetadataMode(
@@ -502,7 +664,7 @@ export class YouTubeAuthService {
     if (existingFlight) return existingFlight;
 
     const task = this.runOnStreamStarted(streamKey, context).finally(() => {
-      this.inFlightStarts.delete(streamKey);
+      if (this.inFlightStarts.get(streamKey) === task) this.inFlightStarts.delete(streamKey);
     });
     this.inFlightStarts.set(streamKey, task);
     return task;
@@ -719,6 +881,7 @@ export class YouTubeAuthService {
           streamer,
           tiktokTitle: context?.tiktokTitle,
           now: new Date(this.now()),
+          timestampLines: this.effectiveMetadataMode(settings) === 'off' ? [] : ['00:00 Streamstart'],
         });
         const created = await this.createBroadcast(
           {
@@ -824,7 +987,7 @@ export class YouTubeAuthService {
 
       if (!policy.autoStart) return;
 
-      const { attempts } = await this.transitionWithRetry(
+      const { attempts, actualStart } = await this.transitionWithRetry(
         token,
         candidate.id,
         'live',
@@ -832,14 +995,15 @@ export class YouTubeAuthService {
       );
       this.recordQuota(50);
       const now = this.now();
+      const started = actualStart ?? candidate.snippet?.actualStartTime ?? new Date(now).toISOString();
       const session = this.activeBroadcastByKey.get(streamKey);
       if (session) {
         session.status = 'live';
-        if (!session.actualStart) session.actualStart = new Date(now).toISOString();
+        session.actualStart = started;
       }
       this.options.broadcasts?.updateMetadataTracking(candidate.id, {
         ...(context?.streamer ? { streamer_id: context.streamer.id } : {}),
-        actual_start: candidate.snippet?.actualStartTime ?? new Date(now).toISOString(),
+        actual_start: started,
       });
       this.rememberCachedBroadcasts(now);
       const title = candidate.snippet?.title ?? candidate.id;
@@ -847,7 +1011,7 @@ export class YouTubeAuthService {
         summary: {
           ...mapBroadcast(candidate, [stream]),
           status: 'live',
-          actual_start: candidate.snippet?.actualStartTime ?? new Date(now).toISOString(),
+          actual_start: started,
           relay_managed: isManagedCandidate,
         },
         at: now,
@@ -1016,7 +1180,7 @@ export class YouTubeAuthService {
         stored?.scheduled_start ??
         new Date(this.now()).toISOString(),
       actualStart:
-        broadcast.snippet?.actualStartTime ?? stored?.actual_start ?? prev?.actualStart ?? '',
+        broadcast.snippet?.actualStartTime ?? stored?.actual_start ?? (sameBroadcast ? prev.actualStart : ''),
       status: broadcast.status?.lifeCycleStatus ?? 'created',
       relayManaged,
       lastStreamerId: (sameBroadcast ? prev.lastStreamerId : null) ?? stored?.streamer_id ?? null,
@@ -1024,13 +1188,38 @@ export class YouTubeAuthService {
         ? prev.lastMetadataUpdateAt
         : (stored?.last_metadata_update_at ?? 0),
       lastThumbnailUpdateAt: sameBroadcast ? prev.lastThumbnailUpdateAt : 0,
+      outputStopped: false,
+      timeline: sameBroadcast ? prev.timeline : (this.options.broadcasts?.timeline(broadcast.id) ?? []),
     };
+    if (!sameBroadcast) this.cancelTimestampTimer(streamKey);
     this.activeBroadcastByKey.set(streamKey, session);
+    const waiting = this.beforeAttach.get(streamKey);
+    this.beforeAttach.delete(streamKey);
+    if (this.timestampTemplate(streamKey)) {
+      if (waiting) {
+        for (const entry of waiting) this.appendTimestamp(streamKey, entry);
+      } else {
+        const current = this.onAir.get(streamKey);
+        if (current) this.appendTimestamp(streamKey, current);
+      }
+      if (session.timeline.length) this.scheduleTimestamps(streamKey);
+    }
     if (!sameBroadcast) this.options.onActiveBroadcastChanged?.();
     return session;
   }
 
   private async syncBroadcastMetadataAndThumbnail(
+    token: string,
+    streamKey: string,
+    context: YouTubeStreamStartContext,
+    opts: { updateMetadata: boolean; uploadThumbnail: boolean; bypassCooldown: boolean },
+  ): Promise<void> {
+    return this.metadataLock.run(() =>
+      this.syncMetadataLocked(token, streamKey, context, opts),
+    );
+  }
+
+  private async syncMetadataLocked(
     token: string,
     streamKey: string,
     context: YouTubeStreamStartContext,
@@ -1047,10 +1236,12 @@ export class YouTubeAuthService {
     const anchorMs = anchorRaw ? Date.parse(anchorRaw) : Number.NaN;
     const metaDate =
       timeMode === 'broadcast_start' && Number.isFinite(anchorMs) ? new Date(anchorMs) : new Date(now);
+    const entries = session.timeline.length;
     const meta = buildBroadcastMetadata(template, {
       streamer: context.streamer,
       tiktokTitle: context.tiktokTitle,
       now: metaDate,
+      timestampLines: timestampLines(session.timeline, Date.parse(session.actualStart)),
     });
     const cooldownMs = (settings?.metadata_update_cooldown_seconds ?? 120) * 1000;
     const creditLimit = settings?.metadata_daily_credit_limit ?? 2000;
@@ -1094,6 +1285,10 @@ export class YouTubeAuthService {
         this.recordQuota(50, 50);
         session.title = meta.title;
         session.description = meta.description;
+        if (session.status === 'live' && session.actualStart && session.timeline.length === entries &&
+            session === this.activeBroadcastByKey.get(streamKey)) {
+          this.cancelTimestampTimer(streamKey);
+        }
         session.lastStreamerId = context.streamer.id;
         session.lastMetadataUpdateAt = now;
         this.options.broadcasts?.updateMetadataTracking(session.broadcastId, {
@@ -1240,7 +1435,11 @@ export class YouTubeAuthService {
     streamKey: string,
     options?: { immediateComplete?: boolean; reason?: string },
   ): Promise<void> {
-    if (!streamKey || !this.configured || !this.options.store.read()) return;
+    if (!streamKey || !this.configured || !this.options.store.read()) {
+      this.beforeAttach.delete(streamKey);
+      this.onAir.delete(streamKey);
+      return;
+    }
     if (this.assistHintStreamKey === streamKey) {
       this.assistHint = null;
       this.assistHintStreamKey = null;
@@ -1248,6 +1447,14 @@ export class YouTubeAuthService {
     const inFlight = this.inFlightStarts.get(streamKey);
     if (inFlight) {
       await inFlight.catch(() => undefined);
+    }
+    this.beforeAttach.delete(streamKey);
+    this.onAir.delete(streamKey);
+    const stopped = this.activeBroadcastByKey.get(streamKey);
+    if (stopped) {
+      stopped.outputStopped = true;
+      await this.flushTimestamps(streamKey, true);
+      if (stopped !== this.activeBroadcastByKey.get(streamKey) || this.inFlightStarts.has(streamKey)) return;
     }
     if (options?.immediateComplete) {
       this.cancelPendingStop(streamKey, options.reason ?? 'countdown_ended');
@@ -1397,6 +1604,7 @@ export class YouTubeAuthService {
       }
       if (completedCount > 0) {
         this.broadcastsCache = null;
+        this.cancelTimestampTimer(streamKey);
         this.activeBroadcastByKey.delete(streamKey);
         this.options.logger.info(
           { broadcasts: live.map((item) => item.id), mode: policy.mode, delaySeconds },

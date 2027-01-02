@@ -193,6 +193,16 @@ export async function createSupervisorSubsystems(
     enabled: host.settings.delay_buffer.enabled,
     videoLayers: extractCompositorVideoSpecs(host.settings.overlays.layers),
     audioGainDb: host.settings.audio.gain_db,
+    onSourceOutput: (id) => {
+      const key = sinkController.key;
+      if (!key || !sinkController.running) return;
+      try {
+        const streamer = id ? host.deps.store.get(id) : undefined;
+        host.deps.youtube?.sourceOutput?.(key, streamer ?? null);
+      } catch (error) {
+        logger.warn({ err: toErrorMessage(error) }, 'YouTube-Zeitstempel konnte nicht erfasst werden');
+      }
+    },
     logger,
   });
   try {
@@ -233,6 +243,7 @@ export async function createSupervisorSubsystems(
     redact: host.deps.redact,
     onExit: (code, signal) => host.handleSourceExit(code, signal),
     onCodecProblem: (line) => host.handleCodecProblem(line),
+    onProducerStart: (id) => compositor.setNextSource(id),
     onSourceDimensions: (w, h) => compositor.setSourceDimensions(w, h),
   });
   let sinkRef: YouTubeSink | null = null;
@@ -321,6 +332,7 @@ export async function createSupervisorSubsystems(
   );
 
   const pauseScreen = new PauseScreen({
+    onProducerStart: () => compositor.setNextSource(null),
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,
@@ -338,6 +350,7 @@ export async function createSupervisorSubsystems(
   });
 
   const startupScreen = new PauseScreen({
+    onProducerStart: () => compositor.setNextSource(null),
     media: config.media,
     settings: host.settings,
     relay: relayEndpoint,

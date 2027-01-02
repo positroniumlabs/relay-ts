@@ -20,6 +20,7 @@ export interface TikTokSourceOptions {
   loop?: boolean;
   logger: Logger;
   redact?: (text: string) => string;
+  onProducerStart?: (id: string) => void;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
   onCodecProblem?: (line: string) => void;
   onSourceDimensions?: (width: number, height: number) => void;
@@ -191,6 +192,7 @@ export class TikTokSource {
       },
     });
     this.process = process;
+    this.options.onProducerStart?.(streamer.id);
     process.start();
     this.options.logger.info(
       {

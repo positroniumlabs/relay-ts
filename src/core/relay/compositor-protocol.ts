@@ -2,11 +2,12 @@ import type { CompositorEngine, CompositorOptions } from './compositor.js';
 import type { MultiViewLayout, MultiViewSlotAudio, PipCorner } from '../multiview/schema.js';
 import type { MultiViewSlotEndpoint, MultiViewSlotTelemetry } from './multiview-slot.js';
 
-export type WorkerOptions = Omit<CompositorOptions, 'logger'>;
+export type WorkerOptions = Omit<CompositorOptions, 'logger' | 'onSourceOutput'>;
 export type Track = 'video' | 'audio';
 export type EngineStats = ReturnType<CompositorEngine['stats']>;
 export type VideoRect = ReturnType<CompositorEngine['getActiveVideoRect']>;
 export type WorkerCommand =
+  | { type: 'nextSource'; id: string | null }
   | { type: 'attach'; session: number }
   | { type: 'disconnect' | 'reset' }
   | { type: 'ack'; session: number; track: Track; data: ArrayBuffer; failed: boolean }
@@ -23,6 +24,7 @@ export type WorkerCommand =
   | { type: 'multiviewSlotDimensions'; physicalIndex: number; width: number; height: number };
 
 export type WorkerEvent =
+  | { type: 'sourceOutput'; session: number; id: string | null }
   | {
       type: 'ready';
       videoPort: number;

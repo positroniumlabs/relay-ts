@@ -700,7 +700,7 @@ export const DescriptionModuleSchema = z.object({
   label: z.string().trim().min(1).max(60),
   enabled: z.boolean().default(true),
   kind: z
-    .enum(['intro', 'streamer_info', 'streamer_note', 'links', 'hashtags', 'custom'])
+    .enum(['intro', 'streamer_info', 'streamer_note', 'timestamps', 'links', 'hashtags', 'custom'])
     .default('custom'),
   content: z.string().max(2000),
 });

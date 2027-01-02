@@ -160,6 +160,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
       youtube: patch.youtube,
     });
     await ctx.supervisor.applySettings?.(next, previous);
+    service.refreshTimestampSettings();
     return {
       ok: true,
       mode: normalizedMode,
@@ -277,6 +278,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
       },
     });
     await ctx.supervisor.applySettings?.(next, previous);
+    service.refreshTimestampSettings();
     return service.automationStatus();
   });
 
@@ -293,6 +295,7 @@ export async function registerYouTubeRoutes(app: FastifyInstance, ctx: ApiContex
     const rendered = buildBroadcastMetadata(template, {
       streamer,
       tiktokTitle: body.tiktok_title ?? 'Abend-Stream mit der Community',
+      timestampLines: ['00:00 Streamstart', '00:30 Alice (@alice)', '1:03:17 Bob (@bob)'],
     });
     return {
       ...rendered,

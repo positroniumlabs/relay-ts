@@ -13,6 +13,7 @@ const props = defineProps<{
   modelValue: BroadcastTemplateSettings;
   streamers: Streamer[];
   saving?: boolean;
+  timestampInterval: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -44,6 +45,7 @@ const KIND_LABELS: Record<DescriptionModuleConfig['kind'], string> = {
   intro: 'Einleitung',
   streamer_info: 'Stream-Details',
   streamer_note: 'Streamer-Hinweis',
+  timestamps: 'Zeitstempel',
   links: 'Links',
   hashtags: 'Hashtags',
   custom: 'Eigener Block',
@@ -114,15 +116,15 @@ function insertTitleToken(token: string): void {
   });
 }
 
-function addDescriptionModule(): void {
+function addDescriptionModule(timestamps = false): void {
   updateTemplate((draft) => {
     if (draft.description_modules.length >= 20) return;
     const idx = draft.description_modules.length + 1;
     draft.description_modules.push({
       id: `block_${Date.now()}_${idx}`,
-      label: `Block ${idx}`,
+      label: timestamps ? 'Zeitstempel' : `Block ${idx}`,
       enabled: true,
-      kind: 'custom',
+      kind: timestamps ? 'timestamps' : 'custom',
       content: '',
     });
   });
@@ -143,7 +145,7 @@ function insertDescToken(token: string): void {
   if (!props.modelValue.description_modules[idx]) return;
   updateTemplate((draft) => {
     const mod = draft.description_modules[idx];
-    if (!mod) return;
+    if (!mod || mod.kind === 'timestamps') return;
     mod.content = mod.content ? `${mod.content}${mod.content.endsWith('\n') ? '' : ' '}${token}` : token;
   });
 }
@@ -386,7 +388,16 @@ function setDescModuleField(
             Aktive Blöcke werden in dieser Reihenfolge mit Leerzeile zusammengefügt.
           </p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" @click="addDescriptionModule">
+        <button
+          v-if="!modelValue.description_modules.some((block) => block.kind === 'timestamps')"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          :disabled="modelValue.description_modules.length >= 20"
+          @click="addDescriptionModule(true)"
+        >
+          + Zeitstempel
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="addDescriptionModule()">
           + Block hinzufügen
         </button>
       </div>
@@ -424,6 +435,7 @@ function setDescModuleField(
               type="text"
               class="mod-label-input"
               :value="mod.label"
+              :aria-label="`Name des Beschreibungsblocks ${idx + 1}`"
               maxlength="60"
               @input="
                 setDescModuleField(idx, { label: ($event.target as HTMLInputElement).value })
@@ -459,7 +471,18 @@ function setDescModuleField(
               </button>
             </div>
           </div>
+          <p v-if="mod.kind === 'timestamps'" class="field-hint">
+            RELAY ergänzt jeden Streamerwechsel mit der Laufzeit seit Sendebeginn.
+            <template v-if="timestampInterval !== null">
+              Offene Einträge werden gebündelt veröffentlicht. Die Sperrzeit beträgt {{ timestampInterval }} Sekunden.
+            </template>
+            <strong v-else-if="mod.enabled">
+              Für automatische Zeitstempel oben den Broadcast-Modus und die Updates für Titel und Beschreibung einschalten.
+            </strong>
+            Die Vorschau zeigt Beispieldaten.
+          </p>
           <textarea
+            v-else
             rows="2"
             maxlength="2000"
             :value="mod.content"
@@ -702,8 +725,18 @@ function setDescModuleField(
   flex-wrap: wrap;
 }
 @media (max-width: 720px) {
+  .builder-wrap :is(button, input, textarea) {
+    scroll-margin-block: 100px 180px;
+  }
   .module-row {
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .mod-label-input {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .preview-desc {
+    overflow-wrap: anywhere;
   }
   .mod-val-input {
     grid-column: 1 / -1;

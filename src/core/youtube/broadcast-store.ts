@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Logger } from 'pino';
+import { TimestampEntrySchema, type TimestampEntry } from './timestamps.js';
 import { ensureDir } from '../../utils/fs.js';
 
 export interface RelayBroadcastRecord {
@@ -21,6 +22,7 @@ export interface RelayBroadcastRecord {
 interface BroadcastDocument {
   version: 1;
   broadcasts: RelayBroadcastRecord[];
+  timelines?: Record<string, TimestampEntry[]>;
 }
 
 /**
@@ -29,6 +31,18 @@ interface BroadcastDocument {
  * restart must still know which IDs belong to RELAY.
  */
 export class YouTubeBroadcastStore {
+  // Assist may track a Studio broadcast. Never grant it RELAY ownership via records/ids().
+  private readonly timelines = new Map<string, TimestampEntry[]>();
+
+  timeline(id: string): TimestampEntry[] {
+    return [...(this.timelines.get(id) ?? [])];
+  }
+
+  saveTimeline(id: string, entries: TimestampEntry[]): void {
+    this.timelines.set(id, [...entries]);
+    this.save();
+  }
+
   private records = new Map<string, RelayBroadcastRecord>();
 
   constructor(
@@ -96,7 +110,8 @@ export class YouTubeBroadcastStore {
   }
 
   remove(id: string): void {
-    if (!this.records.delete(id)) return;
+    const removed = this.timelines.delete(id);
+    if (!this.records.delete(id) && !removed) return;
     this.save();
   }
 
@@ -104,6 +119,10 @@ export class YouTubeBroadcastStore {
     if (!existsSync(this.path)) return;
     try {
       const parsed = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<BroadcastDocument>;
+      for (const [id, rows] of Object.entries(parsed.timelines ?? {})) {
+        const entries = TimestampEntrySchema.array().safeParse(rows);
+        if (entries.success) this.timelines.set(id, entries.data);
+      }
       for (const record of parsed.broadcasts ?? []) {
         if (
           record &&
@@ -142,6 +161,7 @@ export class YouTubeBroadcastStore {
     const document: BroadcastDocument = {
       version: 1,
       broadcasts: this.list(),
+      timelines: Object.fromEntries(this.timelines),
     };
     this.savePromise = this.savePromise.then(async () => {
       try {

@@ -350,3 +350,30 @@ test('dashboard banner sends screen commands and the timer can be opened and clo
   await timer.click();
   await expect(monitor.locator('.wb-cd-form')).toBeHidden();
 });
+
+test('AUTOLIVE timestamp block can be added, moved, disabled and removed', async ({ page }) => {
+  await page.route('**/api/youtube/status', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), connected: true } });
+  });
+  await page.goto('/#/youtube');
+  await page.getByText('Auto-Live & Baukasten', { exact: true }).click();
+  const add = page.getByRole('button', { name: '+ Zeitstempel' });
+  await add.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await add.click();
+  const toggle = page.getByRole('checkbox', { name: 'Zeitstempel aktivieren' });
+  const block = page.locator('.desc-module-card').filter({ has: toggle });
+  const preview = page.locator('.preview-desc');
+  await expect(toggle).toBeChecked();
+  await expect(block).toContainText('Die Sperrzeit beträgt 120 Sekunden');
+  await expect(add).toHaveCount(0);
+  await expect(preview).toContainText('1:03:17 Bob (@bob)');
+  await block.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await block.getByRole('button', { name: 'Nach oben' }).click();
+  await expect(preview).toHaveText(/00:00 Streamstart[\s\S]*#tiktoklive/);
+  await block.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await toggle.uncheck();
+  await expect(preview).not.toContainText('00:00 Streamstart');
+  await block.getByRole('button', { name: 'Block entfernen' }).click();
+  await expect(add).toBeVisible();
+});

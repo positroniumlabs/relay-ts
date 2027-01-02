@@ -122,6 +122,7 @@ export interface SupervisorDeps {
   resolver?: { resolve(streamer: StreamerConfig): Promise<ResolvedStream> };
   /** Optional YouTube broadcast automation; failures must never affect the stream. */
   youtube?: {
+    sourceOutput?: (key: string, streamer: StreamerConfig | null) => void;
     streamStarted?: (
       streamKey: string,
       context?: { streamer?: StreamerConfig | null; tiktokTitle?: string },

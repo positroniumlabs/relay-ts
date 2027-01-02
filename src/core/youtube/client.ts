@@ -261,7 +261,7 @@ export async function transitionBroadcast(
   return request<LiveBroadcastResource>(
     accessToken,
     '/liveBroadcasts/transition',
-    { part: 'status', broadcastStatus: status, id },
+    { part: 'status,snippet', broadcastStatus: status, id },
     { method: 'POST' },
   );
 }

@@ -121,13 +121,14 @@ async function main(): Promise<void> {
   const telegramAuth = new TelegramAuthStore();
   const supervisorRef: { current?: Supervisor } = {};
   let chatbotRef: ChatBotService | undefined;
+  const youtubeBroadcasts = new YouTubeBroadcastStore(
+    join(config.paths.dataDir, 'youtube-broadcasts.json'),
+    logger,
+  );
   const youtubeAuth = new YouTubeAuthService({
     config: config.youtube,
     store: new YouTubeAuthStore(join(config.paths.dataDir, 'youtube-auth.json'), logger),
-    broadcasts: new YouTubeBroadcastStore(
-      join(config.paths.dataDir, 'youtube-broadcasts.json'),
-      logger,
-    ),
+    broadcasts: youtubeBroadcasts,
     logger,
     automation: () => settingsService.get().youtube,
     isAssistMode: () => supervisorRef.current?.isAssistModeActive() ?? false,
@@ -186,6 +187,7 @@ async function main(): Promise<void> {
     webhooks,
     tiktokAccounts,
     youtube: {
+      sourceOutput: (key, streamer) => youtubeAuth.onSourceOutput(key, streamer),
       streamStarted: (key, context) => youtubeAuth.onStreamStarted(key, context),
       streamContextChanged: (key, context) => youtubeAuth.onStreamerChanged(key, context),
       streamStopped: (key, options) => youtubeAuth.onStreamStopped(key, options),
@@ -795,6 +797,7 @@ async function main(): Promise<void> {
       await telegramBot?.stop();
       youtubeAuth.dispose();
       await supervisor.shutdown();
+      await youtubeBroadcasts.flush();
       await apiKeys.flush();
       await flush();
       clearTimeout(hardExit);

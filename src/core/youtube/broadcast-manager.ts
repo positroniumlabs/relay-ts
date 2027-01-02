@@ -510,7 +510,7 @@ export class YouTubeBroadcastManager {
     broadcastId: string,
     status: BroadcastTransition,
     initialStatus?: string,
-  ): Promise<{ attempts: number }> {
+  ): Promise<{ attempts: number; actualStart?: string }> {
     const settings = this.deps.automation?.();
     const maxRetries = Math.max(0, settings?.auto_transition_retries ?? 2);
     const backoffSeconds = Math.max(1, settings?.auto_transition_backoff_seconds ?? 3);
@@ -519,13 +519,13 @@ export class YouTubeBroadcastManager {
       if (status === 'live' && (initialStatus ?? 'created') === 'created') {
         await transitionBroadcast(token, broadcastId, 'testing').catch(() => undefined);
       }
-      await transitionBroadcast(token, broadcastId, status);
+      return transitionBroadcast(token, broadcastId, status);
     };
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
       try {
-        await attemptTransition();
-        return { attempts: attempt };
+        const result = await attemptTransition();
+        return { attempts: attempt, actualStart: result?.snippet?.actualStartTime };
       } catch (error) {
         if (attempt > maxRetries || !this.isRetryableTransitionError(error)) {
           if (error && typeof error === 'object') {

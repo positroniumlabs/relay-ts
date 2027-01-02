@@ -36,6 +36,7 @@ export interface CompositorOptions {
   audioGainDb?: number;
   logger: Logger;
   autoTick?: boolean;
+  onSourceOutput?: (id: string | null) => void;
 }
 
 interface VideoLayoutPlan {
@@ -66,6 +67,7 @@ interface VideoLayoutPlan {
 }
 
 interface DelayedVideoFrame {
+  sourceId: string | null;
   at: number;
   frame: Buffer;
   epochId: number;
@@ -231,6 +233,11 @@ export class CompositorEngine {
   private videoFill = 0;
   private liveVideoQueue: Buffer[] = [];
   private latestFrame: Buffer | null = null;
+  private nextSourceId: string | null = null;
+  private videoSourceId: string | null = null;
+  private latestSourceId: string | null = null;
+  private reportedSourceId: string | null | undefined;
+
   private delayedVideo: DelayedVideoFrame[] = [];
   private awaitingFirstVideoFrame = false;
   private awaitingFirstAudioChunk = false;
@@ -1247,6 +1254,7 @@ export class CompositorEngine {
   }
 
   attachSink(videoStream: NodeJS.WritableStream | null, audioStream: NodeJS.WritableStream | null): void {
+    this.reportedSourceId = undefined;
     this.sinkVideo = videoStream;
     this.sinkAudio = audioStream;
     videoStream?.on('error', () => {
@@ -1416,6 +1424,7 @@ export class CompositorEngine {
         const frame = this.delayedVideo[i]!.frame;
         if (frame !== last) this.recycleVideoBuffer(frame);
       }
+      this.latestSourceId = this.delayedVideo[this.delayedVideo.length - 1]!.sourceId;
       this.latestFrame = last;
       this.delayedVideo.length = 0;
     }
@@ -1431,11 +1440,17 @@ export class CompositorEngine {
     }
   }
 
+  /** Bind the label to the next primary TCP producer, never to frames already buffered. */
+  setNextSource(id: string | null): void {
+    this.nextSourceId = id;
+  }
+
   private handleVideoSource(socket: Socket): void {
     socket.setNoDelay(true);
     if (this.videoSource && this.videoSource !== socket) {
       this.videoSource.destroy();
     }
+    this.videoSourceId = this.nextSourceId;
     this.videoSource = socket;
     this.videoFill = 0;
     this.detectedRegion = null;
@@ -1657,7 +1672,7 @@ export class CompositorEngine {
         }
         if (this.delaySeconds > 0) {
           const at = this.computeSourceTimestamp(now, mediaOffsetMs);
-          this.delayedVideo.push({ at, frame: this.activeScratch, epochId: this.sourceEpochId, mediaOffsetMs });
+          this.delayedVideo.push({ at, sourceId: this.videoSourceId, frame: this.activeScratch, epochId: this.sourceEpochId, mediaOffsetMs });
           if (this.delayedVideo.length > this.capacity.videoFrames) {
             this.framesDropped += 1;
             this.recycleVideoBuffer(this.delayedVideo.shift()!.frame);
@@ -1868,7 +1883,8 @@ export class CompositorEngine {
       let nextDelayed: Buffer | null = null;
       if (!syncGated) {
         while (this.delayedVideo.length > 0 && now - this.delayedVideo[0]!.at >= delayMs) {
-          const popped = this.delayedVideo.shift()!.frame;
+          const { frame: popped, sourceId } = this.delayedVideo.shift()!;
+          this.latestSourceId = sourceId;
           if (nextDelayed) {
             this.framesDropped += 1;
             this.recycleVideoBuffer(nextDelayed);
@@ -1886,6 +1902,7 @@ export class CompositorEngine {
     } else if (!syncGated && this.liveVideoQueue.length > 0) {
       this.balanceLiveQueues();
       const prevLatest = this.latestFrame;
+      this.latestSourceId = this.videoSourceId;
       this.latestFrame = this.liveVideoQueue.shift()!;
       if (prevLatest && prevLatest !== this.latestFrame) this.recycleVideoBuffer(prevLatest);
     } else if (this.latestFrame) {
@@ -1937,7 +1954,12 @@ export class CompositorEngine {
       if (frame !== this.blackFrame) {
         this.inFlightOut.add(frame);
         const isTransform = useGridMixer || frame !== rawFrame;
-        stream.write(frame, () => {
+        const sourceId = this.latestFrame ? this.latestSourceId : null;
+        stream.write(frame, (error) => {
+          if (!error && stream === this.sinkVideo && sourceId !== this.reportedSourceId) {
+            this.reportedSourceId = sourceId;
+            this.options.onSourceOutput?.(sourceId);
+          }
           this.inFlightOut.delete(frame);
           if (isTransform) this.releaseTransformBuffer(frame);
           else this.recycleVideoBuffer(frame);

@@ -375,7 +375,7 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         />
 
         <div class="field">
-          <label for="yt-meta-update-mode">Titel-Update-Verhalten</label>
+          <label for="yt-meta-update-mode">Updates für Titel und Beschreibung</label>
           <select
             id="yt-meta-update-mode"
             :value="automation.metadata_update_mode"
@@ -391,7 +391,7 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
           >
             <option value="on_streamer_change">Nur bei echtem Streamer-Wechsel (empfohlen)</option>
             <option value="always_on_start">Bei jedem Stream-Start &amp; Wechsel</option>
-            <option value="off">Aus – Titel nie automatisch ändern</option>
+            <option value="off">Aus – keine automatischen Updates</option>
           </select>
           <p class="field-hint">
             „Nur bei echtem Streamer-Wechsel“ ignoriert Reconnects, Pausen und Dienst-Neustarts desselben Streamers (0 Credits).
@@ -857,6 +857,11 @@ function historyTone(status: 'ok' | 'pending' | 'warning' | 'error'): string {
         :model-value="broadcastTemplate"
         :streamers="streamers"
         :saving="templateSaving"
+        :timestamp-interval="
+          automation.mode === 'off' || automation.metadata_update_mode === 'off'
+            ? null
+            : automation.metadata_update_cooldown_seconds
+        "
         @update:model-value="emit('update:broadcastTemplate', $event)"
         @save="emit('saveBroadcastTemplate')"
       />

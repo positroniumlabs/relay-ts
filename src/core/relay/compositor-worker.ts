@@ -6,7 +6,11 @@ import type { Track, WorkerCommand, WorkerEvent, WorkerOptions } from './composi
 
 const port = parentPort!;
 const options: WorkerOptions = workerData;
-const engine = new CompositorEngine({ ...options, logger: pino({ enabled: false }) });
+const engine = new CompositorEngine({
+  ...options,
+  logger: pino({ enabled: false }),
+  onSourceOutput: (id) => send({ type: 'sourceOutput', session, id }),
+});
 function send(event: WorkerEvent) {
   port.postMessage(event, event.type === 'frame' ? [event.data] : []);
 }
@@ -67,6 +71,9 @@ function report() {
 
 port.on('message', (msg: WorkerCommand) => {
   switch (msg.type) {
+    case 'nextSource':
+      engine.setNextSource(msg.id);
+      break;
     case 'attach':
       disconnect();
       session = msg.session;

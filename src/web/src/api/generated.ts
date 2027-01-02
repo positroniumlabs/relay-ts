@@ -826,7 +826,7 @@ export type ApiSchema_Settings = {
         id: string;
         label: string;
         enabled?: boolean;
-        kind?: "intro" | "streamer_info" | "streamer_note" | "links" | "hashtags" | "custom";
+        kind?: "intro" | "streamer_info" | "streamer_note" | "timestamps" | "links" | "hashtags" | "custom";
         content: string;
       }>;
     };
@@ -1497,7 +1497,7 @@ export type ApiSchema_SettingsUpdate = {
         id: string;
         label: string;
         enabled?: boolean;
-        kind?: "intro" | "streamer_info" | "streamer_note" | "links" | "hashtags" | "custom";
+        kind?: "intro" | "streamer_info" | "streamer_note" | "timestamps" | "links" | "hashtags" | "custom";
         content: string;
       }>;
     };

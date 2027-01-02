@@ -33,6 +33,34 @@ flowchart TD
 
 ---
 
+## Zeitstempel in der YouTube-Beschreibung
+
+Unter **YouTube → Auto-Live & Baukasten → Beschreibungs-Baukasten** auf
+**+ Zeitstempel** klicken, den Block mit den Pfeilen positionieren und den
+Baukasten speichern. Die Vorschau zeigt Beispieldaten. Für die laufende
+Aktualisierung müssen die automatischen Metadaten-Updates aktiviert sein.
+
+```text
+Zeitstempel
+00:00 Alice (@alice)
+08:42 Bob (@bob)
+09:05 Alice (@alice)
+1:03:17 Carol (@carol)
+```
+
+RELAY erfasst manuelle und automatische Streamerwechsel der Hauptquelle,
+sobald der Sink das erste Bild nach dem eingestellten Delay angenommen hat.
+Die Zeiten beziehen sich auf den tatsächlichen YouTube-Sendebeginn. Bei
+Vorspann oder spätem Einstieg steht zuerst `00:00 Streamstart`. Ein Reconnect
+zum selben Streamer erzeugt keinen weiteren Eintrag.
+
+Der Verlauf bleibt pro Broadcast-ID über Neustarts erhalten. RELAY bündelt
+schnelle Wechsel bis zum nächsten Abgleich (standardmäßig 120 Sekunden) und
+versucht beim Stoppen, offene Einträge zu veröffentlichen. Das Tagesbudget
+gilt weiterhin. Ist die Beschreibung voll, erscheinen nur so viele vollständige
+Zeilen, wie neben den anderen Blöcken Platz haben. Die Liste funktioniert auch
+bei kurzen Wechseln, für die YouTube keine Videokapitel anzeigt.
+
 ## Modi im Detail
 
 Die Auswahl erfolgt einheitlich über **AUTOLIVE (`AUS | IDLE | TAKE | ASSIST`)** im Dashboard-Header, im Cockpit oder unter **YouTube → Auto-Live & Baukasten** (`PUT /api/youtube/automation/mode`). Alle Ansichten teilen sich denselben atomaren Backend-Zustand.

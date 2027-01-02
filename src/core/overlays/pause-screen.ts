@@ -94,6 +94,7 @@ export interface PauseScreenOptions {
   fontFile?: string | null;
   screen?: 'pause' | 'startup';
   redact?: (text: string) => string;
+  onProducerStart?: () => void;
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 }
 
@@ -209,6 +210,7 @@ export class PauseScreen {
       },
     });
     this.process = process;
+    this.options.onProducerStart?.();
     process.start();
     this.options.logger.info(
       { background: Boolean(background), situation },

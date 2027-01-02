@@ -53,7 +53,10 @@ export class WorkerCompositor {
   private mvSlotDimensions = new Map<number, { width: number; height: number }>();
   lastDataAt: Date | null = null;
 
-  constructor({ logger, ...options }: CompositorOptions) {
+  private readonly onSourceOutput: CompositorOptions['onSourceOutput'];
+
+  constructor({ logger, onSourceOutput, ...options }: CompositorOptions) {
+    this.onSourceOutput = onSourceOutput;
     this.options = options;
     this.logger = logger;
     this.rect = { x: 0, y: 0, w: options.width, h: options.height };
@@ -145,6 +148,9 @@ export class WorkerCompositor {
             );
             resolve();
             break;
+          case 'sourceOutput':
+            if (event.session === this.session) this.onSourceOutput?.(event.id);
+            break;
           case 'stats':
             this.rect = event.rect;
             this.lastDataAt = event.lastDataAt;
@@ -213,6 +219,10 @@ export class WorkerCompositor {
   setDelay(seconds: number, enabled: boolean) {
     Object.assign(this.options, { delaySeconds: seconds, enabled });
     this.send({ type: 'delay', seconds, enabled });
+  }
+
+  setNextSource(id: string | null): void {
+    this.send({ type: 'nextSource', id });
   }
 
   setSourceDimensions(width: number, height: number) {
