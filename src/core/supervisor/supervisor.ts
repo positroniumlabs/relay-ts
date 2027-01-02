@@ -2109,6 +2109,10 @@ export class Supervisor {
     this.soundboardEngine.detach();
   }
 
+  get sinkRunning(): boolean {
+    return this.sinkController.running;
+  }
+
   get soundboard(): { store: SoundboardStore; engine: SoundboardEngine } {
     return { store: this.soundboardStore, engine: this.soundboardEngine };
   }

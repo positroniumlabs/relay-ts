@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import type { SoundboardSettings } from '../config/schema.js';
+import { SoundQueueFullError } from './types.js';
 import type { SoundboardStore } from './store.js';
 import type {
   MusicLoopMode,
@@ -36,9 +37,16 @@ interface ActiveSlot {
 
 type PlayOptions = { gain_db?: number; target?: 'sfx' | 'music' };
 
+const MAX_QUEUED_SFX = 10;
+
 interface QueuedSfx {
+  id: string;
   signal: AbortSignal;
-  onFinish: (completed: boolean) => void;
+  loading?: boolean;
+  pcm?: Buffer;
+  playing?: boolean;
+  onStart?: () => void;
+  onFinish: (completed: boolean, error?: unknown) => void;
 }
 
 function dbToLinear(db: number): number {
@@ -57,7 +65,7 @@ export class SoundboardEngine {
   private readonly onPadPlay?: (id: string) => void;
 
   private sfxSlots: ActiveSlot[] = [];
-  private sfxQueue = Promise.resolve();
+  private readonly sfxQueue: QueuedSfx[] = [];
   private sfxQueueLifetime = new AbortController();
   private musicSlot: ActiveSlot | null = null;
   private musicCrossfadeOut: ActiveSlot | null = null;
@@ -134,38 +142,85 @@ export class SoundboardEngine {
     this.emitState();
   }
 
-  play(id: string, options?: PlayOptions): Promise<SoundEntry> {
-    return this.startSound(id, options);
+  async play(id: string, options?: PlayOptions): Promise<SoundEntry> {
+    const pcm = await this.store.getPcm(id);
+    return this.startSound(id, pcm, options);
   }
 
-  /** Queued SFX wait for the mixer to consume the previous sound's PCM. */
-  async enqueueSfx(id: string, signal?: AbortSignal): Promise<void> {
+  /** Acknowledge admission separately from settlement on the final mixed frame. */
+  async enqueueSfx(id: string, signal?: AbortSignal, onAccepted?: (ahead: number) => void): Promise<void> {
     if (!this.stream) throw new Error('Soundboard ist nicht aktiv.');
+    if (!this.store.get(id)) throw new Error(`Sound "${id}" nicht gefunden`);
+    if (this.sfxQueue.length >= MAX_QUEUED_SFX) throw new SoundQueueFullError();
     const lifetime = this.sfxQueueLifetime.signal;
     const queuedSignal = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
-    const pending = this.sfxQueue.then(() => {
-      queuedSignal.throwIfAborted();
-      return new Promise<void>((resolve, reject) => {
-        const onAbort = () => {
-          const slot = this.sfxSlots.find((slot) => slot.onFinish === onFinish);
-          if (slot) this.sfxSlots = this.sfxSlots.filter((active) => active !== slot);
-          onFinish(false);
-          if (slot) this.emitState();
-        };
-        const onFinish = (completed: boolean) => {
+    queuedSignal.throwIfAborted();
+    const ahead = this.sfxQueue.length;
+    return new Promise<void>((resolve, reject) => {
+      const notify = () => {
+        try {
+          onAccepted?.(ahead);
+        } catch (err) {
+          this.logger.warn({ err, id }, 'Sound-Bestätigung fehlgeschlagen');
+        }
+      };
+      const entry: QueuedSfx = {
+        id,
+        signal: queuedSignal,
+        onStart: ahead === 0 ? notify : undefined,
+        onFinish: (completed, error) => {
+          const index = this.sfxQueue.indexOf(entry);
+          if (index < 0) return;
           queuedSignal.removeEventListener('abort', onAbort);
+          this.sfxQueue.splice(index, 1);
           if (completed) resolve();
-          else reject(new Error('Sound-Wiedergabe abgebrochen.'));
-        };
-        queuedSignal.addEventListener('abort', onAbort, { once: true });
-        void this.startSound(id, { target: 'sfx' }, { signal: queuedSignal, onFinish }).catch((error: unknown) => {
-          queuedSignal.removeEventListener('abort', onAbort);
-          reject(error);
-        });
-      });
+          else reject(error ?? new Error('Sound-Wiedergabe abgebrochen.'));
+          // mixFrame replaces the slot array before the next sound may start.
+          queueMicrotask(() => this.advanceSfxQueue());
+        },
+      };
+      const onAbort = () => {
+        this.sfxSlots = this.sfxSlots.filter((slot) => slot.onFinish !== entry.onFinish);
+        entry.onFinish(false);
+        if (entry.playing) this.emitState();
+      };
+      queuedSignal.addEventListener('abort', onAbort, { once: true });
+      this.sfxQueue.push(entry);
+      if (ahead) notify();
+      this.advanceSfxQueue();
     });
-    this.sfxQueue = pending.catch(() => {});
-    return pending;
+  }
+
+  /** Decode at most one waiting clip while its predecessor plays. */
+  private advanceSfxQueue(): void {
+    const head = this.sfxQueue[0];
+    const next = head?.playing ? this.sfxQueue[1] : head;
+    if (!next || next.loading || next.signal.aborted) return;
+    if (!next.pcm) {
+      next.loading = true;
+      void this.store.getPcm(next.id).then((pcm) => {
+        if (next.signal.aborted) return;
+        if (pcm.byteLength < SOUNDBOARD_CHANNELS * SOUNDBOARD_BYTES_PER_SAMPLE) {
+          next.onFinish(false, new Error('Sound enthält keine Audiodaten.'));
+          return;
+        }
+        next.loading = false;
+        next.pcm = pcm;
+        this.advanceSfxQueue();
+      }, (err) => next.onFinish(false, err));
+      return;
+    }
+    if (next !== head) return;
+    try {
+      head.playing = true;
+      this.startSound(head.id, next.pcm, { target: 'sfx' }, head.onFinish);
+      if (!head.signal.aborted) head.onStart?.();
+    } catch (err) {
+      this.sfxSlots = this.sfxSlots.filter((slot) => slot.onFinish !== head.onFinish);
+      head.onFinish(false, err);
+      return;
+    }
+    this.advanceSfxQueue();
   }
 
   private cancelSfxQueue(): void {
@@ -173,14 +228,9 @@ export class SoundboardEngine {
     this.sfxQueueLifetime = new AbortController();
   }
 
-  private async startSound(id: string, options?: PlayOptions, queued?: QueuedSfx): Promise<SoundEntry> {
+  private startSound(id: string, pcm: Buffer, options?: PlayOptions, onFinish?: ActiveSlot['onFinish']): SoundEntry {
     const entry = this.store.get(id);
     if (!entry) throw new Error(`Sound "${id}" nicht gefunden`);
-    const pcm = await this.store.getPcm(id);
-    queued?.signal.throwIfAborted();
-    if (queued && pcm.byteLength < SOUNDBOARD_CHANNELS * SOUNDBOARD_BYTES_PER_SAMPLE) {
-      throw new Error('Sound enthält keine Audiodaten.');
-    }
     const target = options?.target ?? entry.kind;
 
     if (target === 'music') {
@@ -216,7 +266,7 @@ export class SoundboardEngine {
         fadeOutTotal: FADE_SAMPLES,
         fadeOutRemaining: FADE_SAMPLES,
         stopping: false,
-        onFinish: queued?.onFinish,
+        onFinish,
       });
     }
     this.emitState();

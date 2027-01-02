@@ -7,6 +7,12 @@ export const MAX_SFX_DURATION_SECONDS = 60;
 export const MAX_MUSIC_DURATION_SECONDS = 900;
 export const MAX_SOUND_UPLOAD_BYTES = 50 * 1024 * 1024;
 
+export class SoundQueueFullError extends Error {
+  constructor() {
+    super('Sound-Warteschlange voll.');
+  }
+}
+
 export interface SoundEntry {
   id: string;
   name: string;

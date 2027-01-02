@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatbotCommunity } from '../src/core/chatbot/community.js';
+import { ChatbotCommunity, type CommunityRewardRunner } from '../src/core/chatbot/community.js';
 import { ChatbotPointsStore } from '../src/core/chatbot/points-store.js';
 import { DEFAULT_CHATBOT_CONFIG, type YouTubeInnerTubeMessage } from '../src/core/chatbot/types.js';
 import { ChatbotCommunitySettingsSchema, ChatbotSettingsSchema } from '../src/core/config/schema.js';
@@ -25,7 +25,7 @@ function setup(config = DEFAULT_CHATBOT_CONFIG, shop?: ChatbotCommunitySettings[
     commands: [{ name: 'regeln', text: 'Fair bleiben', output: 'both' }],
     timers: [{ text: 'Willkommen', interval_minutes: 1 }],
   });
-  const runReward = vi.fn(async () => {});
+  const runReward = vi.fn<CommunityRewardRunner>(async () => {});
   const bot = new ChatbotCommunity({
     store,
     getConfig: () => config,
@@ -143,7 +143,7 @@ describe('Chatbot community', () => {
     expect(replies.at(-1)?.text).toContain('Lücker Laugh!');
     say('Alice', '!einlösen LU\u0308CKER   LAUGH!');
     await vi.advanceTimersByTimeAsync(0);
-    expect(runReward).toHaveBeenCalledWith(expect.objectContaining({ target_id: 'sound-2' }), expect.any(AbortSignal));
+    expect(runReward).toHaveBeenCalledWith(expect.objectContaining({ target_id: 'sound-2' }), expect.any(AbortSignal), expect.any(Function));
     expect(store.getPoints('Alice')).toBe(80);
 
     const article = { kind: 'sound', target_id: 'sound-2', price: 20 };
@@ -168,6 +168,45 @@ describe('Chatbot community', () => {
     expect(ChatbotCommunitySettingsSchema.safeParse({
       shop: [{ ...article, name: 'LL' }, { ...article, name: 'Lücker Laugh!', alias: ' ll ' }],
     }).success).toBe(false);
+  });
+
+  it('acknowledges concurrent redemptions before completion and refunds interrupted playback once', async () => {
+    const { say, store, replies, runReward } = setup();
+    for (const name of ['Alice', 'Bob', 'Cara']) store.setPoints(name, name, 100);
+    let finish!: () => void;
+    let interrupt!: () => void;
+    runReward
+      .mockImplementationOnce((_reward, _signal, accepted) => new Promise<void>((resolve) => {
+        finish = resolve;
+        accepted?.(0);
+      }))
+      .mockImplementationOnce((_reward, _signal, accepted) => new Promise<void>((_resolve, reject) => {
+        interrupt = () => reject(new Error('Stopped'));
+        accepted?.(1);
+      }));
+    say('Alice', '!einlösen applaus');
+    say('Alice', '!einlösen LL');
+    say('Bob', '!einloesen LL');
+    say('Cara', '!einlösen Lücker Laugh!');
+    expect(runReward).toHaveBeenCalledTimes(2);
+    expect(replies).toHaveLength(3);
+    expect(replies[0]).toMatchObject({ triggeredBy: 'Alice', priority: 'reward' });
+    expect(replies[1]?.text).toContain('Platz 2');
+    expect(replies[1]?.isCurrent?.()).toBe(true);
+    expect(replies[2]?.text).toContain('30 s');
+    expect(store.getPoints('Alice')).toBe(70);
+    expect(store.getPoints('Bob')).toBe(80);
+    expect(store.getPoints('Cara')).toBe(100);
+
+    finish();
+    interrupt();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(replies).toHaveLength(4);
+    expect(replies[0]?.isCurrent?.()).toBe(true);
+    expect(replies[1]?.isCurrent?.()).toBe(false);
+    expect(replies[3]?.text).toContain('erstattet');
+    expect(store.getPoints('Alice')).toBe(70);
+    expect(store.getPoints('Bob')).toBe(100);
   });
 
   it('refunds failed rewards and starts timers only during an active connection', async () => {

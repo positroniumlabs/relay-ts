@@ -1,5 +1,5 @@
 import { formatChatbotPoints } from '../../shared/chatbot-points.js';
-import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { getBuiltInCommandName, type ParsedChatCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import type { ChatBotServiceOptions } from './service.js';
 import type { ChatbotPointsStore } from './points-store.js';
@@ -119,12 +119,9 @@ export class ChatMinigames {
     }
   }
 
-  handleMessage(msg: YouTubeInnerTubeMessage): boolean {
+  handleMessage(msg: YouTubeInnerTubeMessage, { id, args }: ParsedChatCommand): boolean {
     const cfg = this.settings;
-    const text = msg.text.trim();
-    if (!text.startsWith(cfg.command_prefix)) return false;
-    const [token, arg, extra] = text.slice(cfg.command_prefix.length).trim().split(/\s+/);
-    const id = resolveBuiltInCommand(token, cfg.command_aliases);
+    const [arg, extra] = args;
     if (id !== 'raid' && id !== 'vote' && id !== 'wort' && id !== 'daily' && id !== 'streak')
       return false;
     if (!cfg.minigames[id]) return false;

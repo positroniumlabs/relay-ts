@@ -1,5 +1,5 @@
 import { formatChatbotPoints } from '../../shared/chatbot-points.js';
-import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { getBuiltInCommandName, parseChatCommand, type ParsedChatCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { resolveMatchStartTimeMs, type MatchSnapshot } from '../earnings/match.js';
 import type { GiftAlertEvent } from '../earnings/gift-feed.js';
@@ -384,15 +384,12 @@ export class RestreamBridge {
     });
   }
 
-  handleMessage(msg: YouTubeInnerTubeMessage): boolean {
+  handleMessage(msg: YouTubeInnerTubeMessage, parsed?: ParsedChatCommand): boolean {
+    if (!this.active()) return false;
     const cfg = this.options.getSettings();
-    const text = msg.text.trim();
-    if (!this.active() || !text.startsWith(cfg.command_prefix)) return false;
-    const [token, side, amount, ...extra] = text
-      .slice(cfg.command_prefix.length)
-      .trim()
-      .split(/\s+/);
-    const id = resolveBuiltInCommand(token, cfg.command_aliases);
+    const command = parsed ?? parseChatCommand(msg.text, cfg.command_prefix, cfg.command_aliases);
+    if (!command) return false;
+    const { id, args: [side, amount, ...extra] } = command;
     if (!id || !(id in cfg.restream) || !cfg.restream[id as keyof typeof cfg.restream])
       return false;
     const now = this.now();

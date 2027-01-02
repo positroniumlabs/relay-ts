@@ -171,7 +171,7 @@ export const DEFAULT_CHATBOT_CONFIG: ChatbotConfig = {
 export const YOUTUBE_LIVE_CHAT_INSERT_COST = 20;
 export const YOUTUBE_CHAT_MAX_LENGTH = 200;
 
-export type ChatBotPriority = 'heist_result' | 'mod' | 'game' | 'info';
+export type ChatBotPriority = 'heist_result' | 'mod' | 'reward' | 'game' | 'info';
 
 export interface ChatbotLeaderboardEntry {
   channel_id: string;

@@ -694,17 +694,17 @@ async function main(): Promise<void> {
       : `http://localhost:${config.server.port}/api/chatbot/nightbot/oauth/callback`,
     logger: logger.child({ module: 'chatbot' }),
     quotaTracker: youtubeAuth.quotaTracker(),
-    getSettings: () => settingsService.get().chatbot,
+    getSettings: settingsService.createChatbotSettingsReader(),
     resolveActiveBroadcastId: () => youtubeAuth.activeBroadcastId(supervisor.activeYouTubeSyncContext().streamKey),
     resolveLiveChatTarget: (videoId) => youtubeAuth.resolveLiveChatTarget(videoId),
     emitOverlayToast: (toast) => supervisor.triggerChatbotToast(toast),
     emitLongBets: (entries) => supervisor.setLongBets(entries),
     emitLeaderboard: (entries) => supervisor.setChatbotLeaderboard(entries),
-    runCommunityReward: async (reward, signal) => {
-      if (!supervisor.buildStatus().sink.running) throw new Error('Kein RELAY-Stream aktiv.');
+    runCommunityReward: async (reward, signal, onSoundAccepted) => {
+      if (!supervisor.sinkRunning) throw new Error('Kein RELAY-Stream aktiv.');
       switch (reward.kind) {
         case 'sound':
-          await supervisor.soundboard.engine.enqueueSfx(reward.target_id, signal);
+          await supervisor.soundboard.engine.enqueueSfx(reward.target_id, signal, onSoundAccepted);
           break;
         case 'alert':
           if (!(await supervisor.triggerOverlayAlert(reward.target_id))) {

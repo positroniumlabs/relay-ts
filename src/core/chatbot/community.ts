@@ -1,7 +1,8 @@
 import { formatChatbotPoints } from '../../shared/chatbot-points.js';
-import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { getBuiltInCommandName, parseChatCommand, type ParsedChatCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { chatbotShopNameKey } from '../../shared/chatbot-shop.js';
+import { SoundQueueFullError } from '../soundboard/types.js';
 import type { ChatbotCommunitySettings } from '../config/schema.js';
 import { parseBetAmount, type OutboundReply } from './games.js';
 import { NIGHTBOT_MAX_MESSAGE_LENGTH } from './nightbot.js';
@@ -16,6 +17,11 @@ import {
 } from './types.js';
 
 type Reward = NonNullable<ChatbotCommunitySettings['goal_reward']>;
+export type CommunityRewardRunner = (
+  reward: Reward,
+  signal?: AbortSignal,
+  onSoundAccepted?: (ahead: number) => void,
+) => Promise<void>;
 type Viewer = Pick<YouTubeInnerTubeMessage, 'channelId' | 'displayName'>;
 type RoundEntry = { viewer: Viewer; value: number };
 type Round = {
@@ -39,11 +45,12 @@ interface CommunityOptions {
   publicShopUrl?: string;
   emitReply: (reply: OutboundReply) => void;
   updateOverlay?: (toast: ChatbotToastInput) => void;
-  runReward?: (reward: Reward, signal?: AbortSignal) => Promise<void>;
+  runReward?: CommunityRewardRunner;
   now: () => number;
   random?: () => number;
 }
 
+const REDEEM_THROTTLE_SECONDS = 2;
 const ENTRY_LIMIT = 5000;
 const PRIZE_LIMIT = 1_000_000;
 
@@ -63,6 +70,7 @@ export class ChatbotCommunity {
   private readonly duels = new Map<string, Duel>();
   private readonly overlayState = new Map<string, string>();
   private readonly cooldowns = new Map<string, number>();
+  private nextCooldownCleanup = 0;
   private readonly purchases = new Set<Promise<void>>();
   private soundRewards = new AbortController();
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -97,14 +105,11 @@ export class ChatbotCommunity {
     this.soundRewards = new AbortController();
   }
 
-  handleMessage(message: YouTubeInnerTubeMessage): boolean {
+  handleMessage(message: YouTubeInnerTubeMessage, parsed?: ParsedChatCommand): boolean {
     const config = this.options.getConfig();
-    const { commandPrefix } = config;
-    const text = message.text.trim();
-    if (!text.startsWith(commandPrefix)) return false;
-    const [rawCommand, ...args] = text.slice(commandPrefix.length).trim().split(/\s+/);
-    const command = rawCommand?.toLowerCase();
-    const resolved = resolveBuiltInCommand(command, config.commandAliases);
+    const input = parsed ?? parseChatCommand(message.text, config.commandPrefix, config.commandAliases);
+    if (!input) return false;
+    const { token: command, id: resolved, args } = input;
     const admin = isAdminCommandAllowed(config, message);
     switch (resolved) {
       case 'schaetzenstart':
@@ -581,7 +586,14 @@ export class ChatbotCommunity {
   }
 
   private redeem(message: Viewer, name: string): void {
-    if (!this.canReply('shop-redeem', 2)) return;
+    // A single poll can contain requests from many different viewers.
+    const now = this.options.now();
+    const throttle = `redeem:${message.channelId}`;
+    if (!this.canReply(throttle, REDEEM_THROTTLE_SECONDS)) return;
+    if (now >= this.nextCooldownCleanup) {
+      this.nextCooldownCleanup = now + REDEEM_THROTTLE_SECONDS * 1000;
+      for (const [key, until] of this.cooldowns) if (until <= now) this.cooldowns.delete(key);
+    }
     const key = chatbotShopNameKey(name);
     const item = key && this.options.getSettings().shop.find(
       (entry) => entry.alias === key || chatbotShopNameKey(entry.name) === key,
@@ -592,38 +604,64 @@ export class ChatbotCommunity {
       this.reply('shop', `Artikel nicht gefunden. Übersicht: ${cfg.commandPrefix}${shopCmd}`, message);
       return;
     }
+    const user = formatMention(message.displayName);
     const cooldownKey = `shop:${chatbotShopNameKey(item.name)}`;
-    if (!this.canReply(cooldownKey, item.cooldown_seconds)) return;
-    if (this.options.store.getPoints(message.channelId) < item.price) {
-      this.cooldowns.delete(cooldownKey);
-      this.reply('shop', `${formatMention(message.displayName)} · Zu wenig ${this.options.getConfig().currencyName}.`);
+    const remaining = (this.cooldowns.get(cooldownKey) ?? 0) - now;
+    if (remaining > 0) {
+      this.reply('shop', `${user} · „${item.name}“ ist in ${Math.ceil(remaining / 1000)} s wieder verfügbar.`, message);
       return;
     }
+    const cfg = this.options.getConfig();
+    if (this.options.store.getPoints(message.channelId) < item.price) {
+      this.reply('shop', `${user} · Zu wenig ${cfg.currencyName}.`, message);
+      return;
+    }
+    const until = now + item.cooldown_seconds * 1000;
+    this.cooldowns.set(cooldownKey, until);
     const booking = this.options.store.reserveReward(
-      [{ ...viewerOf(message), amount: item.price }], 'shop', this.options.now(),
+      [{ ...viewerOf(message), amount: item.price }], 'shop', now,
     );
-    this.trackReward(item, booking, () => {
-      const cfg = this.options.getConfig();
-      this.reply(
-        'shop',
-        formatChatbotMessage('shop_redeem', cfg.commandTemplates, {
-          user: formatMention(message.displayName),
-          item: item.name,
-          price: item.price,
-          currency: cfg.currencyName,
-        }),
-      );
-    }, () => {
-      this.cooldowns.delete(cooldownKey);
-      this.reply('shop', `${formatMention(message.displayName)} · Belohnung fehlgeschlagen. Punkte wurden erstattet.`);
-    });
+    let acknowledged = false;
+    let refunded = false;
+    const acknowledge = (ahead = 0) => {
+      if (acknowledged || refunded) return;
+      acknowledged = true;
+      const receipt = formatChatbotMessage('shop_redeem', cfg.commandTemplates, {
+        user, item: item.name, price: item.price, currency: cfg.currencyName,
+      });
+      this.options.emitReply({
+        command: 'shop_redeem',
+        triggeredBy: message.displayName,
+        priority: 'reward',
+        text: ahead ? `${receipt} · Warteschlange: Platz ${ahead + 1}` : receipt,
+        isCurrent: () => !refunded,
+      });
+    };
+    this.trackReward(item, booking, acknowledge, (error) => {
+      refunded = true;
+      // A late failure must not clear a newer redemption's cooldown.
+      if (this.cooldowns.get(cooldownKey) === until) this.cooldowns.delete(cooldownKey);
+      const reason = error instanceof SoundQueueFullError ? error.message : `„${item.name}“ fehlgeschlagen.`;
+      this.options.emitReply({
+        command: 'shop_redeem',
+        triggeredBy: message.displayName,
+        priority: 'reward',
+        text: `${user} · ${reason} Punkte wurden erstattet.`,
+      });
+    }, acknowledge);
   }
 
-  private trackReward(reward: Reward, booking: number, onSuccess: () => void, onFailure: () => void): void {
+  private trackReward(
+    reward: Reward,
+    booking: number,
+    onSuccess: () => void,
+    onFailure: (error: unknown) => void,
+    onSoundAccepted?: (ahead: number) => void,
+  ): void {
     const play = async () => {
       if (!this.options.runReward) throw new Error('Chatbot rewards unavailable');
       if (reward.kind === 'sound') {
-        await this.options.runReward(reward, this.soundRewards.signal);
+        await this.options.runReward(reward, this.soundRewards.signal, onSoundAccepted);
       } else {
         await this.options.runReward(reward);
       }
@@ -631,9 +669,9 @@ export class ChatbotCommunity {
     const pending = play().then(() => {
       this.options.store.settleReward(booking, true, this.options.now());
       onSuccess();
-    }, () => {
+    }, (error: unknown) => {
       this.options.store.settleReward(booking, false, this.options.now());
-      onFailure();
+      onFailure(error);
     });
     this.purchases.add(pending);
     void pending.then(() => this.purchases.delete(pending), () => this.purchases.delete(pending));

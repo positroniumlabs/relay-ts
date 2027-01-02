@@ -105,9 +105,22 @@ export function resolveBuiltInCommand(
   const normalized = rawCommand?.trim().toLowerCase();
   if (!normalized) return undefined;
   for (const def of CHATBOT_BUILT_IN_COMMANDS) {
-    if (getBuiltInCommandTriggers(def.id, aliases).includes(normalized)) {
-      return def.id;
-    }
+    const primary = getBuiltInCommandName(def.id, aliases);
+    if (primary === normalized) return def.id;
+    if (primary === def.defaultName && def.legacyAliases.some((name) => name === normalized)) return def.id;
   }
   return undefined;
 }
+
+/** One tokenization and alias resolution per incoming command, including custom ones. */
+export function parseChatCommand(text: string, prefix: string, aliases?: ChatbotCommandAliases) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith(prefix)) return;
+  const [raw, ...args] = trimmed.slice(prefix.length).trim().split(/\s+/);
+  if (!raw) return;
+  const token = raw.toLowerCase();
+  const id = resolveBuiltInCommand(token, aliases);
+  return { token, args, id, group: id && COMMAND_DEF_MAP.get(id)?.group };
+}
+
+export type ParsedChatCommand = NonNullable<ReturnType<typeof parseChatCommand>>;

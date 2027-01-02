@@ -1,6 +1,6 @@
 import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import type { LongBet, LongBetAction } from '../../shared/longbets.js';
-import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { getBuiltInCommandName, parseChatCommand, type ParsedChatCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { BetError, active } from './longbets.js';
 import { ViewerCommands } from './viewer-commands.js';
@@ -11,12 +11,12 @@ import type { PlaybackState, QueueSnapshot, StatusSnapshot } from '../events.js'
 import type { MatchSnapshot } from '../earnings/match.js';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
-import type { ChatbotCommunitySettings, ChatbotSettings } from '../config/schema.js';
+import type { ChatbotSettings } from '../config/schema.js';
 import type { YouTubeQuotaTracker } from '../youtube/quota-tracker.js';
 import type { YouTubeQuotaStatus } from '../youtube/service-types.js';
 import { AsyncLock } from '../../utils/process.js';
 import { ChatBotGameEngine, type HeistSnapshot, type OutboundReply } from './games.js';
-import { ChatbotCommunity } from './community.js';
+import { ChatbotCommunity, type CommunityRewardRunner } from './community.js';
 import { InnerTubeChatReader } from './innertube-reader.js';
 import { NightbotAuthStore, NightbotClient, type NightbotStatus } from './nightbot.js';
 import { ChatbotPointsStore, type ChatbotUserRecord } from './points-store.js';
@@ -86,10 +86,7 @@ export interface ChatBotServiceOptions {
   emitOverlayToast?: (toast: ChatbotToastInput) => void;
   emitLongBets?: (entries: LongBet[]) => void;
   emitLeaderboard?: (entries: ChatbotLeaderboardEntry[]) => void;
-  runCommunityReward?: (
-    reward: NonNullable<ChatbotCommunitySettings['goal_reward']>,
-    signal?: AbortSignal,
-  ) => Promise<void>;
+  runCommunityReward?: CommunityRewardRunner;
   now?: () => number;
   fetchImpl?: typeof fetch;
 }
@@ -190,12 +187,13 @@ export class ChatBotService {
   private overflowedToOverlay = 0;
   private toastSeq = 0;
   private lastLeaderboardKey = '';
+  private leaderboardQueued = false;
 
   constructor(private readonly options: ChatBotServiceOptions) {
     this.now = options.now ?? (() => Date.now());
     this.store = new ChatbotPointsStore(options.pointsPath, options.logger, {
       onLongBetsChange: () => this.publishLongBets(),
-      onBalanceChange: () => this.publishLeaderboard(),
+      onBalanceChange: () => this.balanceChanged(),
       getTemplates: () => this.options.getSettings().command_templates,
       getCurrency: () => this.options.getSettings().currency_name,
     });
@@ -311,6 +309,18 @@ export class ChatBotService {
       }));
   }
 
+  private balanceChanged(): void {
+    if (!this.options.emitLeaderboard || this.leaderboardQueued) return;
+    if (this.readerState !== 'connected') return this.publishLeaderboard();
+    // A single poll can award activity points and execute many transactions.
+    // Balances update immediately, but the overlay needs only the final ranking.
+    this.leaderboardQueued = true;
+    queueMicrotask(() => {
+      this.leaderboardQueued = false;
+      this.publishLeaderboard();
+    });
+  }
+
   publishLeaderboard(force = false): void {
     const top = this.leaderboardTop(10);
     const key = JSON.stringify(top);
@@ -403,6 +413,7 @@ export class ChatBotService {
     const bridge = this.options.regieChat;
     const publish = () => bridge?.configure(this.options.getSettings().regie_chat, this.readerState);
     if (this.reader && this.readerVideoId === videoId && (!restartEnded || this.readerState !== 'ended')) {
+      this.reader.setBotActive(this.activeVideoId === videoId);
       publish();
       return;
     }
@@ -438,6 +449,7 @@ export class ChatBotService {
       },
     });
     this.reader = reader;
+    reader.setBotActive(this.activeVideoId === videoId);
     reader.start();
   }
 
@@ -499,7 +511,7 @@ export class ChatBotService {
   private handleIncomingMessage(message: YouTubeInnerTubeMessage): void {
     const cfg = this.config();
     if (!cfg.enabled) return;
-    if (this.isEcho(message)) return;
+    if (this.isEcho(message, cfg)) return;
     if (isChannelBlacklisted(cfg, message)) return;
 
     this.messagesRead += 1;
@@ -518,17 +530,32 @@ export class ChatBotService {
       multiplier,
     });
 
-    if (
-      this.handleLongBet(message) ||
-      this.viewer.handleMessage(message) ||
-      this.minigames.handleMessage(message) ||
-      this.restream.handleMessage(message) ||
-      this.games.handleMessage(message) ||
-      this.community.handleMessage(message)
-    ) {
-      this.commandsHandled += 1;
-    }
+    const command = parseChatCommand(message.text, cfg.commandPrefix, cfg.commandAliases);
+    if (command && this.dispatchCommand(message, command, cfg)) this.commandsHandled++;
     if (message.text.trim()) this.games.recordChatter(message.channelId, message.displayName);
+  }
+
+  private dispatchCommand(message: YouTubeInnerTubeMessage, command: ParsedChatCommand, cfg: ChatbotConfig): boolean {
+    switch (command.group) {
+      case 'longbets':
+        if (this.handleLongBet(message, command, cfg)) return true;
+        break;
+      case 'viewer':
+        if (this.viewer.handleMessage(message, command)) return true;
+        break;
+      case 'minigames':
+        if (this.minigames.handleMessage(message, command)) return true;
+        break;
+      case 'restream':
+        if (this.restream.handleMessage(message, command)) return true;
+        break;
+      case 'points':
+      case 'games':
+      case 'mod':
+        return this.games.handleMessage(message, command);
+    }
+    // Disabled optional commands can be re-used as custom commands.
+    return this.community.handleMessage(message, command);
   }
 
   publishLongBets(): void {
@@ -569,13 +596,10 @@ export class ChatBotService {
     return text;
   }
 
-  private handleLongBet(m: YouTubeInnerTubeMessage) {
-    const cfg = this.config(),
-      settings = this.options.getSettings().longbets;
-    const prefix = cfg.commandPrefix || '!';
-    if (!settings?.enabled || !m.text.trim().startsWith(prefix)) return false;
-    const [token, ...args] = m.text.trim().slice(prefix.length).trim().split(/\s+/);
-    const cmd = resolveBuiltInCommand(token, cfg.commandAliases);
+  private handleLongBet(m: YouTubeInnerTubeMessage, { id: cmd, args }: ParsedChatCommand, cfg: ChatbotConfig) {
+    const settings = this.options.getSettings().longbets;
+    if (!settings?.enabled) return false;
+    const prefix = cfg.commandPrefix;
     const book = this.store.longbets,
       now = this.now();
     const id = (s?: string) => Number(s?.replace(/^#/, ''));
@@ -676,7 +700,7 @@ export class ChatBotService {
     return true;
   }
 
-  private isEcho(message: YouTubeInnerTubeMessage): boolean {
+  private isEcho(message: YouTubeInnerTubeMessage, cfg: ChatbotConfig): boolean {
     if (this.sender.wasSentByBot(message.id)) return true;
     const nowMs = this.now();
     for (const [text, expiresAt] of this.recentSentTexts) {
@@ -684,7 +708,7 @@ export class ChatBotService {
     }
     const normalized = message.text.trim();
     if (
-      (message.isOwner || this.config().chatProvider === 'nightbot') &&
+      (message.isOwner || cfg.chatProvider === 'nightbot') &&
       normalized &&
       this.recentSentTexts.has(normalized)
     ) {

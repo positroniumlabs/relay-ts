@@ -2,7 +2,7 @@ import { formatChatbotPoints } from '../../shared/chatbot-points.js';
 import {
   CHATBOT_BUILT_IN_COMMANDS,
   getBuiltInCommandName,
-  resolveBuiltInCommand,
+  type ParsedChatCommand,
   type ChatbotBuiltInCommandId,
 } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
@@ -74,12 +74,8 @@ export class ViewerCommands {
     return cfg.command_prefix + getBuiltInCommandName(id, cfg.command_aliases);
   }
 
-  handleMessage(msg: YouTubeInnerTubeMessage) {
-    const text = msg.text.trim();
+  handleMessage(msg: YouTubeInnerTubeMessage, { id, args }: ParsedChatCommand): boolean {
     const cfg = this.options.getSettings();
-    if (!text.startsWith(cfg.command_prefix)) return false;
-    const [token, ...args] = text.slice(cfg.command_prefix.length).trim().split(/\s+/);
-    const id = resolveBuiltInCommand(token, cfg.command_aliases);
     if (id !== 'sfx' && id !== 'song' && id !== 'help' && id !== 'wunsch') return false;
     if (!cfg.viewer[id]) return false;
     const handle = id === 'wunsch' ? wishHandle(args.join(' ')) : undefined;

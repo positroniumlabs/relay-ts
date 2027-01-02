@@ -6,6 +6,9 @@ const USER_AGENT =
 const REQUEST_TIMEOUT_MS = 15_000;
 const MIN_POLL_INTERVAL_MS = 2_000;
 const MAX_POLL_INTERVAL_MS = 30_000;
+const BOT_ACTIVE_POLL_MS = 1_000;
+const BOT_IDLE_POLL_MS = 2_500;
+const BOT_ACTIVE_WINDOW_MS = 15_000;
 const INITIAL_BACKOFF_MS = 3_000;
 const MAX_BACKOFF_MS = 60_000;
 const MAX_SEEN_IDS = 2_000;
@@ -366,7 +369,9 @@ export function parseInnerTubeLiveChatResponse(
 export class InnerTubeChatReader {
   private readonly now: () => number;
   private readonly fetchImpl: typeof fetch;
-  private readonly minPollIntervalMs: number;
+  private botActive = false;
+  private fastUntil = 0;
+  private pollWait: AbortController | null = null;
   private readonly seenIds = new Set<string>();
   private readonly seenOrder: string[] = [];
 
@@ -378,12 +383,36 @@ export class InnerTubeChatReader {
   constructor(private readonly options: InnerTubeReaderOptions) {
     this.now = options.now ?? (() => Date.now());
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.minPollIntervalMs = options.minPollIntervalMs ?? MIN_POLL_INTERVAL_MS;
     this.ignoreBeforeMs = options.ignoreBeforeMs ?? this.now();
   }
 
   getState(): InnerTubeReaderState {
     return this.state;
+  }
+
+  /** A bot joining the dashboard reader can shorten a pending wait, never a retry. */
+  setBotActive(active: boolean): void {
+    if (this.botActive === active) return;
+    this.botActive = active;
+    if (active) {
+      this.fastUntil = this.now() + BOT_ACTIVE_WINDOW_MS;
+      this.pollWait?.abort();
+    }
+  }
+
+  private async waitForPoll(timeoutMs: number, signal: AbortSignal): Promise<void> {
+    const started = this.now();
+    const minimum = this.options.minPollIntervalMs ?? BOT_ACTIVE_POLL_MS;
+    if (!this.botActive) {
+      const wake = new AbortController();
+      this.pollWait = wake;
+      await sleep(Math.max(minimum, timeoutMs), AbortSignal.any([signal, wake.signal]));
+      this.pollWait = null;
+      if (!wake.signal.aborted || signal.aborted) return;
+    }
+    const now = this.now();
+    const limit = now < this.fastUntil ? BOT_ACTIVE_POLL_MS : BOT_IDLE_POLL_MS;
+    await sleep(Math.max(minimum, Math.min(timeoutMs, limit)) - (now - started), signal);
   }
 
   start(): void {
@@ -503,74 +532,53 @@ export class InnerTubeChatReader {
     let backoffMs = INITIAL_BACKOFF_MS;
     let consecutiveFailures = 0;
 
+    let bootstrap: InnerTubeBootstrap | undefined;
+    let continuation: string | undefined;
     while (!signal.aborted) {
-      this.setState(consecutiveFailures >= MAX_CONSECUTIVE_PARSE_FAILURES ? 'degraded' : 'connecting');
-
-      let bootstrap: InnerTubeBootstrap;
+      let result: InnerTubePollResult;
       try {
-        bootstrap = await this.fetchBootstrap(signal);
+        if (!bootstrap) {
+          this.setState(consecutiveFailures >= MAX_CONSECUTIVE_PARSE_FAILURES ? 'degraded' : 'connecting');
+          bootstrap = await this.fetchBootstrap(signal);
+          if (signal.aborted) return;
+        }
+        result = await this.pollOnce(bootstrap, continuation ?? bootstrap.continuation, signal);
       } catch (error) {
         if (signal.aborted) return;
         consecutiveFailures++;
         const msg = error instanceof Error ? error.message : String(error);
         this.options.logger.warn(
           { err: msg, videoId: this.options.videoId, backoffMs, consecutiveFailures },
-          'InnerTube bootstrap failed; backing off',
+          bootstrap ? 'InnerTube poll failed; reconnecting' : 'InnerTube bootstrap failed; backing off',
         );
-        if (consecutiveFailures >= MAX_CONSECUTIVE_PARSE_FAILURES) {
-          this.setState('degraded', msg);
-        }
+        if (consecutiveFailures >= MAX_CONSECUTIVE_PARSE_FAILURES) this.setState('degraded', msg);
+        bootstrap = undefined;
+        continuation = undefined;
         await sleep(backoffMs, signal);
         backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
         continue;
       }
 
-      let continuation: string | null = bootstrap.continuation;
-      let isInitialPoll = true;
+      if (signal.aborted) return;
       consecutiveFailures = 0;
       backoffMs = INITIAL_BACKOFF_MS;
       this.setState('connected');
-
-      while (!signal.aborted && continuation) {
-        let result: InnerTubePollResult;
+      for (const message of result.messages) {
+        if (!this.rememberId(message.id)) continue;
+        if (!continuation && message.publishedAtMs < this.ignoreBeforeMs) continue;
+        this.fastUntil = this.now() + BOT_ACTIVE_WINDOW_MS;
         try {
-          result = await this.pollOnce(bootstrap, continuation, signal);
-        } catch (error) {
-          if (signal.aborted) return;
-          consecutiveFailures++;
-          const msg = error instanceof Error ? error.message : String(error);
-          this.options.logger.warn(
-            { err: msg, videoId: this.options.videoId, backoffMs, consecutiveFailures },
-            'InnerTube poll failed; reconnecting',
-          );
-          if (consecutiveFailures >= MAX_CONSECUTIVE_PARSE_FAILURES) {
-            this.setState('degraded', msg);
-          }
-          await sleep(backoffMs, signal);
-          backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
-          break;
-        }
-
-        consecutiveFailures = 0;
-        backoffMs = INITIAL_BACKOFF_MS;
-        this.setState('connected');
-
-        for (const message of result.messages) {
-          if (!this.rememberId(message.id)) continue;
-          if (isInitialPoll && message.publishedAtMs < this.ignoreBeforeMs) continue;
           this.options.onMessage(message);
+        } catch (err) {
+          this.options.logger.error({ err, messageId: message.id }, 'Chat message handler failed');
         }
-        isInitialPoll = false;
-
-        continuation = result.continuation;
-        if (!continuation) {
-          this.setState('ended', 'no_continuation');
-          return;
-        }
-
-        const waitMs = Math.max(this.minPollIntervalMs, result.timeoutMs);
-        await sleep(waitMs, signal);
       }
+      if (!result.continuation) {
+        this.setState('ended', 'no_continuation');
+        return;
+      }
+      continuation = result.continuation;
+      await this.waitForPoll(result.timeoutMs, signal);
     }
   }
 }

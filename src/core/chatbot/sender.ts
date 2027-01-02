@@ -12,8 +12,9 @@ import {
 } from './types.js';
 
 const PRIORITY_RANK: Record<ChatBotPriority, number> = {
-  heist_result: 3,
-  mod: 2,
+  heist_result: 4,
+  mod: 3,
+  reward: 2,
   game: 1,
   info: 0,
 };
@@ -88,6 +89,7 @@ export class ChatBotSender {
   private droppedQueue = 0;
   private dryRunCount = 0;
   private lastSendAtMs = 0;
+  private nightbotRetryAtMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private draining = false;
 
@@ -113,6 +115,7 @@ export class ChatBotSender {
   }
 
   queueDepth(): number {
+    this.discardStale();
     return this.queue.length;
   }
 
@@ -124,7 +127,7 @@ export class ChatBotSender {
       daily_quota_budget: this.options.getConfig().dailyQuotaBudget,
       dropped_budget: this.droppedBudget,
       dropped_queue: this.droppedQueue,
-      queue_depth: this.queue.length,
+      queue_depth: this.queueDepth(),
       dry_run_count: this.dryRunCount,
       reset_date_pt: this.quotaDatePt,
     };
@@ -173,6 +176,7 @@ export class ChatBotSender {
       }
     }
 
+    this.discardStale();
     if (this.queue.length >= MAX_QUEUE_SIZE) {
       // Drop the lowest-priority queued item if the incoming reply outranks it.
       let lowestIndex = 0;
@@ -232,12 +236,10 @@ export class ChatBotSender {
   private scheduleDrain(): void {
     if (this.timer || this.draining || this.queue.length === 0) return;
     const config = this.options.getConfig();
-    const minIntervalMs =
-      config.chatProvider === 'nightbot'
-        ? Math.max(Math.max(0, config.globalCooldownSeconds) * 1000, NIGHTBOT_MIN_SEND_INTERVAL_MS)
-        : Math.max(0, config.globalCooldownSeconds) * 1000;
-    const elapsed = this.now() - this.lastSendAtMs;
-    const waitMs = Math.max(0, minIntervalMs - elapsed);
+    const nightbot = config.chatProvider === 'nightbot';
+    const minIntervalMs = Math.max(config.globalCooldownSeconds * 1000, nightbot ? NIGHTBOT_MIN_SEND_INTERVAL_MS : 0);
+    const nextSend = Math.max(this.lastSendAtMs + minIntervalMs, nightbot ? this.nightbotRetryAtMs : 0);
+    const waitMs = Math.max(0, nextSend - this.now());
 
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -259,13 +261,16 @@ export class ChatBotSender {
     return this.queue.splice(bestIndex, 1)[0];
   }
 
-  private async drainOne(): Promise<void> {
-    if (this.draining) return;
-    this.ensureDate();
-
+  private discardStale(): void {
     for (let i = this.queue.length - 1; i >= 0; i--) {
       if (this.queue[i]!.isCurrent?.() === false) this.queue.splice(i, 1);
     }
+  }
+
+  private async drainOne(): Promise<void> {
+    if (this.draining) return;
+    this.ensureDate();
+    this.discardStale();
     const item = this.popHighestPriority();
     if (!item) return;
 
@@ -308,6 +313,7 @@ export class ChatBotSender {
         return;
       }
 
+      if (item.isCurrent?.() === false) return;
       const result = await this.insertImpl(target.accessToken, target.liveChatId, item.text);
       this.lastSendAtMs = this.now();
       this.sentToday += 1;
@@ -364,31 +370,32 @@ export class ChatBotSender {
       return;
     }
 
-    // Keep time-sensitive joins separate so a retry expires with the round.
+    // Bundle only at dispatch so refunded receipts can expire independently.
+    const batch = [item];
     let combinedText = item.text;
-    let bundledCount = 1;
     const joining = item.command === 'heist_join' || item.command === 'raid_join';
-    if (joining || item.priority === 'info') {
-      while (joining || bundledCount < 3) {
+    const retry = this.retriedItems.has(item);
+    const limit = item.priority === 'reward' ? NIGHTBOT_MAX_MESSAGE_LENGTH : YOUTUBE_CHAT_MAX_LENGTH;
+    if (joining || item.priority === 'info' || item.priority === 'reward') {
+      while (joining || batch.length < 3) {
         const nextIdx = this.queue.findIndex(
           (queued) =>
-            (joining ? queued.command === item.command : queued.priority === 'info') &&
-            Array.from(`${combinedText} · ${queued.text}`).length <= YOUTUBE_CHAT_MAX_LENGTH,
+            (joining ? queued.command === item.command : queued.priority === item.priority) &&
+            this.retriedItems.has(queued) === retry &&
+            Array.from(`${combinedText} · ${queued.text}`).length <= limit,
         );
         if (nextIdx < 0) break;
         const nextItem = this.queue.splice(nextIdx, 1)[0]!;
-        combinedText = `${combinedText} · ${nextItem.text}`;
-        bundledCount += 1;
+        combinedText += ` · ${nextItem.text}`;
+        batch.push(nextItem);
       }
     }
-    const dispatchItem: OutboundReply =
-      bundledCount > 1 ? { ...item, text: combinedText } : item;
 
     this.draining = true;
     try {
-      this.options.onBeforeSend?.(dispatchItem.text);
+      this.options.onBeforeSend?.(combinedText);
       await this.options.sendNightbotMessage(
-        dispatchItem.text,
+        combinedText,
         config.nightbot.chatId || undefined,
       );
       this.lastSendAtMs = this.now();
@@ -396,26 +403,19 @@ export class ChatBotSender {
       this.recordLog({
         at_ms: this.lastSendAtMs,
         direction: 'out',
-        command: dispatchItem.command,
-        triggered_by: dispatchItem.triggeredBy,
-        text: dispatchItem.text,
-        ...(bundledCount > 1 ? { reason: `bundled:${bundledCount}` } : {}),
+        command: item.command,
+        triggered_by: item.triggeredBy,
+        text: combinedText,
+        ...(batch.length > 1 ? { reason: `bundled:${batch.length}` } : {}),
       });
     } catch (error) {
-      if (
-        error instanceof NightbotApiError &&
-        error.statusCode === 429 &&
-        !this.retriedItems.has(dispatchItem)
-      ) {
-        this.retriedItems.add(dispatchItem);
-        const retryWaitMs = Math.max(NIGHTBOT_MIN_SEND_INTERVAL_MS, error.retryAfterMs ?? NIGHTBOT_MIN_SEND_INTERVAL_MS);
-        const minIntervalMs = Math.max(
-          Math.max(0, config.globalCooldownSeconds) * 1000,
-          NIGHTBOT_MIN_SEND_INTERVAL_MS,
-        );
-        this.lastSendAtMs = this.now() + Math.max(0, retryWaitMs - minIntervalMs);
-        if (this.queue.length < MAX_QUEUE_SIZE) {
-          this.queue.push(dispatchItem);
+      if (error instanceof NightbotApiError && error.statusCode === 429) {
+        this.lastSendAtMs = this.now();
+        this.nightbotRetryAtMs = this.lastSendAtMs + Math.max(NIGHTBOT_MIN_SEND_INTERVAL_MS, error.retryAfterMs ?? 0);
+        this.discardStale();
+        if (!retry && this.queue.length + batch.length <= MAX_QUEUE_SIZE) {
+          for (const reply of batch) this.retriedItems.add(reply);
+          this.queue.push(...batch);
           return;
         }
       }
@@ -426,15 +426,15 @@ export class ChatBotSender {
             ? error.message
             : String(error);
       this.options.logger.warn(
-        { err: reason, command: dispatchItem.command },
+        { err: reason, command: item.command },
         'Chatbot failed to send Nightbot message',
       );
       this.recordLog({
         at_ms: this.now(),
         direction: 'dropped',
-        command: dispatchItem.command,
-        triggered_by: dispatchItem.triggeredBy,
-        text: dispatchItem.text,
+        command: item.command,
+        triggered_by: item.triggeredBy,
+        text: combinedText,
         reason,
       });
     } finally {

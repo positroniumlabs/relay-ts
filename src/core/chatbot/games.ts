@@ -1,4 +1,4 @@
-import { getBuiltInCommandName, resolveBuiltInCommand } from '../../shared/chatbot-commands.js';
+import { getBuiltInCommandName, parseChatCommand, type ParsedChatCommand } from '../../shared/chatbot-commands.js';
 import { formatChatbotMessage } from '../../shared/chatbot-templates.js';
 import { formatChatbotPoints, isYouTubeChannelId, MAX_CHATBOT_POINT_ADJUSTMENT } from '../../shared/chatbot-points.js';
 import type { ChatbotPointsStore } from './points-store.js';
@@ -19,7 +19,7 @@ export interface OutboundReply {
   text: string;
   priority: ChatBotPriority;
   outputMode?: ChatbotOutputMode;
-  /** A queued join confirmation is only useful during its recruiting round. */
+  /** Discard outdated replies, e.g. closed rounds or refunded purchases, before sending. */
   isCurrent?: () => boolean;
   command: string;
   triggeredBy: string;
@@ -183,20 +183,11 @@ export class ChatBotGameEngine {
    * Handles a normalized chat message if it starts with the configured command prefix.
    * Returns true if a command was recognized (even if rejected by cooldown/validation).
    */
-  handleMessage(message: YouTubeInnerTubeMessage): boolean {
+  handleMessage(message: YouTubeInnerTubeMessage, parsed?: ParsedChatCommand): boolean {
     const config = this.options.getConfig();
-    const prefix = config.commandPrefix || '!';
-    const trimmed = message.text.trim();
-    if (!trimmed.startsWith(prefix)) return false;
-
-    const parts = trimmed.slice(prefix.length).trim().split(/\s+/);
-    const command = (parts[0] ?? '').toLowerCase();
-    const args = parts.slice(1);
-    if (!command) return false;
-
-    const resolved = resolveBuiltInCommand(command, config.commandAliases);
-    if (!resolved) return false;
-
+    const input = parsed ?? parseChatCommand(message.text, config.commandPrefix, config.commandAliases);
+    if (!input) return false;
+    const { id: resolved, args } = input;
     const isPrivileged = isAdminCommandAllowed(config, message);
 
     switch (resolved) {

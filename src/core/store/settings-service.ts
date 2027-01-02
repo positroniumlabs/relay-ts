@@ -76,6 +76,19 @@ export class SettingsService {
     return structuredClone(this.current);
   }
 
+  /** Give a long-lived bot its own snapshot, refreshed on settings replacement. */
+  createChatbotSettingsReader(): () => Settings['chatbot'] {
+    let source: Settings['chatbot'];
+    let snapshot: Settings['chatbot'];
+    return () => {
+      if (source !== this.current.chatbot) {
+        source = this.current.chatbot;
+        snapshot = structuredClone(source);
+      }
+      return snapshot;
+    };
+  }
+
   /** Reloads settings from disk (e.g. after a backup restore). */
   reload(): Settings {
     const raw = readYamlFile(this.path);

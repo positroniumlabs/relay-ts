@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -105,6 +105,27 @@ describe('StreamerStore', () => {
 });
 
 describe('SettingsService', () => {
+  it('reuses an isolated chatbot snapshot until settings change or reload', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-settings-'));
+    try {
+      const service = new SettingsService(join(dir, 'settings.yml'), DEFAULT_SETTINGS, logger);
+      const read = service.createChatbotSettingsReader();
+      const first = read();
+      expect(read()).toBe(first);
+      first.command_aliases.points = 'changed';
+      expect(service.get().chatbot.command_aliases.points).not.toBe('changed');
+      service.update({ chatbot: { command_prefix: '?' } });
+      const updated = read();
+      expect(updated.command_prefix).toBe('?');
+      expect(updated).not.toBe(first);
+      service.reload();
+      expect(read()).not.toBe(updated);
+      expect(read().command_prefix).toBe('?');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('sanitizes secrets and keeps them on partial updates', () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-settings-'));
     const service = new SettingsService(join(dir, 'settings.yml'), DEFAULT_SETTINGS, logger);

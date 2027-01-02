@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
@@ -11,6 +14,7 @@ import {
 import {
   detectAudioMagic,
   normalizeSoundFilename,
+  SoundboardStore,
 } from '../src/core/soundboard/store.js';
 import type { SoundEntry } from '../src/core/soundboard/types.js';
 
@@ -50,6 +54,22 @@ function makeConstantPcm(amplitude: number, frames = 20): Buffer {
 }
 
 describe('Soundboard validation', () => {
+  it('shares one cold PCM read between manual playback and a redemption', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'relay-sfx-'));
+    try {
+      const dir = join(dataDir, 'sounds');
+      mkdirSync(join(dir, 'cache'), { recursive: true });
+      writeFileSync(join(dir, 'index.json'), JSON.stringify({ sounds: [{ id: 'bell', file: 'bell.wav' }] }));
+      writeFileSync(join(dir, 'cache/bell.pcm'), makeConstantPcm(500));
+      const store = new SoundboardStore({ dataDir, ffmpegBin: 'ffmpeg', ffprobeBin: 'ffprobe', logger });
+      const [manual, redeemed] = await Promise.all([store.getPcm('bell'), store.getPcm('bell')]);
+      expect(manual).toBe(redeemed);
+      expect(await store.getPcm('bell')).toBe(manual);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('detects allowed audio magic bytes and rejects invalid payloads', () => {
     const wav = Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'ascii');
     const ogg = Buffer.from('OggS\x00\x02\x00\x00\x00\x00\x00\x00', 'ascii');
@@ -133,10 +153,20 @@ describe('SoundboardEngine mixer', () => {
     const engine = new SoundboardEngine({ store, settings, logger });
     try {
       engine.attach(new PassThrough());
-      const firstPlayed = engine.enqueueSfx('first');
+      const loaded = vi.spyOn(store, 'getPcm');
+      const started = vi.fn();
+      const queued = vi.fn();
+      const firstPlayed = engine.enqueueSfx('first', undefined, started);
       const missing = expect(engine.enqueueSfx('missing')).rejects.toThrow('nicht gefunden');
-      const secondPlayed = engine.enqueueSfx('second');
+      const secondPlayed = engine.enqueueSfx('second', undefined, queued);
+      expect(queued).toHaveBeenCalledWith(1);
+      const later = new AbortController();
+      const cancelledLater = expect(engine.enqueueSfx('first', later.signal)).rejects.toThrow();
       await vi.advanceTimersByTimeAsync(0);
+      expect(started).toHaveBeenCalledWith(0);
+      expect(loaded.mock.calls).toEqual([['first'], ['second']]);
+      later.abort();
+      await cancelledLater;
       expect(engine.getState().playing.map(({ id }) => id)).toEqual(['first']);
       expect(engine.mixFrame().readInt16LE(SOUNDBOARD_FRAME_BYTES - 4)).toBe(1000);
       await vi.advanceTimersByTimeAsync(0);
@@ -150,11 +180,12 @@ describe('SoundboardEngine mixer', () => {
       expect(engine.mixFrame().readInt16LE(SOUNDBOARD_FRAME_BYTES - 4)).toBe(2000);
       await secondPlayed;
 
-      const interrupted = expect(engine.enqueueSfx('first')).rejects.toThrow();
-      const cancelled = expect(engine.enqueueSfx('second')).rejects.toThrow();
+      expect(queued).toHaveBeenCalledTimes(1);
+      const pending = Array.from({ length: 10 }, () => expect(engine.enqueueSfx('first')).rejects.toThrow());
+      await expect(engine.enqueueSfx('second')).rejects.toThrow('voll');
       await vi.advanceTimersByTimeAsync(0);
       engine.stop('sfx');
-      await Promise.all([interrupted, cancelled]);
+      await Promise.all(pending);
       expect(engine.getState().playing).toHaveLength(0);
     } finally {
       engine.detach();

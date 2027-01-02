@@ -153,13 +153,76 @@ describe('parseInnerTubeLiveChatResponse', () => {
 });
 
 describe('InnerTubeChatReader', () => {
-  it('filters initial backlog, deduplicates IDs, and stops cleanly when continuation ends', async () => {
-    const startMs = 1_766_268_000_000;
-    const bootstrapHtml = `
+  const bootstrapHtml = `
       <script>{"INNERTUBE_API_KEY":"API_K","INNERTUBE_CLIENT_VERSION":"2.1"}</script>
       <script>window["ytInitialData"] = {"contents":{"liveChatRenderer":{"continuations":[{"timedContinuationData":{"continuation":"C1","timeoutMs":10}}]}}};</script>
     `;
 
+  it('shortens dashboard waits for a running bot and slows down after quiet periods', async () => {
+    vi.useFakeTimers();
+    const polls: number[] = [];
+    const reader = new InnerTubeChatReader({
+      videoId: 'vid123', logger, onMessage: vi.fn(),
+      fetchImpl: async (_url, init) => {
+        if (init?.method !== 'POST') return new Response(bootstrapHtml);
+        polls.push(Date.now());
+        return Response.json({ continuationContents: { liveChatContinuation: {
+          continuations: [{ timedContinuationData: { continuation: 'C2', timeoutMs: 30000 } }],
+          actions: [],
+        } } });
+      },
+    });
+    try {
+      reader.start();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(polls).toHaveLength(1);
+      reader.setBotActive(true);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(polls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(polls).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(polls).toHaveLength(17);
+      await vi.advanceTimersByTimeAsync(2499);
+      expect(polls).toHaveLength(17);
+      reader.setBotActive(false);
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(polls).toHaveLength(18);
+    } finally {
+      await reader.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('backs off repeated poll failures even when each bootstrap succeeds', async () => {
+    vi.useFakeTimers();
+    const polls = vi.fn();
+    const reader = new InnerTubeChatReader({
+      videoId: 'vid123', logger, onMessage: vi.fn(),
+      fetchImpl: async (_url, init) => {
+        if (init?.method !== 'POST') return new Response(bootstrapHtml);
+        polls();
+        return new Response(null, { status: 503 });
+      },
+    });
+    try {
+      reader.start();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(polls).toHaveBeenCalledTimes(2);
+      reader.setBotActive(true);
+      await vi.advanceTimersByTimeAsync(5999);
+      expect(polls).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(polls).toHaveBeenCalledTimes(3);
+      expect(reader.getState()).toBe('degraded');
+    } finally {
+      await reader.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('filters initial backlog, deduplicates IDs, and stops cleanly when continuation ends', async () => {
+    const startMs = 1_766_268_000_000;
     const poll1 = {
       continuationContents: {
         liveChatContinuation: {

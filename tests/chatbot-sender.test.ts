@@ -35,6 +35,42 @@ describe('ChatBotSender', () => {
     expect(send.mock.calls.map(args => (args as unknown[])[0])).toEqual(['Ergebnis', 'Anna #1 · Tom #2']);
   });
 
+  it('prioritizes receipts, discards refunded ones on retry and respects Nightbot backoff', async () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    let refunded = false;
+    const sender = new ChatBotSender({
+      logger,
+      quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+      getConfig: () => ({ ...DEFAULT_CHATBOT_CONFIG, chatProvider: 'nightbot', dryRun: false }),
+      getTarget: async () => null,
+      sendNightbotMessage: async (text) => {
+        sent.push(text);
+        if (sent.length === 1) throw new NightbotApiError(429, 'Busy', 7000, 'nightbot_rate_limited');
+      },
+    });
+    try {
+      sender.enqueue({ text: 'Slots', command: 'slots', priority: 'game', triggeredBy: 'Cara' });
+      for (const name of ['Alice', 'Bob']) {
+        sender.enqueue({ text: name, command: 'shop_redeem', priority: 'reward', triggeredBy: name,
+          isCurrent: () => name !== 'Bob' || !refunded });
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(['Alice · Bob']);
+      refunded = true;
+      expect(sender.queueDepth()).toBe(2);
+      await vi.advanceTimersByTimeAsync(6999);
+      expect(sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent.at(-1)).toBe('Alice');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(sent.at(-1)).toBe('Slots');
+    } finally {
+      sender.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('logs replies in dry_run mode without consuming quota or calling API', async () => {
     const nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
     const tracker = new YouTubeQuotaTracker({ now: () => nowMs, dailyCreditLimit: () => 0 });

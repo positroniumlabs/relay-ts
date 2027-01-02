@@ -7,6 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import type { Logger } from 'pino';
 import { runCommand } from '../../utils/process.js';
@@ -111,6 +112,7 @@ export class SoundboardStore {
   private readonly logger: Logger;
   private sounds: SoundEntry[] = [];
   private readonly pcmCache = new Map<string, Buffer>();
+  private readonly loadingPcm = new Map<string, Promise<Buffer>>();
   private pcmCacheBytes = 0;
   private maxCacheBytes: number;
 
@@ -278,14 +280,23 @@ export class SoundboardStore {
       return existing;
     }
 
+    const pending = this.loadingPcm.get(id);
+    if (pending) return pending;
+    const load = this.loadPcm(id);
+    this.loadingPcm.set(id, load);
+    try {
+      return await load;
+    } finally {
+      this.loadingPcm.delete(id);
+    }
+  }
+
+  private async loadPcm(id: string): Promise<Buffer> {
     const entry = this.sounds.find((s) => s.id === id);
     if (!entry) throw new Error(`Sound "${id}" nicht gefunden`);
 
     const cachePath = join(this.cacheDir, `${id}.pcm`);
-    let pcm: Buffer;
-    if (existsSync(cachePath)) {
-      pcm = readFileSync(cachePath);
-    } else {
+    if (!existsSync(cachePath)) {
       const sourcePath = join(this.dir, entry.file);
       if (!existsSync(sourcePath)) {
         throw new Error(`Audiodatei fehlt: ${entry.file}`);
@@ -318,10 +329,14 @@ export class SoundboardStore {
         if (existsSync(tmpPath)) unlinkSync(tmpPath);
         throw new Error(result.stderr.trim() || 'Audio-Dekodierung fehlgeschlagen');
       }
+      if (!this.sounds.includes(entry)) {
+        unlinkSync(tmpPath);
+        throw new Error('Sound wurde gelöscht.');
+      }
       renameSync(tmpPath, cachePath);
-      pcm = readFileSync(cachePath);
     }
-
+    const pcm = await readFile(cachePath);
+    if (!this.sounds.includes(entry)) throw new Error('Sound wurde gelöscht.');
     this.putCache(id, pcm);
     return pcm;
   }

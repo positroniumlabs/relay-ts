@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -115,6 +115,51 @@ describe('ChatBotService', () => {
     expect(resolveTarget).not.toHaveBeenCalled();
     expect(quota.status().used_today).toBe(0);
     expect(toasts.at(-1)?.text).toContain('Du hast 100 Coins');
+  });
+
+  it('routes a mixed chat poll once and publishes only the final ranking after sound reservations', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-chatbot-burst-'));
+    const settings = ChatbotSettingsSchema.parse({
+      enabled: true, output_mode: 'overlay', allowlist_enabled: false, command_aliases: { einloesen: 'kauf' },
+      community: { shop: [
+        { kind: 'sound', name: 'Applaus', target_id: 'a', price: 30 },
+        { kind: 'sound', name: 'Horn', target_id: 'b', price: 20 },
+      ] },
+    });
+    const actions = ['Hallo!', '!kauf Applaus', '!KAUF Horn'].map((text, index) => ({
+      addChatItemAction: { item: { liveChatTextMessageRenderer: {
+        id: String(index), timestampUsec: String(1_766_268_001_000 * 1000),
+        authorExternalChannelId: 'UC_' + index, authorName: { simpleText: 'Viewer' + index },
+        message: { runs: [{ text }] },
+      } } },
+    }));
+    const snapshots: ChatbotLeaderboardEntry[][] = [];
+    const toasts: ChatbotToastInput[] = [];
+    const service = new ChatBotService({
+      logger, pointsPath: join(dir, 'points.json'), getSettings: () => settings,
+      quotaTracker: new YouTubeQuotaTracker({ now: Date.now, dailyCreditLimit: () => 0 }),
+      now: () => 1_766_268_000_000,
+      emitLeaderboard: entries => snapshots.push(entries),
+      emitOverlayToast: toast => toasts.push(toast),
+      runCommunityReward: async (reward, _signal, accepted) => { accepted?.(reward.target_id === 'a' ? 0 : 1); },
+      fetchImpl: async (_url, init) => init?.method === 'POST'
+        ? Response.json({ continuationContents: { liveChatContinuation: { continuations: [], actions } } })
+        : new Response(`
+          <script>{"INNERTUBE_API_KEY":"API_K","INNERTUBE_CLIENT_VERSION":"2.1"}</script>
+          <script>window["ytInitialData"] = {"contents":{"liveChatRenderer":{"continuations":[{"timedContinuationData":{"continuation":"C1"}}]}}};</script>
+        `),
+    });
+    try {
+      await service.start('mixed');
+      await vi.waitFor(() => expect(service.status().reader_state).toBe('ended'));
+      expect(service.status()).toMatchObject({ messages_read: 3, commands_handled: 2 });
+      expect(snapshots.map(top => top.map(user => user.points))).toEqual([[100, 80, 70]]);
+      expect(toasts.map(t => t.priority)).toEqual(['reward', 'reward']);
+      expect(toasts[1]?.text).toContain('Platz 2');
+    } finally {
+      await service.shutdown();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('emits dynamic top-10 leaderboard snapshots when balances change and deduplicates unchanged tops', () => {
